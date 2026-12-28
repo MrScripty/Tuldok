@@ -543,6 +543,8 @@ def _parser(only=None):
         command.add_argument('--scratch', action='store_true',
                              help='use working files and check prior scratch commands for reuse')
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
+    building.add_argument('--evaluation-jobs', type=int, choices=range(1, 5), default=1,
+                          help='run up to this many independent CPU benchmark subjects together (default 1)')
     building.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help="add a variable to every command's environment; may be repeated")
     evidence = add('evidence', [opening], 'print a portable JSON receipt for committed deterministic script outputs')
@@ -629,6 +631,8 @@ def _parser(only=None):
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
     listing_products = add('products', [reading], 'list the current products')
     listing_products.add_argument('reference', nargs='?', help=listing_help)
+    listing_products.add_argument('--matching', action='store_true',
+                                  help='find a complete benchmark matching committed code and current inputs')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
@@ -655,6 +659,8 @@ def _parser(only=None):
     matrix = add('matrix', [reading], 'preview, save or analyse a matched multi-seed study')
     matrix.add_argument('design', help='matrix design JSON file or - for stdin')
     matrix.add_argument('--finalist', metavar='ARM', help='select one arm for a separate test panel')
+    matrix.add_argument('--target-half-width', type=float, metavar='MARGIN',
+                        help='with a validation report, price a fresh paired t study in metric units')
     mode = matrix.add_mutually_exclusive_group()
     mode.add_argument('--save', metavar='REVIEW', help='save the reviewed definitions without running them')
     mode.add_argument('--report', action='store_true', help='verify fit costs and compare current products')
@@ -1766,6 +1772,17 @@ def _size(count):
 def _products(project, arguments):
     from . import builds
 
+    if arguments.matching:
+        from . import replay
+        result = replay.matching_evaluations(project, arguments.reference)
+        if arguments.json:
+            _json(result)
+        else:
+            print(f"Matched plan {result['plan_id']} after checking {result['checked']}. Current products unchanged.")
+            _columns([('subject', 'run', 'commit', 'selection', 'directory'),
+                      *((item['subject'], item['run_id'], item['commit'], 'current' if item['current'] else 'earlier',
+                         item['directory']) for item in result['products'])])
+        return 0
     rows = builds.products(project, arguments.reference)
     if arguments.json:
         _json(rows)
@@ -2219,12 +2236,29 @@ def _sweep(arguments, dsn):
     return 0
 
 
+def _followup(plan):
+    if 'reason' in plan:
+        print('Fresh study unavailable.', plan['reason'])
+        return
+    print(plan['assumptions'])
+    print(f"Target half width {plan['target_half_width']:.6g} · pilot SD {plan['pilot_sd']:.6g}")
+    for key, label in [('half_width', 'Same spread'), ('cautious_half_width', 'Cautious')]:
+        row = plan[key + '_plan']
+        if row:
+            print(f"{label} · {row['pairs']} fresh pairs · {2 * row['pairs']} fits · "
+                  f"{row['training_flops']} estimated training FLOPs · half width {row[key]:.6g}")
+        else:
+            last = plan['grid'][-1]
+            print(f"{label} · above target at the limit of {last['pairs']} pairs · half width {last[key]:.6g}")
+
+
 def _matrix(arguments, dsn):
     from . import builds, matrix
 
     design = _read_object(arguments.design, 'matrix design', regular=True, preserve_numbers=True)
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
-        result = matrix.run(project, design, save=arguments.save, report=arguments.report, finalist=arguments.finalist)
+        result = matrix.run(project, design, save=arguments.save, report=arguments.report, finalist=arguments.finalist,
+                            target_half_width=arguments.target_half_width)
     if arguments.json:
         _json(result)
     else:
@@ -2265,6 +2299,8 @@ def _matrix(arguments, dsn):
                 for omission in sensitivity['omissions']:
                     print(f"  Seed {omission['seed']} · difference {omission['difference']:+.6g} · "
                           f"without this pair {omission['remaining_mean']:+.6g}{labels[omission['effect']]}")
+            if arguments.target_half_width is not None:
+                _followup(result['followup'][name])
             changes = result['regressions'][name]
             if changes:
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")
@@ -3038,10 +3074,13 @@ def _build(arguments, dsn):
         project.close()
     for line in _plan_lines(made):
         print(line.rstrip())
+    if arguments.evaluation_jobs > 1:
+        print(f'Up to {arguments.evaluation_jobs} CPU evaluations at once. Allow memory and threads for each. '
+              'Training and GPU commands stay sequential.')
     nothing = made['counts']['build'] == 0
     confirm = (lambda _plan: True) if arguments.yes or nothing else _ask
     done = builds.execute(arguments.folder, made, confirm=confirm, extra_env=extra_env, scratch=arguments.scratch,
-                          dsn=dsn, on_event=_build_event)
+                          dsn=dsn, on_event=_build_event, evaluation_jobs=arguments.evaluation_jobs)
     if not done['confirmed']:
         return 1
     if done.get('sweep_run'):
@@ -3061,6 +3100,9 @@ def _build(arguments, dsn):
         else:
             print(f'Done: {_plural(ran, "run")} succeeded, {len(done["skipped"])} already built.')
         return 0
+    if arguments.evaluation_jobs > 1:
+        print('Build stopped. Check individual run outcomes before retrying.')
+        return 1
     stopped = done['steps'][-1]['reference'] if done['steps'] else made['targets'][0]
     print(f'Stopped: {stopped} did not succeed; later steps were not run.')
     return 1
@@ -3923,7 +3965,7 @@ def _run_store(arguments, dsn):
         arguments.seconds = time.monotonic() - started
         if arguments.command != 'products' or arguments.save_to is None:
             return _STORE_COMMANDS[arguments.command](project, arguments)
-        selection = builds.products_for_copy(project, arguments.reference)
+        selection = builds.products_for_copy(project, arguments.reference, matching=arguments.matching)
     # A large copy must not keep the project locked.
     return _saved_products(arguments, selection)
 

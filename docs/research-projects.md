@@ -153,6 +153,12 @@ the shared interpreter and package versions with CUDA hidden. It keeps
 the last hardware check and runs the evaluator without reserving the
 GPU. The saved device details describe that earlier check.
 
+For a benchmark with several independent CPU subjects, try
+`tu build project benchmarks/validation --evaluation-jobs 2`. Each
+evaluation needs its own memory and thread budget. Keep the default
+of one if your code writes to shared locations. See
+[concurrent evaluation and cancellation](contracts/project-folder.md#score-cpu-subjects-together).
+
 If the interpreter changed or the binding failed its last check, verify
 the environment again with the intended device visible. Each GPU command
 still checks its selected device under the GPU reservation before launch.
@@ -360,6 +366,22 @@ there too. You can verify offline with Tuldok and no running database.
 Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
+
+### Return to an earlier evaluator
+
+After committing a return to earlier evaluation code, check whether
+you already have scores for the same trained models.
+
+```bash
+tu products "$PROJECT" benchmarks/chars-validation --matching
+```
+
+Open the output directories in the listing or add
+`--save-to "$copy"` to keep an independent copy. The lookup checks
+the most recent 16 plans for that benchmark and keeps the current
+selection unchanged. A later build can still schedule the evaluator.
+If there is no complete match, check the plan before spending more
+compute. See [what qualifies](contracts/project-folder.md#finding-an-earlier-evaluation).
 
 ### Find regressions in saved evaluations
 

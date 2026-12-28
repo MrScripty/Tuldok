@@ -68,6 +68,42 @@ window.LabMatrix = (() => {
     overview.append(details);
   }
 
+  function followup(overview, plan, metric) {
+    const details = h('details', 'matrix-followup');
+    details.append(h('summary', null, 'Plan a fresh comparison'));
+    overview.append(details);
+    if (plan.reason) {
+      details.append(h('p', 'small', plan.reason));
+      return;
+    }
+    const label = h('label', null, 'Target half width in ' + metric + ' units');
+    const input = h('input'), output = h('div');
+    input.type = 'number';
+    input.min = '0';
+    input.step = 'any';
+    output.setAttribute('role', 'status');
+    label.append(input);
+    details.append(h('p', 'small', plan.assumptions), label, output);
+    function update() {
+      const target = input.valueAsNumber;
+      output.replaceChildren();
+      if (!(target > 0)) {
+        output.append(h('p', 'small', 'Enter a positive margin on either side of the mean difference.'));
+        return;
+      }
+      for (const [key, title] of [['half_width', 'Same spread'], ['cautious_half_width', 'Cautious']]) {
+        const row = plan.grid.find(item => item[key] <= target);
+        const last = plan.grid.at(-1);
+        const result = row ? row.pairs + ' fresh pairs · ' + (2 * row.pairs) + ' fits · ' +
+          row.training_flops + ' estimated training FLOPs · half width ' + number(row[key]) :
+          'above target at the limit of ' + last.pairs + ' pairs · half width ' + number(last[key]);
+        output.append(h('p', null, title + ' · ' + result));
+      }
+    }
+    input.addEventListener('input', update);
+    update();
+  }
+
   function contrast(report, arm, comparison, current) {
     const control = report.control, changes = report.regressions[arm];
     const { estimate, interval, axes, units, benchmark } = comparison;
@@ -93,6 +129,7 @@ window.LabMatrix = (() => {
     } else overview.append(h('p', null, count + ' · ' + comparison.status + ' · no interval'));
     for (const issue of [...comparison.issues, ...comparison.warnings]) overview.append(h('p', 'small', issue));
     if (comparison.seed_sensitivity) seedSensitivity(overview, comparison.seed_sensitivity);
+    if (report.followup?.[arm]) followup(overview, report.followup[arm], report.metric);
     if (changes) {
       const list = h('ol');
       cases.append(h('h4', null, 'Worse on ' + changes.worse + ' of ' + changes.cases + ' cases.'));

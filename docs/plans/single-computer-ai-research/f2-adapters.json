@@ -1,0 +1,135 @@
+{
+  "projections": 64,
+  "fp32_bytes": 202252288,
+  "packed_bytes": 32382976,
+  "below_twenty_percent": true,
+  "seeds": {
+    "29": {
+      "fp32": {
+        "before": 3.1514641528046923,
+        "after": 3.108451965454151,
+        "improved": 30,
+        "trace": "ea26cc9c1e454d7901baf182783ad6d5b9c3b9d27053a93ed1a704abed00ab76",
+        "initial": "61229594263ecf76e70cdfbbd6260bb4cc7d24c1e80fa1074c0de8b8cec3b4ee",
+        "final": "94a4dba3f48c6297a12aac57579fe4017091c59ab35d0a6b0115ab2c88c26b92",
+        "trainable": 262144,
+        "seconds": 22.324038229999132,
+        "peak_rss_kib": 661904
+      },
+      "int4": {
+        "before": 3.1516251351858955,
+        "after": 3.1195130753912963,
+        "improved": 30,
+        "trace": "9811a1b4306c30428bdc88d4d17736458240f46a6629812bad611d68f1868301",
+        "initial": "61229594263ecf76e70cdfbbd6260bb4cc7d24c1e80fa1074c0de8b8cec3b4ee",
+        "final": "146d67369748335f858bd8958990fe0757f0756e03595985ab20a43dc44fcc70",
+        "trainable": 262144,
+        "seconds": 28.24553549499251,
+        "peak_rss_kib": 496504
+      },
+      "gap": 0.011061109937145375,
+      "met": true
+    },
+    "43": {
+      "fp32": {
+        "before": 3.1514641528046923,
+        "after": 3.113271494381479,
+        "improved": 28,
+        "trace": "a6c676a3af131a223af0482ea8e1963dc4c78f9edc471d41c8ec4b058c66093d",
+        "initial": "5583670791ab78a8e5f46c60b2f99abdfd6b5199a02d8445140dbc7789e4b450",
+        "final": "3aefacb02a56f09079724336961aad7f1b4e6cec7aaff8c48b4e6ed87395f434",
+        "trainable": 262144,
+        "seconds": 22.369097212998895,
+        "peak_rss_kib": 664360
+      },
+      "int4": {
+        "before": 3.1516251351858955,
+        "after": 3.0903282838407904,
+        "improved": 29,
+        "trace": "d77f6940904bf30f0f48588d33a117a0e2ff2a2766668d6708fc93fbede2cef6",
+        "initial": "5583670791ab78a8e5f46c60b2f99abdfd6b5199a02d8445140dbc7789e4b450",
+        "final": "2cad09e42a63686b4bd78757ca427671102584f53b9bded83f8e0ef6fba4fa7b",
+        "trainable": 262144,
+        "seconds": 31.063536731002387,
+        "peak_rss_kib": 498716
+      },
+      "gap": -0.022943210540688597,
+      "met": true
+    }
+  },
+  "replay_runs": [
+    "1ab5b5b598e4497eac7088500c83a0a3",
+    "95f2cc1137e2468eaff8eccfdd4c0dad",
+    "9db9bcd12a7e480fa25d153b415c79e7",
+    "529e897c48724623b32305c9d9c5206d",
+    "44e37052706d4889a89188b552afca3f",
+    "168e3050a99b44fcb3a3d92b1f4c7719",
+    "ba4c639308724f10977a4445deefebbf",
+    "6bdf5ad20b224eb2a8cef60359b94b53",
+    "9c6100ff43b64c5782e60fd463685f84",
+    "4d4465fd8c5e4ca5b64bb7a4a0f1ad07",
+    "92987f0958cf4c12bbd8a3b07036ad0c"
+  ],
+  "continuation": {
+    "parent_run": "03c7c0908d1f4d1083c5a9eb8db064c0",
+    "parent_checkpoint": "af7b337dc9aeef5935611df5d3f3b38841e828196fe60b186c245f1a575667af",
+    "restored_step": 24
+  },
+  "runs": {
+    "6b32a811c52248158a4206bc1f1118bc": [
+      "benchmarks/adapters",
+      "fp32-s29",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "10e6e72fc1c5403f941c421164ae408d": [
+      "benchmarks/adapters",
+      "fp32-s43",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "bdd9b9f85b0d49869a3c49b6069db557": [
+      "benchmarks/adapters",
+      "int4-s29",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "8cd9b1c1c5394b8f8f0d516e6fd36db2": [
+      "benchmarks/adapters",
+      "int4-s43",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "1c1bba51793d4fe8b10877da86d3b8b8": [
+      "datasets/python",
+      "",
+      "58331984333346f1ad24a605dfb057ffa9bde6df"
+    ],
+    "78a0a2dae4bf4061826aa3d3c5e32045": [
+      "recipes/decoder",
+      "",
+      "58331984333346f1ad24a605dfb057ffa9bde6df"
+    ],
+    "1375327e078a4470be145dec3c3fae1e": [
+      "recipes/fp32-s29",
+      "",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "e982d6f1af3b4766932f886488586be6": [
+      "recipes/fp32-s43",
+      "",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "03c7c0908d1f4d1083c5a9eb8db064c0": [
+      "recipes/int4-s29",
+      "",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "c2427e636b1740df9121972fd37812f7": [
+      "recipes/int4-s43",
+      "",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ],
+    "a57dcd3c82354d67a1f9ae633153a7b4": [
+      "recipes/pack",
+      "",
+      "f1bce5b124101dd4443e7be8bc71c013c899ff22"
+    ]
+  }
+}

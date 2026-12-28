@@ -91,12 +91,16 @@ _T975 = (
 )
 
 
+def paired_t_margin(standard_error, pairs):
+    if not 2 <= pairs <= len(_T975) + 1:
+        _invalid('Use 2 to 64 paired fits for the t interval.')
+    return _T975[pairs - 2] * standard_error
+
+
 def _paired_t(deltas, mean):
     df = len(deltas) - 1
-    if not 1 <= df <= len(_T975):
-        _invalid('Use 2 to 64 paired fits for the t interval.')
     error = statistics.stdev(deltas) / math.sqrt(len(deltas))
-    margin = _T975[df - 1] * error
+    margin = paired_t_margin(error, len(deltas))
     low, high = mean - margin, mean + margin
     if not (math.isfinite(low) and math.isfinite(high) and low < mean < high):
         _invalid('Cannot represent the paired t interval. Center or rescale the measurements.')

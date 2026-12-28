@@ -4106,6 +4106,93 @@ the exact validation fit from the fresh project. This establishes
 same-machine replay with independent storage. Independent user and
 workflow comparisons remain open.
 
+## F2 · Does four-bit storage preserve adapter learning on Python source?
+
+Start from 681fe5fb and the reference CPU byte decoder. Limit changes
+to examples/decoder-adapters, example links, focused checks and this log.
+Train the 50,563,072 parameter decoder for the existing 48 updates.
+Freeze it and pack all 64 attention and feed-forward projections in
+groups of 32 weights with symmetric codes and FP32 scales. Keep the
+embeddings and normalization in FP32. Compare rank-eight adapters on
+the joint query, key and value projections using either frozen base.
+Use seeds 29 and 43, 48 AdamW updates each, batch two, 128 bytes,
+learning rate 0.002, identical adapter initialization and training
+offsets within each pair. Hold the base in evaluation mode. No tuning
+on validation. Keep test data unused. Compare mean next-byte loss
+before and after adaptation on the existing 32 validation windows.
+
+Require identical base weights to the retained reference, all packed
+codes and scales checked independently, packed base tensor storage
+below 20% of FP32, unchanged frozen tensors, and gradient agreement
+with explicit FP32 dequantization within 1e-5 absolute and relative.
+Verify adapter-only reload and continuation at midpoint against the
+uninterrupted fit. Check fresh project replay and selective reuse.
+The research hypothesis requires both packed runs to improve over
+their frozen starting point and finish within 0.05 nats per byte of
+their paired FP32 result. Preserve all failures. Shared base training
+precludes independent pretraining claims. Report wall time and process
+peak separately from storage. Bound CPU commands to one math thread
+and 600 seconds per fit. Retain the study and restore a second copy.
+
+### F2 results on December 28, 2026
+
+Ran the [decoder adapter walkthrough](../../../examples/decoder-adapters/)
+at e312fa48 on Linux, Core Ultra 9 275HX, Python 3.12.3, NumPy 2.3.5,
+torch 2.14.0+cpu, safetensors 0.8.0 and disposable PostgreSQL 16.
+CUDA was hidden. The [quick run](f2-quick.json) used four adapter
+updates per fit and the [reference](f2-adapters.json) used 48.
+The reference first built `recipes/decoder` from byte-decoder at
+58331984 in the study, then added the new code and definitions via
+`extend(root, False)` at f1bce5b1. Building `benchmarks/adapters`
+reused the dataset and base. All 202,252,288 master tensor bytes
+matched the earlier decoder recovery study. The compatibility keys
+differ with trainer source. The tensor payload SHA-256 was
+`b96f617bee7d04aa17d600d3fb143fc90989d8afb1d49e93c8fed60fc86b7fd3`.
+
+| Seed | FP32 loss | Packed loss | Packed minus FP32 | FP32 / packed fit seconds | FP32 / packed peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 29 | 3.108452 | 3.119513 | +0.011061 | 22.32 / 28.25 | 661,904 / 496,504 |
+| 43 | 3.113271 | 3.090328 | −0.022943 | 22.37 / 31.06 | 664,360 / 498,716 |
+
+The frozen baselines scored 3.151464 and 3.151625 nats per byte.
+Both packed fits passed the hypothesis. Each improved on 29 or 30
+of 32 cases. FP32 won one pair. The study shares a single short
+pretraining run and the D11 validation overlap caveat. Measure
+independent base seeds before generalizing. Peak RSS includes the
+interpreter. Fit times include the midpoint save and exclude loading,
+packing and export. Some runs overlapped other CPU verification.
+These observations cannot establish a performance advantage.
+
+Frozen storage was 16.01% of FP32 on the reference. The initial
+verifier stopped on the quick profile at 24.38%. Its uncompressed
+embeddings and normalization make up a larger share. Kept the 20%
+criterion visible as a boolean and continued the other numerical
+checks. The quick profile misses this criterion.
+
+* `python examples/decoder-adapters/test_adapter.py` passed both CPU
+  tests, including a flipped code, zero groups and wrong-seed restart.
+  The full verifier checked all 64 matrices against NumPy, gradients
+  against dense multiplication and retained buffers via autograd hooks.
+  Merged dense updates matched all 384 validation readings at the
+  declared tolerances.
+* Continued the packed seed 29 fit directly from the managed midpoint
+  using `adapt.py` with the original data, packed file and settings,
+  `--resume-from` the fit output, `--step 24` and `--identity` from
+  its checkpoint receipt. All 24 remaining trace rows matched byte
+  for byte and all 32 adapter tensors matched exactly. This exercised
+  a saved midpoint from a completed run.
+* Fresh Git clone and separate database and storage reproduced all 11
+  products with new IDs. The verifier checked every weight tensor,
+  update trace and validation observation. Checked the saved validation
+  note at c827e5d6 with `tu saved-case --check` against the second set
+  of runs. Adding the note launched nothing. An evaluator comment
+  changed four evaluation run IDs, preserved all seven upstream IDs
+  and reproduced all four result files byte for byte.
+* Restored the archive into an empty directory, checked 160 file hashes,
+  cloned the Git bundle, verified both product inventories and reran
+  `verify.py outputs --replay SECOND_COPY --resumed resumed` from the
+  archived source. The resulting JSON matched the saved report exactly.
+
 ## F1 · Extending a study to other model families
 
 Own examples/model-families/, tests/test_tuldok_model_families.py, the
@@ -5557,6 +5644,78 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B24 · Find an earlier evaluation after restoring its source
+
+On 5a6bff42 a one-case report requested after a two-case report
+ran the evaluator again on all three quick CPU studies. Add an
+explicit read-only search to `products` for a complete matching
+benchmark. Reuse the historical replay checks, require exact current
+upstream runs and keep publication, current selections and assessment
+unchanged. The project reader owns the CLI, replay, focused tests,
+contract, user guide and record here. Limit the search and disclose
+its scope. No permission to execute, replace or promote anything.
+
+Check a return to committed evaluator A after B, more recent
+incompatible runs, damaged products, working edits, changed upstream
+IDs, partial deployments and independent copies. For three quick
+CPU studies repeat A to B then restore A. Require the original
+evaluation IDs, all ranked cases and sample files, no run changes,
+and unchanged B as the current selection. Compare fresh command
+through checked result with DVC and the manually kept direct result
+in four rotating rounds. Require 10% less median time on each task
+for an advantage over that control. Keep human outcomes open.
+
+### B24 results on December 28, 2026
+
+At e5cda19b `tu products PROJECT benchmarks/validation --matching`
+found the original one-case evaluation in the second plan checked on
+every request. No job ran and the two-case evaluation remained current.
+The [36 timings and identities](b24-matching.json) cover four rounds
+on each quick CPU project. Read each row as round, tool and seconds.
+
+| Study | Tuldok ms | DVC ms | Direct ms | Reduction vs DVC |
+| --- | ---: | ---: | ---: | ---: |
+| Byte decoder | 361.50 | 916.74 | 0.146 | 60.6% |
+| Character flow | 378.55 | 933.60 | 0.828 | 59.5% |
+| Plume transport | 389.37 | 918.30 | 3.103 | 57.6% |
+
+All three passed the 10% threshold against DVC. All missed it
+against manually supplied paths. The operations have different
+effects. Tuldok searched committed plans and verified the recorded
+inputs, measurements and products without promotion. DVC reproduced
+the output in place from cache. We reset its active result to the
+two-case version before each return. The Python control read the
+known earlier directory in process. No software had to infer the
+path in that control. Tuldok and DVC launched a fresh command each
+time. All timers included verification of scores, samples and ranking.
+The comparison excludes preparing and committing edits, resetting
+the DVC workspace between requests, setup, training and human work.
+Four rounds rotate order but cannot balance all positions equally
+across three tools. Results cover small validation projects and
+short histories. The ordinary build still selects current products.
+
+For each study a separate offline check verified the copied one-case
+and two-case reports, including original run IDs. The local collection
+retains Git bundles and outputs. The CLI, saved product, history and
+build command suites passed 71 tests. The trial and matching suites
+passed 61. The final historical publication and matching rerun passed
+13. Counts overlap. Coverage includes damaged fits, substituted
+measurements, dirty code, scratch inputs, partial panels, evaluator
+overrides and a new fit with the same settings. Temporary measurements
+rolled back after both successful and failed reads.
+
+Use an empty path outside Git, private PostgreSQL 16 and B1's KMNIST
+inputs. We used Linux on a Core Ultra 9 275HX, CPython 3.12.3,
+PyTorch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0 and safetensors
+0.8.0, with DVC 3.68.0 in a separate environment.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_matching_evaluations "$NEW_DIR" --dvc "$DVC" --kmnist "$KMNIST"
+python -m unittest test_tuldok_matching_evaluations test_tuldok_project_historical_publication
+```
+
 ## B20 · Diagnose case regressions from a saved study
 
 At `3f7797cf` the local Python comparison needs a live project
@@ -6301,6 +6460,85 @@ taskset -c 4,6 python -m scripts.benchmark_decoder_startup "$BASE/startup" "$REC
 taskset -c 4,6 python -m scripts.check_study_startup "$BASE/check" "$BASE/startup" "$KMNIST"
 python -m unittest -q test_tuldok_project_environments test_tuldok_project_cli \
   test_tuldok_decoder_benchmark test_tuldok_restarts
+```
+
+## B22 · Run independent CPU benchmark subjects together
+
+At 01eba146 a fresh CLI plume evaluator change spent 1.47 of
+1.95 profiled seconds waiting on one supervised command. Each
+additional subject launches another command serially. Extend local
+committed CLI builds with explicit CPU evaluation concurrency.
+Own the build dispatcher, CLI, contract, integration tests and
+timing harness. Default to one. Bound concurrent work, keep each
+custodian and product independent, serialize project access and
+leave training, GPU and delegated execution unchanged. Verify stop
+signals, failure, stale inputs, selective reuse and output identities.
+
+Use new clones of the three quick CPU validation studies, two arms
+and two seeds each. At every edit change only evaluator code and
+force all four evaluations. Compare fresh CLI serial and two-job
+execution against a direct Python two-job control on the same
+models and panels. Rotate order over three rounds, cap each request
+at 180 s and use a common CPU affinity with CUDA hidden. Require
+identical observations, retained fits and dataset, exact executed
+subject sets and at least 15% lower median time with two jobs
+versus serial on each project. Require 10% less than direct for a
+competitive timing win. Disclose resource and scheduling tradeoffs.
+
+### B22 results on December 28, 2026
+
+[All 27 observations](b22-jobs.json) cover 108 evaluations.
+Each cell gives the median elapsed seconds over three requests.
+
+| Quick validation study | Serial | Two jobs | Time saved vs serial | Direct Python, two jobs |
+| --- | ---: | ---: | ---: | ---: |
+| Byte decoder | 5.700 | 3.556 | 37.6% | 3.041 |
+| Character flow | 6.699 | 4.148 | 38.1% | 3.540 |
+| Plume world | 7.433 | 4.320 | 41.9% | 3.490 |
+
+All three passed the 15% reduction target. Two-job Tuldok still
+took 16.9%, 17.2% and 23.8% longer than the concurrent direct
+control. All missed the competitive target. Direct Python started
+with the right inputs already identified. Tuldok launched a fresh
+CLI, checked the plan, supervised each process and published the
+outputs. Timing excludes editing, committing, initial training,
+checking results and operator time. These short trials do not
+establish a researcher time advantage. Concurrency multiplies
+resident model copies and can oversubscribe math threads. We did
+not measure aggregate peak memory. Keep one job as the default.
+
+We asked each evaluator to report its worst one, two and three
+cases in successive rounds, rotating the three commands each
+round. A distinct source comment forced fresh work. For every
+Tuldok request all four evaluations ran with new IDs and the
+same five upstream IDs. Ordered values (696 per three studies),
+sample bytes, images, trajectories and spatial arrays matched.
+We checked the requested ranks separately and excluded timing
+and generation timestamps. After the timing run we adjusted
+failure handling and foreground validation. A separate four-job
+run on 1b4481c9 returned the correct four worst cases and matched
+the same values and artifacts for all twelve subjects. The local
+collection retains the Git bundles, outputs and timing records.
+All 269 focused CPU evaluation, build, launcher, plan and CLI
+tests passed.
+
+To repeat, start from 01eba146 with the B22 implementation
+(committed as 1b4481c9) and the
+[timing script](../../../scripts/benchmark_evaluation_jobs.py).
+Use trusted B10 quick validation clones with the committed
+project, code and design. Save each with
+`git -C "$root" bundle create "$root/study.bundle" --all` under
+the corresponding study name in a common directory. Use fresh
+private PostgreSQL 16 storage, Tuldok home and settings. On
+Linux Mint with a Core Ultra 9 275HX we used CPython 3.12.3,
+PyTorch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0 and safetensors
+0.8.0. From the repository root, choose a new destination
+outside any Git checkout.
+
+```sh
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+taskset --cpu-list 0-7 "$CPU" scripts/benchmark_evaluation_jobs.py "$BUNDLES" "$NEW_DIRECTORY"
 ```
 
 ## B17 · Reduce fresh CLI overhead on evaluator edits
@@ -7470,6 +7708,66 @@ All 61 tests passed in 179.7 seconds with `PYTHONPATH=tests:.` and
 This included all eight CPU wave fits. Their mean change of −0.005224
 and paired fit interval [−0.006091, −0.004401] reproduced W3.
 Ruff and whitespace checks passed.
+
+## W11 Cost of a fresh paired study
+
+On top of 681fe5fb, connect uncertainty in a validation pilot to
+the cost of a new two-arm comparison on the same fixed panel.
+Own the precision calculation and matrix reporting path, CLI,
+Python client, workspace view, tests and project contract. Preserve
+primary statistics, review tokens, final reports and saved products.
+Never launch training. Use a fresh fixed sample size and report both
+unchanged pilot spread and a cautious normal scenario.
+
+Check all 2–64 pilot and planned pair counts against independent
+quantiles with relative error below 1e-8. Simulate 100,000 independent
+pilots with four pairs and target half width 1 in population standard
+deviation units. Under normal effects require at most 10% of all
+pilots to schedule a study that misses the cautious target. Disclose
+how many fit, plus a skew stress test. Exercise the real report, invalid
+inputs, row ceiling, exact FLOPs, unavailable estimates and validation
+versus final separation on CPU and in the browser.
+
+### W11 results on December 28, 2026
+
+Linux, Python 3.12, PostgreSQL 16 on a private socket, CUDA hidden.
+With `PYTHONPATH=.:tests` and the CPU interpreter,
+`python -m unittest test_tuldok_project_matrix` passed 38 tests and
+`python -m unittest test_tuldok_project_uncertainty` passed 21 including
+the wave study. The general interpreter skipped that CPU torch test.
+`.venv/bin/python tests/browser_project_matrix.py` passed in headless
+Chromium with GPU disabled. Keyboard entry at 1440 px returned seven
+pairs for margin 2 and cleared stale results at zero. Verified the
+same budget at 390 px and no planner on the final panel. No new runs.
+
+Run `PYTHONPATH=. python docs/plans/single-computer-ai-research/w11_precision.py`
+with NumPy 2.5.5 and SciPy 1.18.1 for the [calibration](w11-precision.json).
+Two runs produced identical JSON. The production lookup uses inversion
+of the regularized gamma integral at 38 decimal digits with 90 bisections
+on [0, 200]. SciPy independently matched both margins for all 3,969
+combinations to within 1.68e-12 relative error. Neither package is
+required by the planner.
+
+Under normal differences, assuming unchanged spread missed the margin
+in 43,011 of 100,000 trials. The cautious estimate scheduled 77,029,
+missing in 1,467 (1.47% of all pilots, 1.90% of scheduled studies).
+For standardized lognormal differences it scheduled 86,504 and missed
+in 9,564 (11.06% of scheduled studies). Check the seed distribution.
+Few fits, arm selection and new panels still limit inference.
+
+Illustrations from the four validation differences and effective
+training costs in L3, I4 and S2, counting each fit mean once.
+These are example precision choices. No additional fits were run.
+
+| Study | Target half width | Pairs at same spread | Cautious pairs |
+| --- | ---: | ---: | ---: |
+| Decoder loss in nats per byte | 0.02 | 26 | Above 64 |
+| Character energy | 0.0001 | 5 | 28 |
+| Plume endpoint relative error | 0.01 | 3 | 9 |
+
+Before committing compute, choose a scientifically meaningful margin
+and predeclare a new design with fresh seeds. Test prospective costs
+and achieved precision separately. A narrow interval can include zero.
 
 ## W6 Paired fit intervals for a fixed panel
 

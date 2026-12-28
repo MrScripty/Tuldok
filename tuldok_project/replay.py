@@ -107,6 +107,56 @@ def _key(ref, subject):
     return ref + '#' + subject if subject else ref
 
 
+def matching_evaluations(project, reference):
+    """Read a complete earlier panel against today's inputs without changing product selection."""
+    if not reference or not reference.startswith('benchmarks/') or not documents.parse_reference(reference):
+        raise ProjectError('Choose one benchmark such as benchmarks/validation with --matching.', 'invalid')
+    limit = 16
+    candidates = project._execute(
+        """SELECT plan_id FROM {schema}.runs
+           WHERE reference = %s AND state = 'succeeded' AND NOT scratch
+           GROUP BY plan_id ORDER BY max(finished_at) DESC NULLS LAST, plan_id LIMIT %s""",
+        (reference, limit)).fetchall()
+    with _history_read(project, *([plan_id] for plan_id, in candidates)):
+        return _matching_panel(project, reference, candidates, limit)
+
+
+def _matching_panel(project, reference, candidates, limit):
+    from . import builds
+    inspection = None
+    for checked, (plan_id,) in enumerate(candidates, 1):
+        if inspection is None:
+            inspection = builds.Inspection(project, files=FileCapture([reference]), from_plans=[plan_id])
+        else:
+            inspection.next_history([plan_id])
+        try:
+            review = _review_selection(inspection, [reference], [], False)
+            _files(inspection, review.plan, review.expected)
+        except ProjectError as error:
+            if error.code not in ('stale', 'blocked'):
+                raise
+            continue
+        # A receipt may describe a displaced fit. An evaluator lookup must use
+        # the exact fits and data selected now, even after an identical refit.
+        if any(not item['current'] for (ref, _), item in inspection.products.items() if ref != reference):
+            continue
+        rows = [item for (ref, _), item in inspection.products.items() if ref == reference]
+        if not rows:
+            continue
+        # An extra command-line variable can change a score without changing any tracked file.
+        declared = inspection.definitions[reference]['run'].get('env', {})
+        if any(not isinstance(row['env'], dict) or builds.extra_variables(inspection.definitions, reference, row['env'])
+               or any('{' not in value and row['env'].get(key) != value for key, value in declared.items())
+               for row in rows):
+            continue
+        fields = ('reference', 'subject', 'run_id', 'directory', 'outputs', 'content_sha256',
+                  'commit', 'scratch', 'adopted', 'current')
+        products = [{k: row[k] for k in fields} for row in sorted(rows, key=lambda r: r['subject'])]
+        return dict(plan_id=plan_id, checked=checked, products=products)
+    raise ProjectError(f'No matching complete evaluation of {reference} in {len(candidates)} recent plans '
+                       f'(limit {limit}). Check committed inputs and review a fresh build with tu plan.', 'not-found')
+
+
 def _expected(definitions, targets):
     expected = {}
     for ref in targets:
