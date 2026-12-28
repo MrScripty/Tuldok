@@ -2380,6 +2380,27 @@ Single-run projections continue to use the original measured window.
 
 ### Review and interpretation
 
+On **Benchmarks**, **Compare paired seeds** appears for generated
+validation and final benchmarks with seed-labelled subjects. Use the
+original design file, such as `design.json`. **Check results** sends
+its contents to the project server under the current inspection
+credential. The panel uses all subjects and the design's metric and
+analysis, independent of table filters and the statistic selector.
+Changing files or the finalist clears the result. Recheck after edits.
+Older servers can use the CLI report below.
+
+The read-only `project.matrix_report` v1 operation takes a bare
+`benchmark` name such as `curves-validation` and `design_text` containing
+the original UTF-8 JSON (up to 1 MiB). Pass `finalist` only for a final
+benchmark. Preserving JSON as text avoids rounding settings in the
+browser. No server file path, save token or execution option is accepted.
+The `tuldok_matrix_panel_v1` response includes the checked design hash
+in `matrix`, name, stage, target, metric, control, finalist, seeds,
+estimated training and per-fit FLOP strings, warnings, completion flag,
+comparisons, regressions and evaluation run IDs. A final report includes
+`selection` and verifies validation before returning just the test panel.
+Use the CLI or Python for full fit windows and nested validation evidence.
+
 Preview checks all generated names and definitions together, rolling
 back the edits. Saving verifies the review ID and creates new files.
 Resolve pending edits and unsaved benchmark summaries first. Existing

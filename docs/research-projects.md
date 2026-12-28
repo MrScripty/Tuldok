@@ -174,6 +174,18 @@ direct PyTorch, generates samples and checks which cases got worse.
 Use [the smaller regression study](../examples/ablation-matrix/) to
 learn the same CLI and Python workflow with three variants.
 
+Once the paired models have been scored, open **Benchmarks**, choose
+the validation benchmark and expand **Compare paired seeds**. Select
+the original design JSON and choose **Check results**. The server
+checks local runs against the design without starting work. Review
+the candidate minus control difference, interval, warnings and worst
+cases. A positive loss difference means the candidate did worse.
+Individual cases and repeated seeds answer different questions.
+
+For a completed test panel, choose the final benchmark and the
+saved finalist. This reads the existing evaluation. To select and
+build one, follow the [matrix workflow](contracts/project-folder.md#review-and-interpretation).
+
 To see which weights changed, run
 `tu compare-weights PROJECT CANDIDATE model.safetensors BASELINE model.safetensors`
 with the two finished run IDs. The [full weight scan](contracts/project-folder.md#scan-large-checkpoints-locally)
