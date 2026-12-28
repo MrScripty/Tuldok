@@ -344,6 +344,12 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .matrix-review .matrix-difference { font-size: 21px; font-weight: 600; }
 .matrix-review ol { padding-inline-start: 1.5em; margin-block: 8px 0; }
 .matrix-review li + li { margin-top: 6px; }
+.matrix-review li:has(.matrix-pair) { padding-block: 6px; }
+.matrix-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.matrix-pair > div { display: contents; }
+.matrix-pair > div > p { margin: 0; }
+.matrix-pair .checked-case { flex-basis: 100%; min-width: 0; }
+.matrix-review .checked-case .mono { white-space: pre-wrap; overflow-wrap: anywhere; }
 .matrix-limits { padding: 12px; margin: 14px 0; border-radius: var(--radius); background: var(--surface-2); }
 .chart .pt { fill: var(--k-component); }
 .chart .pt.other { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1.5; }

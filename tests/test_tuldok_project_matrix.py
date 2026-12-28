@@ -45,8 +45,21 @@ class Designs(unittest.TestCase):
                                  [(base, panel(8, 10, 20)), (base, panel(5, 7, 15))])
         self.assertEqual(matrix._regressions(study), dict(cases=2, worse=1, examples=[
             dict(case='a', difference=-2.5, paired_differences=[-1, -4])]))
+        checked = matrix._regressions(study, include_groups=True)['examples'][0]
+        self.assertEqual(checked, dict(case='a', difference=-2.5, paired_differences=[-1, -4],
+                                      groups=['group=0', 'group=1'], group_count=2))
         study.benchmark['metric']['better'] = 'lower'
         self.assertEqual(matrix._regressions(study)['examples'][0]['case'], 'b')
+
+    def test_inspection_limit_never_truncates_the_mean_or_a_measurement_key(self):
+        names = ['é' * 511] + [str(i) for i in range(17)]
+        keys = [('frame', (('view', name),)) for name in names]
+        left = study_runs.Panel({}, {key: (0, None) for key in keys})
+        right = study_runs.Panel({}, {key: (i, None) for i, key in enumerate(keys)})
+        study = study_runs.Study(dict(metric=dict(better='lower')), [(left, right)])
+        example, = matrix._regressions(study, include_groups=True)['examples']
+        self.assertEqual(example['groups'], [f'view={i}' for i in range(16)])
+        self.assertEqual((example['group_count'], example['difference']), (18, 8.5))
 
     def test_counts_and_rejections(self):
         for override in (dict(seeds=[1, True]), dict(seeds=[1, 1]), dict(seeds=[1]), dict(unexpected='field'),
@@ -171,6 +184,32 @@ class Managed(BuildCase):
                 self.inspect_panel(**change)
             self.assertEqual(error.exception.code, 'invalid')
         self.assertFalse((self.folder / 'benchmarks/study-validation.json').exists())
+
+    def test_report_producers_cannot_be_substituted_after_rebuilding_the_evaluator(self):
+        target = self.build_matrix()
+        report = self.inspect_panel()
+        item = report['regressions']['wide']['examples'][0]
+        self.assertEqual(item['groups'], [''])
+        pair = report['comparisons']['wide']['pairs'][1]
+        subject, control = pair['candidate'], pair['baseline']
+        selection = dict(benchmark='study-validation', case=item['case'], case_group=item['groups'][0],
+                         metric=report['metric'], subject=subject['subject'], baseline=control['subject'],
+                         run=subject['run'], baseline_run=control['run'])
+        reader = service.Service(self.folder)
+        actor = dict(kind='agent', scopes=['inspect'])
+        result = reader.call('inspect_cases', selection, actor)
+        row, = result['rows']
+        self.assertEqual(row['value'] - row['baseline'], item['paired_differences'][1])
+        self.write_code('score.py', SCORE + '\n# An evaluator edit with identical outputs.\n')
+        self.commit('Revise the evaluator.')
+        self.assertTrue(self.build(target, extra_env={'PYTHONPATH': str(REPOSITORY)})['ok'])
+        fresh = self.inspect_panel()['comparisons']['wide']['pairs'][1]
+        before = self.runs()
+        for update in ({}, dict(run=fresh['candidate']['run']), dict(baseline_run=fresh['baseline']['run'])):
+            with self.assertRaises(ProjectError) as exc:
+                reader.call('inspect_cases', dict(selection, **update), actor)
+            self.assertEqual(exc.exception.code, 'stale')
+        self.assertEqual(self.runs(), before)
 
     def save(self, **options):
         preview = self.matrix(**options)

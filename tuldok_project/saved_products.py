@@ -1,0 +1,128 @@
+"""Private, independent copies of selected run outputs. No run-store access here."""
+import json
+import os
+from pathlib import Path
+import re
+import stat
+
+from . import documents, folder, integrity, local
+
+FORMAT = 'tuldok_saved_products_v1'
+MANIFEST = 'products.json'
+LIMIT = 16 * 1024 * 1024
+FIELDS = ('reference', 'subject', 'run_id', 'content_sha256', 'commit', 'scratch', 'adopted')
+
+
+def _hex(value, length):
+    return isinstance(value, str) and len(value) == length and re.fullmatch('[a-f0-9]+', value) is not None
+
+
+def _revision(item):
+    if item['adopted']:
+        return not item['scratch'] and item['commit'] == ''
+    commit = item['commit']
+    return (item['scratch'] and commit == '') or _hex(commit, 40) or _hex(commit, 64)
+
+
+def _check(inventory):
+    if (set(inventory) != {'format', 'project_id', 'products'} or inventory['format'] != FORMAT
+            or not _hex(inventory['project_id'], 32)
+            or not isinstance(inventory['products'], list) or not inventory['products']):
+        raise ValueError('Expected a saved product inventory with at least one run.')
+    runs, subjects = set(), set()
+    for item in inventory['products']:
+        if (not isinstance(item, dict) or set(item) != set(FIELDS)
+                or not _hex(item['run_id'], 32) or not _hex(item['content_sha256'], 64)
+                or not documents.parse_reference(item['reference'])
+                or not (item['subject'] == '' or documents.is_name(item['subject']))
+                or not isinstance(item['scratch'], bool) or not isinstance(item['adopted'], bool)
+                or not _revision(item)):
+            raise ValueError('Invalid run metadata or missing output digest. Check the original products.')
+        runs.add(item['run_id'])
+        subjects.add((item['reference'], item['subject']))
+    if len(runs) != len(inventory['products']) or len(subjects) != len(runs):
+        raise ValueError('Duplicate run or subject in the product inventory.')
+    return runs
+
+
+def _copy(directory, target):
+    target.mkdir(mode=0o700)
+    for name in os.listdir(directory):
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if stat.S_ISDIR(info.st_mode):
+            child = os.open(name, folder.DIRECTORY_FLAGS, dir_fd=directory)
+            try:
+                _copy(child, target / name)
+            finally:
+                os.close(child)
+        elif stat.S_ISREG(info.st_mode):
+            with folder.regular_file(directory, name, info.st_size) as source, (target / name).open('xb') as out:
+                remaining = info.st_size
+                while remaining:
+                    chunk = os.read(source, min(remaining, integrity.CHUNK))
+                    if not chunk:
+                        raise OSError(f'Output {name!r} shrank during the copy.')
+                    out.write(chunk)
+                    remaining -= len(chunk)
+                if os.read(source, 1):
+                    raise OSError(f'Output {name!r} grew during the copy.')
+        else:
+            raise OSError(f'Cannot save link or special file {name!r}.')
+
+
+def _verify_run(root, item):
+    run = item['run_id']
+    if integrity.tree_digest(root / run) != item['content_sha256']:
+        raise ValueError(f'Output content differs from run {run} ({item["reference"]}).')
+
+
+def _checkout(directory):
+    root = Path(directory).resolve()
+    return next((p for p in (root, *root.parents) if (p / '.git').exists()), root)
+
+
+def save(destination, project, project_id, code_root, rows):
+    """The caller supplies one selection made under the project lock."""
+    if not rows:
+        raise ValueError('No current products selected. Check the reference and build status.')
+    inventory = dict(format=FORMAT, project_id=project_id,
+                     products=[{key: row[key] for key in FIELDS} for row in rows])
+    _check(inventory)
+    raw = (json.dumps(inventory, indent=2) + '\n').encode()
+    if len(raw) > LIMIT:
+        raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
+    target = Path(destination)
+    resolved = target.parent.resolve(strict=True) / target.name
+    protected = [_checkout(project), _checkout(code_root), Path(local.projects_home()).resolve()]
+    protected.extend(Path(row['directory']).resolve() for row in rows)
+    if any(resolved.is_relative_to(root) for root in protected):
+        raise ValueError('Choose a new directory outside the checkout and local product storage.')
+    target.mkdir(mode=0o700)
+    try:
+        for row in rows:
+            directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
+            try:
+                _copy(directory, target / row['run_id'])
+            finally:
+                os.close(directory)
+            _verify_run(target, row)
+        # Readers only recognize a complete inventory. Never merge a retry into an interrupted copy.
+        pending = target / '.partial'
+        with pending.open('xb') as stream:
+            stream.write(raw)
+        os.link(pending, target / MANIFEST)
+        pending.unlink()
+    except (OSError, RecursionError, ValueError, folder.Unsafe) as exc:
+        raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
+    return inventory
+
+
+def verify(directory):
+    """Check a trusted, possibly relocated copy without opening a project or database."""
+    root = Path(directory)
+    inventory = documents.decode(folder.read_relative(root, MANIFEST, LIMIT))
+    if set(os.listdir(root)) != _check(inventory) | {MANIFEST}:
+        raise ValueError('Saved run directories do not match the inventory.')
+    for item in inventory['products']:
+        _verify_run(root, item)
+    return inventory
