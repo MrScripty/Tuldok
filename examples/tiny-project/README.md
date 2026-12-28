@@ -145,6 +145,20 @@ outside the project folder; `save` writes the benchmark's summary to
 The trained network's median error should be far below the baseline's: on the
 CPU, even 100 updates bring it to about 0.07 against 0.87 for `predict-zero`.
 
+Each subject has 400 RMSE observations and one `time_ms` observation
+named `test-batch`. After five warm-up passes the benchmark times 50
+passes over the same batch, including input and output transfers to and from the
+device. It divides the median batch duration by 400. The zero predictor
+runs on CPU. See `timing.json` in the benchmark output for the device,
+batch size and raw durations in seconds. The chart shows the timing
+estimate. A single timing session gives no interval for run-to-run
+variability. The error interval describes variation across waves for
+this fit. Repeat training to study variation across fits.
+
+If you previously built this example, rebuild the benchmark before
+interpreting timing comparisons. Earlier versions repeated one timing
+across the 400 waves, which produced misleadingly narrow intervals.
+
 ### Build again
 
 A second `build $P --all` finds every step `built` and runs nothing. Change

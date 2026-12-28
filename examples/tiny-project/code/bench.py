@@ -61,9 +61,7 @@ def main():
     with np.load(arguments.data) as waves:
         inputs, targets = waves['test_inputs'], waves['test_targets']
 
-    # Time the whole batch, as a model would be used, and report it per wave.
-    # Every case of the subject gets the same time; the median of many passes
-    # keeps one slow pass from deciding it.
+    # Repeated passes of the same batch describe one timing session.
     for _ in range(WARM_UP):
         predict(inputs)
     passes = []
@@ -78,7 +76,18 @@ def main():
     for index, error in enumerate(errors):
         case = f'test-{index:03d}'
         values.append({'case': case, 'metric': 'error', 'value': float(error)})
-        values.append({'case': case, 'metric': 'time_ms', 'value': time_ms})
+    values.append({'case': 'test-batch', 'metric': 'time_ms', 'value': time_ms})
+
+    timing = {
+        'subject': arguments.name,
+        'device': 'cpu' if arguments.subject == 'zero' else arguments.device,
+        'batch_size': len(inputs),
+        'warmup_passes': WARM_UP,
+        'batch_seconds': passes,
+    }
+    with open(os.path.join(arguments.output, 'timing.json'), 'w', encoding='utf-8') as handle:
+        json.dump(timing, handle, indent=1, allow_nan=False)
+        handle.write('\n')
 
     document = {
         'format': 'tuldok_results_v1',
