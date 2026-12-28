@@ -37,7 +37,8 @@ from .errors import ProjectError
 
 HEADER_BYTES = 64 * 1024        # an NPY header
 SAFETENSORS_HEADER_BYTES = 16 * 1024 * 1024   # a safetensors header
-SAFETENSORS_TYPES = {'F16': '<f2', 'F32': '<f4', 'F64': '<f8', 'I8': '|i1', 'I16': '<i2', 'I32': '<i4',
+SAFETENSORS_TYPES = {'BF16': '<f2', 'F16': '<f2', 'F32': '<f4', 'F64': '<f8',
+                     'I8': '|i1', 'I16': '<i2', 'I32': '<i4',
                      'I64': '<i8', 'U8': '|u1', 'U16': '<u2', 'U32': '<u4', 'U64': '<u8', 'BOOL': '|b1'}
 SUMMARY_VALUES = 4_000_000      # values read for one summary
 DRAWN_MOST = 512                # rows and columns of a slice
@@ -85,7 +86,7 @@ class Header:
     @property
     def dtype(self):
         """The type's name: float32, int16, uint8, bool, ...; the descr when it is not read."""
-        if self.kind is None:
+        if self.kind is None or self.descr == 'BF16':
             return self.descr if isinstance(self.descr, str) else 'structured'
         if self.kind == 'b':
             return 'bool'
@@ -152,7 +153,26 @@ def _whole(value):
     return type(value) is int and value >= 0
 
 
-def safetensors_headers(place):
+def tensor_json(raw, label):
+    """Preserve tensor identities even when an input repeats a JSON key."""
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                _refuse(f'The {label} has a duplicate key {key!r}.')
+            result[key] = value
+        return result
+
+    def invalid(value):
+        _refuse(f'The {label} contains {value}.')
+
+    try:
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=unique, parse_constant=invalid)
+    except (ValueError, RecursionError):
+        _refuse(f'The {label} is not JSON.')
+
+
+def safetensors_headers(place, *, remaining_bytes=None):
     """[(name, Header)] of the tensors of the .safetensors file a Place holds, in the order of its header.
 
     Each Header's offset is where its data begins in the file. Only the
@@ -166,20 +186,19 @@ def safetensors_headers(place):
     length = struct.unpack('<Q', head)[0]
     if length > SAFETENSORS_HEADER_BYTES:
         _refuse(f'The safetensors header is {length} bytes; at most {SAFETENSORS_HEADER_BYTES} are read.')
+    if remaining_bytes is not None and length > remaining_bytes:
+        _refuse('The indexed SafeTensors headers exceed the combined byte limit.', 'too-large')
     if 8 + length > size:
         _refuse(f'The safetensors header says it is {length} bytes, longer than the file.')
-    try:
-        value = json.loads(bytes(place.head(8 + length)[8:]).decode('utf-8'))
-    except (ValueError, RecursionError):
-        _refuse('The safetensors header is not JSON.')
+    value = tensor_json(place.head(8 + length)[8:], 'safetensors header')
     if not isinstance(value, dict):
         _refuse('The safetensors header is not a JSON object.')
     start = 8 + length
-    found = []
+    found, extents = [], []
     for name, entry in value.items():
         if name == '__metadata__':
             continue
-        if (not isinstance(entry, dict) or not isinstance(entry.get('dtype'), str)
+        if (not isinstance(entry, dict) or not isinstance(entry.get('dtype'), str) or not entry['dtype']
                 or not isinstance(entry.get('shape'), list) or not all(map(_whole, entry['shape']))
                 or not isinstance(entry.get('data_offsets'), list) or len(entry['data_offsets']) != 2
                 or not all(type(item) is int for item in entry['data_offsets'])):
@@ -190,7 +209,10 @@ def safetensors_headers(place):
             _refuse(f'The data of the tensor {name!r} reaches into the safetensors header.')
         if start + end > size:
             _refuse(f'The data of the tensor {name!r} lies outside the file.')
+        extents.append((begin, end))
         dtype = entry['dtype']
+        if len(entry['shape']) > 128 or any(n >= 2**63 for n in entry['shape']) or math.prod(entry['shape']) >= 2**63:
+            _refuse(f'The shape of the tensor {name!r} is too large.', 'too-large')
         header = Header(list(entry['shape']), SAFETENSORS_TYPES.get(dtype, dtype), False, start + begin)
         if dtype not in SAFETENSORS_TYPES:
             header.descr, header.kind, header.itemsize = dtype, None, None
@@ -198,7 +220,16 @@ def safetensors_headers(place):
         elif end - begin != header.count * header.itemsize:
             _refuse(f'The data of the tensor {name!r} is {end - begin} bytes; its shape and type need '
                     f'{header.count * header.itemsize}.')
+        elif dtype == 'BF16':
+            header.descr = dtype  # Keep the distinct encoding despite sharing FP16's width.
         found.append((name, header))
+    cursor = 0
+    for begin, end in sorted(extents):
+        if begin != cursor:
+            _refuse('The safetensors data ranges overlap or leave a gap.')
+        cursor = end
+    if start + cursor != size:
+        _refuse('The safetensors file has trailing data outside its tensors.')
     return found
 
 
@@ -219,6 +250,15 @@ def gather(view, start, step, count, itemsize):
 
 def decode(raw, header):
     """The values in raw (a whole number of header's items) as an array, or a tuple for half floats."""
+    if header.descr == 'BF16':
+        # A little-endian BF16 word is the high half of an IEEE float32.
+        expanded = bytearray(2 * len(raw))
+        expanded[2::4], expanded[3::4] = raw[::2], raw[1::2]
+        values = array('f')
+        values.frombytes(expanded)
+        if not _NATIVE_LITTLE:
+            values.byteswap()
+        return values
     if header.kind == 'f' and header.itemsize == 2:
         return struct.unpack(('<' if header.little else '>') + f'{len(raw) // 2}e', raw)
     if header.kind == 'f':

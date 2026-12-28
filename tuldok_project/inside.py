@@ -29,7 +29,7 @@ import threading
 import zlib
 from urllib.parse import urlencode
 
-from . import inside_archive, inside_arrays, inside_shapes
+from . import inside_archive, inside_arrays, inside_shapes, inside_shards
 from .inside_archive import is_archive_name, locate
 from .errors import ProjectError
 
@@ -145,7 +145,7 @@ _LIST_KEYS = ('id', 'kind', 'path', 'text', 'array', 'split', 'rights', 'origin'
 _STEP_KEYS = ('sha256', 'bytes', 'annotations')
 
 
-def _list_entry(value):
+def list_entry(value):
     """A record from one decoded line of a record list, or the reason it is not one."""
     if not isinstance(value, dict):
         return 'it is not a JSON object'
@@ -215,7 +215,7 @@ def _from_list(place, source):
         if not raw.strip():
             continue
         try:
-            entry = _list_entry(json.loads(raw))
+            entry = list_entry(json.loads(raw))
         except (ValueError, RecursionError):
             entry = 'it is not JSON'
         if isinstance(entry, str):
@@ -583,6 +583,16 @@ def array_at(product, path, name):
     """(Blob, Header, a name for messages) of the array at path (an .npy, or an .npz or .safetensors with name)."""
     place = locate(product.root, path)
     lower = place.name.lower()
+    if lower.endswith(inside_shards.SUFFIX):
+        if not name:
+            raise ProjectError(f'{path} needs a tensor name in array.', 'invalid')
+        tensor = inside_shards.resolve(product.root, place).get(name)
+        if tensor is None:
+            raise ProjectError(f'There is no array {name} in {path}.', 'not-found')
+        header, shard = tensor
+        label = f'{path} {name}'
+        header.require(label)
+        return shard.blob(), header, label
     if lower.endswith('.safetensors'):
         if not name:
             raise ProjectError(f'{path} holds several tensors; name one with array.', 'invalid')
