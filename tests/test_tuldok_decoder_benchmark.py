@@ -13,6 +13,26 @@ from scripts import benchmark_decoder_recompute as recomputation
 
 
 class Diagnostics(unittest.TestCase):
+    def test_study_recovery_requires_the_declared_overlap_and_full_trace(self):
+        schedule = benchmark_recovery.Schedule(checkpoint=64, cancel_after=68, total=128)
+        rows = [dict(step=i, offsets=list(range(i, i + 8)), loss=1 / i, lr=0.001, grad=0.5)
+                for i in range(1, 129)]
+        check = benchmark_recovery.verify_trace
+        result = check(rows, rows[:72], rows[64:], schedule=schedule)
+        self.assertEqual((result['repeated'], result['continued']), (8, 64))
+        self.assertEqual(result['combined'], study.b1.digest(rows))
+        for prefix, suffix in [(rows[:67], rows[64:]), (rows[:72], rows[65:]), (rows[:72], rows[64:-1])]:
+            with self.assertRaises(ValueError):
+                check(rows, prefix, suffix, schedule=schedule)
+        for field in ('offsets', 'loss', 'grad', 'lr'):
+            changed = copy.deepcopy(rows)
+            changed[64][field] = [] if field == 'offsets' else 0
+            with self.assertRaises(ValueError):
+                check(rows, rows[:72], changed[64:], schedule=schedule)
+        for values in [(0, 68, 128), (64, 64, 128), (64, 128, 128), (64, 68.5, 128)]:
+            with self.assertRaises(ValueError):
+                benchmark_recovery.Schedule(*values)
+
     def test_recovery_checks_both_passes_over_the_repeated_updates(self):
         control = [dict(step=i, offsets=[i], loss=1 / i) for i in range(1, 49)]
         before, after = control[:27], control[24:]
