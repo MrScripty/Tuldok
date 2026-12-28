@@ -1,0 +1,324 @@
+"""Controlled designs and real committed builds in a disposable CPU project."""
+import json
+import unittest
+
+from test_tuldok_project_builds import BuildCase, REPOSITORY
+from test_tuldok_project_cli import run
+from tuldok_project import matrix, matrix_design, study_runs, v1
+from tuldok_project.errors import ProjectError
+
+
+def design():
+    return dict(format='tuldok_matrix_v1', name='study', recipe='recipes/fit-a', validation='benchmarks/dev',
+                final='benchmarks/test', metric='error', argument='{recipe}/weights.json', seeds=[2, 5],
+                step_path='plan.0.steps', convention='dense', ceiling_flops='1311',
+                arms=[dict(name='base', settings={}, flops_per_step=200, warmup_steps=1),
+                      dict(name='wide', settings=dict(width=3, variant='wide'), flops_per_step='300', warmup_steps=2)])
+
+
+def settings():
+    return dict(seed=0, plan=[dict(steps=1)], width=2, variant='base')
+
+
+class Designs(unittest.TestCase):
+    def test_uncertainty_declaration_requires_a_fit_axis_and_valid_group_keys(self):
+        for value in [None, {}, 'fit', dict(unit='case'), dict(unit='fit-source'),
+                      dict(unit='fit-source', group_by=['a', 'a']), dict(unit='fit-case', group_by=['a']),
+                      dict(unit='fit', group_by=None), dict(unit='fit', extra=1)]:
+            with self.subTest(value=value), self.assertRaises(ProjectError):
+                matrix_design._validate(dict(design(), uncertainty=value))
+
+    def test_regressions_follow_direction_and_average_groups_inside_seeds(self):
+        keys = [('a', (('group', str(i)),)) for i in range(2)] + [('b', ())]
+        def panel(*values):
+            return study_runs.Panel({}, dict(zip(keys, [(v, None) for v in values], strict=True)))
+        base = panel(10, 10, 10)
+        study = study_runs.Study(dict(metric=dict(better='higher')),
+                                 [(base, panel(8, 10, 20)), (base, panel(5, 7, 15))])
+        self.assertEqual(matrix._regressions(study), dict(cases=2, worse=1, examples=[
+            dict(case='a', difference=-2.5, paired_differences=[-1, -4])]))
+        study.benchmark['metric']['better'] = 'lower'
+        self.assertEqual(matrix._regressions(study)['examples'][0]['case'], 'b')
+
+    def test_counts_and_rejections(self):
+        for override in (dict(seeds=[1, True]), dict(seeds=[1, 1]), dict(seeds=[1]), dict(unexpected='field'),
+                         dict(arms=[]), dict(step_path='seed'), dict(argument='{recipe}/{recipe}'),
+                         dict(name='../../escape'), dict(arms=[{}] * 8, seeds=list(range(17)))):
+            with self.subTest(override=override), self.assertRaises(ProjectError):
+                matrix_design._validate(dict(design(), **override))
+        template = dict(run=dict(settings=settings()))
+        for override in (dict(ceiling_flops=1199), dict(ceiling_flops=True), dict(ceiling_flops='9'*40),
+                         dict(convention=''), dict(step_path='plan.1.steps')):
+            with self.subTest(override=override), self.assertRaises((ProjectError, ValueError)):
+                matrix_design._arms(dict(design(), **override), template)
+        for edits in ({}, {'seed': 2}, {'width': []}, {'missing': 1}, {'plan.0.steps': 1}, {'plan': 1}):
+            choice = design()
+            choice['arms'][1]['settings'] = edits
+            with self.subTest(edits=edits), self.assertRaises(ProjectError):
+                matrix_design._arms(choice, template)
+        self.assertEqual(template['run']['settings'], settings())
+
+TRAIN = """import json, sys
+from pathlib import Path
+from tuldok_log import WorkMeter, TrainingCost
+p = json.loads(Path(sys.argv[-3]).read_bytes())
+cost = TrainingCost('dense', p['variant'], p['width'] * 100, p['width'] - 1)
+meter = WorkMeter('matrix', 'examples', training=cost, precision='fp32')
+for _ in range(p['plan'][0]['steps']):
+    with meter.step() as step:
+        step.compute(4)
+Path(sys.argv[-1], 'weights.json').write_text(json.dumps(p))
+meter.publish()
+"""
+SCORE = """import json, sys
+from pathlib import Path
+subject, name, benchmark, split, out = sys.argv[1:]
+p = json.loads(Path(subject).read_bytes())
+rows = [dict(case=f'{split}-{i}', metric='error', value=p['width'] * p['seed'] + i) for i in range(6)]
+doc = dict(format='tuldok_results_v1', benchmark=benchmark, subject=name, commit='', produced='2026-12-01', values=rows)
+Path(out, 'values.json').write_text(json.dumps(doc))
+"""
+
+
+class Managed(BuildCase):
+    def setUp(self):
+        super().setUp()
+        self.write_code('settings/fit-a.json', json.dumps(settings()))
+        self.write_code('train.py', TRAIN)
+        self.write_code('score.py', SCORE)
+        self.design = design()
+        self.file = self.root / 'study.json'
+        self.file.write_text(json.dumps(self.design))
+        doc = json.loads((self.folder / 'benchmarks/score.json').read_bytes())
+        doc.update(subjects=[], metrics=doc['metrics'][:1])
+        for name, split in [('dev', 'validation'), ('test', 'test')]:
+            doc['cases']['split'] = split
+            doc['run']['command'] = ['python', 'score.py', '{subject}', '{subject.name}', '{benchmark.name}',
+                                     split, '{output}']
+            (self.folder / f'benchmarks/{name}.json').write_text(json.dumps(doc))
+        self.commit('Two evaluation panels.')
+
+    def matrix(self, **options):
+        return v1.matrix(self.folder, self.design, **options)
+
+    def save(self, **options):
+        preview = self.matrix(**options)
+        self.matrix(**options, save=preview['review'])
+        self.commit('Save reviewed definitions.')
+        return preview['target']
+
+    def build_matrix(self, **options):
+        target = self.save(**options)
+        done = self.build(target, extra_env={'PYTHONPATH': str(REPOSITORY)})
+        self.assertTrue(done['ok'], self.ran(done))
+        return target
+
+    def test_preview_transaction_stale_review_and_collision(self):
+        with self.opened() as project:
+            before = project.status()
+        preview = self.matrix()
+        self.assertEqual(preview['per_fit_flops'], '1200')
+        self.assertEqual(preview['training_flops'], '4800')
+        self.assertEqual([p['steps'] for p in preview['plans'].values()], [5, 2])
+        with self.opened() as project:
+            self.assertEqual(project.status(), before)
+        self.assertFalse((self.folder / 'recipes/study-base-s2.json').exists())
+        self.write_code('settings/fit-a.json', json.dumps(dict(settings(), other=True)))
+        with self.assertRaisesRegex(ProjectError, 'review changed'):
+            self.matrix(save=preview['review'])
+        self.write_code('settings/fit-a.json', json.dumps(settings()))
+        self.save()
+        with self.assertRaisesRegex(ProjectError, 'already exists'):
+            self.matrix()
+        with self.assertRaisesRegex(ProjectError, 'build'):
+            self.matrix(finalist='wide')
+        for arm, steps in [('base', 5), ('wide', 2)]:
+            for seed in [2, 5]:
+                p = json.loads((self.folder / f'recipes/study-{arm}-s{seed}.json').read_bytes())['run']['settings']
+                self.assertEqual((p['seed'], p['variant'], p['plan'][0]['steps']), (seed, arm, steps))
+
+    def test_cli_validation_and_final_preserve_fit_ids_and_worse_arm(self):
+        result = run('matrix', self.folder, self.file, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        token = json.loads(result.stdout)['review']
+        saved = run('matrix', self.folder, self.file, '--save', token)
+        self.assertEqual(saved.returncode, 0, saved.stderr + saved.stdout)
+        self.commit('Validation.')
+        target = 'benchmarks/study-validation'
+        done = self.build(target, extra_env={'PYTHONPATH': str(REPOSITORY)})
+        self.assertTrue(done['ok'], self.ran(done))
+        report = run('matrix', self.folder, self.file, '--report', '--json')
+        self.assertEqual(report.returncode, 0, report.stderr + report.stdout)
+        validation = json.loads(report.stdout)
+        self.assertEqual(validation['comparisons']['wide']['estimate']['difference'], 3.5)
+        shown = run('matrix', self.folder, self.file, '--report')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Difference +3.5 (13 minus 9.5)', shown.stdout)
+        self.assertIn('worsened on 6 of 6 cases', shown.stdout)
+        self.assertFalse((self.folder / 'benchmarks/study-final.json').exists())
+        with self.opened() as project:
+            project.save()
+        self.commit('Keep the validation results.')
+        final = self.build_matrix(finalist='wide')
+        full = self.matrix(report=True, finalist='wide')
+        self.assertEqual(full['validation'], {k: validation[k] for k in ('runs', 'fits', 'complete', 'comparisons', 'regressions')})
+        self.assertTrue(full['selection']['same_runs'])
+        self.assertEqual(full['regressions']['wide']['worse'], 6)
+        self.assertEqual(full['fits'], validation['fits'])
+        self.assertTrue(full['complete'])
+        self.assertEqual(self.plan(final)['counts']['build'], 0)
+        self.assertFalse(set(full['runs'].values()) & set(validation['runs'].values()))
+
+    def test_case_overlap_and_changed_definitions(self):
+        self.write_code('score.py', SCORE.replace('{split}-', 'shared-'))
+        self.commit('Identical case IDs on two panels.')
+        self.build_matrix()
+        with self.opened() as project:
+            project.save()
+        self.commit('Keep the results.')
+        self.build_matrix(finalist='wide')
+        with self.assertRaisesRegex(ProjectError, 'overlap'):
+            self.matrix(report=True, finalist='wide')
+        self.edit('recipes/study-wide-s5', lambda doc: doc.update(title='Different'))
+        with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
+            self.matrix(report=True)
+
+    def test_crossed_study_pins_analysis_through_preview_validation_and_final(self):
+        fixed = self.matrix()
+        self.design['uncertainty'] = dict(unit='fit-case')
+        preview = self.matrix()
+        self.assertNotEqual(fixed['matrix'], preview['matrix'])
+        self.assertNotEqual(fixed['review'], preview['review'])
+        with self.assertRaisesRegex(ProjectError, 'review changed'):
+            self.matrix(save=fixed['review'])
+        self.file.write_text(json.dumps(self.design))
+        cli = run('matrix', self.folder, self.file)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertIn('Uncertainty fit-case', cli.stdout)
+        self.build_matrix()
+        cli = run('matrix', self.folder, self.file, '--report')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertIn('2 fit pairs × 6 cases', cli.stdout)
+        self.assertNotIn('conditional on the cases', cli.stdout)
+        self.design.pop('uncertainty')
+        with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
+            self.matrix(report=True)
+        self.design['uncertainty'] = dict(unit='fit-case')
+        with self.opened() as project:
+            project.save()
+        self.commit('Save validation evidence.')
+        self.build_matrix(finalist='wide')
+        full = self.matrix(report=True, finalist='wide')
+        self.assertTrue(full['complete'])
+        for stage in [full, full['validation']]:
+            contrast = stage['comparisons']['wide']
+            self.assertEqual(contrast['axes'], dict(fits=2, panel_unit='case', panel_units=6))
+            self.assertEqual(contrast['estimate']['difference'], 3.5)
+
+    def test_crossed_study_refuses_impossible_panel_sizes_before_training(self):
+        self.design['uncertainty'] = dict(unit='fit-case')
+        for count, message in [(1, 'at least two cases'), (20001, 'at most 20,000'), (19000, 'row analysis limit')]:
+            self.design['seeds'] = list(range(6))
+            self.edit('benchmarks/test', lambda doc: doc['cases'].update(count=count))
+            with self.assertRaisesRegex(ProjectError, message):
+                self.matrix()
+
+    def test_grouped_study_requires_declared_and_disjoint_sources(self):
+        groups = dict(unit='fit-source', group_by=['family'])
+        self.design['uncertainty'] = groups
+        for panel in ('dev', 'test'):
+            with self.assertRaisesRegex(ProjectError, 'summary.group_by'):
+                self.matrix()
+            self.edit('benchmarks/' + panel, lambda doc: doc.update(summary=dict(group_by=['family'])))
+        self.write_code('score.py', SCORE.replace("metric='error', value=", "metric='error', "
+                                                 "group=dict(family=str(i // 4)), value="))
+        self.commit('Different case IDs from the same two simulation families.')
+        self.build_matrix()
+        summary = self.matrix(report=True)
+        self.assertEqual(summary['uncertainty'], groups)
+        self.assertEqual(summary['comparisons']['wide']['axes'], dict(fits=2, panel_unit='source', panel_units=2))
+        with self.opened() as project:
+            project.save()
+        self.commit('Save the grouped results.')
+        self.build_matrix(finalist='wide')
+        with self.assertRaisesRegex(ProjectError, 'source IDs overlap'):
+            self.matrix(report=True, finalist='wide')
+
+    def test_missing_work_and_invalid_selection(self):
+        for choice in ('base', 'missing', '', []):
+            with self.subTest(choice=choice), self.assertRaisesRegex(ProjectError, 'non-control'):
+                self.matrix(finalist=choice)
+        self.write_code('train.py', TRAIN.replace('meter.publish()', ''))
+        self.commit('Missing work report.')
+        self.build_matrix()
+        with self.assertRaisesRegex(ProjectError, 'WorkMeter'):
+            self.matrix(report=True)
+
+    def test_math_threads_differ_between_complete_arms(self):
+        target = self.save()
+        common = dict(PYTHONPATH=str(REPOSITORY))
+        control = self.build('recipes/study-base-s2', 'recipes/study-base-s5',
+                             extra_env=dict(common, OMP_NUM_THREADS='1'))
+        self.assertTrue(control['ok'], self.ran(control))
+        remaining = self.build(target, extra_env=dict(common, OMP_NUM_THREADS='2'))
+        self.assertTrue(remaining['ok'], self.ran(remaining))
+        self.assertFalse(any('study-base' in ref for ref, _, _ in self.ran(remaining)))
+        with self.opened() as project:
+            project.save()
+        self.commit('Keep results for thread audit.')
+        for options in (dict(report=True), dict(finalist='wide')):
+            with self.subTest(options=options), self.assertRaisesRegex(ProjectError, 'thread'):
+                self.matrix(**options)
+
+    def test_unequal_work_within_arm(self):
+        self.write_code('train.py', TRAIN.replace('step.compute(4)', "step.compute(p['seed'])"))
+        self.commit('Work units vary with seed.')
+        self.build_matrix()
+        with self.assertRaisesRegex(ProjectError, 'Work per seed'):
+            self.matrix(report=True)
+
+    def test_cli_lossy_settings_invalid_and_optional_final(self):
+        raw = json.dumps(self.design).replace('"width": 3', '"width": 0.123456789123456789')
+        cli = run('matrix', self.folder, '-', stdin=raw)
+        self.assertNotEqual(cli.returncode, 0)
+        self.assertNotIn('Traceback', cli.stderr)
+        del self.design['final']
+        self.assertEqual(self.matrix()['stage'], 'validation')
+        with self.assertRaisesRegex(ProjectError, 'final benchmark'):
+            self.matrix(finalist='wide')
+
+    def test_late_collision_rolls_back_and_pending_draft_is_preserved(self):
+        original = (self.folder / 'benchmarks/dev.json').read_bytes()
+        collision = self.folder / 'benchmarks/study-validation.json'
+        collision.write_bytes(original)
+        for _ in range(2):
+            with self.assertRaisesRegex(ProjectError, 'benchmarks/study-validation already exists'):
+                self.matrix()
+        self.assertEqual(collision.read_bytes(), original)
+        collision.unlink()
+        with self.opened() as project:
+            template = project.definition_record('benchmarks/dev')['document']
+            template['title'] = 'Unrelated draft'
+            project.set_definition('benchmarks/other', json.dumps(template))
+        with self.assertRaisesRegex(ProjectError, 'pending changes'):
+            self.matrix()
+        with self.opened() as project:
+            self.assertTrue(project.definition_record('benchmarks/other')['unsaved'])
+
+    def test_work_mismatch(self):
+        self.write_code('train.py', TRAIN.replace('* 100', '* 99'))
+        self.commit('Charge less work.')
+        self.build_matrix()
+        with self.assertRaisesRegex(ProjectError, 'TrainingCost'):
+            self.matrix(report=True)
+
+    def test_missing_case_prevents_selection(self):
+        self.write_code('score.py', SCORE.replace('range(6)', 'range(5)'))
+        self.commit('Absent observations.')
+        self.build_matrix()
+        result = self.matrix(report=True)
+        self.assertFalse(result['complete'])
+        self.assertIsNone(result['regressions']['wide'])
+        self.assertEqual(run('matrix', self.folder, self.file, '--report').returncode, 3)
+        with self.assertRaisesRegex(ProjectError, 'incomplete'):
+            self.matrix(finalist='wide')

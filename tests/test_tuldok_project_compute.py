@@ -1,0 +1,198 @@
+"""Training arithmetic, measurement boundaries and matching controls. CPU only."""
+from copy import deepcopy
+from importlib import metadata
+import json
+from pathlib import Path
+import runpy
+import unittest
+from unittest.mock import patch
+
+from tuldok_log import TrainingCost, WorkMeter, work
+from tuldok_project import work_budget as budget
+from tuldok_project.errors import ProjectError
+
+
+class Accounting(unittest.TestCase):
+    def test_strict_declared_cost_and_stable_serialization(self):
+        for flops in [0, False, 0.5, '10', 10**40]:
+            with self.subTest(flops=flops), self.assertRaises(ValueError):
+                TrainingCost('dense', 'tiny', flops, 0)
+        for args in [('', 'tiny', 1, 0), ('dense', 'a/b', 1, 0), ('dense', 'tiny', 1, False),
+                     ('dense', 'tiny', 1, -1)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                TrainingCost(*args)
+        with self.assertRaises(TypeError):
+            WorkMeter('tiny', 'tokens', training=True)
+        with self.assertRaises(ValueError):
+            TrainingCost('dense', 'tiny', 10**39, 2).report(10)
+        with self.assertRaises(ValueError):
+            TrainingCost('dense', 'tiny', 1, work.MAX_INT).report(1)
+        for steps in (False, 0, -1, 1.5):
+            with self.assertRaises(ValueError):
+                TrainingCost('dense', 'tiny', 1, 2).report(steps)
+        meter = WorkMeter('tiny', 'tokens', training=TrainingCost('dense', 'tiny', 10**30 + 1, 2))
+        with meter.step() as step:
+            step.compute(4)
+        report = meter.summary()
+        self.assertEqual(report['training']['total_flops'], str(3 * (10**30 + 1)))
+        work.validate(json.loads(json.dumps(report)))
+        for change in [dict(total_flops=3 * (10**30 + 1)), dict(total_flops='1'), dict(flops_per_step='05'),
+                       dict(warmup_steps=1), dict(variant=None), dict(convention=['dense']),
+                       dict(flops_per_step='1e20'), dict(flops_per_step=1), dict(extra=True)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                work.validate(dict(report, training={**report['training'], **change}))
+        for change in [dict(format=work.FORMAT), dict(training=None), dict(phases={}), dict(training=[])]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                work.validate(dict(report, **change))
+        with self.assertRaisesRegex(ValueError, 'constant units'), meter.step() as step:
+            step.compute(3)
+
+    def test_largest_common_cost_against_direct_enumeration(self):
+        for first in range(1, 10):
+            for second in range(1, 10):
+                arms = [dict(flops_per_step=str(first), warmup_steps=2),
+                        dict(flops_per_step=str(second), warmup_steps=1)]
+                for limit in [1, 6, 13, 41, 97]:
+                    allowed = set(range(3 * first, limit + 1, first)) & set(range(2 * second, limit + 1, second))
+                    if not allowed:
+                        with self.assertRaises(ProjectError):
+                            budget._common_cost(arms, limit)
+                    else:
+                        self.assertEqual(budget._common_cost(arms, limit), max(allowed))
+        with self.assertRaises(ProjectError):
+            budget._common_cost([dict(flops_per_step=str(10**35 + i), warmup_steps=0) for i in [0, 1]],
+                                work.MAX_FLOPS)
+
+    def test_decoder_proxy_matches_pytorch_forward_and_backward_matrix_counts(self):
+        try:
+            version = metadata.version('torch')
+        except metadata.PackageNotFoundError:
+            self.skipTest('Requires CPU-only PyTorch.')
+        if not version.endswith('+cpu'):
+            self.skipTest('Use a CPU-only build of PyTorch.')
+        import torch
+        from torch.nn.attention import sdpa_kernel, SDPBackend
+        from torch.utils.flop_counter import FlopCounterMode
+
+        example = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'examples/work-budget/fit.py'))
+        for batch, length in [(8, 96), (16, 96), (8, 48)]:
+            model = example['Decoder']()
+            optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+            tokens = torch.arange(batch * (length + 1)).reshape(batch, length + 1) % 256
+            with sdpa_kernel(SDPBackend.MATH), FlopCounterMode(display=False) as counter:
+                example['update'](model, optimizer, tokens, 'fp32')
+            ops = counter.get_flop_counts()['Global']
+            observed = sum(ops[op] for op in (torch.ops.aten.mm, torch.ops.aten.addmm, torch.ops.aten.bmm))
+            self.assertEqual(example['training_cost'](batch, length).flops_per_step, observed)
+
+
+def observation(run, steps, *, schedule=None):
+    meter = WorkMeter('tiny', 'tokens', precision='fp32', schedule=schedule,
+                      training=TrainingCost('dense', 'variant1', 10, 2))
+    for _ in range(steps):
+        with meter.step() as step:
+            step.compute(8)
+        for name in schedule or {}:
+            if meter.due(name):
+                with meter.phase(name) as phase:
+                    phase.retain(0)
+    w = meter.summary()
+    report = dict(status='measured', device='cpu', window=w, output_bytes=5, outside_ns=0,
+                  units_per_second=w['units'] * 1e9 / w['elapsed_ns'])
+    return dict(id=run, state='succeeded', scratch=True, commit='', reference='steps/' + run, seconds=w['elapsed_ns']/1e9,
+                environment={'name': 'cpu'}, inputs={}, mask='', continuation=None,
+                work_report=report, memory_report=None)
+
+
+class Comparisons(unittest.TestCase):
+    def setUp(self):
+        self.rows = {'pilot': observation('pilot', 2), 'actual': observation('actual', 5)}
+        reader = patch.object(budget, '_observation', side_effect=lambda project, key, **kw: self.rows[key])
+        reader.start()
+        self.addCleanup(reader.stop)
+
+    def test_forecast_checks_data_and_math_threads_without_disclosing_values(self):
+        actual = self.rows['actual']
+        for key in ('inputs', 'omp_threads', 'mkl_threads', 'openblas_threads'):
+            self.rows['actual'] = dict(actual, **{key: 'private-value'})
+            with self.subTest(key=key):
+                for options in (dict(actual='actual'), dict(flops=70, verify=['actual'])):
+                    with self.assertRaises(ProjectError) as refused:
+                        budget.budget(None, ['pilot'], **options)
+                    self.assertNotIn('private-value', str(refused.exception))
+                compared = budget.budget(None, ['pilot', 'actual'])
+                self.assertEqual(compared['differences'], ['input runs' if key == 'inputs' else 'thread limits'])
+                self.assertNotIn('private-value', str(compared))
+
+    def test_conflicting_targets_unknown_costs_and_count_limits(self):
+        for options in [dict(flops=True), dict(flops=1.5), dict(flops='10'), dict(flops=10**40),
+                        dict(flops=0), dict(flops=70, units=40), dict(flops=70, actual='actual'),
+                        dict(flops=70, verify='actual'), dict(verify=['actual']), dict(flops=10**23)]:
+            with self.subTest(options=options), self.assertRaises(ProjectError):
+                budget.budget(None, ['pilot'], **options)
+        w = self.rows['pilot']['work_report']['window']
+        del w['training']
+        w['format'] = work.FORMAT
+        with self.assertRaisesRegex(ProjectError, 'TrainingCost'):
+            budget.budget(None, ['pilot'], flops=100)
+        with self.assertRaisesRegex(ProjectError, 'training cost'):
+            budget.budget(None, ['pilot'], actual='actual')
+
+    def test_rounding_non_scheduled_steps_and_counting_scheduled_validation(self):
+        result = budget.budget(None, ['pilot'], units=9)
+        self.assertEqual(result['runs'][0]['planned_units'], 16)
+        self.assertEqual(result['runs'][0]['budget_units'] % 8, 0)
+        with self.assertRaises(ProjectError):
+            budget.budget(None, ['pilot'], units=work.MAX_INT)
+        for key, steps in [('pilot', 2), ('actual', 5)]:
+            self.rows[key] = observation(key, steps, schedule={'validation': 2})
+        result = budget.budget(None, ['pilot'], flops=79, verify=['actual'])
+        self.assertEqual(result['target_flops'], '70')
+        self.assertEqual(result['runs'][0]['schedule']['counts']['validation']['target'], 2)
+        self.assertEqual(result['runs'][0]['total_steps'], 7)
+        self.assertEqual(result['verified'][0]['scheduled_output_error_bytes'], 0)
+
+    def test_repeat_range_keeps_outliers_and_reports_deadline_disagreement(self):
+        predictions = [dict(target_seconds=t, target_fits=t <= 5) for t in (12, 1, 4, 2)]
+        result = budget.repeat_summary(predictions)
+        self.assertEqual(result, dict(min_seconds=1, median_seconds=3, max_seconds=12, within_time=3))
+        self.assertEqual(budget.repeat_summary(predictions[:3])['median_seconds'], 4)
+        for count in (1, 2):
+            with self.assertRaises(ProjectError):
+                budget.repeat_summary(predictions[:count])
+        with self.assertRaisesRegex(ProjectError, 'phase'):
+            budget.repeat_summary(predictions + [dict(target_seconds=None, target_fits=None)])
+
+    def test_matching_totals_alone_cannot_pass_verification(self):
+        actual = deepcopy(self.rows['actual'])
+        for change in [dict(environment=None), dict(mask='0'), dict(continuation={'parent': 'old'}),
+                       dict(inputs={'train': 'other'})]:
+            self.rows['actual'] = {**actual, **change}
+            with self.subTest(change=change), self.assertRaises(ProjectError):
+                budget.budget(None, ['pilot'], flops=70, verify=['actual'])
+            if 'inputs' not in change:
+                with self.assertRaises(ProjectError):
+                    budget.budget(None, ['pilot', 'actual'], flops=70)
+        for change in [dict(precision='fp16'), dict(timing='synchronized'), dict(batch_size=99),
+                       dict(units=45), dict(training=TrainingCost('dense', 'other', 10, 2).report(5)),
+                       dict(training=TrainingCost('other', 'variant1', 10, 2).report(5)),
+                       dict(training=TrainingCost('dense', 'variant1', 7, 5).report(5))]:
+            self.rows['actual'] = deepcopy(actual)
+            self.rows['actual']['work_report']['window'].update(change)
+            with self.subTest(change=change), self.assertRaises(ProjectError):
+                budget.budget(None, ['pilot'], flops=70, verify=['actual'])
+        self.rows['actual'] = observation('actual', 5, schedule={'check': 1})
+        with self.assertRaises(ProjectError):
+            budget.budget(None, ['pilot'], flops=70, verify=['actual'])
+
+    def test_pilots_need_a_common_convention_precision_and_environment(self):
+        for field, value in [('precision', None), ('precision', 'fp16'), ('timing', 'synchronized'),
+                             ('training', TrainingCost('other', 'variant1', 10, 2).report(5))]:
+            row = observation('actual', 5)
+            row['work_report']['window'][field] = value
+            self.rows['actual'] = row
+            with self.subTest(field=field), self.assertRaisesRegex(ProjectError, 'convention'):
+                budget.budget(None, ['pilot', 'actual'], flops=70)
+        self.rows['actual']['work_report']['window']['precision'] = None
+        with self.assertRaisesRegex(ProjectError, 'precision'):
+            budget.budget(None, ['actual'], flops=70)

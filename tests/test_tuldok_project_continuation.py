@@ -1,0 +1,705 @@
+"""Reviewed continuation from a committed recipe in an isolated PostgreSQL project."""
+import errno
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+from test_tuldok_project_build_requests import AGENT, REPOSITORY, RequestCase
+from tuldok_log import checkpoints
+from tuldok_project import builds, continuation, launcher, plan, training, v1
+from tuldok_project.errors import ProjectError
+
+FIT = 'recipes/fit-a'
+TRAINER = f"""
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0, {str(REPOSITORY)!r})
+from tuldok_log import checkpoints
+
+out = Path(sys.argv[sys.argv.index('--out') + 1])
+if '--resume-from' not in sys.argv:
+    for step in (2, 4):
+        checkpoints.publish(out, step, lambda stream: stream.write(bytes([step])), compatibility='test')
+    sys.exit(8)
+
+source = Path(sys.argv[sys.argv.index('--resume-from') + 1])
+step = int(sys.argv[sys.argv.index('--step') + 1])
+identity = sys.argv[sys.argv.index('--identity') + 1]
+item = checkpoints.inspect_checkpoint(source, step)
+with checkpoints.open_checkpoint(source, step, identity=identity, compatibility='test') as stream:
+    (out / 'weights.json').write_text(str(stream.read()[0]))
+report = dict(parent_run=item.run_id, parent_checkpoint=identity, restored_step=step, restore_seconds=0.01)
+(out / 'continuation.json').write_text(json.dumps(report))
+"""
+
+
+class Continuation(RequestCase):
+    def interrupt(self, trainer=TRAINER, step=2):
+        self.write_code('train.py', trainer)
+        self.commit('Checkpoint before interruption.')
+        done = self.build(FIT)
+        self.assertEqual(self.ran(done)[-1], (FIT, '', 'failed'), done)
+        run = self.runs(FIT)[0]
+        self.source = Path(run['directory']) / 'output'
+        item = checkpoints.inspect_checkpoint(self.source, step)
+        self.payload = self.source / item.path
+        self.selection = dict(run=run['id'], step=step, identity=item.identity)
+        self.options = dict(targets=[FIT], continuation=self.selection)
+
+    def review(self):
+        with self.opened() as project:
+            return plan.review(project, **self.options)
+
+    def test_reviewed_worker_pins_an_older_step_and_preserves_parentage(self):
+        self.interrupt()
+        served = self.service()
+        reviewed = served.call('plan', self.options, AGENT, contract_version=2)
+        self.assertEqual(reviewed['continuation'], self.selection)
+        args = dict(self.options, review=reviewed['review'], client_key='f' * 32)
+        asked = served.call('request_build', args, AGENT, contract_version=2)
+        self.assertEqual(asked['state'], 'awaiting-approval')
+        self.assertEqual(asked['covers']['continuation'], self.selection)
+        [listed] = served.call('build_requests', {'state': 'awaiting-approval'}, AGENT)['requests']
+        self.assertEqual(listed['continuation'], self.selection)
+        self.assertNotIn('covers', listed)
+        with self.assertRaises(ProjectError) as invalid:
+            served.call('request_build', dict(args, continuation=None), AGENT, contract_version=2)
+        self.assertEqual(invalid.exception.code, 'invalid')
+        self.assertEqual(self.refused(served, 'request_build', {k: v for k, v in args.items()
+                                                               if k != 'continuation'}, AGENT).code, 'conflict')
+        self.call(served, 'approve_build', {'request': asked['id']})
+        done = self.wait_for(asked['id'])
+        self.assertEqual(done['state'], 'succeeded', done)
+        self.assertEqual(served.call('request_build', args, AGENT, contract_version=2)['id'], asked['id'])
+        child = self.call(served, 'run', {'run': self.runs(FIT)[0]['id']})
+        self.assertEqual(child['continuation'], self.selection)
+        self.assertEqual(child['restoration']['status'], 'confirmed')
+        self.assertEqual(child['restoration']['restore_seconds'], 0.01)
+        self.assertIsNone(child['restoration']['logged_step_gap'])
+        self.assertEqual(child['restoration']['checkpoint_bytes'], 1)
+        self.assertFalse(Path(child['directory'], 'resume').exists())
+        self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '2')
+        self.assertEqual(self.payload.read_bytes(), b'\x02')
+        self.assertEqual(self.build(FIT)['steps'], [])
+
+    def test_changed_state_after_review_fails_before_launch(self):
+        self.interrupt()
+        made = self.review()
+        self.payload.write_bytes(b'X')
+        done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('digest', done['steps'][0]['problem'])
+        self.assertFalse(Path(done['steps'][0]['directory'], 'output', 'weights.json').exists())
+        self.assertEqual(self.products(FIT), [])
+
+    def test_python_preview_and_submission_keep_the_same_selection(self):
+        self.interrupt()
+        with v1.Project(self.folder, request=True) as client:
+            made = client.plan(FIT, continuation=self.selection)
+            asked = client.submit(made, key='a' * 32)
+            self.assertEqual(asked['state'], 'awaiting-approval')
+            self.assertEqual(client.submit(made, key='a' * 32)['id'], asked['id'])
+            preview = client.status(asked['id'], preview=True)['preview']
+            self.assertEqual(preview['continuation'], self.selection)
+            self.assertTrue(any(self.selection['identity'] in text for text in preview['notes']))
+            later = checkpoints.inspect_checkpoint(self.source, 4)
+            made['continuation'].update(step=4, identity=later.identity)
+            with self.assertRaisesRegex(ProjectError, 'changed'):
+                client.submit(made, key='b' * 32)
+
+    def test_missing_acknowledgement_refuses_product(self):
+        self.interrupt(TRAINER.split('report =')[0])
+        done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('continuation.json', done['steps'][0]['problem'])
+        with self.opened() as project:
+            row = builds.run_details(project, done['steps'][0]['run_id'])
+        self.assertEqual(row['restoration']['status'], 'unconfirmed')
+        self.assertIsNone(row['restoration']['restore_seconds'])
+        self.assertEqual(self.products(FIT), [])
+
+    def test_changed_staged_state_refuses_product_and_preserves_parent(self):
+        self.interrupt(TRAINER + "(source / item.path).write_bytes(b'X')\n")
+        done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        self.assertIn('digest', done['steps'][0]['problem'])
+        self.assertEqual(self.payload.read_bytes(), b'\x02')
+        self.assertEqual(self.products(FIT), [])
+
+    def test_changed_stage_cannot_seed_a_descendant_after_success_or_failure(self):
+        self.interrupt(TRAINER + """
+checkpoints.publish(out, 6, lambda f: f.write(b'6'), compatibility='test', parent=item)
+(source / item.path).write_bytes(b'X')
+sys.exit(9 if step == 2 else 0)
+""")
+        parent = self.selection['run']
+        for step in (2, 4):
+            original = checkpoints.inspect_checkpoint(self.source, step)
+            self.options['continuation'] = dict(run=parent, step=step, identity=original.identity)
+            attempt = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+            self.assertEqual(attempt['state'], 'failed')
+            with self.opened() as project:
+                row = builds.run_details(project, attempt['run_id'])
+            self.assertEqual(row['restoration']['status'], 'damaged')
+            self.assertIsNone(row['restoration']['restore_seconds'])
+            self.assertEqual(row['exit_status'], 9 if step == 2 else 0)
+            if step == 2:
+                self.assertIn('9', row['problem'])
+            child = checkpoints.inspect_checkpoint(Path(attempt['directory']) / 'output', 6)
+            self.options['continuation'] = dict(run=attempt['run_id'], step=6, identity=child.identity)
+            with self.subTest(step=step), self.assertRaisesRegex(ProjectError, 'staged checkpoint'):
+                self.review()
+            self.assertEqual((self.source / original.path).read_bytes(), bytes([step]))
+        self.assertEqual(self.products(FIT), [])
+
+    def test_wrong_confirmation_cannot_be_continued_again(self):
+        self.interrupt(TRAINER.replace('restored_step=step', 'restored_step=True') +
+                       "checkpoints.publish(out, 6, lambda f: f.write(b'6'), compatibility='test', parent=item)\n")
+        done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertFalse(done['ok'])
+        child = done['steps'][0]
+        item = checkpoints.inspect_checkpoint(Path(child['directory']) / 'output', 6)
+        self.options['continuation'] = dict(run=child['run_id'], step=6, identity=item.identity)
+        with self.assertRaisesRegex(ProjectError, 'continuation.json'):
+            self.review()
+        self.assertEqual(self.products(FIT), [])
+
+    def test_ordinary_retry_starts_an_independent_attempt(self):
+        self.interrupt()
+        retry = self.build(FIT)['steps'][0]
+        self.assertEqual(retry['state'], 'failed')
+        with self.opened() as project:
+            row = builds.run_details(project, retry['run_id'])
+        self.assertNotIn('continuation', row)
+        self.assertNotIn('restoration', row)
+        self.assertNotIn('--resume-from', row['argv'])
+
+    def test_interrupted_continuation_can_supply_a_later_checkpoint(self):
+        self.interrupt(TRAINER + """
+if step == 2:
+    checkpoints.publish(out, 6, lambda f: f.write(b'\\x06'), compatibility='test', parent=item)
+    sys.exit(9)
+""")
+        failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        self.assertEqual(failed['state'], 'failed')
+        checkpoint = checkpoints.inspect_checkpoint(Path(failed['directory']) / 'output', 6)
+        self.assertEqual(checkpoint.parent, self.selection['identity'])
+        self.options['continuation'] = dict(run=failed['run_id'], step=6, identity=checkpoint.identity)
+        finished = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        self.assertEqual(finished['state'], 'succeeded', finished)
+        with self.opened() as project:
+            self.assertEqual(builds.run_details(project, finished['run_id'])['continuation'],
+                             self.options['continuation'])
+            self.assertEqual(builds.run_details(project, failed['run_id'])['continuation'], self.selection)
+
+    def test_disk_exhaustion_during_staging_is_retryable(self):
+        self.interrupt()
+        with mock.patch.object(checkpoints.shutil, 'copyfileobj', side_effect=OSError(errno.ENOSPC, 'disk full')):
+            failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        self.assertEqual(failed['state'], 'failed')
+        self.assertIn('disk full', failed['problem'])
+        with self.opened() as project:
+            evidence = builds.run_details(project, failed['run_id'])['restoration']
+        self.assertEqual(evidence['status'], 'not-staged')
+        self.assertIsNone(evidence['verification_seconds'])
+        self.assertFalse(Path(failed['directory'], 'resume').exists())
+        self.assertEqual(self.payload.read_bytes(), b'\x02')
+        self.assertTrue(builds.execute(self.folder, self.review(), confirm=lambda _: True)['ok'])
+
+    def test_runtime_change_is_refused_before_launch(self):
+        self.interrupt()
+        made = self.review()
+        with mock.patch.dict(os.environ, TZ='Etc/GMT+3'), self.assertRaisesRegex(ProjectError, 'runtime'):
+            builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_restart_after_build_process_disappears(self):
+        self.write_code('train.py', TRAINER.replace('sys.exit(8)', 'import time\n    time.sleep(45)'))
+        self.commit('Wait after publication.')
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        program = """
+import os, sys
+from pathlib import Path
+from tuldok_project import builds, launcher, plan
+original = launcher.run
+def launch(*args, **kwargs):
+    def tick(seconds):
+        if (Path(kwargs['directory']) / 'output/checkpoints-v1/step-4').is_dir():
+            os._exit(72)
+    return original(*args, on_tick=tick, **kwargs)
+launcher.run = launch
+with builds.opened(sys.argv[1]) as project:
+    made = plan.review(project, [sys.argv[2]])
+builds.execute(sys.argv[1], made, confirm=lambda _: True)
+"""
+        caller = subprocess.run([sys.executable, '-c', program, self.folder, FIT],
+                                cwd=REPOSITORY, timeout=75, capture_output=True)
+        self.assertEqual(caller.returncode, 72, caller.stderr)
+        orphan, = self.runs(FIT)
+        directory = Path(orphan['directory'])
+        self.wait_until(lambda: (directory / launcher.OUTCOME_FILE).is_file())
+        self.assertEqual(orphan['state'], 'unknown')
+        recovered = checkpoints.inspect_checkpoint(directory / 'output', 4)
+        result = self.cli('build', self.folder, FIT, '--continue-from', orphan['id'], '4',
+                          recovered.identity, '--yes')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.states()[FIT], 'built')
+
+    def test_rebuilt_dataset_cannot_replace_the_original(self):
+        self.interrupt()
+        source = self.code / 'make_data.py'
+        self.write_code('make_data.py', source.read_text() + '\n# new revision\n')
+        self.commit('Update the data producer.')
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        with self.assertRaisesRegex(ProjectError, 'input runs'):
+            self.review()
+
+    def test_owner_exit_after_a_continued_command_requires_the_retained_copy(self):
+        self.interrupt(TRAINER + """
+if step == 2:
+    checkpoints.publish(out, 6, lambda f: f.write(b'6'), compatibility='test', parent=item)
+    sys.exit(9)
+""")
+        program = """
+import os, sys, json
+from tuldok_project import builds, launcher, plan
+launch = launcher.run
+def disappear(*args, **kwargs):
+    launch(*args, **kwargs)
+    os._exit(72)
+launcher.run = disappear
+with builds.opened(sys.argv[1]) as project:
+    made = plan.review(project, **json.loads(sys.argv[2]))
+builds.execute(sys.argv[1], made, confirm=lambda _: True)
+"""
+        caller = subprocess.run([sys.executable, '-c', program, self.folder, json.dumps(self.options)],
+                                cwd=REPOSITORY, timeout=75, capture_output=True)
+        self.assertEqual(caller.returncode, 72, caller.stderr)
+        interrupted = self.runs(FIT)[0]
+        self.assertEqual(interrupted['state'], 'unknown')
+        directory = Path(interrupted['directory'])
+        item = checkpoints.inspect_checkpoint(directory / 'output', 6)
+        self.options['continuation'] = dict(run=interrupted['id'], step=6, identity=item.identity)
+        prior = directory / 'resume'
+        saved = checkpoints.inspect_checkpoint(prior, 2)
+        with mock.patch.object(checkpoints, 'open_checkpoint', side_effect=AssertionError('Read during planning')):
+            made = self.review()
+        self.assertTrue(any('retained staged checkpoint' in note for note in made['notes']))
+        (prior / saved.path).write_bytes(b'X')
+        rejected = builds.execute(self.folder, made, confirm=lambda _: True)['steps'][0]
+        self.assertIn('digest', rejected['problem'])
+        self.assertFalse(Path(rejected['directory'], 'output', 'weights.json').exists())
+        (prior / saved.path).unlink()
+        with self.assertRaisesRegex(ProjectError, 'no intact copy'):
+            self.review()
+        (prior / saved.path).write_bytes(self.payload.read_bytes())
+        result = self.cli('build', self.folder, FIT, '--continue-from', interrupted['id'], '6', item.identity, '--yes')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.states()[FIT], 'built')
+
+    def test_no_retroactive_confirmation_or_unverified_historical_input(self):
+        self.interrupt(TRAINER.replace('restored_step=step', 'restored_step=step+1') +
+                       "checkpoints.publish(out, 6, lambda f: f.write(b'6'), compatibility='test', parent=item)\n")
+        failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        directory = Path(failed['directory']) / 'output'
+        (directory / 'continuation.json').write_text(json.dumps(dict(
+            parent_run=self.selection['run'], parent_checkpoint=self.selection['identity'], restored_step=2)))
+        item = checkpoints.inspect_checkpoint(directory, 6)
+        self.options['continuation'] = dict(run=failed['run_id'], step=6, identity=item.identity)
+        with self.assertRaisesRegex(ProjectError, 'continuation.json'):
+            self.review()
+        with self.opened() as project:
+            project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (failed['run_id'],))
+        with self.assertRaisesRegex(ProjectError, 'earlier verified attempt'):
+            self.review()
+
+    def test_step_observation_reads_a_bounded_tail_and_ignores_an_unfinished_line(self):
+        directory = self.temporary / 'training'
+        directory.mkdir()
+        path = directory / 'metrics.jsonl'
+        row = b'{"step":12,"time":0.1}\n'
+        path.write_bytes(row * 10000 + b'{"step":13')
+        with mock.patch.object(os, 'pread', wraps=os.pread) as read:
+            self.assertEqual(continuation._last_logged_step(self.temporary), 12)
+        self.assertLessEqual(read.call_args.args[1], 2 * training.LINE_BYTES + 2)
+        for tail in [b'{}\n', b'{"time":0,"step":true}\n', b'{"time":-1,"step":4}\n',
+                     b'{"time":0,"step":9007199254740992}\n', row.rstrip() + b' ' * training.LINE_BYTES + b'\n']:
+            path.write_bytes(row + tail)
+            self.assertIsNone(continuation._last_logged_step(self.temporary))
+        path.unlink()
+        outside = self.temporary / 'private'
+        outside.write_bytes(row)
+        path.symlink_to(outside)
+        self.assertIsNone(continuation._last_logged_step(self.temporary))
+        path.unlink()
+        os.mkfifo(path)
+        self.assertIsNone(continuation._last_logged_step(self.temporary))
+
+    def test_timing_is_optional_and_cannot_change_the_verified_selection(self):
+        self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=True'))
+        directory = self.source / 'training'
+        directory.mkdir()
+        (directory / 'metrics.jsonl').write_bytes(b'{"time":1,"step":1}\n')
+        result = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertTrue(result['ok'])
+        with self.opened() as project:
+            report = builds.run_details(project, result['steps'][0]['run_id'])['restoration']
+        self.assertEqual(report['last_logged_step'], 1)
+        self.assertIsNone(report['logged_step_gap'])
+        self.assertIsNone(report['restore_seconds'])
+
+    def test_cannot_change_selection_or_mix_modes(self):
+        self.interrupt()
+        with self.opened() as project:
+            for options in (dict(working_files=True), dict(extra_env={'MORE': '1'}), dict(targets=[FIT, 'recipes/fit-b']),
+                            dict(continuation=dict(self.selection, identity='a' * 64)),
+                            dict(continuation=dict(self.selection, step=True)), dict(continuation={})):
+                with self.subTest(options=options), self.assertRaises(ProjectError):
+                    plan.review(project, **{**self.options, **options})
+            made = plan.review(project, **self.options)
+            with self.assertRaises(ProjectError):
+                plan.review(project, [FIT], expected=made['review'])
+        made.pop('continuation')
+        with self.assertRaises(ProjectError):
+            builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_changed_sources_and_stale_approval(self):
+        self.interrupt()
+        served = self.service(start=False)
+        asked = served.call('request_build', self.options, AGENT, contract_version=2)
+        self.write_code('train.py', TRAINER + '\n# changed\n')
+        self.commit('Changed the trainer.')
+        with self.assertRaises(ProjectError):
+            self.review()
+        self.assertEqual(self.refused(served, 'approve_build', {'request': asked['id']}).code, 'stale')
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_parent_commit_survives_another_build_and_edits_after_review(self):
+        self.interrupt()
+        parent = self.runs(FIT)[0]['commit']
+        self.write_code('train.py', """from pathlib import Path
+import sys
+Path(sys.argv[sys.argv.index('--out') + 1], 'weights.json').write_text('new')
+""")
+        self.commit('Start another experiment.')
+        self.assertTrue(self.build(FIT)['ok'])
+        [current] = self.products(FIT)
+        self.selection['parent_commit'] = parent
+        served = self.service()
+        reviewed = served.call('plan', self.options, AGENT, contract_version=3)
+        asked = served.call('request_build', dict(self.options, review=reviewed['review']), AGENT, contract_version=3)
+        self.assertEqual(asked['covers']['commit'], parent)
+        self.write_code('train.py', 'raise Exception("staged")')
+        self.commit('Keep working after review.')
+        self.write_code('train.py', 'draft')
+        self.git('add', 'code/train.py')
+        self.write_code('train.py', 'another draft')
+        self.call(served, 'approve_build', {'request': asked['id']})
+        done = self.wait_for(asked['id'])
+        self.assertEqual(done['state'], 'succeeded', done)
+        child = self.call(served, 'run', {'run': self.runs(FIT)[0]['id']})
+        self.assertEqual(child['continuation'], self.selection)
+        self.assertEqual(child['commit'], parent)
+        self.assertFalse(child['product']['current'])
+        self.assertIn('in run history', self.cli('run', self.folder, child['id']).stdout)
+        self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '2')
+        self.assertEqual(self.products(FIT), [current])
+        self.assertEqual((self.code / 'train.py').read_text(), 'another draft')
+        self.assertEqual(subprocess.check_output(['git', 'show', ':code/train.py'], cwd=self.root), b'draft')
+
+    def test_parent_commit_is_exact_and_bound_to_the_attempt_and_review(self):
+        self.interrupt()
+        parent = self.runs(FIT)[0]['commit']
+        normal = self.review()
+        self.git('commit', '--allow-empty', '-qm', 'Another compatible revision.')
+        newer = self.review().review['commit']
+        for value in (None, 1, parent[:12], parent + '\n', 'HEAD', newer):
+            self.selection['parent_commit'] = value
+            with self.subTest(commit=value), self.assertRaises(ProjectError):
+                self.review()
+        self.selection['parent_commit'] = parent
+        pinned = self.review()
+        self.assertNotEqual(pinned['review'], normal['review'])
+        pinned.review['commit'] = newer
+        with self.assertRaises(ProjectError):
+            builds.execute(self.folder, pinned, confirm=lambda _: True)
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_parent_commit_rechecks_input_runs(self):
+        self.interrupt()
+        self.selection['parent_commit'] = self.runs(FIT)[0]['commit']
+        pinned = self.review()
+        source = self.code / 'make_data.py'
+        self.write_code('make_data.py', source.read_text() + '\n# new revision\n')
+        self.commit('Update the data producer.')
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        with self.assertRaises(ProjectError):
+            self.review()
+        with self.assertRaises(ProjectError):
+            builds.execute(self.folder, pinned, confirm=lambda _: True)
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_parent_commit_can_repeat_without_replacing_a_compatible_product(self):
+        self.interrupt()
+        self.assertTrue(builds.execute(self.folder, self.review(), confirm=lambda _: True)['ok'])
+        [current] = self.products(FIT)
+        self.selection['parent_commit'] = current['commit']
+        done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertTrue(done['ok'], done)
+        self.assertEqual(len(done['steps']), 1)
+        self.assertEqual(self.products(FIT), [current])
+
+    def test_parent_commit_uses_no_working_tree_comparison(self):
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        self.interrupt()
+        self.selection['parent_commit'] = self.runs(FIT)[0]['commit']
+        self.write_code('make_data.py', 'raise Exception("new producer")')
+        self.write_code('train.py', 'raise Exception("new trainer")')
+        self.commit('Change both commands.')
+        with (mock.patch.object(builds.snapshot, '_changed_tracked', side_effect=AssertionError('Git status')),
+              mock.patch.object(builds.snapshot, 'located', side_effect=AssertionError('HEAD'))):
+            done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertTrue(done['ok'], done)
+        self.assertEqual(len(self.runs('datasets/numbers')), 1)
+
+    def test_parent_commit_missing_after_review_refuses_cached_code(self):
+        self.interrupt()
+        parent = self.selection['parent_commit'] = self.runs(FIT)[0]['commit']
+        pinned = self.review()
+        self.git('commit', '--allow-empty', '-qm', 'Move HEAD.')
+        obj = self.root / '.git' / 'objects' / parent[:2] / parent[2:]
+        hidden = obj.rename(self.temporary / 'unavailable-commit')
+        try:
+            with self.assertRaisesRegex(ProjectError, 'no longer has commit'):
+                builds.execute(self.folder, pinned, confirm=lambda _: True)
+        finally:
+            hidden.rename(obj)
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_parent_commit_recreates_evicted_code_for_a_python_request(self):
+        self.interrupt()
+        self.selection['parent_commit'] = self.runs(FIT)[0]['commit']
+        self.write_code('train.py', 'raise Exception("a later project")')
+        self.commit('Move HEAD.')
+        cache = self.home / self.project_id / 'code'
+        cache.rename(cache.with_name('evicted'))
+        with v1.Project(self.folder, request=True) as client:
+            made = client.plan(FIT, continuation=self.selection)
+            asked = client.submit(made, key='f' * 32)
+            self.assertEqual(client.status(asked['id'], preview=True)['preview']['continuation'], self.selection)
+            made['continuation'].pop('parent_commit')
+            with self.assertRaises(ProjectError):
+                client.submit(made, key='a' * 32)
+        self.call(self.service(), 'approve_build', {'request': asked['id']})
+        done = self.wait_for(asked['id'])
+        self.assertEqual(done['state'], 'succeeded', done)
+        self.assertEqual(self.products(FIT)[0]['commit'], self.selection['parent_commit'])
+
+    def test_parent_commit_rejects_archive_damage_during_training(self):
+        self.interrupt(TRAINER + """
+Path(__file__).chmod(0o644)
+Path(__file__).write_text('changed')
+""")
+        self.selection['parent_commit'] = self.runs(FIT)[0]['commit']
+        done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertFalse(done['ok'], done)
+        self.assertIn('cached code changed', done['steps'][0]['problem'])
+        self.assertEqual(self.products(FIT), [])
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, '-m', 'tuldok_project', *map(str, args)], cwd=REPOSITORY,
+                              capture_output=True, text=True, timeout=90)
+
+    def test_cli_saved_review_round_trip(self):
+        self.interrupt()
+        review = self.temporary / 'selection.json'
+        result = self.cli('plan', self.folder, FIT, '--continue-from', *self.selection.values(), '--save-review', review)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.selection['identity'], result.stdout)
+        saved = json.loads(review.read_text())
+        self.assertEqual(saved['continuation'], self.selection)
+        result = self.cli('build', self.folder, '--review', review, '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        result = self.cli('run', self.folder, self.runs(FIT)[0]['id'], '--json')
+        self.assertEqual(json.loads(result.stdout)['continuation'], self.selection)
+
+    def test_parent_commit_saved_review_from_dirty_checkout(self):
+        self.interrupt()
+        parent = self.runs(FIT)[0]['commit']
+        self.write_code('train.py', 'raise Exception("draft")')
+        review = self.temporary / 'selection.json'
+        result = self.cli('plan', self.folder, FIT, '--continue-from', *self.selection.values(),
+                          '--parent-commit', parent, '--save-review', review)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(parent, result.stdout)
+        self.assertEqual(json.loads(review.read_text())['continuation']['parent_commit'], parent)
+        self.commit('Move on to a different trainer.')
+        result = self.cli('build', self.folder, '--review', review, '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(self.products(FIT)[0]['commit'], parent)
+        self.assertEqual(self.states()[FIT], 'out-of-date')
+        self.assertNotEqual(self.cli('plan', self.folder, FIT, '--parent-commit', parent).returncode, 0)
+        self.assertNotEqual(self.cli('build', self.folder, '--parent-commit', parent, '--review', review,
+                                     '--yes').returncode, 0)
+
+    def configure_pytorch(self):
+        def configure(document):
+            run = document['run']
+            run['command'] = ['python', 'train.py', '--output', '{output}']
+            run['outputs']['weights']['path'] = 'checkpoints-v1/step-24/state'
+
+        self.edit(FIT, configure)
+
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Run with CPU PyTorch.')
+    def test_close_application_mid_save(self):
+        self.check_service_exit(abrupt=False)
+
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Run with CPU PyTorch.')
+    def test_service_killed_mid_save_recovers_before_parent_collects_exit(self):
+        self.check_service_exit(abrupt=True)
+
+    def check_service_exit(self, *, abrupt):
+        import test_tuldok_checkpoint_training as training
+
+        self.configure_pytorch()
+        writing = self.hold / 'writing'
+        wrapper = f"""
+import os, sys, time, torch
+from pathlib import Path
+sys.path.insert(0, {str(REPOSITORY)!r})
+if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
+    save = torch.save
+    def pause(state, stream):
+        if state['step'] == 16:
+            stream.write(b'partial')
+            stream.flush()
+            Path({str(writing)!r}).touch()
+            time.sleep(60)
+        save(state, stream)
+    torch.save = pause
+"""
+        self.write_code('train.py', wrapper + training.TRAIN.read_text())
+        self.commit('Pause during the second checkpoint.')
+        request = self.call(self.service(start=False), 'request_build', {'targets': [FIT]})
+        program = """
+import sys
+from tuldok_project.service import Service
+service = Service(sys.argv[1])
+service.start()
+sys.stdin.read(1)
+service.close()
+"""
+        with subprocess.Popen([sys.executable, '-c', program, self.folder], cwd=REPOSITORY,
+                              stdin=subprocess.PIPE) as worker:
+            try:
+                self.wait_until(writing.exists)
+                run, = self.runs(FIT)
+                self.assertEqual((run['state'], run['owner_pid']), ('running', worker.pid))
+                if abrupt:
+                    worker.kill()
+                    # Observe exit without reaping. The PID still exists when the new worker opens the project.
+                    self.wait_until(lambda: os.waitid(os.P_PID, worker.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG))
+                else:
+                    worker.stdin.close()
+                    self.assertEqual(worker.wait(timeout=30), 0)
+                self.service()
+                done = self.wait_for(request['id'], seconds=10)
+                self.assertEqual(done['state'], 'failed' if abrupt else 'cancelled')
+                self.assertEqual(done['recovery']['run'], run['id'])
+                self.assertEqual(self.runs(FIT)[0]['state'], 'unknown' if abrupt else 'cancelled')
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+                worker.wait(timeout=10)
+        directory = Path(run['directory'])
+        self.wait_until(lambda: (directory / launcher.OUTCOME_FILE).is_file())
+        self.assertEqual(launcher.strays(run['id']), [])
+        self.assertEqual(self.products(FIT), [])
+        source = directory / 'output'
+        self.assertTrue(list((source / 'checkpoints-v1').glob('.writing-*')))
+        listing = self.cli('run', self.folder, run['id'], '--json')
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        recovery = json.loads(listing.stdout)['recovery']
+        self.assertEqual((recovery['status'], recovery['count']), ('listed', 1))
+        item, = recovery['checkpoints']
+        self.assertEqual(item['step'], 8)
+        result = self.cli('build', self.folder, FIT, '--continue-from', run['id'], item['step'], item['identity'], '--yes')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        child, parent = self.runs(FIT)
+        self.assertEqual(parent['id'], run['id'])
+        output = Path(child['directory']) / 'output'
+        self.assertEqual(checkpoints.inspect_checkpoint(output, 16).parent, item['identity'])
+        report = json.loads(self.cli('run', self.folder, child['id'], '--json').stdout)['restoration']
+        self.assertEqual((report['status'], report['last_logged_step'], report['logged_step_gap']),
+                         ('confirmed', 16, 8))
+        self.assertGreater(report['restore_seconds'], 0)
+        self.compare_control(source, output, interrupted_at=16)
+
+    def compare_control(self, source, child, *, interrupted_at, trainer=None):
+        import test_tuldok_checkpoint_training as training
+
+        control = self.temporary / 'uninterrupted'
+        env = dict(os.environ, CUDA_VISIBLE_DEVICES='')
+        env.pop('TULDOK_RUN_ID', None)
+        subprocess.run([sys.executable, trainer or self.code / 'train.py', '--output', control],
+                       env=env, check=True, timeout=90, capture_output=True)
+        self.assertEqual(training.trace(source), training.trace(control)[:interrupted_at])
+        self.assertEqual(training.trace(child), training.trace(control)[8:])
+        training.Continuation.compare_states(self, control, child)
+
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Run with CPU PyTorch.')
+    def test_pytorch_managed_continuation_matches_uninterrupted_training(self):
+        self.check_pytorch_continuation(original=False)
+
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Run with CPU PyTorch.')
+    def test_pytorch_parent_commit_matches_uninterrupted_training(self):
+        self.check_pytorch_continuation(original=True)
+
+    def check_pytorch_continuation(self, *, original):
+        import test_tuldok_checkpoint_training as training
+
+        self.configure_pytorch()
+        wrapper = f"""
+import os, sys
+sys.path.insert(0, {str(REPOSITORY)!r})
+from tuldok_log import Logger
+if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
+    original = Logger.log
+    def interrupt(self, step, **values):
+        original(self, step, **values)
+        if step == 10:
+            raise RuntimeError('injected interruption after checkpoint 8')
+    Logger.log = interrupt
+"""
+        self.interrupt(wrapper + training.TRAIN.read_text(), step=8)
+        control = self.temporary / 'train.py'
+        control.write_text((self.code / 'train.py').read_text())
+        if original:
+            self.selection['parent_commit'] = self.runs(FIT)[0]['commit']
+            self.write_code('train.py', 'raise Exception("different optimizer")')
+            self.commit('Start another experiment.')
+        else:
+            self.git('commit', '--allow-empty', '-qm', 'Unrelated commit.')
+        done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
+        self.assertTrue(done['ok'], done)
+        child = Path(done['steps'][0]['directory']) / 'output'
+        self.compare_control(self.source, child, interrupted_at=10, trainer=control)
+        self.assertEqual(checkpoints.inspect_checkpoint(child, 16).parent, self.selection['identity'])
+        child_id = done['steps'][0]['run_id']
+        detail = json.loads(self.cli('run', self.folder, child_id, '--json').stdout)
+        report = detail['restoration']
+        self.assertEqual((report['last_logged_step'], report['logged_step_gap']), (10, 2))
+        self.assertEqual(report['checkpoint_bytes'], self.payload.stat().st_size)
+        for name in ['staging_seconds', 'restore_seconds', 'verification_seconds']:
+            self.assertGreater(report[name], 0)
+        self.assertEqual(report['restore_seconds'], json.loads((child / 'continuation.json').read_bytes())['restore_seconds'])
+        text = self.cli('run', self.folder, child_id).stdout
+        self.assertIn('logged step gap', text)
+        self.assertIn('trainer-reported restore', text)
