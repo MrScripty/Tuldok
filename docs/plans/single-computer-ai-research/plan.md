@@ -5545,6 +5545,26 @@ added no runs. Panels reuse cases across configurations. These are
 workflow checks on quick CPU fits. Measuring time to diagnose failures
 with independent researchers remains open.
 
+## B15 · Trace a matrix regression to both producers
+
+The workspace shows the worst cases and the ordered seed differences.
+Following one case into the evaluator still requires reconstructing the
+two subjects and finding the full measurement key. Make it possible to
+choose a seed and inspect both recorded runs from the report.
+
+* The matrix reader owns bounded group identifiers for the existing
+  regression examples. Keep rankings, case means, scientific units,
+  preview digests, selection checks and operation contracts intact.
+* The workspace matrix and case views own the controls. Use the existing
+  exact case reader with both full evaluation run IDs. Preserve the panel,
+  distinguish group scores from means and never substitute a newer run.
+  Keep assessment behavior unchanged.
+* Verify with managed validation and test panels in private PostgreSQL,
+  Python, browser and JS checks. Require exact paired results including
+  repeated groups, changed seed choices, stale controls, keyboard access
+  and narrow layouts. Check no builds or writes occur during inspection.
+  Record scope, limits and the change in manual selection steps.
+
 ## B11 · Inspect only the requested benchmark subjects
 
 Profiling ten repeated Python comparisons of one plume pair found
