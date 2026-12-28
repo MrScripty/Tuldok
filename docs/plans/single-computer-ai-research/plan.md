@@ -6181,6 +6181,38 @@ interval and seed for pilot and observation. Report actual errors,
 including misses. Distinguish end-of-command storage from transient
 peaks and measured durations from an overnight extrapolation.
 
+### G23 prospective check
+
+Freeze this protocol before measuring. Use private disposable Git
+projects, PostgreSQL and a temporary driver of the public CLI. Rehearse
+on quick CPU transport at 22 then 78 measured updates. Publish portable
+observations in g23-forecasts.json next to this plan. Use the unexpanded
+study recipes at seed 17 with two warmup updates, unchanged data,
+training code, batch size, precision, save interval and limits.
+
+| Recipe | Pilot steps | Full steps | Save every | Full measured units | Wall cap per fit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| transport | 1,498 | 4,998 | 500 | 159,936 windows | 180 s |
+| flow | 2,998 | 19,998 | 1,000 | 5,119,488 images | 420 s |
+
+After CPU regression checks, run one at a time under the host slot
+with G14 admission and monitoring. Reserve 8 GiB, cap compute at 6 GiB
+and allow up to 128 MiB background compute. Keep the recipe disk
+limit. Check idle samples before and after, stop on kernel errors,
+lost monitoring, resource violations or fit failure. Review before
+any retry. Before each full build require two verified pilot saves,
+sampled peak below 4 GiB and a command estimate below 75% of the cap.
+
+Save the eight-hour budget JSON with the full unit target before
+changing only the measured step count. Check the same forecast with
+`--actual` after a fresh fit. Require two live checkpoints and exact
+write counts, log byte accounting, full trace and tensor agreement
+with S2 and I4. Target absolute signed error under 10% for retained
+bytes and under 30% for elapsed command time relative to observation.
+Compare holding output fixed and scaling it all proportionally.
+These are single-run predictions for the stated unit targets. No
+claim about peak disk usage, overnight accuracy or other workloads.
+
 ## G10 Budget rotating checkpoints on the reference decoder
 
 Base `feat/research-checkpoint-budget` on PR #314 at `93bd9b40`.
