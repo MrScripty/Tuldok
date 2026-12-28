@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-@@NONCE@@'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Image review · Tuldok</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f5;--paper:white;--ink:#162726;--mute:#536865;--line:#c8d5d2;--accent:#00695e;--tint:#e0f3ed;--inverse:white}
+@media(prefers-color-scheme:dark){:root{--bg:#101716;--paper:#192321;--ink:#ecf6f2;--mute:#b0c6bf;--line:#405550;--accent:#85e2cc;--tint:#243c38;--inverse:#102724}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;margin:auto;max-width:1160px;padding:20px 32px 48px}
+header,nav,.row,figcaption{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,nav,.row{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:12px}
+header strong::before{content:"";display:inline-block;width:.73em;height:.73em;background:var(--accent);border-radius:50%;margin-right:.45em}
+h1{font-size:clamp(24px,3vw,34px);letter-spacing:-.04em;margin:20px 0 0}
+p{margin:5px 0 14px;color:var(--mute)}
+small,figcaption span{font-size:14px;color:var(--mute)}
+button,textarea,select{background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:8px;padding:9px 14px;font:inherit;max-width:100%}
+button,summary,select{cursor:pointer}
+button:hover:not(:disabled),select:hover{border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#save,button[aria-pressed="true"]{background:var(--accent);color:var(--inverse);border-color:var(--accent)}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:12px 0}
+figure,section,details{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:0;overflow-wrap:anywhere}
+section,details{padding:16px 20px;margin-top:14px}
+figure{overflow:hidden}
+figcaption{padding:12px 16px;justify-content:space-between;gap:3px 10px}
+figcaption strong{width:100%;font:600 16px/1.4 ui-monospace,monospace}
+figcaption b{color:var(--accent);text-transform:uppercase;font-size:12px;letter-spacing:.1em}
+.preview{background:#808b8a1a;display:grid;place-items:center;height:clamp(185px,33vh,340px);overflow:auto}
+img{display:block;object-fit:contain;width:100%;height:100%;min-height:0;min-width:0}
+.expanded{grid-template-columns:minmax(0,1fr)}
+.expanded .preview{height:auto;display:block;max-height:70vh}
+.expanded img{width:max(100%,768px);height:auto}
+#warning{background:var(--tint);padding:10px 14px;margin:10px 0;border-radius:8px}
+textarea{width:100%;font:13px/1.5 ui-monospace,monospace;min-height:104px}
+summary{font-weight:600}
+code{overflow-wrap:anywhere}
+@media(max-width:680px){body{padding:12px}.pair{grid-template-columns:1fr;gap:8px}.preview{height:180px}section,details{padding:12px}figcaption{padding:7px 12px}button,select{padding:9px 11px}.tools{gap:6px}}
+</style>
+<header><strong>Tuldok / Image review</strong><small>Private · Offline</small></header>
+<main>
+<h1>Compare possible copies</h1>
+<p id="scope"></p>
+<div id="warning" hidden></div>
+<noscript>Enable JavaScript locally to inspect these pairs.</noscript>
+<div id="viewer" hidden>
+<nav aria-label="Review pairs">
+<div class="tools">
+<button id="previous">Previous</button>
+<select id="jump" aria-label="Pair number and training rank"></select>
+<button id="next">Next</button>
+</div>
+<button id="expand" aria-pressed="false">Larger previews</button>
+</nav>
+<div class="pair" id="pair">
+<figure>
+<figcaption><b>Benchmark</b><span id="benchmarkSize"></span><strong id="benchmarkName"></strong></figcaption>
+<div class="preview"><img id="benchmarkImage" alt="Benchmark preview"></div>
+</figure>
+<figure>
+<figcaption><b>Training</b><span id="trainingSize"></span><strong id="trainingName"></strong></figcaption>
+<div class="preview"><img id="trainingImage" alt="Training preview"></div>
+</figure>
+</div>
+<div id="comparison" role="status"></div>
+<section aria-label="Decide whether to keep these files together">
+<div class="row">
+<strong>Do these share a source?</strong>
+<div class="tools">
+<button id="same" aria-pressed="false">Same source</button>
+<button id="different" aria-pressed="false">Different sources</button>
+<button id="pending" aria-pressed="false">Undecided</button>
+</div>
+</div>
+<p>Compare originals when details matter. Only “Same source” adds a link. Decisions apply to every occurrence of these two files.</p>
+<div class="row"><span id="progress" role="status"></span><button id="save">Save decisions</button></div>
+<small>Save before closing. Changes stay in this tab. The JSON contains decisions, record IDs and hashes without images.</small>
+</section>
+<details id="settings"><summary>Freeze settings</summary>
+<p>Merge confirmed pairs into <code>run.settings.image_links</code> on the freeze that has both original files. Keep earlier links. Rebuild and repeat the audit before scoring.</p>
+<textarea id="links" aria-label="Confirmed links for freeze settings" readonly spellcheck="false"></textarea>
+<small>For a fixed external benchmark, exclude confirmed copies from training instead. This page cannot change your project.</small>
+</details>
+</div>
+<details><summary>Inputs and search limits</summary>
+<p id="trainingInfo"></p><p id="benchmarkInfo"></p>
+<p id="method"></p>
+<p>Previews show oriented RGB, ignore transparency and may be reduced to 1,024 pixels on the longest side. Similarity can miss crops, edits and other shared sources. Independence remains unknown.</p>
+</details>
+</main>
+<script type="application/json" id="data">@@DATA@@</script>
+<script nonce="@@NONCE@@">
+const byId = id => document.getElementById(id);
+const {report, records, images} = JSON.parse(byId('data').textContent);
+const near = report.near_images;
+const pairs = [];
+const decisions = new Map();
+for (const row of near.examples) {
+  for (const [index, match] of [row, ...row.alternatives].entries()) {
+    const hashes = [records.training[match.training].sha256, records.benchmark[row.benchmark].sha256].sort();
+    const key = hashes.join('/');
+    decisions.set(key, 'pending');
+    pairs.push({row, match, rank:index + 1, key});
+    byId('jump').add(new Option('Pair ' + pairs.length + ' · Rank ' + (index + 1), pairs.length - 1));
+  }
+}
+const end = near.offset + near.examples.length;
+const range = near.examples.length > 1 ? 'Cases ' + (near.offset + 1) + '–' + end : 'Case ' + end;
+const scope = near.candidates ? range + ' of ' + near.candidates : 'No visual candidates';
+byId('scope').textContent = scope + ' · ' + pairs.length + (pairs.length === 1 ? ' pair' : ' pairs') +
+  ' · Other benchmark matches ' + report.matched;
+const hidden = near.examples.filter(row => row.within_threshold > 3).length;
+if (near.truncated || hidden || !pairs.length) {
+  byId('warning').hidden = false;
+  byId('warning').textContent = [
+    !pairs.length && 'No additional visual candidates. Check the full audit for exact matches and source links.',
+    near.offset && 'Earlier cases are omitted.',
+    end < near.candidates && 'Continue with --image-offset ' + end + ' and a new output file.',
+    hidden && 'Only the first three training matches appear for ' + hidden + ' cases. Inspect other possible sources too.'
+  ].filter(Boolean).join(' ');
+}
+for (const side of ['training','benchmark']) {
+  const source = report[side];
+  byId(side+'Info').textContent = [side === 'training' ? 'Training' : 'Benchmark', source.reference,
+    source.split ?? 'all splits', 'run ' + source.run, 'product SHA-256 ' + source.content_sha256].join(' · ');
+}
+byId('method').textContent = near.method + ' · RMSE ≤ ' + near.max_rmse + ' · ' + near.searched +
+  ' benchmark images searched · ' + near.already_exact + ' exact pixel matches excluded';
+let at = 0;
+function settings() {
+  const links = [...decisions.keys()].filter(k => decisions.get(k) === 'same').sort().map(k => k.split('/'));
+  return links.length ? {image_links:links} : {};
+}
+function update() {
+  const current = decisions.get(pairs[at].key);
+  for (const button of ['same','different','pending']) byId(button).setAttribute('aria-pressed', String(button === current));
+  const remaining = [...decisions.values()].filter(v => v === 'pending').length;
+  const result = settings();
+  byId('progress').textContent = (decisions.size - remaining) + ' of ' + decisions.size +
+    ' distinct pairs reviewed · ' + (result.image_links?.length || 0) + ' confirmed links';
+  byId('links').value = JSON.stringify(result, null, 2);
+}
+function show(index) {
+  at = index;
+  const {row, match, rank} = pairs[at];
+  byId('jump').selectedIndex = at;
+  byId('previous').disabled = at === 0;
+  byId('next').disabled = at === pairs.length - 1;
+  for (const side of ['training','benchmark']) {
+    const id = side === 'training' ? match.training : row.benchmark;
+    const item = images[records[side][id].pixels];
+    byId(side+'Name').textContent = id;
+    byId(side+'Size').textContent = item.width + ' × ' + item.height;
+    byId(side+'Image').alt = side + ' image ' + id;
+    byId(side+'Image').src = 'data:image/png;base64,' + item.png;
+  }
+  byId('comparison').textContent = 'Pair ' + (at + 1) + ' of ' + pairs.length + ' · RMSE ' +
+    match.rmse.toFixed(4) + ' · Rank ' + rank + ' of ' + row.within_threshold + ' within threshold' +
+    (row.tied_records > 1 ? ' · ' + row.tied_records + ' tied for first' : '');
+  update();
+}
+byId('jump').onchange = event => show(event.target.selectedIndex);
+byId('previous').onclick = () => show(at - 1);
+byId('next').onclick = () => show(at + 1);
+byId('expand').onclick = event => {
+  const expanded = byId('pair').classList.toggle('expanded');
+  event.target.setAttribute('aria-pressed', String(expanded));
+  for (const preview of document.querySelectorAll('.preview')) preview.tabIndex = expanded ? 0 : -1;
+};
+for (const button of ['same','different','pending']) {
+  byId(button).onclick = () => { decisions.set(pairs[at].key, button); update(); };
+}
+byId('save').onclick = () => {
+  const review = {format:'tuldok_image_review_v1', report, records, settings:settings(),
+    decisions:pairs.map(({row,match,key}) => ({benchmark:row.benchmark, training:match.training, decision:decisions.get(key)}))};
+  const blob = new Blob([JSON.stringify(review,null,2)], {type:'application/json'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'image-review.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+if (pairs.length) {
+  byId('viewer').hidden = false;
+  show(0);
+}
+</script>
+</html>
