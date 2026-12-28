@@ -6295,6 +6295,19 @@ of completion, thread unavailability, same-size edits, sync and
 read failure, retention and a fresh reader. Keep resume time,
 training throughput and GPU observations separate.
 
+### B19 source qualification
+
+The first recovery attempt refused the new source fingerprint before
+training. The CPU harness includes the checkpoint writer in each study's
+source tree. Extend B19 to repeat the eight L2 comparisons, bind the new
+record in scripts/benchmark_decoder.py and verify it alongside all older
+records in tests/test_tuldok_decoder_benchmark.py. Require all four
+standard and all four recomputed fits to match the respective B16
+fingerprints including checkpoint bytes. Keep b19-decoder.json and the
+fresh interrupted 48-update comparison in b19-recovery.json. Verify
+the recovery trace, repeated updates, evaluation and reuse exactly as
+for B16. Use these runs for correctness, separate from publication timing.
+
 ## B16 · Reduce the cost of preparing a checkpoint for continuation
 
 B12 measures trainer startup. A managed continuation additionally pins,
