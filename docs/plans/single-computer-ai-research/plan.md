@@ -2144,6 +2144,48 @@ fits to reproduce B1 scientific results in both modes and agree on
 each mode's checkpoint. Preserve earlier evidence and reject unknown
 source trees.
 
+### G18 verification
+
+Before the change the interrupted CPU study failed when asked to
+establish effective training work with scheduled phases. With
+`9baf1be1` and `01276f62` the BF16 trainer stopped after update 10,
+restored update 8 and completed 16. The first two warmups and six
+measured updates preceded the child's eight. The matrix reported two
+repeated updates and the declared cost. The retained trace, all tensors,
+sample and validation values matched direct training. Validation needed
+only the other three fits and evaluation. The final panel reused all
+four fits. Replanning each panel scheduled zero builds.
+
+The twice-interrupted fixture retained 1, 2 and 2 measured updates
+plus one initial warmup for 1,200 estimated FLOPs. Changed retention,
+offset, interval and final-save behavior all prevented comparison.
+An active save cannot contribute a speculative duration to its own
+receipt. Other periodic work and physical compute parity remain outside
+this design. The intermediate decoder inspector still requires a
+continuous trace. GPU recovery under this comparison policy remains open.
+
+On Linux Mint 22.2 use CPython 3.12.3, the L2 CPU packages, PostgreSQL
+16, temporary project and Git homes, CUDA hidden and one OpenBLAS,
+MKL and OMP thread. Run from the repository root with tests and the
+root on PYTHONPATH.
+
+```bash
+python -m unittest -v test_tuldok_{checkpoints,checkpoint_training,project_work_budget,project_matrix,project_continuation,project_uncertainty,project_training,decoder_diagnostics,decoder_audit,byte_decoder}
+python scripts/benchmark_decoder_recompute.py "$NEW_DIRECTORY" --core 4
+python -m unittest -v test_tuldok_decoder_benchmark
+```
+
+The first command ran 176 tests in 353.11 s on cores 8–11. The two
+skipped private volume tests passed separately in 13.76 s using the
+R8 mount. The last command passed all 17 tests. Ruff and Git checks
+passed. A clean `8fb0ea32` checkout also failed the original source
+assertion, so `69d2c17e` retains the older reference and adds the
+[new L2 runs](g18-decoder.json). All eight 50,563,072-parameter fits
+reproduced the B1 corpus, trace, learned weights, observations, scores,
+artifacts and ranking. Both modes had new source-dependent checkpoint
+digests, each identical across the two engines and repetitions. Some
+measurements overlapped other tests. Use them for correctness only.
+
 ## W4a · Math library settings across arms
 
 L1 showed that the trainer's internal thread count and matching
