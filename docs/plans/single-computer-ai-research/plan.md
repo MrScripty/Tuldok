@@ -4961,6 +4961,50 @@ regression check recomputes the published results from the four
 records. All 47 benchmark and GPU guard tests passed in 21.486 s.
 Ruff passed for both Python files.
 
+## B9 · Measure decoder iteration against direct PyTorch and DVC
+
+The B6 timer excludes project preparation and evaluation. Complete the
+three-engine comparison for the decoder with the same tasks as B7.
+Owner is the research benchmarking maintainer. Changes stay in
+`scripts/benchmark_gpu_iteration.py`, the decoder's
+`verify_iteration.py`, iteration tests, these notes, the issues table
+and `b9-decoder.json`. Preserve existing benchmarks and B6 evidence.
+
+On December 28 at 6b25742b, a profiled CPU evaluator edit on the quick
+plume project took 4.20 seconds including 3.70 seconds in the launcher
+and 0.045 seconds checking the environment. The next unchanged build
+took 0.37 seconds. These exploratory cProfile readings include profiling
+costs. Do not extrapolate them to GPU-trained products.
+
+Use the 50,759,680 parameter full-attention decoder with seed 17, BF16,
+batch 8, context 512, two warmups and 4,094 timed updates. Keep seven
+saves, the CPU data packer and held-out validation. Require the B6
+training bytes, trace, schedule, named tensors and last checkpoint.
+Independently score all 32 cases within 1e-5 and check the generated
+32 bytes. Require exact matching observations, samples and rankings
+across workflows. A note or unchanged request must execute zero stages.
+Each evaluator edit requesting two, four or eight worst cases must
+execute only evaluation. Keep manual stage selection explicit.
+
+Run three rounds in cyclic order starting with direct, DVC and Tuldok.
+Keep DVC 3.68.0, the same CUDA interpreter and a fresh project each time.
+Require at least 90% of direct median sustained throughput including
+saves. Report individual misses and first result and warm timings.
+For each task require 10% less time than the fastest applicable measured
+alternative to claim a timing advantage. Aggregate warm observations
+within each project first. Separate setup, commits and verification.
+This measures repeated execution on one seed and cannot establish
+researcher time saved or a general performance advantage.
+
+First test refusal cases and all workflows on CPU. On the 24 GiB
+reference GPU use G14 safeguards, a single shared reservation, one
+trial per invocation and the B6 limit of 480 seconds and 3 GB.
+Require 8 GiB free storage on the project volume before launch.
+Preserve 8 GiB GPU headroom with a 6 GiB job ceiling and 128 MiB for
+existing clients. Check kernel messages and idle readings before and
+after work. Stop on pressure, new clients, display issues, monitoring
+failure, new GPU errors or failed comparisons. Inspect before proceeding.
+
 ## B5 Inspect paired regressions in the workspace
 
 Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
