@@ -574,13 +574,21 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, dsn=Non
         return studies.run(project, design, save=save, report=report, finalist=finalist)
 
 
-def uncertainty(directory, metric, pairs, *, unit, group_by=None, limit=20, interval_method='bootstrap', dsn=None):
-    """Compare verified pairs. Only fixed-panel fit differences support the optional paired-t interval."""
-    from . import builds, study_runs, uncertainty as analysis
-    analysis.options(unit, group_by, limit, interval_method)
-    with builds.opened(directory, dsn) as project:
+def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap',
+                matrix_design=None, arm=None, final=False, dsn=None, rebind=False, on_conflict=None):
+    """Compare explicit pairs or check an interval on an existing verified matrix arm."""
+    from . import builds, matrix as studies, study_runs, uncertainty as analysis
+    fields = analysis.options(unit, group_by, limit, interval_method)
+    if type(final) is not bool or (matrix_design is None and (arm is not None or final)):
+        raise Error('Use arm and the final flag only with a matrix design.', 'invalid')
+    if (pairs is None) == (matrix_design is None):
+        raise Error('Supply either explicit benchmark pairs or a matrix design and arm.', 'invalid')
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        if matrix_design is not None:
+            return studies.sensitivity(project, matrix_design, metric, arm, final, unit=unit, group_by=fields,
+                                       limit=limit, interval_method=interval_method)
         study = study_runs.read(project, metric, pairs)
-    return analysis.analyse(study, unit=unit, group_by=group_by, limit=limit, interval_method=interval_method)
+    return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method)
 
 
 def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',

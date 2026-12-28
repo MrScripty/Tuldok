@@ -201,6 +201,20 @@ class Managed(BuildCase):
         self.assertAlmostEqual(cost['attempt_seconds'], sum(row['seconds'] for row in self.runs(ref)))
         self.assertIn('3 attempts', run('matrix', self.folder, self.file, '--report').stdout)
         self.assertNotIn('recovery', validation['fits']['study-base-s5'])
+        pairs = [[validation['runs'][f'study-{arm}-s{seed}'] for arm in ('base', 'wide')] for seed in (2, 5)]
+        args = ('uncertainty', self.folder, 'error', '--unit', 'fit', '--interval-method', 'paired-t',
+                '--require-interval')
+        bare = run(*args, '--pair', *pairs[0], '--pair', *pairs[1])
+        self.assertEqual(bare.returncode, 3, bare.stderr)
+        self.assertIn('checkpoint lineage', bare.stdout)
+        options = dict(matrix_design=self.design, arm='wide', unit='fit', interval_method='paired-t')
+        checked = v1.uncertainty(self.folder, 'error', **options)
+        self.assertEqual(checked['estimate'], validation['comparisons']['wide']['estimate'])
+        self.assertEqual(checked['pairs'][0]['baseline']['fit']['attempts'], [a['run'] for a in cost['attempts']])
+        self.assertEqual(checked['matrix']['stage'], 'validation')
+        self.assertEqual(checked['matrix']['primary_interval'], validation['comparisons']['wide']['interval'])
+        self.assertEqual(checked['interval']['degrees_of_freedom'], 1)
+        self.assertEqual(self.matrix(report=True), validation)
         with self.opened() as project:
             project.save()
         self.commit('Record validation outcomes.')
@@ -211,6 +225,28 @@ class Managed(BuildCase):
         final = self.matrix(report=True, finalist='wide')
         self.assertEqual(final['fits'], validation['fits'])
         self.assertEqual(final['comparisons']['wide']['estimate']['difference'], 3.5)
+        checked = v1.uncertainty(self.folder, 'error', final=True, **options)
+        self.assertEqual(checked['matrix']['stage'], 'final')
+        self.assertEqual(checked['pairs'], final['comparisons']['wide']['pairs'])
+        self.assertTrue(any('bias' in warning for warning in checked['warnings']))
+        cli = run(*args, '--matrix', self.file, '--arm', 'wide', '--final', '--json')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), checked)
+        self.assertEqual(self.build(target)['steps'], [])
+
+    def test_secondary_interval_requires_an_unambiguous_design_and_primary_contrast(self):
+        for options in [dict(arm='wide'), dict(final=True), dict(final=1), dict(matrix_design=self.design),
+                        dict(matrix_design=self.design, arm='wide', pairs=[]),
+                        dict(matrix_design=self.design, arm='base'), dict(matrix_design=self.design, arm='other')]:
+            with self.subTest(options=options), self.assertRaises(ProjectError):
+                v1.uncertainty(self.folder, 'error', unit='fit', **options)
+        with self.assertRaisesRegex(ProjectError, 'metric'):
+            v1.uncertainty(self.folder, 'wrong', matrix_design=self.design, arm='wide', unit='fit')
+        with self.assertRaisesRegex(ProjectError, 'unit'):
+            v1.uncertainty(self.folder, 'error', matrix_design=self.design, arm='wide', unit='fit-case')
+        mixed = run('uncertainty', self.folder, 'error', '--unit', 'fit', '--matrix', self.file,
+                    '--arm', 'wide', '--pair', 'a', 'b')
+        self.assertEqual(mixed.returncode, 2)
 
     def test_scheduled_segments_require_one_global_cadence(self):
         self.design['recovery'] = 'effective-updates'
@@ -255,6 +291,9 @@ class Managed(BuildCase):
                 project._execute("UPDATE {schema}.runs SET commit = %s WHERE id = %s", ('0'*40, first))
                 with self.assertRaisesRegex(ProjectError, 'revision'):
                     matrix.run(project, self.design, report=True)
+                with self.assertRaisesRegex(ProjectError, 'revision'):
+                    matrix.sensitivity(project, self.design, 'error', 'wide', False, unit='fit',
+                                       group_by=[], limit=20, interval_method='paired-t')
         self.assertEqual(self.build(ref)['steps'], [])
 
     def test_missing_checkpoint_cost_refuses_selection_without_invalidating_fit(self):

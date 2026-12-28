@@ -44,8 +44,9 @@ def _regressions(study):
     return dict(cases=len(by_case), worse=len(worse), examples=examples)
 
 
-def _capture(project, matrix, finalist=None, *, validation=None, selection=None):
+def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None):
     runs = _runs(project, matrix, finalist, selection)
+    selected = None
     fits, comparisons, cases, regressions = {}, {}, set(), {}
     analysis = matrix.analysis or {'unit': 'fit'}
     sources = set()
@@ -75,12 +76,14 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None)
                     outer = analysis['group_by'][0]
                     sources.update(dict(labels).get(outer) for case, labels in panel.rows)
         comparisons[arm] = uncertainty.analyse(study, limit=len(matrix.seeds), **analysis)
+        if arm == retain:
+            selected = study
         regressions[arm] = _regressions(study) if comparisons[arm]['estimate'] else None
     evidence = dict(runs=runs, fits=work_budget.verify_matrix(fits),
                     comparisons=comparisons,
                     regressions=regressions,
                     complete=all(c['status'] == 'estimated' for c in comparisons.values()))
-    return evidence, cases, sources
+    return evidence, cases, sources, selected
 
 
 def _selection(project, matrix, finalist, current, report):
@@ -110,6 +113,35 @@ def run(project, design, *, save=None, report=False, finalist=None):
     if type(report) is not bool or (report and save is not None):
         raise ProjectError('Choose either a report or a save.', 'invalid')
     matrix = matrix_design.expand(project, design)
+    result, _ = _run(project, matrix, save, report, finalist)
+    return result
+
+
+def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method):
+    """Change only the interval calculation on an already verified panel."""
+    matrix = matrix_design.expand(project, design)
+    if metric != matrix.metric:
+        raise ProjectError('Use the metric declared in the matrix.', 'invalid')
+    if not isinstance(arm, str) or arm not in matrix.panel()[1:]:
+        raise ProjectError('Select one non-control matrix arm with --arm.', 'invalid')
+    primary = matrix.analysis or {'unit': 'fit'}
+    if unit != primary['unit'] or group_by != primary.get('group_by', []):
+        raise ProjectError('Keep the declared matrix unit and group order for interval checks.', 'invalid')
+    report, study = _run(project, matrix, save=None, report=True, finalist=arm if final else None, retain=arm)
+    if not report['complete']:
+        raise ProjectError('Resolve incomplete or descriptive matrix comparisons first.', 'not-ready')
+    result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit, interval_method=interval_method)
+    result['matrix'] = dict(identity=matrix.identity, stage=report['stage'], arm=arm, control=matrix.control,
+                            primary=primary, primary_interval=report['comparisons'][arm]['interval'])
+    if final:
+        result['matrix']['selection'] = report['selection']
+    result['warnings'].append(f"Secondary {report['stage']} interval check for {arm}. "
+                              "Keep the declared matrix analysis as primary.")
+    result['warnings'].extend(report['warnings'])
+    return result
+
+
+def _run(project, matrix, save, report, finalist, *, retain=None):
     arms = matrix.panel(finalist)
     result = dict(format='tuldok_matrix_review_v1', matrix=matrix.identity, name=matrix.name,
                   stage='final' if finalist else 'validation', target=matrix.target(finalist),
@@ -131,7 +163,7 @@ def run(project, design, *, save=None, report=False, finalist=None):
         result['warnings'].append('Comparisons share controls. Intervals are marginal and conditional on the cases.')
     validation, cases, sources, selection = None, set(), set(), None
     if finalist:
-        validation, cases, sources = _capture(project, matrix)
+        validation, cases, sources, _ = _capture(project, matrix)
         if not validation['complete']:
             raise ProjectError('Resolve all incomplete or descriptive validation pairs before selection.', 'not-ready')
         current = dependencies.fingerprint(validation['runs'])
@@ -142,8 +174,8 @@ def run(project, design, *, save=None, report=False, finalist=None):
         result['validation'] = validation
         result['warnings'].append('Final evaluation reuses the selected fits. Selection can bias fit-level inference.')
     if report:
-        evidence, observed, observed_sources = _capture(project, matrix, finalist, validation=validation,
-                                                        selection=selection)
+        evidence, observed, observed_sources, study = _capture(
+            project, matrix, finalist, validation=validation, selection=selection, retain=retain)
         if cases & observed:
             raise ProjectError('Validation and test case IDs overlap. Review the panels before interpreting results.',
                                'invalid')
@@ -157,10 +189,11 @@ def run(project, design, *, save=None, report=False, finalist=None):
                 result['warnings'].append(
                     f"{name} used {len(cost['attempts'])} attempts in {cost['attempt_seconds']:.3f} command seconds. "
                     f"Logs show {gap if gap is not None else 'an unknown number of'} updates beyond checkpoints.")
-        return dict(result, action='report', **evidence)
+        return dict(result, action='report', **evidence), study
     if not finalist:
         result['warnings'].append('Recipes include the full JSON settings inline. Check for private values before saving.')
     additions = matrix.additions(finalist, selection=selection)
     review = dependencies.fingerprint([project.project_id, matrix.identity, additions, validation])
     _stage(project, additions, review, save)
-    return dict(result, action='saved' if save is not None else 'preview', review=review, definitions=list(additions))
+    return dict(result, action='saved' if save is not None else 'preview', review=review,
+                definitions=list(additions)), None
