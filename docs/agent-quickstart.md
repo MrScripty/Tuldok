@@ -64,6 +64,16 @@ tu capture --interpreter "$CPU" --seconds 60 --output cases=cases.csv \
 cat "$draft"
 ```
 
+To use the browser, open **Overview → Import captured script**.
+Choose the JSON file or paste its contents. Check the argument list,
+source files, runtime and package pins against the working project.
+**Keep script** stages the definition and any new environment together.
+**Save** writes the edits. Commit the code and definitions in Git,
+connect the interpreter in Train and review the plan for
+`steps/captured`. [How capture review works](contracts/project-folder.md#review-a-captured-script).
+Use one path per new name. If you keep the script here, skip the
+command-line creation steps below.
+
 Capture runs the selected interpreter to read package metadata with
 CUDA hidden. It does not run your script. Check the command, sources,
 package versions and notes. Keep secrets out of arguments. Pass

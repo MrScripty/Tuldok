@@ -3863,6 +3863,58 @@ CUDA declarations with hardware hidden. Check regression suites
 for service, HTTP, Python and web behavior. Keep the branch
 independent of the separate CLI trial change.
 
+### A5 browser baseline
+
+The first full browser run stopped before import. Its blocked
+plan check expected a Request build button. At `6b25742b` the
+workspace deliberately omits that button on unbuildable plans.
+Update the same browser test to verify the missing action, a
+direct rejection of the blocked request and a working route to
+eligible targets. Preserve inline refusal and retry coverage on
+the stale plan and add it for the changed script receipt. Keep
+the application build policy unchanged.
+
+### A5 verification
+
+At `b1938651` the published v1 digest for project.draft_script
+remained `a1d687210d848b989b9d8c47831e4100842187c9473e395a1cba95875efbd475`.
+Version 2 has digest
+`2fd9d10daf0d2581941366a4a3820bfd80229c1c770e0960ef58641c966012ed`.
+The client negotiated both a legacy manifest and the new one. HTTP
+checks covered changed bindings, tampering, bad JSON, mixed fields,
+edit access, pending changes, runtime pins and no automatic work.
+
+With CUDA hidden and private PostgreSQL 16 on Linux, the following
+checks passed under CPython 3.12.3 and Node 24.12.0.
+
+- `python -m unittest` on the test_tuldok_project modules for http,
+  service, v1, script_capture and script_preview passed 134 checks.
+  The optional PyTorch test skipped here passed in a second
+  environment among nine checks of script_capture.
+- The local Python [edit example](../../contracts/script-v1.md#stage-a-capture-with-edit-access)
+  refused read-only access, staged an exact step and environment
+  and left disk untouched until save. With torch 2.14.0+cpu, a
+  committed command wrote the expected sum 21 of torch.arange(7).
+  Run `3fe32a4c73cb4e3fb1cba27aacfc7eeb` at
+  `5dbb2bc2737e1bddeddb1569493b6a9db0202dc8` was reused on repeat.
+- At `05b20eca`, `node --test tests/test_project_author.cjs` passed
+  19 tests. `node tests/browser_project_workspace_actions.cjs`
+  completed 30 checks in headless Chromium. The capture journey
+  reviewed a CUDA declaration without submitting it. An altered
+  argument received a stale refusal. A file selection recovered the
+  original, preserving seed text `9007199254740993` through one
+  explicitly requested CPU build. At 390 and 1440 pixels the review
+  showed the same arguments, limits and outputs without horizontal
+  overflow. Inspection alone offered no import control.
+- An isolated export with #351, #352 and #353 passed 26 focused
+  Python checks and the same 19 Node tests. Ruff and whitespace
+  checks passed.
+
+Capture still starts from a trusted local interpreter. Importing a
+declaration does not verify that the host can train on CUDA. Check
+a physical script through the complete new path separately and
+include capture in the independent researcher walkthrough.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
