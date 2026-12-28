@@ -381,11 +381,18 @@ def save_script_preview(directory, preview, *, local_files=None, dsn=None):
     The configured project store still checks references, conflicts and environment compatibility.
     Reselect each pinned file locally; no private path is stored. Retry after success refuses replacement.
     """
+    return _save_reopened(*_reopen_script(directory, preview, local_files), dsn=dsn)
+
+
+def _reopen_script(directory, preview, local_files):
     try:
         root = Path(directory).resolve()
     except (OSError, TypeError, ValueError, RuntimeError):
         raise Error('Choose an initialized project with a readable folder.', 'invalid') from None
-    manifest, target, definition, request = scripts.reopen_preview(root, preview, local_files)
+    return root, *scripts.reopen_preview(root, preview, local_files)
+
+
+def _save_reopened(root, manifest, target, definition, request, *, dsn):
     from . import store
     with store.open_project(root, dsn=dsn) as project:
         state = project._state()
@@ -469,11 +476,14 @@ class VariantReview(TrialReview):
     variant: Variant
 
 
-def _trial_variables(extra_env):
+def _trial_variables(extra_env, *, device='cpu'):
+    scripts.require_device(device)
     variables = dict(extra_env or {})
     if any(not isinstance(k, str) or not k or '=' in k or '\0' in k or not isinstance(v, str) or '\0' in v
            for k, v in variables.items()):
         raise Error('Pass environment variables as names mapped to text.', 'invalid')
+    if device == 'cuda' and 'CUDA_VISIBLE_DEVICES' in variables:
+        raise Error('Select CUDA_VISIBLE_DEVICES before starting Tuldok for the check and the trial.', 'invalid')
     return variables
 
 
@@ -531,6 +541,37 @@ def gpu_status():
     return gpu_guard.status()
 
 
+def trial_from_preview(directory, preview: SaveableScriptPreview, *, confirm: Callable[[TrialReview], bool],
+                       interpreter=None, device='cpu', local_files=None, extra_env=None, dsn=None,
+                       on_event=None) -> TrialResult:
+    """Save a reviewed new step, connect locally and ask before executing its current working files.
+
+    Select CUDA explicitly. Reselect pinned files relative to the code root for this run.
+    A declined trial keeps the saved step. The preview itself never supplies approval.
+    """
+    from . import trials
+    if not callable(confirm):
+        raise Error('Provide an approval callback.', 'invalid')
+    files = local_files.copy() if type(local_files) is dict else local_files
+    root, manifest, target, definition, request = _reopen_script(directory, preview, files)
+    if not target.startswith('steps/'):
+        raise Error('Save a benchmark with save_script_preview or tu script and review its build separately.', 'invalid')
+    expected = 'cuda' if definition['run']['resources'].get('gpu') else 'cpu'
+    if device != expected:
+        raise Error(f'The reviewed step requires {expected}. Select that device explicitly or review a new preview.', 'invalid')
+    bindings = dict(extra_env or {})
+    if files:
+        code = (root / manifest.get('code_root', '.')).resolve()
+        for name, relative in files.items():
+            if name in bindings:
+                raise Error(f'Reselect {name} only once. Omit the extra environment binding.', 'invalid')
+            bindings[name] = str(code / relative)
+    variables = _trial_variables(bindings, device=device)
+    step = _save_reopened(root, manifest, target, definition, request, dsn=dsn)
+    return trials.execute(root, step, interpreter=interpreter, variables=variables, confirm=confirm,
+                          dsn=dsn, on_event=on_event)
+
+
 def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview], bool], interpreter=None,
           use=(), stdlib=False, sources=(), inputs=None, environment=None, device='cpu', seconds=60, extra_env=None, dsn=None,
           on_event=None) -> TrialResult:
@@ -543,13 +584,10 @@ def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview],
     from . import environments, local_inputs, trials
     if not callable(confirm) or type(seconds) is not int or seconds < 1:
         raise Error('Provide an approval callback and a positive integer wall limit in seconds.', 'invalid')
-    variables = _trial_variables(extra_env)
-    scripts.require_device(device)
+    variables = _trial_variables(extra_env, device=device)
     if device == 'cuda':
         if stdlib or (use and (not isinstance(use, (tuple, list)) or 'torch' not in use)):
             raise Error('A CUDA trial needs --use torch on first use. Omit --stdlib.', 'invalid')
-        if 'CUDA_VISIBLE_DEVICES' in variables:
-            raise Error('Select CUDA_VISIBLE_DEVICES before starting Tuldok for the check and the trial.', 'invalid')
     if type(stdlib) is not bool or (stdlib and use):
         raise Error('Choose installed packages or the standard library alone.', 'invalid')
     python, packages = environments.installed_packages(interpreter, use) if use or stdlib else (None, None)
@@ -745,6 +783,7 @@ def capabilities():
                             'compute_format': 'tuldok_compute_budget_v1',
                             'requires_database': True, 'executes_project_code': False},
             'local_trial': {'devices': ['cpu', 'cuda'], 'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
+                            'from_preview': True,
                             'variant_metadata': True, 'variant_keys': list(Variant.__annotations__),
                             'variant_review_keys': list(VariantReview.__annotations__),
                             'states': ['declined', *run_states.LAUNCH_OUTCOMES], 'review_keys': list(TrialReview.__annotations__),
