@@ -1059,7 +1059,7 @@ def _product_rows(inspection, scope, targets):
                             ([row[0] for row in roots], list(scope), list(scope)))
 
 
-def status(project, *, reproduction_targets=(), recover=False, focus=(), inspection=None):
+def status(project, *, reproduction_targets=(), recover=False, focus=(), inspection=None, case_subjects=()):
     """{reference: {state, causes, scratch, adopted, subjects}} for every dataset, recipe, step and benchmark with runs or products.
 
     With targets, verify just their input chains. Use focus for ordinary
@@ -1073,6 +1073,9 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     A subject whose recipe has a
     current product would run even when the recipe's label holds it. In
     assessed and recovery target chains a scratch or adopted input cannot prove a rebuild.
+
+    Only case inspection requests a subset of one benchmark. Its result
+    describes those subjects and cannot certify the whole benchmark.
     """
     connection, schema = project._connection, project.schema
     if connection.execute(_q(schema, 'SELECT NOT EXISTS (SELECT 1 FROM {schema}.runs)')).fetchone()[0]:
@@ -1080,6 +1083,13 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     reap_orphans(connection, schema)
     inspection = inspection or Inspection(project)
     definitions = inspection.definitions
+    # Restrict graph traversal only. Keep the complete definitions on the
+    # inspection for code, settings and measured input identity checks.
+    if case_subjects:
+        benchmark, = reproduction_targets
+        document = definitions[benchmark]
+        selected = [item for item in _subjects(document) if item['name'] in case_subjects]
+        definitions = {**definitions, benchmark: dict(document, subjects=selected)}
     targets = [*focus, *reproduction_targets]
     scope = _input_chain(definitions, targets) if targets else definitions
     reproduce = _reproduction_inputs(definitions, reproduction_targets, recover)
@@ -1088,6 +1098,8 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     for (run_id, reference, subject, outputs, scratch, commit, definition, settings, inputs, state,
          read, directory, environment, size, digest, source_digest, evidence, measurements, identity,
          env, finished_at, is_current) in _product_rows(inspection, scope, targets):
+        if case_subjects and reference == benchmark and subject not in case_subjects:
+            continue
         if inspection.from_plans:
             if (reference, subject) in current:
                 raise store.ProjectError(f'Multiple runs for {reference}. Select unambiguous local plans.', 'invalid')

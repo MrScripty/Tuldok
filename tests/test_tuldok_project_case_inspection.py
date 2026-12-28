@@ -10,8 +10,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_tuldok_project_builds as fixture
 from test_tuldok_project_cli import run
+from scripts import benchmark_case_scope
 from tuldok_project import case_inspection as cases
 from tuldok_project import v1
+
+
+class InspectionMeasurements(unittest.TestCase):
+    def test_recompute_paired_read_timings(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b11-inspection.json'
+        reports = json.loads(path.read_text())
+        first, final = reports['b1c1bad3'], reports['d31d1e9d']
+        for report in (first, final):
+            self.check_series(report)
+        for name in benchmark_case_scope.STUDIES:
+            for key in ['pages', 'runs']:
+                self.assertEqual(first['studies'][name][key], final['studies'][name][key])
+
+    def check_series(self, evidence):
+        self.assertEqual(evidence['unit'], 'seconds')
+        self.assertEqual(set(evidence['studies']), set(benchmark_case_scope.STUDIES))
+        for study in evidence['studies'].values():
+            self.assertEqual(len(set(study['runs'])), 9)
+            self.assertEqual(set(study['pages']), {'17', '29'})
+            rounds = study['rounds']
+            self.assertEqual(len(rounds), 6)
+            for i, row in enumerate(rounds):
+                self.assertEqual(row['order'], ['after', 'before'] if i % 2 else ['before', 'after'])
+                for version, count in [('before', 9), ('after', 5)]:
+                    self.assertEqual(row[version]['checks'], [count, count])
+                    self.assertEqual(len(row[version]['warm']), 12)
+                    self.assertGreater(min(row[version]['first'], *row[version]['warm']), 0)
+            self.assertEqual(benchmark_case_scope.summarize(rounds), study['summary'])
 
 
 class Trace(unittest.TestCase):
@@ -68,6 +97,45 @@ for i in range(65):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def test_selected_subjects_verify_only_their_product_chains(self):
+        self.edit('benchmarks/score', lambda doc: doc['subjects'].append(
+            dict(name='fit-b', title='Fit B', recipe='recipes/fit-b', argument='{recipe}/weights.json')))
+        self.commit('Include a third subject.')
+        self.build_all()
+        original = cases.builds._shape_problem
+        with patch.object(cases.builds, '_shape_problem', wraps=original) as check:
+            with self.opened() as project:
+                report = cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero', rank='regression')
+            checked = {(c.args[0]['reference'], c.args[0]['subject']) for c in check.call_args_list}
+        self.assertEqual(checked, {('datasets/numbers', ''), ('recipes/fit-a', ''),
+                                   ('benchmarks/score', 'fit-a'), ('benchmarks/score', 'zero')})
+        self.assertEqual(len(report['rows']), 6)
+        weights = Path(self.products('recipes/fit-b')[0]['directory']) / 'weights.json'
+        weights.write_bytes(b'?' + weights.read_bytes()[1:])
+        with self.opened() as project:
+            self.assertEqual(cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero',
+                                           rank='regression'), report)
+            self.assertFalse(cases.inspect(project, 'score', 'fit-b', 'error')['rows'])
+            self.assertFalse(cases.inspect(project, 'score', 'fit-a', 'error', baseline='fit-b',
+                                           rank='regression')['rows'])
+            state = cases.builds.status(project)['benchmarks/score']
+            self.assertNotEqual(state['state'], 'built')
+            self.assertNotEqual(state['subjects']['fit-b']['state'], 'built')
+
+    def test_reading_one_subject_still_checks_shared_inputs(self):
+        self.build_all()
+        with patch.object(cases.builds, '_shape_problem', wraps=cases.builds._shape_problem) as check:
+            with self.opened() as project:
+                self.assertTrue(cases.inspect(project, 'score', 'zero', 'error')['rows'])
+            checked = {(c.args[0]['reference'], c.args[0]['subject']) for c in check.call_args_list}
+        self.assertEqual(checked, {('benchmarks/score', 'zero'), ('datasets/numbers', '')})
+        shared = Path(self.products('datasets/numbers')[0]['directory']) / 'numbers.json'
+        shared.write_bytes(b'?' + shared.read_bytes()[1:])
+        with self.opened() as project:
+            self.assertFalse(cases.inspect(project, 'score', 'zero', 'error')['rows'])
+            self.assertFalse(cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero',
+                                           rank='regression')['rows'])
+
     def ranked(self, *options, status=0, subject='fit-a'):
         result = run('cases', self.folder, 'benchmarks/score', '--subject', subject, '--metric', 'error', *options)
         self.assertEqual(result.returncode, status, result.stderr or result.stdout)
