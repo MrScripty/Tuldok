@@ -95,6 +95,14 @@ class PlumeWorld(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify.training_trace([(first, counts[0]), (last, counts[1])])
 
+    def test_uninterrupted_trace_requires_all_counted_updates(self):
+        trace = self.root / 'trace.jsonl'
+        fit = dict(window=dict(steps=2, training=dict(warmup_steps=2)))
+        for steps in [[], [1, 2, 3], [True, 2, 3, 4], [1, 2, 3, 4, 5]]:
+            with self.subTest(steps=steps), self.assertRaises(ValueError):
+                trace.write_bytes(b''.join(json.dumps(dict(step=i)).encode()+b'\n' for i in steps))
+                self.verify.training_trace(self.verify.trace_segments(None, fit, self.root))
+
     def test_family_boundaries_and_fork(self):
         np = self.np
         ids = np.array([2, 5])

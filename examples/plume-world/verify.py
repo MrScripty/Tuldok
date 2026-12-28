@@ -69,6 +69,19 @@ def verify_data(directory):
     return dict(families=len(seen), maximum_error=maximum)
 
 
+def trace_segments(client, fit, output):
+    if 'recovery' not in fit:
+        window = fit['window']
+        return [(output, window['training']['warmup_steps'] + window['steps'])]
+    segments = []
+    for attempt in fit['recovery']['attempts']:
+        directory = output
+        if attempt['run'] != fit['run']:
+            directory = Path(client.call('run', run=attempt['run'])['directory']) / 'output'
+        segments.append((directory, attempt['warmup_steps'] + attempt['steps']))
+    return segments
+
+
 def training_trace(segments):
     """Hash consecutive retained updates, ignoring any discarded suffix of an interrupted attempt."""
     trace = hashlib.sha256()
@@ -81,7 +94,9 @@ def training_trace(segments):
                 if not line and end is None:
                     break
                 updates += 1
-                require(line.endswith(b'\n') and json.loads(line)['step'] == updates, 'Incomplete training trace.')
+                require(line.endswith(b'\n'), 'Incomplete training trace.')
+                step = json.loads(line)['step']
+                require(type(step) is int and step == updates, 'Incomplete training trace.')
                 trace.update(line)
             if index == len(segments) - 1:
                 require(not stream.read(1), 'Unexpected extra training updates.')
@@ -199,12 +214,7 @@ def verify(root, direct=None):
                 require(report['fits'][name]['run'] == fit['run'], 'The test uses a different model.')
                 output, run = paths[fit['run']], stage['runs'][name]
                 if split == 'validation':
-                    segments = []
-                    for attempt in fit.get('recovery', {}).get('attempts', []):
-                        directory = output
-                        if attempt['run'] != fit['run']:
-                            directory = Path(client.call('run', run=attempt['run'])['directory']) / 'output'
-                        segments.append((directory, attempt['warmup_steps'] + attempt['steps']))
+                    segments = trace_segments(client, fit, output)
                     result['training'][name] = dict(run=fit['run'], identity=fit_identity(output, segments),
                                                     **read(output / 'fit.json'))
                 model = load(output / 'model.safetensors')

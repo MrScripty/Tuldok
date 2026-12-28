@@ -2227,6 +2227,12 @@ scores, curves and fields, and zero work on replanning. Use
 counts, elapsed command seconds and monitored peaks here and update
 the issue. No cross-hardware or independent researcher claim.
 
+The verifier should also catch a missing final row on an uninterrupted
+fit without needing a second trace for comparison. Use the accepted
+training window and warmup count in `examples/plume-world/verify.py`.
+Exercise truncation and malformed update indices in the plume tests,
+then verify the original and replay with the same stricter reader.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
