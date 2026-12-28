@@ -4106,6 +4106,34 @@ the exact validation fit from the fresh project. This establishes
 same-machine replay with independent storage. Independent user and
 workflow comparisons remain open.
 
+## F2 · Does four-bit storage preserve adapter learning on Python source?
+
+Start from 681fe5fb and the reference CPU byte decoder. Limit changes
+to examples/decoder-adapters, example links, focused checks and this log.
+Train the 50,563,072 parameter decoder for the existing 48 updates.
+Freeze it and pack all 64 attention and feed-forward projections in
+groups of 32 weights with symmetric codes and FP32 scales. Keep the
+embeddings and normalization in FP32. Compare rank-eight adapters on
+the joint query, key and value projections using either frozen base.
+Use seeds 29 and 43, 48 AdamW updates each, batch two, 128 bytes,
+learning rate 0.002, identical adapter initialization and training
+offsets within each pair. Hold the base in evaluation mode. No tuning
+on validation. Keep test data unused. Compare mean next-byte loss
+before and after adaptation on the existing 32 validation windows.
+
+Require identical base weights to the retained reference, all packed
+codes and scales checked independently, packed base tensor storage
+below 20% of FP32, unchanged frozen tensors, and gradient agreement
+with explicit FP32 dequantization within 1e-5 absolute and relative.
+Verify adapter-only reload and continuation at midpoint against the
+uninterrupted fit. Check fresh project replay and selective reuse.
+The research hypothesis requires both packed runs to improve over
+their frozen starting point and finish within 0.05 nats per byte of
+their paired FP32 result. Preserve all failures. Shared base training
+precludes independent pretraining claims. Report wall time and process
+peak separately from storage. Bound CPU commands to one math thread
+and 600 seconds per fit. Retain the study and restore a second copy.
+
 ## F1 · Extending a study to other model families
 
 Own examples/model-families/, tests/test_tuldok_model_families.py, the
