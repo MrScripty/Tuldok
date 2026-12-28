@@ -3778,6 +3778,59 @@ human review. Package versions alone cannot identify editable sources.
 Next check setup and transfer from a fresh installation and measure
 the effort required to diagnose a missing dependency independently.
 
+## A3 · Check training imports before creating a study
+
+During the image comparison at `de7ed06e` the CUDA interpreter
+prepared the study successfully with SafeTensors 0.7.0. Its direct
+trainer then failed importing `packaging.version` in
+`safetensors.torch` before the first update. The recorded versions
+did not include that dependency. The monitor recorded zero running
+samples. No fit existed. All three reference trainers use this writer.
+
+Own a shared check under examples, the three study preparation
+scripts and guides, a focused regression test, this ledger and issues.
+Exercise the writer import before project creation. Preserve the CPU
+and CUDA build checks and exact package pins. Include packaging for
+the adapter that requires it. Do not require it for the verified 0.8.0
+environment without that dependency. Do not probe a device, install
+anything, change existing projects or infer dependencies in arbitrary
+user scripts. Verify missing modules and usable environments with
+CUDA hidden. Exercise preparation for all three families before and
+after the change and rerun their focused tests.
+
+### A3 verification
+
+At `02e0f828` injecting an absent adapter during preparation still
+created a decoder and a world model. The image study looked for the
+archives first. At `f964c234` all three failed with installation
+guidance before reading data or creating a directory. A second
+check disabled only `packaging.version` with SafeTensors 0.7.0
+installed. All three refused preparation with the missing module
+named. The first harness tried to reload a PyO3 extension between
+examples. Loading SafeTensors once before hiding the dependency
+isolated the intended error.
+
+With CUDA hidden on Linux and CPython 3.12.3, run each study's
+`prepare.py` in a fresh directory with the image archives verified
+as in I4. Check `project/environments/python.json`. All three
+`--profile study` preparations pinned packaging 26.0, SafeTensors
+0.7.0, NumPy 1.26.4 and torch 2.10.0 (CUDA 12.8 build). With
+`--profile quick`, torch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors
+0.8.0, all three prepared with no packaging distribution installed.
+Both image projects pinned Pillow 12.3.0.
+
+Use `PYTHONPATH=tests:.` and run `python -m unittest -v
+test_tuldok_study_runtime` in both environments. Both tests passed
+with the CUDA build and the device hidden. The CPU build passed the
+missing writer test and skipped optional marker parsing without
+packaging. Six additional CPU tests passed, covering all three
+`test_cuda_study_uses_the_build_and_pins_the_distribution_version`
+cases, transport capacity, the CUDA image pilot and image study
+recovery settings. Ruff and whitespace checks passed. No training
+code or existing project was modified. This check covers the
+reference adapter at preparation time. User scripts can still
+depend on other modules loaded later.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed

@@ -42,6 +42,12 @@ safetensors 0.8.0 and torch 2.14.0+cpu. Allow 3 GiB of scratch space
 plus the installation and database. No download or external dataset
 is needed. The generator is ordinary [NumPy code](code/simulate.py).
 
+Use the `safetensors[torch]` extra with your chosen PyTorch build.
+Preparation checks the training writer without querying a GPU. If
+the import fails, install the missing dependency in that interpreter,
+then rerun preparation. SafeTensors 0.7.0 needs `packaging` for this
+writer. Existing projects keep their original package pins.
+
 | Profile | Hidden width | Unroll | Batch | Updates | Seeds | Device |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
 | quick | 16 | 2 | 4 | 16 | 17, 29 | CPU FP32 |

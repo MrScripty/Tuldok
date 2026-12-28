@@ -1,16 +1,16 @@
 """Prepare a self-contained controlled transport project for the local research runner."""
 import argparse
-from importlib import metadata
 import json
 from pathlib import Path
 import shutil
 import sys
 
-import torch
-
 from tuldok_project import v1
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from study_runtime import training_packages  # noqa: E402
+
 sys.path.insert(0, str(HERE / 'code'))
 from simulate import COUNTS  # noqa: E402
 from transport import cost  # noqa: E402
@@ -50,11 +50,7 @@ def write(path, doc):
 def prepare(root, profile):
     cfg = settings(profile)
     cuda = cfg['device'] == 'cuda'
-    packages = {name: metadata.version(name) for name in ('torch', 'numpy', 'safetensors')}
-    if not cuda and '+cpu' not in packages['torch']:
-        raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
-    if cuda and not torch.version.cuda:
-        raise ValueError('Prepare the GPU study with a CUDA build of PyTorch.')
+    packages = training_packages(cuda)
     root.mkdir()
     project, code = root / 'project', root / 'code'
     v1.initialize(project, 'Learning local transport under controlled flow', code_root='../code')
