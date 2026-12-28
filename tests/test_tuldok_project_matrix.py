@@ -1,10 +1,12 @@
 """Controlled designs and real committed builds in a disposable CPU project."""
 import json
+from pathlib import Path
 import unittest
 
 from test_tuldok_project_builds import BuildCase, REPOSITORY
 from test_tuldok_project_cli import run
-from tuldok_project import matrix, matrix_design, study_runs, v1
+from tuldok_log import checkpoints
+from tuldok_project import builds, matrix, matrix_design, plan, study_runs, v1
 from tuldok_project.errors import ProjectError
 
 
@@ -21,6 +23,11 @@ def settings():
 
 
 class Designs(unittest.TestCase):
+    def test_recovery_basis_is_explicit(self):
+        for value in [None, False, 'auto', {}]:
+            with self.subTest(value=value), self.assertRaises(ProjectError):
+                matrix_design._validate(dict(design(), recovery=value))
+
     def test_uncertainty_declaration_requires_a_fit_axis_and_valid_group_keys(self):
         for value in [None, {}, 'fit', dict(unit='case'), dict(unit='fit-source'),
                       dict(unit='fit-source', group_by=['a', 'a']), dict(unit='fit-case', group_by=['a']),
@@ -71,6 +78,41 @@ for _ in range(p['plan'][0]['steps']):
 Path(sys.argv[-1], 'weights.json').write_text(json.dumps(p))
 meter.publish()
 """
+INTERRUPTED = f"""import json, sys
+from pathlib import Path
+sys.path.insert(0, {str(REPOSITORY)!r})
+from tuldok_log import Logger, WorkMeter, TrainingCost, checkpoints
+args = sys.argv
+out = Path(args[args.index('--out')+1])
+p = json.loads(Path(args[args.index('--settings')+1]).read_bytes())
+start = 0
+parent = None
+if '--resume-from' in args:
+    source = args[args.index('--resume-from')+1]
+    start = int(args[args.index('--step')+1])
+    parent = checkpoints.inspect_checkpoint(source, start)
+    with checkpoints.open_checkpoint(source, start, identity=parent.identity, compatibility='test') as f:
+        assert int(f.read()) == start
+    report = dict(parent_run=parent.run_id, parent_checkpoint=parent.identity, restored_step=start, restore_seconds=0.01)
+    (out/'continuation.json').write_text(json.dumps(report))
+warmup = p['width'] - 1
+cost = TrainingCost('dense', p['variant'], p['width'] * 100, 0 if start else warmup)
+meter = WorkMeter('matrix', 'examples', training=cost, precision='fp32')
+with Logger(out) as log:
+    for n in range(max(start, warmup)+1, warmup+p['plan'][0]['steps']+1):
+        with meter.step() as step:
+            step.compute(4)
+        log.log(n, loss=1/n)
+        if p['variant'] == 'base' and p['seed'] == 2 and start < 4:
+            if n == start+2:
+                checkpoints.publish(out, n, lambda f: f.write(str(n).encode()), compatibility='test',
+                                    parent=parent, window=meter.summary())
+            if n == start+3:
+                sys.exit(7)
+(out/'weights.json').write_text(json.dumps(p))
+meter.publish()
+"""
+
 SCORE = """import json, sys
 from pathlib import Path
 subject, name, benchmark, split, out = sys.argv[1:]
@@ -113,6 +155,87 @@ class Managed(BuildCase):
         done = self.build(target, extra_env={'PYTHONPATH': str(REPOSITORY)})
         self.assertTrue(done['ok'], self.ran(done))
         return target
+
+    def recover_twice(self, trainer=INTERRUPTED):
+        self.write_code('train.py', trainer)
+        self.commit('Interrupt one fit twice.')
+        target = self.save()
+        ref = 'recipes/study-base-s2'
+        done = self.build(ref)
+        for step in [2, 4]:
+            self.assertEqual(self.ran(done)[-1], (ref, '', 'failed'))
+            row = self.runs(ref)[0]
+            item = checkpoints.inspect_checkpoint(Path(row['directory'])/'output', step)
+            choice = dict(run=row['id'], step=step, identity=item.identity)
+            with self.opened() as project:
+                made = plan.review(project, [ref], continuation=choice)
+            done = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertTrue(done['ok'], done)
+        self.assertTrue(self.build(target)['ok'])
+        return ref
+
+    def test_effective_updates_preserve_command_cost_and_reuse_all_four_fits(self):
+        self.design['recovery'] = 'effective-updates'
+        self.file.write_text(json.dumps(self.design))
+        ref = self.recover_twice()
+        validation = self.matrix(report=True)
+        name = 'study-base-s2'
+        fit = validation['fits'][name]
+        cost = fit['recovery']
+        self.assertEqual([a['steps'] for a in cost['attempts']], [1, 2, 2])
+        self.assertEqual([a['warmup_steps'] for a in cost['attempts']], [1, 0, 0])
+        self.assertEqual((cost['steps'], cost['units'], cost['logged_step_gap']), (5, 20, 2))
+        self.assertEqual(cost['training']['total_flops'], '1200')
+        self.assertEqual(fit['window']['training']['total_flops'], '400')
+        self.assertAlmostEqual(cost['attempt_seconds'], sum(row['seconds'] for row in self.runs(ref)))
+        self.assertIn('3 attempts', run('matrix', self.folder, self.file, '--report').stdout)
+        self.assertNotIn('recovery', validation['fits']['study-base-s5'])
+        with self.opened() as project:
+            project.save()
+        self.commit('Record validation outcomes.')
+        target = self.save(finalist='wide')
+        done = self.build(target)
+        self.assertTrue(done['ok'])
+        self.assertEqual([s['reference'] for s in done['steps']], [target] * 4)
+        final = self.matrix(report=True, finalist='wide')
+        self.assertEqual(final['fits'], validation['fits'])
+        self.assertEqual(final['comparisons']['wide']['estimate']['difference'], 3.5)
+
+    def test_earlier_boundary_cost_and_runtime_are_rechecked_before_selection(self):
+        self.design['recovery'] = 'effective-updates'
+        ref = self.recover_twice()
+        fit = self.matrix(report=True)['fits']['study-base-s2']
+        first, second, last = [a['run'] for a in fit['recovery']['attempts']]
+        self.assertEqual(last, fit['run'])
+        with self.opened() as project:
+            for path, value in [
+                    ('status', 'damaged'), ('checkpoint_work,identity', 'f'*64),
+                    ('checkpoint_work,window,batch_size', 8), ('checkpoint_work,window,precision', 'bf16'),
+                    ('checkpoint_work,window,steps', 2), ('checkpoint_work,window,training,total_flops', '2'),
+                    ('checkpoint_work,window,training,variant', 'wide'), ('logged_step_gap', 0)]:
+                with self.subTest(path=path), project._connection.transaction(force_rollback=True):
+                    project._execute("UPDATE {schema}.runs SET restoration = "
+                                     "jsonb_set(restoration, %s, %s::jsonb) WHERE id = %s",
+                                     (path.split(','), json.dumps(value), second))
+                    with self.assertRaises(ProjectError):
+                        matrix.run(project, self.design, finalist='wide')
+            with project._connection.transaction(force_rollback=True):
+                project._execute("UPDATE {schema}.runs SET commit = %s WHERE id = %s", ('0'*40, first))
+                with self.assertRaisesRegex(ProjectError, 'revision'):
+                    matrix.run(project, self.design, report=True)
+        self.assertEqual(self.build(ref)['steps'], [])
+
+    def test_missing_checkpoint_cost_refuses_selection_without_invalidating_fit(self):
+        self.design['recovery'] = 'effective-updates'
+        ref = self.recover_twice(INTERRUPTED.replace('window=meter.summary()', 'window=None'))
+        with self.assertRaisesRegex(ProjectError, 'meter.summary'):
+            self.matrix(finalist='wide')
+        self.assertEqual(self.build(ref)['steps'], [])
+
+    def test_existing_design_requires_fresh_commands_even_with_measured_checkpoints(self):
+        self.recover_twice()
+        with self.assertRaisesRegex(ProjectError, 'uninterrupted'):
+            self.matrix(report=True)
 
     def test_preview_transaction_stale_review_and_collision(self):
         with self.opened() as project:

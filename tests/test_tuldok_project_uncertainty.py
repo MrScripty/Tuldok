@@ -437,6 +437,21 @@ class Replication(unittest.TestCase):
         self.assertEqual(report['estimate']['difference'], 10)
         self.assertIsNone(report['interval'])
 
+    def test_recovery_requires_ancestors_and_keeps_shared_attempts_descriptive(self):
+        a, b = _pair(0, [1, 2])
+        c, d = _pair(1, [2, 4])
+        study = _study([(a, b), (c, d)])
+        fit = a.evidence['fit']
+        fit.update(continued=True, attempts=['parent', fit['run']])
+        self.assertEqual(uncertainty.analyse(study, unit='fit')['status'], 'descriptive')
+        a.evidence['training_runs'].append('parent')
+        self.assertEqual(uncertainty.analyse(study, unit='fit')['status'], 'estimated')
+        d.evidence['training_runs'].append('parent')
+        result = uncertainty.analyse(study, unit='fit')
+        self.assertEqual(result['shared_training_runs'], ['parent'])
+        self.assertEqual(result['status'], 'descriptive')
+        self.assertIsNone(result['interval'])
+
     def test_seeds_ancestors_and_controlled_fit_settings(self):
         for code in ('seed', 'mismatch', 'design', 'ancestor', 'continued', 'unrecorded'):
             with self.subTest(code=code):

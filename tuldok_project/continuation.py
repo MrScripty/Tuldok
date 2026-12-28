@@ -253,3 +253,6 @@ def record_confirmation(prepared, output):
     report = prepared['restoration']
     report['restore_seconds'] = confirm(output, prepared['continuation'])
     report['status'] = 'confirmed'
+    _, _, item = prepared['checkpoint']
+    if (window := item.window) is not None:
+        report['checkpoint_work'] = dict(run=item.run_id, step=item.step, identity=item.identity, window=window)
