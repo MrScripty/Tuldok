@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import benchmark_gpu_iteration as gpu
+from scripts import benchmark_image_edits as edits
 
 
 def trial(engine):
@@ -25,6 +26,20 @@ def trial(engine):
 class Comparisons(unittest.TestCase):
     def setUp(self):
         self.rows = [trial(e) for e in gpu.ORDER]
+
+    def test_followup_alternates_order_and_refuses_unplanned_work(self):
+        orders = [row for project in (3, 5, 7) for row in edits.schedule(project)]
+        self.assertEqual([k for k, _ in orders], [2, 2, 4, 4, 8, 8] * 3)
+        for i, (left, right) in enumerate(zip(orders[::2], orders[1::2], strict=True)):
+            self.assertEqual(left[1], 'fixed' if i % 2 else 'original')
+            self.assertNotEqual(left[1], right[1])
+        target = gpu.b1.TARGET
+        plan = dict(buildable=True, gpu_steps=0, steps=[dict(reference=target, action='build')])
+        edits.plan_check(plan, [target])
+        for change in [dict(gpu_steps=1), dict(buildable=False), dict(steps=[]),
+                       dict(steps=plan['steps'] + [dict(reference='recipes/flow', action='build')])]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                edits.plan_check(plan | change, [target])
 
     def test_each_position_once_and_direct_has_no_automatic_checks(self):
         for position in range(3):
