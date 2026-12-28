@@ -13,7 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import benchmark_checkpoint_budget as budget, benchmark_research as b1, profile_decoder  # noqa: E402
 
 REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
-RECOMPUTATION_RECORDS = ('l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
+RECOMPUTATION_RECORDS = ('g23a-decoder.json', 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
+# d00e7a78 extracted the GPU instrumentation while keeping the CPU defaults.
+SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93b'
+
+
+def verified_runner(original):
+    runner = b1.file_digest(Path(b1.__file__))
+    b1.require(runner in (original['script'], SHARED_RUNNER), 'The B1 runner changed.')
+    return runner
 
 
 def quiet_start():
@@ -92,6 +100,8 @@ def recomputation_reference(sources, original, recompute):
             break
     else:
         raise ValueError('Unknown decoder source. Repeat the checkpoint comparison on this revision.')
+    if name == 'g23a-decoder.json':
+        b1.require(report.get('runner') == SHARED_RUNNER, 'Unexpected decoder reference runner.')
     b1.require(report['protocol'] == 'L2' and report['baseline'] == b1.file_digest(REFERENCE)
                and report['settings'] == original['settings']
                and 'summary' in report and len(report['trials']) == 8,
@@ -163,12 +173,12 @@ def main():
     original = b1.read(REFERENCE)
     packages = {key: metadata.version(key) for key in original['packages']}
     b1.require(packages == original['packages'] and packages['torch'].endswith('+cpu'), 'Use the B1 CPU environment.')
-    b1.require(b1.file_digest(Path(b1.__file__)) == original['script'], 'The B1 runner changed.')
+    runner = verified_runner(original)
     root.mkdir(mode=0o700)
     (root / 'home').mkdir()
     os.environ.update(HOME=str(root / 'home'), CUDA_VISIBLE_DEVICES='')
     b1.require(b1.invoke(root, options.dvc, '--version').strip() == original['dvc'], 'Use DVC 3.68.0.')
-    report = dict(protocol='B3', core=options.core, reference=b1.file_digest(REFERENCE),
+    report = dict(protocol='B3', core=options.core, reference=b1.file_digest(REFERENCE), runner=runner,
                   harness=b1.file_digest(Path(__file__)), profile=b1.file_digest(Path(profile_decoder.__file__)),
                   packages=packages, trials=[])
     for index in range(3):

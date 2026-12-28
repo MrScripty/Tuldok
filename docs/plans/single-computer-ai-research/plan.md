@@ -6653,6 +6653,13 @@ data, traces, weights, scores, generations and case ordering intact.
 Require a single checkpoint digest in each mode and correct refusal
 of altered evidence. CPU timings are incidental to these checks.
 
+The unchanged L2 command also refused the shared benchmark runner
+after `d00e7a78`. The device and interpreter parameters default to
+the same CPU commands. Pin that reviewed runner alongside the B1
+digest in both decoder entry points, including
+scripts/benchmark_decoder_recompute.py. Save the selected digest
+with new measurements. Verify the exact old harness for old records.
+
 ## G23 · Forecast growing logs and rotating checkpoints together
 
 At `70433074`, scheduled output holds everything outside measured
