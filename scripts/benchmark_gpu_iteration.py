@@ -1,4 +1,4 @@
-"""Compare one full transport or image workflow per invocation in a trusted Linux checkout."""
+"""Compare one full transport, image or decoder workflow in a trusted Linux checkout."""
 import argparse
 from dataclasses import dataclass
 import json
@@ -31,14 +31,36 @@ class Study:
     batch: int
     save_every: int
     seconds: int
+    context: int = 1
+    disk_bytes: int = 2_000_000_000
+
+    @property
+    def work(self):
+        return self.steps * self.batch * self.context
 
     @property
     def limits(self):
-        return dict(wall_seconds=self.seconds, disk_bytes=2_000_000_000)
+        return dict(wall_seconds=self.seconds, disk_bytes=self.disk_bytes)
 
 
 TRANSPORT = Study(b1.ROOT / 'examples/plume-world', 'windows', 18181, 4998, 32, 500, 180)
 IMAGES = Study(b1.ROOT / 'examples/character-flow', 'images', 24856336, 19998, 256, 1000, 420)
+DECODER = Study(b1.ROOT / 'examples/byte-decoder', 'tokens', 50759680, 4094, 8, 512, 480,
+                context=512, disk_bytes=3_000_000_000)
+
+
+def decoder_reference():
+    return b1.read(REFERENCE.with_name('b6-decoder.json'))['rows'][0]['identity']
+
+
+def check_decoder(identity):
+    reference = decoder_reference()
+    require(all(identity.get(k) == reference[k] for k in ('updates', 'trace', 'schedule', 'weights', 'checkpoint'))
+            and identity.get('packed') == reference['data'], 'Decoder training differs from B6.')
+    scores = identity['validation']
+    require(scores['rows'] == scores['generated'] == 32 and scores['predictions'] == DECODER.context
+            and 0 <= scores['max_error'] <= 1e-5 and math.isfinite(scores['mean']),
+            'Incomplete or incorrect decoder validation.')
 
 
 def image_reference():
@@ -105,8 +127,15 @@ class Monitored(b1.Workflow):
 def prepare(base, cuda, study=TRANSPORT, kmnist=None):
     template = base / 'template'
     extra = [kmnist] if study == IMAGES else []
+    if study == DECODER:
+        extra = ['--fit-seconds', str(study.seconds)]
     b1.invoke(base, cuda, study.example / 'prepare.py', template, *extra, '--profile', 'study', app=True)
-    template, jobs, design, bench = b1.instrument(template, 'cuda')
+    if study == DECODER:
+        reference = decoder_reference()
+        recipe = b1.read(template / 'project/recipes/decoder.json')['run']
+        require(budget.sources(template) == reference['sources'] and b1.digest(recipe) == reference['recipe'],
+                'Decoder sources or recipe changed since B6.')
+    template, jobs, design, bench = b1.instrument(template, 'cuda', preserve_training=study == DECODER)
     fit = jobs['fit']
     fit['resources']['wall_hours'] = study.seconds / 3600
     require(fit['resources']['gpu'] and run_limits.for_run(fit['resources']) == study.limits,
@@ -140,6 +169,10 @@ def training(flow, dirs, jobs):
                            flow.root / 'code/source', data, fit, dirs['evaluate'], app=True)
         identity = json.loads(output)
         require(identity == image_reference(), 'Training or validation disagrees with I4.')
+    elif study == DECODER:
+        output = b1.invoke(flow.root, flow.python, study.example / 'verify_iteration.py',
+                           data, fit, dirs['evaluate'], app=True)
+        identity = json.loads(output)
     else:
         identity = transport_identity(data, fit)
     report = b1.read(fit / 'fit.json')
@@ -148,11 +181,15 @@ def training(flow, dirs, jobs):
     if not checkpoint.exists():
         checkpoint = fit / f'checkpoints-v1/step-{schedule[-1]}/state'
     saved = report['snapshots']
-    require([s['update'] for s in saved] == schedule
-            and all(s['seconds'] > 0 and s['bytes'] > 0 for s in saved)
-            and checkpoint.stat().st_size == saved[-1]['bytes'], 'Wrong checkpoint work.')
+    step, size = ('step', 'size') if study == DECODER else ('update', 'bytes')
+    require([s[step] for s in saved] == schedule
+            and all(s['seconds'] > 0 and s[size] > 0 for s in saved)
+            and checkpoint.stat().st_size == saved[-1][size], 'Wrong checkpoint work.')
     identity.update(checkpoint=b1.file_digest(checkpoint), recipe=b1.digest(jobs['fit']),
                     data=b1.digest({k: b1.file_digest(data / v['path']) for k, v in jobs['data']['outputs'].items()}))
+    if study == DECODER:
+        check_decoder(identity)
+        require(report['start_step'] == 0, 'Expected a fresh decoder fit.')
     return identity, report
 
 
@@ -162,12 +199,15 @@ def check(trial, study=TRANSPORT):
             and 0 < (gpu['peak_compute_bytes'] or 0) <= 6144 << 20
             and gpu['min_free_bytes'] >= 8192 << 20 and gpu['peak_background_bytes'] <= 128 << 20,
             'Missing measurement or exceeded limits.')
-    require(fit['parameters'] == study.parameters and fit.get('timed_' + study.unit) == study.steps * study.batch
+    require(fit['parameters'] == study.parameters and fit.get('timed_' + study.unit) == study.work
             and 0 < fit['seconds'] <= study.seconds and 0 < fit['save_seconds'] < fit['seconds'],
             'Wrong training work or time.')
     if study == IMAGES:
         require(all(trial['identity'].get(k) == v for k, v in image_reference().items())
                 and trial['identity'].get('observations') == 70, 'Incomplete image study or changed result.')
+    if study == DECODER:
+        check_decoder(trial['identity'])
+        require(trial['identity']['observations'] == 32, 'Incomplete decoder panel.')
     require([r['task'] for r in trial['requests']] == TASKS, 'Incomplete request sequence.')
     for row in trial['requests']:
         task = row['task']
@@ -212,8 +252,11 @@ def measure(flow, jobs, design, bench):
             identity, fit = training(flow, dirs, jobs)
             if flow.engine == 'tuldok':
                 w = fit['window']
-                require(w['steps'] == study.steps and w['units'] == study.steps * study.batch and w['precision'] == 'bf16'
+                require(w['steps'] == study.steps and w['units'] == study.work and w['precision'] == 'bf16'
                         and w['timing'] == 'synchronized', 'Missing synchronized training report.')
+                if study == DECODER:
+                    require(w['batch_size'] == study.batch and w['context_length'] == study.context,
+                            'Unexpected decoder batch or context.')
             else:
                 require(fit['window'] is None, 'Unexpected control instrumentation.')
             initial = panel
@@ -228,8 +271,9 @@ def measure(flow, jobs, design, bench):
                 identity=identity)
 
 
-def run(root, cuda, dvc, number, kmnist=None):
-    study = IMAGES if kmnist is not None else TRANSPORT
+def run(root, cuda, dvc, number, kmnist=None, *, decoder=False):
+    require(not decoder or kmnist is None, 'Choose one study.')
+    study = DECODER if decoder else IMAGES if kmnist is not None else TRANSPORT
     require(os.environ.get('CUDA_VISIBLE_DEVICES') == '0' and guard.policy() == POLICY,
             'Select the first GPU and the declared policy.')
     require(shutil.disk_usage(root).free >= 8 << 30, 'Need at least 8 GiB free.')
@@ -264,7 +308,9 @@ if __name__ == '__main__':
     parser.add_argument('cuda', type=Path, help='Trusted CUDA interpreter')
     parser.add_argument('dvc', type=Path, help='DVC executable')
     parser.add_argument('number', type=int, choices=range(1, 10))
-    parser.add_argument('--kmnist', type=Path, help='Run the image study using this archive directory')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--kmnist', type=Path, help='Run the image study using this archive directory')
+    mode.add_argument('--decoder', action='store_true', help='Run the full byte decoder study')
     args = parser.parse_args()
     run(args.root.resolve(), args.cuda.absolute(), args.dvc.absolute(), args.number,
-        args.kmnist.resolve() if args.kmnist else None)
+        args.kmnist.resolve() if args.kmnist else None, decoder=args.decoder)

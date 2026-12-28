@@ -1,4 +1,4 @@
-"""Counterbalanced transport and image checks without physical GPU access."""
+"""Counterbalanced research workflow checks without physical GPU access."""
 import os
 from pathlib import Path
 import tempfile
@@ -26,6 +26,49 @@ def trial(engine):
 class Comparisons(unittest.TestCase):
     def setUp(self):
         self.rows = [trial(e) for e in gpu.ORDER]
+
+    def test_decoder_requires_all_tokens_and_previous_training_identity(self):
+        reference = gpu.decoder_reference()
+        panel = dict(rows=32, generated=32, predictions=512, max_error=0.000001, mean=1.2)
+        item = trial('tuldok')
+        item.update(fit=dict(parameters=50759680, timed_tokens=4094 * 8 * 512, seconds=200, save_seconds=7),
+                    identity=dict(reference, packed=reference['data'], observations=32, validation=panel))
+        gpu.check(item, gpu.DECODER)
+        for field in ('updates', 'schedule', 'weights', 'checkpoint', 'trace', 'packed', 'observations'):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                gpu.check(dict(item, identity=item['identity'] | {field: None}), gpu.DECODER)
+        for flaw in (dict(generated=31), dict(rows=31), dict(predictions=128),
+                     dict(max_error=0.00002), dict(mean=float('nan'))):
+            with self.subTest(flaw=flaw), self.assertRaises(ValueError):
+                gpu.check(dict(item, identity=dict(item['identity'], validation=panel | flaw)), gpu.DECODER)
+        item['fit']['timed_tokens'] = 4096 * 8 * 512
+        with self.assertRaises(ValueError):
+            gpu.check(item, gpu.DECODER)
+
+    def test_decoder_markers_keep_checkpoint_inputs_intact(self):
+        with tempfile.TemporaryDirectory() as root:
+            template = Path(root) / 'template'
+            code, project = template / 'code', template / 'project'
+            code.mkdir(parents=True)
+            for kind in ('datasets', 'recipes', 'benchmarks'):
+                (project / kind).mkdir(parents=True)
+            gpu.b1.write(template / 'design.json',
+                         dict(recipe='recipes/decoder', metric='nll', argument='{recipe}/model.safetensors'))
+            for ref, name in [('datasets/data', 'corpus'), ('recipes/decoder', 'train'),
+                              (gpu.b1.TARGET, 'evaluate')]:
+                source = name + '.py'
+                (code / source).write_text(gpu.b1.START + '\n    pass\n')
+                run = dict(command=['python', source], sources=[source], outputs={},
+                           settings=dict(device='cuda', seed=17), inputs={'data': {'from': 'datasets/data'}})
+                gpu.b1.write(project / (ref + '.json'), dict(run=run))
+            _, jobs, _, _ = gpu.b1.instrument(template, 'cuda', preserve_training=True)
+            for stage, name, ref in [('data', 'corpus', 'datasets/data'), ('fit', 'train', 'recipes/decoder')]:
+                job = jobs[stage]
+                self.assertEqual(job, gpu.b1.read(project / (ref + '.json'))['run'])
+                self.assertIn(job['command'][1], job['sources'])
+                self.assertEqual(job['command'][2], name + '.py')
+                self.assertIn(gpu.b1.MARK + stage, (code / job['command'][1]).read_text())
+                self.assertEqual((code / job['command'][2]).read_text(), gpu.b1.START + '\n    pass\n')
 
     def test_followup_alternates_order_and_refuses_unplanned_work(self):
         orders = [row for project in (3, 5, 7) for row in edits.schedule(project)]
