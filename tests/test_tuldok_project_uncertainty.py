@@ -60,6 +60,7 @@ class Managed(BuildCase):
         self.assertEqual([pair['candidate']['fit']['seed'] for pair in report['pairs']], seeds)
         self.assertEqual([pair['paired'] for pair in report['pairs']], [400] * 4)
         paired = v1.uncertainty(self.folder, 'error', pairs, unit='fit', interval_method='paired-t')
+        self.assertEqual(example['report'](destination, interval_method='paired-t'), paired)
         cli = run(*args, '--interval-method', 'paired-t')
         self.assertEqual(cli.returncode, 0, cli.stderr)
         self.assertEqual(json.loads(cli.stdout), paired)
@@ -67,7 +68,8 @@ class Managed(BuildCase):
         self.assertEqual(paired['pairs'], report['pairs'])
         self.assertEqual(paired['interval']['degrees_of_freedom'], 3)
         self.assertIn('normally distributed', ' '.join(paired['warnings']))
-        unavailable = run(*args[:7], '--pair', *pairs[0], '--interval-method', 'paired-t')
+        unavailable = run('uncertainty', self.folder, 'error', '--unit', 'fit', '--json', '--require-interval',
+                          '--pair', *pairs[0], '--interval-method', 'paired-t')
         self.assertEqual(unavailable.returncode, 3, unavailable.stderr)
         self.assertIsNone(json.loads(unavailable.stdout)['interval'])
         crossed = example['report'](destination, unit='fit-case')
@@ -260,6 +262,24 @@ class Replication(unittest.TestCase):
         for scale in (1e-200, 1e200):
             result = analyse([_pair(0, [-scale]), _pair(1, [scale])])
             self.assertAlmostEqual(result['interval']['high'] / scale, 1 / math.tan(math.pi / 40), places=12)
+
+    def test_paired_t_keeps_nested_weights_and_missing_case_checks(self):
+        pairs = []
+        for i, change in enumerate([4, 8]):
+            left = {('a', (('site', 'one'),)): (0, None), ('b', (('site', 'one'),)): (0, None),
+                    ('c', (('site', 'two'),)): (0, None)}
+            right = dict(left)
+            right['c', (('site', 'two'),)] = (change, None)
+            pairs.append((_panel(f'a{i}', left, i), _panel(f'b{i}', right, i)))
+        options = dict(unit='fit', group_by=['site'], interval_method='paired-t')
+        result = uncertainty.analyse(_study(pairs), **options)
+        self.assertEqual(result['estimate']['difference'], 3)
+        self.assertAlmostEqual(result['interval']['standard_error'], 1)
+        pairs[1][0].rows['a', (('site', 'one'),)] = (None, 'diverged')
+        result = uncertainty.analyse(_study(pairs), **options)
+        self.assertEqual(result['status'], 'incomplete')
+        self.assertIsNone(result['estimate'])
+        self.assertIsNone(result['interval'])
 
     def test_crossed_draws_match_flat_intersections_and_keep_column_identity(self):
         # Include a seed-by-case interaction. The two sides have different offsets for each case.

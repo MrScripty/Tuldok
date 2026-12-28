@@ -1990,6 +1990,7 @@ prepares all eight fits and resolves their IDs for you.
 
 ```bash
 tu uncertainty project error --unit fit --pair A3 B3 --pair A7 B7 --pair A11 B11
+tu uncertainty project error --unit fit --interval-method paired-t --pair A3 B3 --pair A7 B7 --pair A11 B11
 tu uncertainty project error --unit fit-case --pair A3 B3 --pair A7 B7 --pair A11 B11
 tu uncertainty project rmse --unit fit-source --group-by family --group-by trajectory --pair A3 B3 --pair A7 B7
 tu uncertainty project rmse --unit source --group-by family --group-by trajectory --pair A B
@@ -2040,7 +2041,7 @@ case panel inside each seed. Use `case` without grouping fields.
 
 The estimate is the mean **candidate minus baseline** difference across
 outer units, with original metric direction and units preserved. Negative
-favors the candidate for a lower-is-better error metric. Each of 2,000
+favors the candidate for a lower-is-better error metric. By default, each of 2,000
 bootstrap draws samples entire paired units with replacement at the
 original unit count. The 95% interval uses the 2.5 and 97.5 percentiles
 of the drawn mean differences, linear interpolation and seed 20261119.
@@ -2050,6 +2051,23 @@ See the [cluster bootstrap discussion](https://pmc.ncbi.nlm.nih.gov/articles/PMC
 for why repeated measurements travel together and
 [Agarwal et al.](https://proceedings.neurips.cc/paper/2021/hash/f514cec81cb148559cf475e7426eed5e-Abstract.html)
 for the hazards of comparing models with few runs.
+
+For a **fixed** evaluation panel and 2–64 matched seed pairs, consider
+`--unit fit --interval-method paired-t` or pass `unit="fit", interval_method="paired-t"`
+to `v1.uncertainty`. Choose this method in advance if independent,
+identically distributed normal differences across seeds are plausible.
+The [paired t interval](https://www.itl.nist.gov/div898/handbook/prc/section3/prc311.htm)
+uses the mean of the per-seed differences plus or minus the 97.5th
+percentile of Student's t with n − 1 degrees of freedom times their
+sample standard deviation divided by √n. Here n counts seed pairs.
+The same within-panel weights apply. With skewed differences, coverage
+can fall well below 95% even for 32 pairs. See the
+[fixed-panel simulations](../plans/single-computer-ai-research/plan.md#w6-verification).
+
+The report records `interval_method = "paired-t"`. An available
+interval has `method = "paired_t"`, `degrees_of_freedom` and
+`standard_error`. With zero spread, the report is descriptive and
+`interval` is null. Other units support only the default `bootstrap`.
 
 Choose `fit-case` when the question covers new fits and new independent
 examples. For windows from simulations, use `fit-source` with the
@@ -2202,7 +2220,9 @@ literals and decimal strings for large integer FLOP counts.
   Declare these fields in both templates' `summary.group_by`. Keep the
   two panels' outer source IDs disjoint for `fit-source`. To keep the
   families fixed and use the same weighting, choose `"unit":"fit"`
-  with the group list. The analysis choice enters the review ID and
+  with the group list. For a fixed panel, specify
+  `{"unit":"fit","interval_method":"paired-t"}` to use the paired t
+  interval for validation and final scoring. The analysis choice enters the review ID and
   saved benchmark. Changing it requires another design. Use
   `tu uncertainty` on the original run IDs for exploratory analyses.
 

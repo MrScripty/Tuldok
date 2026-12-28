@@ -44,6 +44,20 @@ Use this as a check of the workflow. It cannot establish an optimal
 learning rate. If you tune on these observations, reserve new waves
 for final evaluation.
 
+If you expect independent, identically distributed normal differences
+across training seeds, you can choose a paired t interval for that
+same fixed set of waves. Choose the method before inspecting results.
+
+```bash
+python examples/paired-waves/study.py report "$root" --interval-method paired-t
+```
+
+In the [CPU check](../../docs/plans/single-computer-ai-research/plan.md#w6-verification),
+the mean change was −0.00522 RMSE and the 95% paired t interval was
+[−0.00692, −0.00353] with three degrees of freedom. Four differences
+are too few to assess normality reliably. In a simulation with skewed
+differences, only 88.19% of four-pair intervals covered the true mean.
+
 To ask about both new fits and new waves, reuse the same products.
 The generator samples amplitude, frequency, phase and input noise
 separately for each wave. The training waves remain fixed.
