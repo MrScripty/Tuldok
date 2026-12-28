@@ -41,7 +41,8 @@ class Monitored(b1.Workflow):
 
     def tu(self, command, *args):
         variables = {key: os.environ[key] for key in (guard.RESERVE, guard.LIMIT, guard.BACKGROUND)}
-        if command == 'connect' or (command == 'build' and not self.history):
+        # The baseline checks the shared CUDA environment even on evaluator-only builds.
+        if command in ('connect', 'build'):
             variables['CUDA_VISIBLE_DEVICES'] = '0'
         return b1.invoke(self.root, sys.executable, '-m', 'tuldok_project', command, 'project', *args,
                          app=True, variables=variables)

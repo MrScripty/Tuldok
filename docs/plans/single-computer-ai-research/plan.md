@@ -3704,6 +3704,24 @@ each trial, 8,192 MiB free reserve, 6,144 MiB sampled job limit and
 Require at least 8 GiB free for products. Stop on monitoring, driver,
 desktop, resource or verification failures. Review before any retry.
 
+### B7 first evaluator refusal
+
+At `d00e7a78` the direct and DVC trials completed. The first Tuldok
+build took 62.279 seconds. Three commands succeeded. The fit took
+55.606 seconds with 111 samples and a 780 MiB peak. Its trace and
+step 4,500 checkpoint matched direct execution. The unchanged and note
+requests succeeded. The first report edit planned one CPU step and
+zero GPU steps. With the device hidden from the controller, the shared
+CUDA runtime failed its environment probe before launching the evaluator.
+No fourth command or kernel error appeared. Keep this project for a
+separate regression check and exclude the incomplete trial from timings.
+
+For the baseline expose device 0 to Tuldok's controller throughout
+build requests under the slot, as required by its current environment
+check. The evaluator itself must retain an empty CUDA mask. Keep the
+unchanged direct and DVC trials and start the third workflow in fresh
+storage from step zero. Keep all original thresholds and tasks.
+
 ## B1 · Matched CPU iteration baseline before optimization
 
 Earlier L1, I1 and S1 timings used a direct control and separate Tuldok
