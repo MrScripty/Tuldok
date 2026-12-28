@@ -4966,7 +4966,8 @@ Ruff passed for both Python files.
 The B6 timer excludes project preparation and evaluation. Complete the
 three-engine comparison for the decoder with the same tasks as B7.
 Owner is the research benchmarking maintainer. Changes stay in
-`scripts/benchmark_gpu_iteration.py`, the decoder's
+`scripts/benchmark_gpu_iteration.py`, the shared instrumentation in
+`scripts/benchmark_research.py`, the decoder's
 `verify_iteration.py`, iteration tests, these notes, the issues table
 and `b9-decoder.json`. Preserve existing benchmarks and B6 evidence.
 
