@@ -27,7 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_api  # noqa: E402
-from tuldok_project import (builds, check, environments, gpu_guard, launcher, local, operations, plan,  # noqa: E402
+from project_test_home import simulated_project_home  # noqa: E402
+from tuldok_project import (builds, check, environments, gpu_guard, launcher, operations, plan,  # noqa: E402
                             service as service_module, store, sweeps, training, v1)
 from tuldok_project.service import Service  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
@@ -476,9 +477,7 @@ class SweepCase(unittest.TestCase):
         self.temporary = Path(directory.name)
         self.home = self.temporary / 'home'
         self.addCleanup(_writable, self.home)
-        patcher = mock.patch.dict(os.environ, {local.HOME_VARIABLE: str(self.home)})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(simulated_project_home(self.home))
         patcher = mock.patch.object(service_module, 'POLL_SECONDS', 0.1)
         patcher.start()
         self.addCleanup(patcher.stop)

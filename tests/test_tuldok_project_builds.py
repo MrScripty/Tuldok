@@ -29,8 +29,10 @@ from unittest import mock
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tuldok_project import builds, charts, environments, graph, launcher, local, plan, snapshot, store  # noqa: E402
+from project_test_home import simulated_project_home  # noqa: E402
+from tuldok_project import builds, charts, environments, graph, launcher, plan, snapshot, store  # noqa: E402
 from tuldok_project.store import ProjectError  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -139,9 +141,7 @@ class BuildCase(unittest.TestCase):
         self.temporary = Path(directory.name)
         self.home = self.temporary / 'home'
         self.addCleanup(_writable, self.home)  # runs before the directory is removed
-        patcher = mock.patch.dict(os.environ, {local.HOME_VARIABLE: str(self.home)})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(simulated_project_home(self.home))
         shutil.copytree(FIXTURE, self.temporary / 'buildable')
         self.root = self.temporary / 'buildable'
         self.folder = self.root / 'project'

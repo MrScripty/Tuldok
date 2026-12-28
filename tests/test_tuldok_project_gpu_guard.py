@@ -21,6 +21,19 @@ from tuldok_project import builds, environments, gpu_guard, gpu_probe, launcher,
 STAND_IN = Path(__file__).with_name("project_gpu_probe_stand_in.py")
 
 
+class FixturePolicy(BuildCase):
+    def setUp(self):
+        host = {gpu_guard.RESERVE: 'bad', gpu_guard.LIMIT: '6144', gpu_guard.BACKGROUND: '128'}
+        self.enterContext(mock.patch.dict(os.environ, host))
+        self.addCleanup(lambda: self.assertEqual({k: os.environ.get(k) for k in host}, host))
+        super().setUp()
+
+    def test_cpu_fixture_starts_without_host_policy(self):
+        self.assertIsNone(gpu_guard.policy())
+        with self.opened() as project:
+            self.assertIsNone(plan.review(project, ['steps/gpu-one']).review.get('gpu_policy'))
+
+
 class Admission(BuildCase):
     def test_background_allowance_is_reviewed_and_pinned(self):
         with mock.patch.dict(os.environ, {'TULDOK_GPU_RESERVE_MIB': '8192', 'TULDOK_GPU_BACKGROUND_MIB': '128'}):
