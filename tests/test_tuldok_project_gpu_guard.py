@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -116,6 +117,72 @@ class Desktop(unittest.TestCase):
         self.observe([], running=True)
         with self.assertRaises(gpu_guard.Stop):
             self.observe([self.client], running=True)
+
+
+class TrainerExit(unittest.TestCase):
+    def setUp(self):
+        self.budget = dict(reserve_mib=8192, limit_mib=1024)
+        self.monitor = gpu_guard.Monitor(self.budget, 'trial')
+        self.probe = mock.Mock()
+
+    def sample(self, pid, *, mib=200, free=12000):
+        self.probe.read.return_value = gpu_guard.checked(reading(free, compute=[[pid, mib * gpu_guard.MIB]]))
+        self.monitor.sample(self.probe, running=True)
+
+    def finish(self):
+        with subprocess.Popen([sys.executable, '-I', '-c', 'input()'], stdin=subprocess.PIPE,
+                              env={launcher.RUN_ID_VARIABLE: 'trial'}) as job:
+            try:
+                self.sample(job.pid)
+            finally:
+                job.communicate(input=b'finish\n', timeout=3)
+            self.assertEqual(job.returncode, 0)
+            return job.pid
+
+    def test_one_delayed_reading_of_a_reaped_trainer_is_still_charged(self):
+        for policy in [self.budget, dict(self.budget, background_mib=128)]:
+            with self.subTest(policy=policy):
+                self.monitor = gpu_guard.Monitor(policy, 'trial')
+                pid = self.finish()
+                self.sample(pid, mib=400)
+                self.assertEqual(self.monitor.report['peak_compute_bytes'], 400 * gpu_guard.MIB)
+                with self.assertRaises(gpu_guard.Stop):
+                    self.sample(pid)
+
+    def test_final_reading_still_checks_pressure_and_the_job_limit(self):
+        for options, expected in [({'mib': 1025}, 'limit'), ({'free': 8191}, 'reserve')]:
+            with self.subTest(expected=expected):
+                self.monitor = gpu_guard.Monitor(self.budget, 'trial')
+                pid = self.finish()
+                with self.assertRaises(gpu_guard.Stop) as stop:
+                    self.sample(pid, **options)
+                self.assertEqual(stop.exception.code, expected)
+
+    def test_unreaped_trainer_must_match_the_recorded_start_time(self):
+        with subprocess.Popen([sys.executable, '-I', '-c', 'input()'], stdin=subprocess.PIPE,
+                              env={launcher.RUN_ID_VARIABLE: 'trial'}) as job:
+            self.sample(job.pid)
+            job.stdin.write(b'finish\n')
+            job.stdin.close()
+            os.waitid(os.P_PID, job.pid, os.WEXITED | os.WNOWAIT)
+            start, exited = launcher.process_status(job.pid)
+            self.assertTrue(exited)
+            self.assertFalse(gpu_guard._confirmed_exit(job.pid, start + 1))
+            self.sample(job.pid, mib=300)
+            self.assertEqual(self.monitor.report['peak_compute_bytes'], 300 * gpu_guard.MIB)
+
+    def test_missing_attribution_is_not_evidence_of_exit(self):
+        pid = os.getpid()
+        with mock.patch.object(launcher, 'carries_run', return_value=True):
+            self.sample(pid)
+        with mock.patch.object(launcher, 'carries_run', return_value=False):
+            with self.assertRaises(gpu_guard.Stop) as stopped:
+                self.sample(pid)
+            self.assertEqual(stopped.exception.code, 'ownership')
+            with mock.patch.object(os, 'pidfd_open', side_effect=PermissionError), self.assertRaises(gpu_guard.Stop):
+                self.sample(pid)
+            with mock.patch.object(launcher, 'process_status', return_value=(0, True)), self.assertRaises(gpu_guard.Stop):
+                self.sample(pid)
 
 
 class Protocol(unittest.TestCase):

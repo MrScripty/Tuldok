@@ -28,6 +28,7 @@ ERRORS = {
     'invalid': 'The monitor returned incomplete or invalid GPU data.',
     'external': ('Another compute process is using the GPU. Wait for it to finish. '
                  f'For small desktop clients, review {BACKGROUND} before starting a new run.'),
+    'ownership': 'A previously observed job process lost its run identity without a confirmed exit.',
     'background': 'Existing GPU clients exceeded the combined background memory allowance.',
     'idle': f'Sharing requires a GPU utilization reading of {IDLE_PCT}% or less before launch.',
     'capacity': 'The requested GPU memory budget and desktop reserve do not fit in free VRAM.',
@@ -157,12 +158,29 @@ def check_available():
             raise ProjectError(str(error), 'not-ready') from error
 
 
+def _confirmed_exit(pid, start):
+    """An NVML row can outlive the process between the query and the ownership check."""
+    try:
+        descriptor = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    try:
+        exited = select.poll()
+        exited.register(descriptor, select.POLLIN)
+        return bool(exited.poll(0)) and launcher.process_status(pid) == (start, True)
+    finally:
+        os.close(descriptor)
+
+
 class Monitor:
     """Only fixed-size aggregates leave the monitor. Process IDs stay private."""
 
     def __init__(self, budget, run_id):
         self.run_id = run_id
         self.background = None
+        self.jobs = {}
         self.report = dict(format='tuldok_gpu_v1', policy=budget, samples=0, total_bytes=None,
                            initial_free_bytes=None, min_free_bytes=None, peak_compute_bytes=None,
                            peak_utilization_pct=None, stop=None)
@@ -173,14 +191,24 @@ class Monitor:
         """Pin small clients on first admission. Never enroll a process after launch."""
         allowance = self.report['policy'].get('background_mib')
         clients = {}
+        jobs = {}
         background_bytes = 0
         job_bytes = None
         for pid, used in compute:
             known = self.background is not None and pid in self.background
-            if running and not known and launcher.carries_run(pid, self.run_id):
+            if running and not known:
+                status = launcher.process_status(pid)
+                if launcher.carries_run(pid, self.run_id):
+                    if status and not status[1]:
+                        jobs[pid] = status[0]
+                elif pid not in self.jobs:
+                    raise Stop('external')
+                elif not _confirmed_exit(pid, self.jobs[pid]):
+                    raise Stop('ownership')
+                # Count a final delayed reading once, without carrying the PID forward.
                 job_bytes = (job_bytes or 0) + used
                 continue
-            if not allowance or (not known and (running or self.background is not None)):
+            if not allowance or (not known and self.background is not None):
                 raise Stop('external')
             try:
                 owner = os.stat(f'/proc/{pid}').st_uid
@@ -193,6 +221,7 @@ class Monitor:
                 raise Stop('external')
             clients[pid] = status[0]
             background_bytes += used
+        self.jobs = jobs
         if allowance:
             peak = self.report['peak_background_bytes'] or 0
             self.report['peak_background_bytes'] = max(peak, background_bytes)

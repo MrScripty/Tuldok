@@ -3183,7 +3183,12 @@ compute job appears or a required reading fails, Tuldok asks its existing
 supervisor to stop the managed job. It does not stop unrelated programs.
 Attribution requires the same user and the launcher's run ID in the
 process environment. Only previously admitted background clients can
-remain without that ID.
+remain active without that ID. A driver reading can include a trainer
+that exits before the ownership check. Tuldok charges its memory to
+the job for one last sample only if it observed the same job process
+in the preceding sample and Linux confirms exit. A live job process
+that loses its identity triggers an `ownership` stop. A repeated stale
+reading or a new unrecognized process triggers an `external` stop.
 Graphics activity affects free memory and device utilization.
 
 These checks cannot enforce a hard allocation cap or guarantee a
