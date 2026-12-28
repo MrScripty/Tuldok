@@ -2401,6 +2401,25 @@ comparisons, regressions and evaluation run IDs. A final report includes
 `selection` and verifies validation before returning just the test panel.
 Use the CLI or Python for full fit windows and nested validation evidence.
 
+**How much does one seed matter?** In **Compare paired seeds**, expand
+**Omit one seed pair**. Each row shows the candidate minus control
+difference for that seed and the mean of the other pairs. The panel
+and its case or source weighting stay fixed. The range shows the
+smallest and largest of these means. It has no confidence level.
+Keep the full estimate and interval, including any unusual seeds.
+With two seeds, each omission leaves only one pair.
+
+For an estimated comparison, `comparisons[arm].seed_sensitivity` gives
+`lower`, `tied` and `higher` counts of candidate scores relative to the
+control. Read the metric direction before interpreting those counts.
+Each entry of `omissions` gives `seed`, `difference`, `remaining_mean`
+and `effect` in design order. The effect compares signs before display
+rounding. `reversal` crosses zero, `tie` lands on zero, `break_tie`
+leaves zero and `unchanged` keeps the same sign, including two zeros.
+The field is absent from incomplete and descriptive comparisons and
+can be absent from older reports. It has no effect on selection,
+approval or the primary analysis.
+
 In a report, each regression example can include `group_count` and
 `groups`. The latter contains the first 16 full measurement keys of at
 most 1,024 UTF-8 bytes each in the first control's file order. The empty

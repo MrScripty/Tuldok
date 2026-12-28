@@ -102,6 +102,10 @@ wall time can differ.
 Read [the example report](../../docs/plans/single-computer-ai-research/w4-final.json)
 and the [matrix contract](../../docs/contracts/project-folder.md#matched-seed-and-ablation-matrices).
 Lower is better. A negative paired difference favors the candidate.
+Check **Omit one seed pair** in Benchmarks or read the rows under
+each CLI estimate. If the sign reverses, record which pair changed
+the conclusion and consider adding independent seeds in a new study.
+Keep every pair in the original result and follow the selection rule.
 Look at the cases that got worse as well as the mean. The same four
 seeds and selected fits appear again on the test panel. Four seeds,
 selection and synthetic data limit what the result can establish.
