@@ -1,0 +1,198 @@
+"""Cross-run training and benchmark checks with independent content and phrase oracles."""
+import json
+import os
+from pathlib import Path
+import random
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tuldok_project import contamination, integrity
+from tuldok_project.errors import ProjectError
+
+
+def text(identifier, passage, **extra):
+    return dict(id=identifier, kind='text', text=passage, **extra)
+
+
+class Contamination(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def product(self, records, files=None):
+        root = Path(tempfile.mkdtemp(dir=self.root))
+        for name, data in (files or {}).items():
+            place = root / name
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_bytes(data)
+        with (root / 'records.jsonl').open('wb') as listing:
+            for record in records:
+                line = record if isinstance(record, bytes) else json.dumps(record).encode()
+                listing.write(line + b'\n')
+        return dict(id=root.name, directory=str(root), reference='datasets/examples',
+                    content_sha256=integrity.tree_digest(root))
+
+    def test_real_bytes_transcript_text_file_and_renamed_sources(self):
+        left = self.product([dict(id='speech', kind='audio', path='original', text='Secret transcript'),
+                             dict(id='essay', kind='text', path='file')],
+                            {'original': b'\x00\x01', 'file': 'Straße\nＬＥＭＯＮ'.encode()})
+        right = self.product([dict(id='renamed', kind='file', path='new'),
+                              text('words', 'Secret transcript'), text('translation', '  STRASSE    lemon '),
+                              text('essay', 'reused ID, unrelated body')], {'new': b'\x00\x01'})
+        result = contamination.compare(left, right)
+        self.assertEqual(result['matched'], 3)
+        self.assertEqual(result['by_reason'], {'content': 2, 'normalized_text': 2})
+        self.assertEqual(result['examples'], [
+            dict(benchmark='renamed', training_by_reason=dict(content='speech')),
+            dict(benchmark='translation', training_by_reason=dict(normalized_text='essay')),
+            dict(benchmark='words', training_by_reason=dict(content='speech', normalized_text='speech'))])
+        self.assertEqual(result['benchmark']['with_text'], 3)
+        self.assertEqual(result['independence'], 'unknown')
+        self.assertNotIn('Secret', json.dumps(result))
+        self.assertNotIn(str(self.root), json.dumps(result))
+
+    def test_source_namespaces_unselected_bridges_and_conflicting_local_ids(self):
+        left = self.product([text('a', 'first', split='train', speaker='José', video='aa'),
+                             text('unused', 'bridge', split='dev', speaker=['Jose\u0301', 'other'], video='bb')])
+        right = self.product([text('a', 'new', split='test', speaker='aa', video='José'),
+                              text('b', 'held', split='test', speaker='third', video='bb'),
+                              text('c', 'example', split='test', speaker='Jose\u0301', video='zz'),
+                              text('unused', 'first', split='dev', speaker='last', video='xx')])
+        filters = dict(train_split='train', benchmark_split='test')
+        result = contamination.compare(left, right, group_by=['meta.video', 'meta.speaker'], **filters)
+        self.assertEqual(result['examples'], [
+            dict(benchmark='b', training_by_reason={'connected': 'a'}),
+            dict(benchmark='c', training_by_reason={'meta.speaker': 'a'})])
+        self.assertEqual(result['training']['records'], 2)
+        self.assertEqual(result['training']['selected'], 1)
+        self.assertEqual(result['benchmark']['selected'], 3)
+        self.assertEqual(contamination.compare(left, right, **filters)['status'], 'no_match')
+        with self.assertRaisesRegex(ProjectError, 'unused'):
+            missing = self.product([text('a', 'abc', split='train', speaker='a'), text('unused', 'abc')])
+            contamination.compare(missing, right, group_by=['meta.speaker'], **filters)
+
+    def test_both_partitions_of_one_run_and_empty_selection(self):
+        data = self.product([text('a', 'duplicate', split='train'), text('b', 'duplicate', split='test'),
+                             text('c', 'disjoint', split='validation')])
+        report = contamination.compare(data, data, train_split='train', benchmark_split='test')
+        self.assertEqual(report['matched'], 1)
+        self.assertEqual(report['examples'][0]['training_by_reason']['content'], 'a')
+        report = contamination.compare(data, data, train_split='train', benchmark_split='validation')
+        self.assertEqual((report['matched'], report['status'], report['independence']), (0, 'no_match', 'unknown'))
+        with self.assertRaisesRegex(ProjectError, 'No records selected'):
+            contamination.compare(data, data, train_split='typo')
+        with self.assertRaisesRegex(ProjectError, 'No records selected'):
+            contamination.compare(data, self.product([]))
+
+    def test_phrases_are_direct_and_never_join_separate_records(self):
+        left = self.product([text('x', 'blue red brown sky'), text('y', 'grass blue red green')])
+        right = self.product([text('a', 'sky grass'), text('b', 'brown\tSKY here'),
+                              text('c', 'sky here'), text('d', 'blue red'), text('e', 'blue')])
+        self.assertEqual(contamination.compare(left, right)['matched'], 0)
+        result = contamination.compare(left, right, phrase_words=2)
+        self.assertEqual(result['benchmark']['with_phrase'], 4)
+        self.assertEqual(result['examples'], [dict(benchmark=name, training_by_reason={'phrase': 'x'})
+                                              for name in ('b', 'd')])
+        with self.assertRaisesRegex(ProjectError, 'No selected text'):
+            contamination.compare(left, right, phrase_words=4)
+
+    def test_phrase_witnesses_match_pairwise_search(self):
+        rng = random.Random(791)
+        rows = [text(f'x{i}', ' '.join(rng.choices('abcdef', k=10))) for i in range(100)]
+        left, right = self.product(rows[:40]), self.product(rows[40:])
+        for width in range(2, 11):
+            with self.subTest(width=width):
+                def phrases(row):
+                    words = row['text'].split()
+                    return {tuple(words[i:i + width]) for i in range(11 - width)}
+                expected = {}
+                for case in rows[40:]:
+                    shared = [row['id'] for row in rows[:40] if phrases(row) & phrases(case)]
+                    if shared:
+                        expected[case['id']] = min(shared)
+                result = contamination.compare(left, right, phrase_words=width, limit=100)
+                self.assertEqual({case['benchmark']: case['training_by_reason']['phrase']
+                                  for case in result['examples']}, expected)
+
+    def test_counts_and_witnesses_are_stable_with_repeated_matches_and_reordered_data(self):
+        groups = [text(f'x{number:03}', 'same words') for number in range(300)]
+        for rows in (groups, groups[::-1]):
+            data = self.product(rows)
+            report = contamination.compare(data, data, limit=2, phrase_words=2)
+            self.assertEqual(report['matched'], 300)
+            self.assertEqual(report['by_reason'], {'content': 300, 'normalized_text': 300, 'phrase': 300})
+            self.assertTrue(report['truncated'])
+            self.assertEqual(report['examples'], [
+                dict(benchmark=name, training_by_reason=dict(content='x000', normalized_text='x000', phrase='x000'))
+                for name in ('x000', 'x001')])
+
+    def test_damaged_unverified_and_malformed_inputs_never_return_no_match(self):
+        data = self.product([text('ok', 'two words')])
+        for rows in ([text('same', 'hi'), text('same', 'hello')], [b'{"id":"a","id":"b"}'],
+                     [b'\xff'], [b'x' * 65536], [text('fake', 'text', sha256='a' * 64)],
+                     [dict(id='z', path='absent', kind='file')], [dict(id='z', path='../x', kind='file')],
+                     [dict(id='z', path='a.zip!item', kind='file')], [dict(id='z', path='bad', kind='text')]):
+            with self.subTest(row=str(rows[0])[:40]), self.assertRaises(ProjectError):
+                contamination.compare(data, self.product(rows, {'bad': b'\xff'}))
+        with self.assertRaises(ProjectError):
+            contamination.compare(data, dict(data, content_sha256=None))
+        for option in (dict(limit=False), dict(phrase_words=1), dict(phrase_words=65), dict(group_by='meta.group'),
+                       dict(group_by=['meta.x', 'meta.x']), dict(train_split='../../'), dict(benchmark_split=1)):
+            with self.subTest(option=option), self.assertRaises(ProjectError):
+                contamination.compare(data, data, **option)
+
+    def test_budget_refusal_and_duplicate_file_reads(self):
+        data = self.product([text('a', 'one two three')])
+        for name in ('MAX_LINKS', 'MAX_RECORDS', 'MAX_PHRASES', 'LIST_BYTES'):
+            with patch.object(contamination, name, 0), self.assertRaises(ProjectError):
+                contamination.compare(data, data, phrase_words=2)
+        for path in ('b', 'a'):
+            files = self.product([dict(id='x', kind='text', path='a'), dict(id='y', kind='text', path=path)],
+                                 {'a': b'1234', 'b': b'5678'})
+            with patch.object(contamination, 'TOTAL_TEXT_BYTES', 7), self.assertRaises(ProjectError):
+                contamination.compare(data, files)
+            with patch.object(contamination, 'TOTAL_TEXT_BYTES', 8):
+                self.assertEqual(contamination.compare(data, files)['status'], 'no_match')
+
+    def test_replacement_between_verified_walks_and_nonregular_files(self):
+        data = self.product([dict(id='x', kind='text', path='a')], {'a': b'1234'})
+        path = Path(data['directory']) / 'a'
+        verify = integrity.verified_files
+
+        def changed(*args, **kwargs):
+            result = verify(*args, **kwargs)
+            path.write_bytes(b'5678')
+            return result
+
+        with patch.object(integrity, 'verified_files', side_effect=changed), self.assertRaises(ProjectError):
+            contamination.compare(data, data)
+        path.unlink()
+        path.symlink_to('records.jsonl')
+        with self.assertRaises(ProjectError):
+            contamination.compare(data, data)
+        path.unlink()
+        os.mkfifo(path)
+        with self.assertRaises(ProjectError):
+            contamination.compare(data, data)
+
+    def test_fifty_thousand_training_records_with_planted_excerpts(self):
+        training = self.product(text(f'row{i}', f'prefix key{i} sample{i} value{i} suffix') for i in range(50_000))
+        benchmark = self.product(text(f'q{i:05}', f'key{i} sample{i} value{i}' if i % 10 == 0 else f'fresh question {i}')
+                                 for i in range(5000))
+        report = contamination.compare(training, benchmark, phrase_words=3, limit=500)
+        self.assertEqual(report['by_reason'], {'phrase': 500})
+        self.assertEqual(report['examples'], [dict(benchmark=f'q{i:05}', training_by_reason={'phrase': f'row{i}'})
+                                              for i in range(0, 5000, 10)])
+        self.assertFalse(report['truncated'])
+
+    def test_stream_more_than_a_million_distinct_training_phrases(self):
+        def passage(offset):
+            return ' '.join(str(i) for i in range(offset, offset + 1024))
+
+        training = self.product(text(f'doc{i}', passage(1024 * i)) for i in range(1000))
+        benchmark = self.product([text('last', '1023997 1023998 1023999'), text('boundary', '1023 1024 1025')])
+        with patch.object(contamination, 'MAX_PHRASES', 2):
+            result = contamination.compare(training, benchmark, phrase_words=3)
+        self.assertEqual(result['examples'], [dict(benchmark='last', training_by_reason={'phrase': 'doc999'})])
