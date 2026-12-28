@@ -13,9 +13,11 @@ The [decoder trial](r7-recovery.json) preserved three later trainer
 versions and matched the direct control through update 48.
 R8 exercises actual CPU allocation failure and a full private volume
 during saving, staging and outcome publication on Linux.
-Dataset safeguards have evidence through D11, including
+Dataset safeguards have evidence through D12, including
 [offline image review](d9-review.html), a [1 GiB corpus check](d10-corpus.json)
 and [overlap in the decoder's validation cases](d11-decoder.json).
+The [sensitivity check](d12-sensitivity.json) keeps the same four
+reference CPU fits and reports the full panel and both partitions.
 C1 covers project contract
 compatibility. Indexed inspection has CPU evidence through M3. M4 links
 two decoder checkpoints to validation changes, attention and exact
@@ -6219,6 +6221,97 @@ python -m unittest -v test_tuldok_decoder_audit test_tuldok_byte_decoder \
 Next measure how the result changes across the declared phrase widths
 without replacing the original scores. Larger evaluation indexes,
 other installations and physical GPU runs remain open.
+
+## D12 Quantify sensitivity to validation overlap
+
+Branch `feat/research-decoder-sensitivity` from #323 (`da8c1552`).
+Preserve every validation score in the decoder's primary full versus
+local comparison. Report a descriptive sensitivity check on the same
+paired observations. Predeclare both D11 widths (five and three words)
+and show the matched and remaining cases at each width. Use the
+candidate minus control mean NLL per seed, then average seeds equally.
+Show reversals or an unavailable subset explicitly. Keep the original
+fit pairs and distinguish shared case observations from independent
+training runs. No change to selection, scoring, test access or training.
+
+Use a fresh reference CPU project on the D11 installation. Train four
+50,563,072-parameter fits, 48 updates each, seeds 17 and 29, using the
+existing dense budget and one training thread. Do not run final scoring.
+Keep the audit separate. Refuse mixed lineage, incomplete mapping and
+unverified inputs. Directly recompute all means from raw scored rows
+and D11 case IDs using decimal arithmetic (absolute tolerance 1e-12).
+Require zero builds from readback and exact repeat JSON. Check known
+reversals, empty and missing subsets and mismatched runs in tests.
+Own the example reader, tests, README, plan, issues and measured results.
+
+### D12 verification
+
+Prepared a fresh [reference decoder](../../../examples/byte-decoder/README.md)
+at `6fd5251d` on the [D11 installation](#d11-verification). Added
+the two optional audit files to the project before its first commit.
+Saved the span matrix, committed and built only validation and the
+audit. The four CPU FP32 fits took 44.057–45.544 s each. Each used
+3,875,209,740,288 estimated dense FLOPs, including two warmup and 46
+timed updates. Evaluations scored the same 32 cases. The audit digest
+matches D11 exactly. No final benchmark was run for this comparison.
+
+Reproduce with the example's shell functions after the matrix commit.
+The [saved report](d12-sensitivity.json) at reader revision `6c51e10c`
+includes exact run IDs, digests, per-seed estimates and matched IDs.
+
+```bash
+decoder_project build benchmarks/span-validation
+decoder_project build datasets/validation-audit
+decoder_project runs --json > "$base/before.json"
+python examples/byte-decoder/sensitivity.py "$root" > "$base/first.json"
+/usr/bin/time -v python examples/byte-decoder/sensitivity.py "$root" > "$base/repeat.json"
+decoder_project runs --json > "$base/after.json"
+cmp "$base/first.json" "$base/repeat.json"
+cmp "$base/before.json" "$base/after.json"
+decoder_project plan benchmarks/span-validation
+```
+
+Mean local minus full validation NLL in nats per byte, negative favoring
+local attention. Each seed contributes one equally weighted paired mean.
+
+| Panel | Cases | Seed 17 | Seed 29 | Mean |
+| --- | ---: | ---: | ---: | ---: |
+| All | 32 | −0.024298 | −0.015168 | −0.019733 |
+| Five-word matches | 2 | +0.004777 | +0.004042 | +0.004409 |
+| Remaining at five | 30 | −0.026236 | −0.016449 | −0.021343 |
+| Three-word matches | 16 | −0.016423 | −0.011113 | −0.013768 |
+| Remaining at three | 16 | −0.032174 | −0.019224 | −0.025699 |
+
+Both seeds favored full attention on the two five-word matches alone.
+Removing matched cases left the direction of the full comparison
+unchanged at both widths. These are descriptive partitions of one
+panel with two seed pairs. They cannot identify a causal effect of
+overlap, establish independent evaluation or predict longer fits.
+
+The [decimal check](../../../tests/decoder_sensitivity_check.py) used
+the original D11 matched IDs and the four raw result files. It summed
+decimal scores by arm before subtraction. The maximum absolute error
+over 45 means was below 2e-16. Readback took 1.17 s and 72,164 KiB
+peak RSS on the second invocation. Both JSON files were byte identical,
+all ten run records stayed unchanged and validation planned zero
+builds. Committing a comment to the audit script in the disposable
+study made the reader refuse stale evidence with exit 2 and empty
+stdout. That change also left all validation fits reusable.
+
+In the [D11 test environment](#d11-verification), all 83 tests passed
+in 183.882 s, including the two quick modes, independent phrase checks,
+decimal recomputation, exact readback, missing panels and sign reversals.
+Run the following from the checkout in Bash.
+
+```bash
+python -m unittest -v test_tuldok_decoder_sensitivity test_tuldok_decoder_audit \
+  test_tuldok_byte_decoder test_tuldok_decoder_{benchmark,diagnostics} \
+  test_tuldok_project_{contamination,matrix,benchmark_evidence}
+```
+
+Keep this result conditional on one installation and very short fits.
+Repeat on a fresh source panel and more seeds before drawing broader
+conclusions. Physical GPU testing still needs explicit approval.
 
 ## Remaining acceptance
 
