@@ -5535,6 +5535,46 @@ mask swap, a restored model and a managed quick CPU matrix. Require
 deterministic repeat reports and zero new builds. Check that the same
 probe accepts the larger study once validation is available.
 
+### M6 verification
+
+On December 28 at `01909a4c`, with CUDA hidden, private PostgreSQL 16
+and CPU PyTorch on Linux, all 24 tests passed in 275.345 s. Run
+`python -m unittest -v test_tuldok_byte_decoder test_tuldok_decoder_diagnostics`
+with the repository and tests on the Python path. The first managed
+run exposed a SafeTensors type mismatch. Pass immutable bytes to the
+loader. The rerun produced two identical reports for the quick study,
+with checks for changed inputs, broken prefix invariance and restored
+model state.
+
+The [guide](../../../examples/byte-decoder/README.md) command took
+112.393 s on four CPU threads with PyTorch 2.10.0+cu128 and CUDA hidden
+while a separate study ran. The inputs were the eight 50,759,680
+parameter models from the first full-length study, with 512 predictions
+per case. All fit and evaluation IDs matched the validation matrix.
+The run listing stayed unchanged and the next plan required zero builds.
+Maximum absolute error replaying each case was 2.80e-7 nats per byte.
+The first 128 predictions agreed exactly under both masks.
+
+| Change at inference | Seed 17 | 29 | 43 | 59 | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full to 128 keys | +1.90592 | +3.96812 | +12.22923 | +6.93721 | +6.26012 |
+| 128 keys to full | +0.44514 | +0.53999 | +0.97215 | +0.70660 | +0.66597 |
+
+Values are increases in mean loss on predictions 129–512. Both changes
+hurt all 32 validation cases on average across the four fits. The
+largest increases were +6.78840 at `email/_encoded_words.py@1177`
+and +1.13438 at `email/headerregistry.py@11543` respectively.
+For each of these cases and all four corresponding fits, recompute
+in FP64 by slicing keys and values for query i from max(0, i + 1 −
+width) through i inclusive, at widths 128 and 512. Apply softmax to
+query-key scores divided by eight, then use log-sum-exp minus the
+target logit for loss. The largest difference from the reported change
+was 2.82e-6, below the 1e-4 cross-precision check.
+
+Each model performed better with its trained mask. This observation
+cannot separate useful distant information from disruption of the
+learned attention pattern. Keep the paired training comparison separate.
+
 ## G16 CUDA decoder continuation at study shape
 
 Use the original G15 recovery gate with the shutdown fix at f0cff20a
