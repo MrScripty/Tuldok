@@ -2331,7 +2331,7 @@ def _outcome_problem(outcome, prepared):
         return f'Its run directory grew past its disk limit of {prepared["limits"]["disk_bytes"] / run_limits.GB:.3g} GB.'
     if outcome.state == 'cancelled':
         return 'It was cancelled.'
-    return 'A process of the run could not be stopped, so how it ended is not known.'
+    return None if outcome.problem else 'The command outcome is unknown.'
 
 
 def _snapshot_error(exc):

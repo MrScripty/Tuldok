@@ -1,9 +1,11 @@
 """Reviewed continuation from a committed recipe in an isolated PostgreSQL project."""
 import errno
+from importlib import metadata
 import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
@@ -40,11 +42,11 @@ report = dict(parent_run=item.run_id, parent_checkpoint=identity, restored_step=
 
 
 class Continuation(RequestCase):
-    def interrupt(self, trainer=TRAINER, step=2):
+    def interrupt(self, trainer=TRAINER, step=2, *, expected_state='failed'):
         self.write_code('train.py', trainer)
         self.commit('Checkpoint before interruption.')
         done = self.build(FIT)
-        self.assertEqual(self.ran(done)[-1], (FIT, '', 'failed'), done)
+        self.assertEqual(self.ran(done)[-1], (FIT, '', expected_state), done)
         run = self.runs(FIT)[0]
         self.source = Path(run['directory']) / 'output'
         item = checkpoints.inspect_checkpoint(self.source, step)
@@ -200,16 +202,21 @@ if step == 2:
 
     def test_disk_exhaustion_during_staging_is_retryable(self):
         self.interrupt()
-        with mock.patch.object(checkpoints.shutil, 'copyfileobj', side_effect=OSError(errno.ENOSPC, 'disk full')):
-            failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
-        self.assertEqual(failed['state'], 'failed')
-        self.assertIn('disk full', failed['problem'])
-        with self.opened() as project:
-            evidence = builds.run_details(project, failed['run_id'])['restoration']
-        self.assertEqual(evidence['status'], 'not-staged')
-        self.assertIsNone(evidence['verification_seconds'])
-        self.assertFalse(Path(failed['directory'], 'resume').exists())
-        self.assertEqual(self.payload.read_bytes(), b'\x02')
+        for code in (errno.ENOSPC, errno.EDQUOT):
+            error = OSError(code, os.strerror(code), 'private-payload')
+            with mock.patch.object(checkpoints.shutil, 'copyfileobj', side_effect=error):
+                failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+            self.assertEqual(failed['state'], 'failed')
+            self.assertIn('stage the checkpoint', failed['problem'])
+            self.assertIn(f'[Errno {code}]', failed['problem'])
+            self.assertIn('1-byte payload', failed['problem'])
+            self.assertNotIn('private-payload', failed['problem'])
+            with self.opened() as project:
+                evidence = builds.run_details(project, failed['run_id'])['restoration']
+            self.assertEqual(evidence['status'], 'not-staged')
+            self.assertIsNone(evidence['verification_seconds'])
+            self.assertFalse(Path(failed['directory'], 'resume').exists())
+            self.assertEqual(self.payload.read_bytes(), b'\x02')
         self.assertTrue(builds.execute(self.folder, self.review(), confirm=lambda _: True)['ok'])
 
     def test_runtime_change_is_refused_before_launch(self):
@@ -556,6 +563,140 @@ Path(__file__).write_text('changed')
             run['outputs']['weights']['path'] = 'checkpoints-v1/step-24/state'
 
         self.edit(FIT, configure)
+
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Run with CPU PyTorch.')
+    def test_linux_cpu_allocation_failure_recovers_in_flight_gradients(self):
+        # Restrict only this trainer for a single allocation. Never touch the requested pages.
+        self.check_resource_failure('memory', 10, 'DefaultCPUAllocator', 'host memory', """
+import resource
+from tuldok_log import Logger
+log_step = Logger.log
+def allocate(self, step, **values):
+    log_step(self, step, **values)
+    if step == 10:
+        old = resource.getrlimit(resource.RLIMIT_AS)
+        virtual = int(Path('/proc/self/statm').read_text().split()[0]) * os.sysconf('SC_PAGE_SIZE')
+        limit = virtual + (8 << 20)
+        if old[0] != resource.RLIM_INFINITY:
+            limit = min(limit, old[0])
+        resource.setrlimit(resource.RLIMIT_AS, (limit, old[1]))
+        try:
+            torch.empty(64 << 20, dtype=torch.uint8, device='cpu')
+        finally:
+            resource.setrlimit(resource.RLIMIT_AS, old)
+        raise AssertionError('The CPU allocation unexpectedly succeeded')
+Logger.log = allocate
+""")
+
+    @unittest.skipUnless(os.environ.get('TULDOK_TEST_PRIVATE_TMPFS') == '1', 'Requires a private 8 MiB test volume.')
+    def test_private_volume_full_during_save_and_restaging(self):
+        self.assertTrue(os.path.ismount(self.temporary.parent))
+        self.assertEqual(shutil.disk_usage(self.temporary).total, 8 << 20)
+        self.check_resource_failure('disk', 16, '[Errno 28]', 'storage space', """
+save_state = torch.save
+def oversized(state, stream):
+    if state['step'] == 16:
+        state['extra'] = torch.zeros(9 << 20, dtype=torch.uint8, device='cpu')
+    save_state(state, stream)
+torch.save = oversized
+""")
+
+    @unittest.skipUnless(os.environ.get('TULDOK_TEST_PRIVATE_TMPFS') == '1', 'Requires a private 8 MiB test volume.')
+    def test_private_volume_full_through_outcome_publication(self):
+        self.assertTrue(os.path.ismount(self.temporary.parent))
+        self.assertEqual(shutil.disk_usage(self.temporary).total, 8 << 20)
+        self.check_resource_failure('outcome', 10, None, 'storage space', f"""
+import shutil
+from tuldok_log import Logger
+log_step = Logger.log
+def fill(self, step, **values):
+    log_step(self, step, **values)
+    if step == 10:
+        with Path({str(self.temporary / 'reserve')!r}).open('xb') as handle:
+            space = shutil.disk_usage(handle.name)
+            if space.total != 8 << 20:
+                raise AssertionError('Not on the private volume.')
+            os.posix_fallocate(handle.fileno(), 0, space.free)
+        os._exit(7)
+Logger.log = fill
+""")
+
+    def check_resource_failure(self, mode, interrupted, evidence, hint, fault):
+        import test_tuldok_checkpoint_training as training
+        import textwrap
+
+        if not metadata.version('torch').endswith('+cpu'):
+            self.skipTest('Use the CPU-only PyTorch interpreter.')
+        self.configure_pytorch()
+        wrapper = f"""
+import os, sys, torch
+from pathlib import Path
+sys.path.insert(0, {str(REPOSITORY)!r})
+if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
+{textwrap.indent(fault, '    ')}
+"""
+        state = 'unknown' if mode == 'outcome' else 'failed'
+        self.interrupt(wrapper + training.TRAIN.read_text(), step=8, expected_state=state)
+        if mode == 'outcome':
+            self.assertEqual(shutil.disk_usage(self.temporary).free, 0)
+            (self.temporary / 'reserve').unlink()
+            self.assertFalse((self.source.parent / launcher.OUTCOME_FILE).exists())
+        before = self.payload.read_bytes()
+        self.assertEqual(self.products(FIT), [])
+        self.assertEqual([x.name for x in (self.source / 'checkpoints-v1').iterdir()], ['step-8'])
+        parent = json.loads(self.cli('run', self.folder, self.selection['run'], '--json').stdout)
+        self.assertEqual(parent['state'], state)
+        stderr = (self.source.parent / 'stderr.log').read_text()
+        if evidence:
+            self.assertIn(evidence, stderr)
+        else:
+            self.assertEqual(parent['strays'], 0)
+            self.assertIsNone(parent['exit_status'])
+            self.assertNotIn('could not be stopped', parent['problem'])
+        self.assertIn(hint, parent['problem'], stderr)
+        self.assertNotIn('CUDA', parent['problem'])
+        self.assertEqual(parent['recovery']['count'], 1)
+        if mode == 'disk':
+            self.check_full_staging()
+        result = self.cli('build', self.folder, FIT, '--continue-from', *self.selection.values(), '--yes')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        child = self.runs(FIT)[0]
+        self.assertEqual(child['state'], 'succeeded')
+        output = Path(child['directory']) / 'output'
+        self.compare_control(self.source, output, interrupted_at=interrupted)
+        self.assertEqual(self.payload.read_bytes(), before)
+        self.assertEqual(checkpoints.inspect_checkpoint(output, 16).parent, self.selection['identity'])
+        record = json.loads(self.cli('run', self.folder, child['id'], '--json').stdout)
+        report = record['restoration']
+        self.assertEqual(report['status'], 'confirmed')
+        self.assertEqual((report['last_logged_step'], report['logged_step_gap']), (interrupted, interrupted - 8))
+        for field in ('restore_seconds', 'staging_seconds', 'verification_seconds'):
+            self.assertGreater(report[field], 0)
+        self.assertEqual(len(self.runs(FIT)), 3 if mode == 'disk' else 2)
+        print(json.dumps(dict(failure=mode, restoration=report, seconds=record['seconds'])), flush=True)
+
+    def check_full_staging(self):
+        def reserve(event, item):
+            if event == 'start':
+                space = shutil.disk_usage(item['directory'])
+                self.assertEqual(space.total, 8 << 20)
+                os.posix_fallocate(filler.fileno(), 0, space.free - 4096)
+
+        with (self.temporary / 'reserve').open('xb') as filler:
+            try:
+                failed, = builds.execute(self.folder, self.review(), confirm=lambda _: True, on_event=reserve)['steps']
+            finally:
+                filler.truncate(0)
+        self.assertEqual(failed['state'], 'failed')
+        self.assertIn('[Errno 28]', failed['problem'])
+        self.assertIn('stage the checkpoint', failed['problem'])
+        self.assertIn('No trainer started', failed['problem'])
+        self.assertIn(f'{self.payload.stat().st_size}-byte payload', failed['problem'])
+        self.assertFalse(Path(failed['directory'], 'resume').exists())
+        self.assertFalse(Path(failed['directory'], 'stdout.log').exists())
+        record = json.loads(self.cli('run', self.folder, failed['run_id'], '--json').stdout)
+        self.assertEqual(record['restoration']['status'], 'not-staged')
+        self.assertEqual(self.products(FIT), [])
 
     @unittest.skipUnless(importlib.util.find_spec('torch'), 'Run with CPU PyTorch.')
     def test_close_application_mid_save(self):

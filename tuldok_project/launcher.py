@@ -21,6 +21,7 @@ and its latest tuldok_progress_v1 line. Linux only.
 """
 import ctypes
 from dataclasses import asdict, dataclass, fields
+import errno
 import json
 import math
 import os
@@ -58,6 +59,7 @@ _TIMING = ('WATCH_INTERVAL', 'DISK_INTERVAL', 'STOP_GRACE', 'SWEEP_LIMIT', 'SWEE
 _STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM}
 _DESCRIPTION_LIMIT = 16 * 1024 * 1024
 _OUTCOME_LIMIT = 64 * 1024
+_OUTCOME_NO_SPACE = 4  # custodian exit status, independent of the trainer's exit status
 _RUN_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
 _NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}')
 _CONTROL = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f]')
@@ -67,8 +69,8 @@ _CONTROL = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f]')
 class Outcome:
     """How a run ended. exit_status is the command's return code (negative for
     a signal), or None when it is not known; strays counts the processes the
-    final sweep had to kill; bytes is the run directory's size; problem says
-    why a run is unknown."""
+    final sweep had to kill; bytes is the run directory's size; problem explains
+    an unknown outcome or gives a diagnostic hint for a failed command."""
     state: str
     exit_status: int | None
     seconds: float
@@ -334,7 +336,7 @@ def _read_json(path, limit):
                 raise ValueError(f'{path} is over {limit} bytes.')
     finally:
         os.close(descriptor)
-    return json.loads(b''.join(chunks))
+    return _decode_json(b''.join(chunks))
 
 
 def _check_arguments(argv, env, run_id, directory, limits):
@@ -492,21 +494,29 @@ _ERRORS = {'ValueError': ValueError, 'SubprocessError': subprocess.SubprocessErr
 
 
 def _read_outcome(path, custodian_status, run_id, directory, started):
+    # The custodian exits zero only after replacing the outcome. A file
+    # at that path alone cannot establish a successful publication.
     try:
-        record = _read_json(path, _OUTCOME_LIMIT)
-    except (OSError, ValueError):
+        record = _read_json(path, _OUTCOME_LIMIT) if custodian_status == 0 else None
+    except (OSError, ValueError, RecursionError):
         record = None
-    if type(record) is dict and set(record) == {'error'} and type(record['error']) is dict:
-        error = record['error']
-        message = str(error.get('message'))
-        if type(error.get('errno')) is int:
+    error = record['error'] if type(record) is dict and set(record) == {'error'} else None
+    if (type(error) is dict and set(error) == {'type', 'message', 'errno'}
+            and type(error['type']) is str and type(error['message']) is str
+            and (error['errno'] is None or type(error['errno']) is int)):
+        message = error['message']
+        if error['errno'] is not None:
             raise OSError(error['errno'], message)
-        raise _ERRORS.get(error.get('type'), RuntimeError)(message)
+        raise _ERRORS.get(error['type'], RuntimeError)(message)
     outcome = _outcome_from(record)
     if outcome is not None:
         return outcome
     result = stop_strays(run_id)
-    problem = f'The custodian ended without an outcome (exit status {custodian_status}).'
+    if custodian_status == _OUTCOME_NO_SPACE:
+        problem = ('The command outcome is unknown. Insufficient storage space or quota prevented '
+                   'saving the outcome. Check the run volume before retrying.')
+    else:
+        problem = f'The custodian ended without an outcome (exit status {custodian_status}).'
     if result['remaining']:
         problem += f' Processes of the run still alive: {result["remaining"]}.'
     return Outcome('unknown', None, round(time.monotonic() - started, 3), result['killed'],
@@ -517,10 +527,16 @@ def _outcome_from(record):
     names = {field.name for field in fields(Outcome)}
     if type(record) is not dict or set(record) != names or record['state'] not in STATES:
         return None
-    if not (record['exit_status'] is None or type(record['exit_status']) is int) \
-            or type(record['seconds']) not in (int, float) or type(record['strays']) is not int \
-            or type(record['bytes']) is not int \
-            or not (record['problem'] is None or type(record['problem']) is str):
+    state, status, problem = record['state'], record['exit_status'], record['problem']
+    if (type(record['seconds']) not in (int, float) or not 0 <= record['seconds'] < math.inf
+            or type(record['strays']) is not int or record['strays'] < 0
+            or type(record['bytes']) is not int or record['bytes'] < 0
+            or (problem is not None and type(problem) is not str)):
+        return None
+    if not (type(status) is int or (state == 'unknown' and status is None)):
+        return None
+    if ((state == 'succeeded' and status != 0) or (state == 'failed' and status == 0)
+            or (state not in ('failed', 'unknown') and problem is not None)):
         return None
     return Outcome(**record)
 
@@ -539,7 +555,7 @@ def _custodian_main(arguments):
     try:
         description = _read_json(arguments[0], _DESCRIPTION_LIMIT)
         directory = description['directory']
-    except (OSError, ValueError, TypeError, KeyError) as error:
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
         print(f'custodian: cannot read {arguments[0]}: {error}', file=sys.stderr)
         return 2
     finally:
@@ -566,8 +582,10 @@ def _custodian_main(arguments):
         _write_new(temporary, json.dumps(record).encode(), 0o644)
         os.replace(temporary, os.path.join(directory, OUTCOME_FILE))
     except OSError as error:
-        print(f'custodian: cannot write the outcome: {error}', file=sys.stderr)
         _unlink_quietly(temporary)
+        if error.errno in (errno.ENOSPC, errno.EDQUOT):
+            return _OUTCOME_NO_SPACE
+        print(f'custodian: cannot write the outcome: {error}', file=sys.stderr)
         return 3
     return 0
 
@@ -629,6 +647,8 @@ def _supervise(argv, cwd, env, run_id, directory, limits, requests):
         state = reason
     elif status != 0:
         state = 'failed'
+        if status > 0:
+            problem = _resource_hint(directory)
     elif size > limits['disk_bytes']:
         state = 'over-disk'  # finished between two measurements but over the limit
     else:
@@ -769,6 +789,39 @@ def _tail(directory_fd, name):
         return os.pread(descriptor, LOG_TAIL, start), status.st_size
     finally:
         os.close(descriptor)
+
+
+def _resource_hint(directory):
+    """Recognize reported errors, never infer exhaustion from a signal or copy trainer text."""
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            raw, size = _tail(fd, 'stderr')
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    if size is None:
+        return None
+    if size > len(raw):
+        raw = raw.partition(b'\n')[2]  # first line might start mid-message
+    raw = raw.replace(b'\r\n', b'\n').rstrip(b'\n')
+    last = raw.rpartition(b'\n')[2]
+    # torch.save may fail a second time when closing the archive. Only
+    # look behind this specific chained failure, never a generic short write.
+    if last.startswith(b'RuntimeError: [enforce fail at inline_container.cc:') and b'unexpected pos ' in last:
+        cause, separator, _ = raw.rpartition(
+            b'\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):')
+        if separator:
+            last = cause.rpartition(b'\n')[2]
+    if last.startswith((b'OSError: [Errno 28] ', b'OSError: [Errno 122] ')):
+        return ('The command reported insufficient storage space or quota. Check free space and quotas '
+                'on the output and temporary volumes before retrying.')
+    if (last == b'MemoryError' or last.startswith((b'MemoryError: ', b'OSError: [Errno 12] '))
+            or (last.startswith(b'RuntimeError: ') and b"DefaultCPUAllocator: can't allocate memory" in last)):
+        return ('The command reported a host memory allocation failure. Check process limits, '
+                'available RAM and data loader memory before retrying.')
+    return None
 
 
 def progress(directory):

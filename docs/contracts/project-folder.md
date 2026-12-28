@@ -2967,6 +2967,14 @@ is 32 hexadecimal characters:
 | `cancel` | present when cancellation was asked for |
 | `outcome.json` | how the command ended, written when every process of the run is gone |
 
+The command supervisor must exit successfully after publishing a valid
+outcome. A file by itself cannot establish success. An absent, unreadable
+or contradictory outcome leaves the command status `unknown`. In
+particular, a full volume or quota can prevent the supervisor from
+recording even the exit status. Check the run's `problem`, restore
+space and inspect available checkpoints before choosing a continuation.
+No product is published from an unknown outcome.
+
 A product stays where its run wrote it. A newer product of the same definition
 (and subject) becomes the current one and the earlier one is kept, no longer
 current. Tuldok leaves the files on disk. Marking a saved definition
@@ -5189,6 +5197,25 @@ bound to this run, `invalid` for rejected metadata or a foreign run,
 `unsupported` for unknown formats and `unavailable` for busy or inaccessible
 storage. Inspection never loads state. An inventory alone cannot authorize
 execution or establish compatibility.
+
+**Resource failures.** For a command that exits with a positive status,
+check `problem` in `tu run FOLDER RUN --json`. Tuldok looks at the last
+8 KiB of stderr for a reported storage or quota error, Python memory
+error or CPU allocator failure. A PyTorch archive close error can mask
+an earlier disk error. Tuldok checks the chained cause in that case.
+These hints contain fixed guidance. They do not repeat trainer messages
+or classify signals as memory failures. Missing or incomplete logs can
+leave the cause unknown.
+
+Check the free space and quota for both the output and temporary
+directories. Allow room for a staged copy of the selected payload and
+for the next save before retention removes older ones. For host memory
+failures, check process limits, RAM and data loader settings. Resolve
+the constraint before selecting a checkpoint. A failed copy during
+staging starts no trainer. On storage exhaustion, the staging diagnostic
+reports the error number and payload size. Extra space is required for
+metadata. Retry from the original run after restoring space. A hint
+never starts a retry or certifies a checkpoint.
 
 **Reviewed continuation.** Select one checkpoint of an interrupted committed
 recipe. Use the full run ID and the step and identity from the same entry.
