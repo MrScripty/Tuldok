@@ -4173,6 +4173,36 @@ node --test tests/test_workspace_approval_summary.cjs tests/test_project_author.
 node tests/browser_project_workspace_training.cjs
 ```
 
+## G8c Deadline checks at high throughput
+
+On `fix/research-budget-capacity` based on `c2afa47e` from PR #312,
+check whether omitting an oversized capacity from JSON also loses
+the deadline verdict for an ordinary target. Own the calculation in
+`tuldok_project/work_budget.py`, its tests in
+`tests/test_tuldok_project_work_budget.py`, the project contract and
+this ledger. Require the same result for plain, scheduled and costed
+pilots, including their repeat totals. Keep unmeasured phases unknown.
+Keep unsafe counts out of run records, forecasts and scheduled output.
+
+### G8c evidence
+
+The three fixtures each projected five seconds for a target of
+1,200,000,000,000 units. Before the change each returned an unknown
+verdict for eight hours. The capacity exceeded the JSON safe integer
+limit, so the repeat total counted no pilot as fitting. The correction
+compares exact integers before reporting bounded counts. All three
+formats now count three of three repeats within time. An unobserved
+phase still gives an unknown result. A separate test moved a five-second
+deadline by one nanosecond on either side of the largest supported
+target and checked the exported counts and verdicts.
+
+On the isolated CPU profile used for the PR, run
+`python -m unittest test_tuldok_project_{work_budget,compute,memory}`
+with the repository and tests on `PYTHONPATH` and disposable PostgreSQL.
+All 44 tests passed. After adding the nanosecond boundary case,
+all seven `test_tuldok_project_work_budget.Observations` tests passed.
+Ruff and Git whitespace checks passed. G8b calibration remains open.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining

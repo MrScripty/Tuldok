@@ -3859,7 +3859,9 @@ queueing, environment checks and any time beyond the managed command.
   from one second to 8760 hours. No adjustment is made for batch granularity.
 - With a positive integer target, `target_seconds` adds outside time to
   target divided by rate. `target_fits` checks that target against the
-  projected count. No deadline or device setting changes.
+  exact projected count. A target can fit even when the capacity exceeds
+  53 bits and `budget_units` is null. An unmeasured scheduled phase
+  still leaves the deadline result unknown. No deadline or device setting changes.
 - `fixed_output_bytes` repeats the observed total. `linear_output_bytes`
   scales it by target divided by measured units, rounding up.
   `budget_linear_output_bytes` uses the time budget's projected count.

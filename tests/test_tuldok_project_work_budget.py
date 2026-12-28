@@ -212,6 +212,51 @@ class Observations(unittest.TestCase):
         for field in ('target_fits', 'target_seconds', 'budget_units'):
             self.assertIsNone(projection[field])
 
+    def test_capacity_crosses_the_safe_integer_boundary_without_losing_a_target(self):
+        maximum = 2**53 - 1
+        self.path.write_text(json.dumps(dict(self.window, units=maximum)))
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.capture(), memory_report=None)
+        # The full target takes exactly five seconds. Move the deadline by one nanosecond.
+        for offset, fits in ((-1, False), (0, True), (1, True)):
+            with self.subTest(offset=offset):
+                hours = (5_000_000_000 + offset) / 3_600_000_000_000
+                item = work_budget._project(row, hours, maximum)
+                expected = (3_000_000_000 + offset) * maximum // 3_000_000_000
+                self.assertEqual(item['budget_units'], expected if expected <= maximum else None)
+                self.assertIs(item['target_fits'], fits)
+
+    def test_large_capacity_preserves_deadline_checks_for_representable_targets(self):
+        # Eight hours allow over 9,000 three-second windows after two seconds of startup.
+        units = 12 * 10**11
+        self.assertGreater(9000 * units, 2**53)
+        self.window.update(units=units)
+        for kind in ('plain', 'scheduled', 'costed'):
+            with self.subTest(kind=kind):
+                window = dict(self.window)
+                if kind == 'scheduled':
+                    window.update(format='tuldok_work_v2', phases={'save': dict(
+                        every=4, count=3, elapsed_ns=150_000_000, retained_bytes=60)})
+                if kind == 'costed':
+                    window.update(format='tuldok_work_v3',
+                                  training=tuldok_log.TrainingCost('dense', 'tiny', 10, 0).report(12))
+                self.path.write_text(json.dumps(window))
+                report = self.capture()
+                self.assertIsNone(report['overnight_units'])
+                predictions = []
+                for run in 'abc':
+                    row = dict(state='succeeded', id=run, scratch=True, commit='', reference='steps/' + run,
+                               seconds=5, work_report=report, memory_report=None)
+                    item = work_budget._project(row, 8, units)
+                    self.assertIsNone(item['budget_units'])
+                    self.assertIsNone(item['budget_linear_output_bytes'])
+                    self.assertEqual(item['target_seconds'], 5)
+                    self.assertIs(item['target_fits'], True)
+                    if kind == 'scheduled':
+                        self.assertIsNone(item['schedule']['budget_steps'])
+                    predictions.append(item)
+                self.assertEqual(work_budget.repeat_summary(predictions)['within_time'], 3)
+
     def test_occupancy_floor_and_overhead_do_not_scale_with_target(self):
         self.path.write_text(json.dumps(self.window))
         report = self.capture()
