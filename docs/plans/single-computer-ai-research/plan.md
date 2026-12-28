@@ -1916,6 +1916,19 @@ there. Offline diagnostics matched every recorded update and all 54 raw
 and 54 EMA tensors to the control. This failed run cannot establish
 successful recovery or contribute to a model comparison.
 
+### I3 confirmation with the revised guard
+
+After the CPU reproduction and guard tests, start a fresh matrix with
+9374d964. The previous unpublished attempt stays excluded. Reuse only
+the successful uninterrupted control as the reference, verify identical
+source, training inputs and settings and run the original I3 checks.
+Keep the same write set, deadlines, desktop allowance, lock and stop
+conditions. Limit this series to one interrupted parent, one reviewed
+continuation and the other three fits, one at a time. Check the host
+before and after each command. Advance only after a clean prior check.
+Use the existing CPU verifier and recompute the validation comparison
+against the successful control before accepting recovery.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
