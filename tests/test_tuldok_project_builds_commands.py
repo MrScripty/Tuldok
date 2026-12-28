@@ -354,6 +354,22 @@ class Stopping(CommandCase):
 
 class Estimates(CommandCase):
 
+    def test_cli_counts_benchmark_estimate_once_and_includes_fit_estimate(self):
+        self.write_code('capacity.py', """print('{"disk_bytes": 3000000}')\n""")
+        self.edit('benchmarks/score', lambda doc: doc['run'].update(
+            resources=dict(disk_gb=0.001), estimate=dict(command=['python', 'capacity.py'])))
+        self.commit('Estimate both evaluations together.')
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        done = builds.estimate(self.folder, ['benchmarks/score'])
+        self.assertEqual([step['result'] for step in done['steps']], ['measured', 'measured'])
+        shown = self.cli('plan', self.folder, 'benchmarks/score', '--json')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        made = json.loads(shown.stdout)
+        self.assertEqual(made['estimated_disk_steps'], 2)
+        self.assertEqual(made['disk_gb'], 0.001)
+        self.assertIn('0.003005 GB', made['notes'][0])
+        self.assertNotIn('no disk budget', made['notes'][0])
+
     def step(self, made, reference):
         return next(step for step in made['steps'] if step['reference'] == reference)
 
@@ -470,6 +486,25 @@ class Estimates(CommandCase):
 
 class PlanFigures(unittest.TestCase):
     """make_plan with estimates, without a database."""
+
+    def test_storage_review_combines_different_steps_but_never_counts_one_twice(self):
+        documents = base._documents()
+        estimates = {'recipes/fit-a': {'disk_bytes': 3_000_000_000},
+                     'datasets/numbers': {'disk_bytes': 5_000_000}}
+        documents['recipes/fit-a']['run']['resources'] = {'disk_gb': 2}
+
+        def review(free):
+            made = plan.make_plan(documents, ['recipes/fit-a'], estimates=estimates)
+            with patch.object(plan.machine, 'free_bytes', return_value=free):
+                return plan.add_advice(self, made)['notes'][0]
+
+        self.project_id = str(uuid.uuid4())
+        # Per-step maxima are 10 MB and 3 GB. Neither independent total exceeds free space.
+        self.assertIn('exceeds free space by 1 byte.', review(3_009_999_999))
+        self.assertIn('3.01 GB', review(3_010_000_000))
+        self.assertNotIn('exceeds free space', review(3_010_000_000))
+        self.assertIn('3.01 GB', review(None))
+        self.assertNotIn('exceeds free space', review(None))
 
     def test_estimates_beside_declared_figures(self):
         documents = base._documents()

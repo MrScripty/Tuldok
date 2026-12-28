@@ -621,6 +621,18 @@ class SweepCase(unittest.TestCase):
 
 class Planning(SweepCase):
 
+    def test_storage_warning_allows_for_the_trial_cap(self):
+        base = recipe(dict(self.SETTINGS))
+        base['run']['resources'] = dict(disk_gb=2)
+        self.keep('recipes/base', base)
+        self.keep('sweeps/s', sweep(budget={'trials': 3, 'minutes': 12}))
+        with builds.opened(self.folder) as project, mock.patch.object(plan.machine, 'free_bytes', return_value=5_000_000_000):
+            made = plan.review(project, ['sweeps/s'])
+        self.assertIn('6 GB', made['notes'][0])
+        self.assertIn('trial cap', made['notes'][0])
+        self.assertIn('exceeds free space', made['notes'][0])
+        self.assertEqual((made['disk_gb'], made['disk_unknown']), (0, 1))
+
     def test_per_trial_limits_are_independent_of_sweep_budget(self):
         base = recipe(dict(self.SETTINGS))
         base['run']['resources'] = dict(wall_hours=0.125, cpu_threads=2)

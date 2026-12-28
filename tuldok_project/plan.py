@@ -555,6 +555,55 @@ def _finish_review(project, made, runtime, *, expected=None):
     return add_advice(project, made)
 
 
+def _storage_advice(steps, free):
+    """Compare pending work with live capacity, without changing per-step totals or approval."""
+    budget = unknown = evaluations = 0
+    sweep = False
+    for step in steps:
+        if step['action'] != 'build':
+            continue
+        launches = 1
+        resources = step['resources']
+        if step['kind'] == 'benchmark':
+            launches = len(step['subjects']['run'])
+            if not launches:
+                continue
+            evaluations += launches
+        elif step['kind'] == 'sweep':
+            resources = step['trial_resources']
+            launches = step['trials']
+            sweep = True
+        # Only explicit limits are budgets. An estimator runs once for the whole definition.
+        declared = step['limits']['disk_bytes'] * launches if resources['disk_gb'] is not None else None
+        estimate = (step['estimate'] or {}).get('disk_bytes')
+        if declared is None and estimate is None:
+            unknown += 1
+        else:
+            budget += max(declared or 0, math.ceil(estimate or 0))
+
+    parts = ['Free space on the product disk is unknown. Check it before requesting work.'
+             if free is None else f'Product disk has {free / run_limits.GB:.3g} GB free now.']
+    if budget:
+        parts.append(f'Allow {budget / run_limits.GB:.4g} GB for steps with disk figures. '
+                     'Each uses the higher of its combined run limits and its output estimate.')
+    if evaluations > 1:
+        parts.append(f'Benchmark limits apply separately to {evaluations} pending evaluations.')
+    if sweep:
+        parts.append('Sweep limits apply per trial up to the trial cap. Reuse or early stopping may reduce storage.')
+    if unknown:
+        parts.append(f'{unknown} build {"step has" if unknown == 1 else "steps have"} no disk budget or estimate.')
+    if free is not None and budget > free:
+        gap = budget - free
+        amount = '1 byte' if gap == 1 else f'{gap:,} bytes'
+        if gap >= 1_000_000:
+            amount = f'{gap / run_limits.GB:.3g} GB'
+        parts.append(f'This budget exceeds free space by {amount}. '
+                     'Free up space or reduce the planned work before running.')
+    elif free == 0:
+        parts.append('Free up space before running.')
+    return ' '.join(parts)
+
+
 def add_advice(project, made):
     """Explain a fresh plan without generating another approval token."""
     if made['counts']['build']:
@@ -562,13 +611,7 @@ def add_advice(project, made):
             from . import gpu_guard
             made['notes'].append(gpu_guard.advice(made.review.get('gpu_policy')))
         free = machine.free_bytes(machine.home(project.project_id))
-        if free is None:
-            message = 'Free space on the product disk is unknown. Check it before requesting work.'
-        else:
-            message = f'Product disk has {free / 1e9:.3g} GB free now.'
-            if max(made['disk_gb'], made['estimated_disk_gb']) * 1e9 > free:
-                message += ' Known disk budgets or estimates exceed free space. Review storage before running.'
-        made['notes'].insert(0, message)
+        made['notes'].insert(0, _storage_advice(made['steps'], free))
         if not made.get('scratch'):
             made['notes'].append('Each launch requires a clean, approved checkout. Running custom steps and '
                                  'recipes with explicit sources can finish across unrelated edits. Use a separate '

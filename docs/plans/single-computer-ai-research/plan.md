@@ -8209,6 +8209,74 @@ node --test tests/test_workspace_approval_summary.cjs tests/test_project_author.
 node tests/browser_project_workspace_training.cjs
 ```
 
+## G25 · Review storage across a whole build
+
+At `389345df` a plan compares the larger of two independent totals to
+free product space. This can miss a fit with a declared limit and a
+different step with an estimate. It also counts a benchmark limit
+once even when several subjects need work and omits per-trial sweep
+budgets. The plan maintainer owns capacity advice in tuldok_project/plan.py,
+workspace display in actions.js, plan, command, sweep and browser tests,
+the project contract and these records.
+
+Reproduce a mixed shortage on CPU. Check the larger available figure
+per pending step, counting the actual number of scheduled subjects
+for a per-run limit and the trial cap for a sweep. Count a whole-step
+estimate once. Show incomplete coverage and uncertain capacity. Keep
+the existing step totals, approval, defaults and execution unchanged.
+Verify reuse, blocked work, estimates, equal free space and partial
+plans. Exercise live CLI and service plans with private PostgreSQL
+and a real browser including the eligible path. Simulate low capacity
+without filling the disk. Check the arithmetic on a multi-fit study.
+
+### G25 verification
+
+On December 28, 2026 the original review missed both a 3,010,000,000
+byte plan with one byte less available and a three-trial sweep at
+2 GB per trial with 5 GB free. Both now warn. Changing free space
+alone preserved the review ID. A two-subject benchmark counted both
+launches initially and only the changed fit's evaluation on a rebuild.
+The CLI counted a benchmark estimate once. The eligible plan showed
+capacity with exclusions still collapsed.
+
+On Linux with Python 3.12.3 and private PostgreSQL 16, 238 tests
+passed across the seven modules below. Chromium passed both themes
+in the workspace actions journey. After refining the shortfall wording,
+nine focused tests passed at `70db43e2`, including a new blocked step
+check. Ruff and the whitespace check passed.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+python -m unittest test_tuldok_project_{plan,builds_commands,service,sweeps,build_requests,check_trials,cli}
+node tests/browser_project_workspace_actions.cjs
+```
+
+For an execution check, follow the [plume study](../../../examples/plume-world/)
+using `--profile pilot` in a new Git project with one thread per math
+library and PyTorch 2.14.0+cpu. Save the CLI JSON plans before building.
+Match each build step and pending subject against the run directories
+listed by `tu products PROJECT --json`. Sum file lengths in each run
+directory after completion. All 13 launches matched the plans.
+
+| Panel | Pending launches | Declared step total | Capacity check | Files after completion |
+| --- | ---: | ---: | ---: | ---: |
+| Validation | 1 dataset, 4 fits, 4 evaluations | 1.2 GB | 1.8 GB | 113,978,645 bytes |
+| Final | 4 evaluations | 0.2 GB | 0.8 GB | 32,076,206 bytes |
+
+All four fits reached 1,200 updates. The independent verifier matched
+the direct gather fit at seed 17. Both repeated plans had zero work.
+The budget measures exposure to declared limits. The file counts
+exclude transient peaks, database storage and filesystem overhead.
+
+Also prepared each full `study` profile with simulated CUDA package
+metadata as in the example tests, then saved its validation matrix and
+ran `tu plan`. No CUDA device was used. With approximately 11 GB free,
+all three printed warnings. The decoder allowed 0.1 GB for data, 3 GB
+per fit and 0.1 GB per evaluation, or 24.9 GB across eight fits and
+eight evaluations. Image and plume each allowed 0.2 GB for data, 2 GB
+per fit and 0.2 GB per evaluation, or 17.8 GB. The raw step totals
+remained 24.2 GB and 16.4 GB respectively.
+
 ## G8c Deadline checks at high throughput
 
 On `fix/research-budget-capacity` based on `c2afa47e` from PR #312,

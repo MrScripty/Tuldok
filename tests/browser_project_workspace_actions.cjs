@@ -374,6 +374,7 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   await press(byKey('plan-eligible'));
   await until(() => evaluate(`document.querySelector('#aside .plan-view h2')?.textContent.includes('eligible target')`), 'eligible targets');
   assert.match(await evaluate(`document.querySelector('#aside .plan-notes').textContent`), /Excluded /);
+  assert.match(await evaluate(`document.querySelector('#aside .plan-view').innerText`), /Product disk has/);
   assert.equal(await evaluate(`document.querySelectorAll('#aside .steps .blocked').length`), 0);
 
   // ---- Plan from a Train row, request, cancel ---------------------------------------------------
