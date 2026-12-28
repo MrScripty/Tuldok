@@ -83,13 +83,18 @@ def prepare(base, name, profile, kmnist):
     template = base / 'template'
     extra = [kmnist] if name == 'character-flow' else []
     invoke(base, sys.executable, ROOT / 'examples' / name / 'prepare.py', template, *extra, '--profile', profile, app=True)
+    return instrument(template, 'cpu')
+
+
+def instrument(template, device):
+    """Record executed stages and rank cases in a generated, disposable baseline project."""
     project = template / 'project'
     design = read(template / 'design.json')
     recipe = read(project / (design['recipe'] + '.json'))['run']
     data_ref = recipe['inputs']['data']['from']
     data = read(project / (data_ref + '.json'))['run']
     settings = recipe['settings']
-    require(settings['seed'] == 17 and settings['device'] == 'cpu', 'Expected the CPU seed-17 baseline.')
+    require(settings['seed'] == 17 and settings['device'] == device, f'Expected the {device} seed-17 baseline.')
     path = project / (TARGET + '.json')
     bench = read(path)
     bench['subjects'] = [dict(name='baseline', recipe=design['recipe'], argument=design['argument'])]
@@ -114,7 +119,7 @@ def prepare(base, name, profile, kmnist):
     return template, jobs, design, bench
 
 
-def controls(jobs, argument):
+def controls(jobs, argument, *, python=None):
     """Use explicit Python argv for the direct oracle and derive DVC stages from those same commands."""
     direct, dvc = {}, {}
     for stage, job in jobs.items():
@@ -130,7 +135,7 @@ def controls(jobs, argument):
             deps.append(values['{subject}'].removeprefix('../'))
         if stage == 'fit':
             deps.append('settings.json')
-        args = [sys.executable, *(values.get(word, word) for word in job['command'][1:])]
+        args = [python or sys.executable, *(values.get(word, word) for word in job['command'][1:])]
         require(not any('{' in word for word in args), 'Unexpanded command word.')
         if stage == 'fit':
             args.append('--bare')
@@ -197,7 +202,7 @@ def order(offset):
 
 
 class Workflow:
-    def __init__(self, template, engine, jobs, design, dvc):
+    def __init__(self, template, engine, jobs, design, dvc, *, python=None):
         self.root = template.parent / engine
         self.engine = engine
         self.dvc = dvc
@@ -208,7 +213,7 @@ class Workflow:
         invoke(self.root, 'git', 'init', '-q')
         (self.root / 'products').mkdir()
         (self.root / '.gitignore').write_text('/products/\n/settings.local\n')
-        self.direct, pipeline = controls(jobs, design['argument'])
+        self.direct, pipeline = controls(jobs, design['argument'], python=python)
         if engine == 'dvc':
             write(self.root / 'dvc.yaml', {'stages': pipeline})
         if engine != 'tuldok':
@@ -218,7 +223,7 @@ class Workflow:
         if engine == 'dvc':
             invoke(self.root, dvc, 'init')
         if engine == 'tuldok':
-            self.tu('connect', 'python', sys.executable)
+            self.tu('connect', 'python', python or sys.executable)
         self.setup = time.perf_counter() - start if engine != 'direct' else 0.0
         if engine == 'dvc':
             self.revision = commit(self.root, 'Initialize DVC')
@@ -240,20 +245,23 @@ class Workflow:
             return
         self.revision = commit(self.root, task)
 
+    def execute(self, expected):
+        if self.engine == 'tuldok':
+            return self.tu('build', TARGET, '--yes')
+        if self.engine == 'dvc':
+            return invoke(self.root, self.dvc, 'repro', 'evaluate')
+        output = ''
+        for stage in expected:
+            args, variables = self.direct[stage]
+            output += invoke(self.root / 'code', *args, variables=variables)
+        return output
+
     def request(self, task):
         self.edit(task)
         revision = self.revision
         expected = list(STAGES) if task == 'first' else ['evaluate'] if task == 'evaluator' else []
         start = time.perf_counter()
-        if self.engine == 'tuldok':
-            self.tu('build', TARGET, '--yes')
-        elif self.engine == 'dvc':
-            output = invoke(self.root, self.dvc, 'repro', 'evaluate')
-        else:
-            output = ''
-            for stage in expected:
-                args, variables = self.direct[stage]
-                output += invoke(self.root / 'code', *args, variables=variables)
+        output = self.execute(expected)
         seconds = time.perf_counter() - start
         if self.engine == 'tuldok':
             runs = json.loads(self.tu('runs', '--json'))

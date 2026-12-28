@@ -3825,6 +3825,157 @@ and whitespace checks. The next workflow checks should measure
 first-run effort against established tools on matched studies and
 observe an independent recipient following the instructions.
 
+## B7 · Compare full transport iteration on one GPU
+
+From `be3b4d1e`, use a separate `test/transport-gpu-iteration`
+branch. Own scripts/benchmark_research.py, scripts/benchmark_gpu_iteration.py,
+tests/test_tuldok_gpu_iteration.py, this ledger, issues and b7-transport.json.
+Reuse the B1 stage markers, direct commands, DVC graph and report edit.
+Keep previous CPU benchmarks and the production runner unchanged.
+
+Test seed 17 gather with the S2 study profile and a fresh repository per
+workflow. Run direct PyTorch, DVC 3.68.0 and Tuldok in that order, rotate
+left one position in round two and again in round three. Each of nine
+trials trains 5,000 updates including two warmups, batch 32, horizon 12,
+width 128 and BF16. Save every 500 updates before the end. Measure the
+trainer's post-warmup time including saves, sampled peak job memory,
+setup, initial build and three cycles of unchanged, committed note and
+evaluator-only requests. Double the number of reported worst cases on
+each evaluation edit. Exclude creating commits, inspection after each
+request and shared preparation from request time. Give direct Python
+only the stages needed and no automatic check time for note or no change.
+
+Require all traces and final tensors to equal S2. Require identical
+sources, data, last checkpoint bytes, validation values, predictions
+and rankings across trials at the same edit. Require the full initial
+build, no later training, zero work on unchanged or note requests
+and exactly one evaluation on an evaluator edit. Reject partial runs.
+Report each round. Require at least 90% of direct median throughput.
+Flag individual misses and report a timing win only for at least 10%
+lower median of trial medians against the fastest applicable control.
+These are automated workflow timings for a single model and seed.
+
+Before GPU work test the CPU workflows, command protection, exact work
+and negative controls in isolation. Use a private database and the
+shared workstation slot. Require three idle readings before and after
+each trial, 8,192 MiB free reserve, 6,144 MiB sampled job limit and
+128 MiB total background allowance. Cap training at 180 seconds and
+2 GB, including the full DVC pipeline in its supervised command.
+Require at least 8 GiB free for products. Stop on monitoring, driver,
+desktop, resource or verification failures. Review before any retry.
+
+### B7 first evaluator refusal
+
+At `d00e7a78` the direct and DVC trials completed. The first Tuldok
+build took 62.279 seconds. Three commands succeeded. The fit took
+55.606 seconds with 111 samples and a 780 MiB peak. Its trace and
+step 4,500 checkpoint matched direct execution. The unchanged and note
+requests succeeded. The first report edit planned one CPU step and
+zero GPU steps. With the device hidden from the controller, the shared
+CUDA runtime failed its environment probe before launching the evaluator.
+No fourth command or kernel error appeared. Keep this project for a
+separate regression check and exclude the incomplete trial from timings.
+
+For the baseline expose device 0 to Tuldok's controller throughout
+build requests under the slot, as required by its current environment
+check. The evaluator itself must retain an empty CUDA mask. Keep the
+unchanged direct and DVC trials and start the third workflow in fresh
+storage from step zero. Keep all original thresholds and tasks.
+
+### B7 reproduction
+
+Use a controller and an isolated PostgreSQL database as in the
+[CPU comparison](#b1--matched-cpu-iteration-baseline-before-optimization)
+and follow the [transport study](../../../examples/plume-world/README.md#gpu-sizing)
+on the RTX 5090 Laptop GPU. Both used CPython 3.12.3. The controller
+used torch 2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0 and nvidia-ml-py
+13.620.70. The trainer used torch 2.10.0+cu128, NumPy 1.26.4 and
+SafeTensors 0.7.0. Install [the DVC pins](b1-dvc.txt) separately.
+Use trusted interpreters. Run the baseline at `8cd1f901` from the
+repository. Keep the ordinary host project home for the GPU lock.
+Each benchmark project receives separate private storage.
+
+Set `BASE` to a fresh private directory outside Git. Set `CPU`,
+`CUDA` and `DVC` to absolute executable paths. Review the workload
+and workstation before starting. For each number from 1 to 9 use
+the command below separately, reviewing kernel logs, desktop health,
+headroom and the saved result between trials. Stop on problems.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0 TULDOK_GPU_RESERVE_MIB=8192
+export TULDOK_GPU_LIMIT_MIB=6144 TULDOK_GPU_BACKGROUND_MIB=128
+"$CPU" scripts/benchmark_gpu_iteration.py "$BASE" "$CUDA" "$DVC" 1
+```
+
+The control script uses the same PyTorch trainer with `--bare` and
+one synced checkpoint. Tuldok publishes verified checkpoints and
+keeps two. All workflows include nine saves and the same diagnostic
+edits. The supervised DVC command includes the data and evaluation
+stages. The direct fit runs between two separately launched CPU
+stages. The GPU monitor samples the full DVC command and only the
+trainer for the other two workflows. First request times include
+process startup. Setup covers DVC initialization or connecting the
+interpreter. It excludes package installation and writing definitions.
+
+The quick CPU study on all three workflows checked control process
+identity, exact outputs and stage execution. With CUDA hidden the 64
+original benchmark, plume and guard tests passed in 91.993 s. The
+six additional checks covered order, reuse, timing, changed results,
+admission and pressure. After correcting controller visibility all 18
+iteration and B1 tests passed. Some CPU tests overlapped training on
+the shared host. No other benchmark fit ran concurrently.
+
+### B7 results on December 28, 2026
+
+The [nine completed trials](b7-transport.json) reproduced S2 for
+gather seed 17. Each fit matched all 5,000 trace rows and six named
+tensors. The step 4,500 checkpoints matched byte for byte. For each
+trial a separate check compared all 48 reference and prediction files
+with direct output and recomputed 72 scores on 12 validation families
+within 1e-6. Mean step-48 error was 63.74%. Maximum relative mass
+drift was 98.92%. The baseline still failed conservation.
+
+| Round in execution order | Direct windows/s | DVC windows/s | Tuldok windows/s | Tuldok / direct |
+| --- | ---: | ---: | ---: | ---: |
+| Direct, DVC, Tuldok | 3,315 | 3,549 | 3,221 | 97.2% |
+| DVC, Tuldok, direct | 3,471 | 3,025 | 2,873 | 82.8% |
+| Tuldok, direct, DVC | 3,186 | 3,648 | 3,612 | 113.4% |
+| Median by engine | 3,315 | 3,549 | 3,221 | 97.2% |
+
+The ratio of medians passed 90%. Round two missed that target.
+Median time for nine saves totaled 0.073 s directly, 0.095 s under
+DVC and 0.329 s in Tuldok. Save costs alone cannot account for the
+variation. Across 960 samples, peak trainer memory was 780 MiB in
+each workflow. Peak background usage was 53.05 MiB and minimum free
+memory 22,464.75 MiB. Sampling can miss short peaks.
+
+| Median seconds | Direct | DVC | Tuldok |
+| --- | ---: | ---: | ---: |
+| Workflow setup | None | 0.753 | 1.751 |
+| First result | 57.026 | 55.025 | 59.742 |
+| Unchanged | Manual | 0.849 | 0.339 |
+| Note only | Manual | 0.857 | 0.344 |
+| Evaluator only | 3.459 | 4.426 | 5.065 |
+
+Each warm cell uses the median of three within-trial medians. All
+three workflows reused every fit. Only Tuldok and DVC automatically
+determined which stages to execute. Tuldok took 60.1% less time on
+unchanged requests and 59.8% less after note edits than DVC. These
+save about half a second per check. First results took 8.6% longer
+than DVC and evaluator changes took 46.4% longer than direct Python.
+No overall iteration or human time advantage follows from these two
+automatic checks. The nine repetitions add no new training seeds.
+
+With PostgreSQL 16, a private home, CUDA hidden and `PYTHONPATH=tests:.`,
+all 88 tests passed in 104.352 s. The retained-series check recomputes
+the timing summary and checks the original trace and tensor identity.
+Ruff and whitespace checks passed.
+
+```bash
+python -m unittest -v test_tuldok_gpu_iteration test_tuldok_research_benchmark \
+  test_tuldok_decoder_benchmark test_tuldok_plume_world test_tuldok_project_gpu_guard
+```
+
 ## B1 · Matched CPU iteration baseline before optimization
 
 Earlier L1, I1 and S1 timings used a direct control and separate Tuldok
