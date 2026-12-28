@@ -161,13 +161,60 @@ class ByteDecoder(unittest.TestCase):
             ref = self.model.Decoder(self.prep.settings('reference'))
         self.assertEqual(sum(p.numel() for p in ref.parameters()), 50563072)
         for window in [0, 32]:
-            cfg = dict(self.cfg, window=window)
-            model = self.model.Decoder(cfg)
-            with sdpa_kernel(SDPBackend.MATH), FlopCounterMode(display=False) as counter:
-                model(torch.zeros((2, 128), dtype=torch.long)).sum().backward()
-            ops = counter.get_flop_counts()['Global']
-            observed = sum(ops.get(k, 0) for k in [torch.ops.aten.mm, torch.ops.aten.bmm, torch.ops.aten.addmm])
-            self.assertEqual(observed, self.model.cost(cfg))
+            for enabled in [False, True]:
+                cfg = dict(self.cfg, window=window, recompute_blocks=enabled)
+                model = self.model.Decoder(cfg)
+                with sdpa_kernel(SDPBackend.MATH), FlopCounterMode(display=False) as counter:
+                    model(torch.zeros((2, 128), dtype=torch.long)).sum().backward()
+                ops = counter.get_flop_counts()['Global']
+                observed = sum(ops.get(k, 0) for k in [torch.ops.aten.mm, torch.ops.aten.bmm, torch.ops.aten.addmm])
+                self.assertEqual(observed, self.model.cost(cfg))
+                if enabled:
+                    self.assertGreater(observed, self.model.cost(self.cfg))
+
+    def test_recompute_charges_one_more_block_forward_but_no_extra_head(self):
+        root = self.root / 'efficient'
+        self.prep.prepare(root, 'reference', recompute_blocks=True)
+        cfg = json.loads((root / 'project/recipes/decoder.json').read_bytes())['run']['settings']
+        design = json.loads((root / 'design.json').read_bytes())
+        self.assertEqual(cfg, dict(self.prep.settings('reference'), recompute_blocks=True))
+        block = 2 * 256 * (12 * 512 ** 2 + 2 * 512 * 128)
+        expected = 80733536256 + 16 * block
+        self.assertEqual(self.model.cost(cfg), expected)
+        self.assertEqual(design['convention'], 'dense-decoder-recompute-v1')
+        self.assertEqual(design['ceiling_flops'], str(48 * expected))
+        self.assertEqual([arm['flops_per_step'] for arm in design['arms']], [str(expected)] * 2)
+        for invalid in (1, 'false', None):
+            with self.assertRaisesRegex(ValueError, 'recompute_blocks'):
+                self.model.Decoder(dict(self.cfg, recompute_blocks=invalid))
+
+    def test_recompute_replays_only_in_training_and_preserves_dropout_and_rng(self):
+        torch = self.torch
+        data = self.root / 'train.bin'
+        self.np.random.default_rng(71).integers(0, 256, (8192, 2), dtype='<u2').tofile(data)
+        for window in [0, 32]:
+            for precision in ['bf16', 'fp32']:
+                cfg = dict(self.cfg, window=window, precision=precision)
+                standard = self.train.Fit(cfg, data)
+                expected = [standard.update(None) for _ in range(3)]
+                rng = torch.get_rng_state()
+                fit = self.train.Fit(dict(cfg, recompute_blocks=True), data)
+                calls = []
+                block = fit.model.blocks[0]
+                block.qkv.register_forward_hook(lambda *_: calls.append('qkv'))
+                block.register_forward_hook(lambda *_: calls.append('output'))
+                self.assertEqual([fit.update(None) for _ in range(3)], expected)
+                self.assertTrue(torch.equal(rng, torch.get_rng_state()))
+                self.assertEqual(calls, ['qkv', 'output', 'qkv'] * 3)
+                for a, b in zip(standard.model.parameters(), fit.model.parameters(), strict=True):
+                    self.assertTrue(torch.equal(a, b))
+                    self.assertTrue(torch.equal(a.grad, b.grad))
+                x, _, _ = fit.stream.fetch(3, 'cpu')
+                calls.clear()
+                fit.model.eval()(x).sum().backward()
+                self.assertEqual(calls, ['qkv', 'output'])
+                with torch.inference_mode():
+                    self.assertTrue(torch.equal(fit.model(x), standard.model.eval()(x)))
 
     def test_reference_declares_one_training_thread_with_the_original_budget(self):
         root = self.root / 'reference'
@@ -199,7 +246,12 @@ class ByteDecoder(unittest.TestCase):
         self.assertEqual((output / 'trace.jsonl').read_bytes(), (direct / 'trace.jsonl').read_bytes())
 
     def test_bf16_interruption_after_update_ten_resumes_from_eight(self):
-        cfg = self.cfg
+        self.check_interruption(self.cfg)
+
+    def test_recomputed_bf16_interruption_resumes_from_eight(self):
+        self.check_interruption(dict(self.cfg, recompute_blocks=True, window=32))
+
+    def check_interruption(self, cfg):
         data = self.root / 'train.bin'
         self.np.random.default_rng(71).integers(0, 256, (8192, 2), dtype='<u2').tofile(data)
         parent, resumed, control = [self.root / d for d in ('parent', 'resumed', 'control')]
@@ -215,11 +267,19 @@ class ByteDecoder(unittest.TestCase):
         item = checkpoints.inspect_checkpoint(parent, 8)
         selection = parent, 8, item.identity
         with self.assertRaisesRegex(checkpoints.CheckpointError, 'Incompatible'):
-            self.train.train(dict(cfg, window=32), data, self.root / 'changed', resume=selection)
+            self.train.train(dict(cfg, window=32 - cfg['window']), data, self.root / 'changed', resume=selection)
+        with self.assertRaisesRegex(checkpoints.CheckpointError, 'Incompatible'):
+            changed = dict(cfg, recompute_blocks=not cfg.get('recompute_blocks', False))
+            self.train.train(changed, data, self.root / 'changed-mode', resume=selection)
         self.train.train(cfg, data, resumed, resume=selection)
         self.train.train(cfg, data, control)
         child = json.loads((resumed / 'fit.json').read_bytes())
         full = json.loads((control / 'fit.json').read_bytes())
+        convention = 'dense-decoder-recompute-v1' if cfg.get('recompute_blocks') else 'dense-decoder-v1'
+        for report, steps in [(full, 16), (child, 8)]:
+            work = report['window']['training']
+            self.assertEqual(work['convention'], convention)
+            self.assertEqual(work['total_flops'], str(steps * self.model.cost(cfg)))
         self.assertEqual(child['window']['phases']['checkpoint']['offset'], 0)
         self.assertEqual(child['window']['phases']['checkpoint']['count'], 0)
         self.assertEqual(full['window']['phases']['checkpoint']['count'], 1)
@@ -238,6 +298,13 @@ class ByteDecoder(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
     def test_managed_quick_matches_direct_and_reuses_all_fits(self):
+        self.check_managed()
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
+    def test_managed_recompute_matches_direct_and_replays_with_probes(self):
+        self.check_managed('--recompute-blocks')
+
+    def check_managed(self, *options):
         from paired_case_check import check_paired_cases
         from test_tuldok_project_builds import GIT, _writable
 
@@ -262,7 +329,7 @@ class ByteDecoder(unittest.TestCase):
         def cli(action, *args):
             return command(sys.executable, '-m', 'tuldok_project', action, project, *args)
 
-        command(sys.executable, EXAMPLE / 'prepare.py', root)
+        command(sys.executable, EXAMPLE / 'prepare.py', root, *options)
         self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
         command(*GIT, '-C', root, 'init', '-q')
         commit('Pin study.')

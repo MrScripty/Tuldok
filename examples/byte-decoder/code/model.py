@@ -19,9 +19,10 @@ class GELU(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, width, heads, dropout):
+    def __init__(self, width, heads, dropout, *, recompute=False):
         super().__init__()
         self.heads = heads
+        self.recompute = recompute
         self.norm = nn.LayerNorm(width)
         self.qkv = nn.Linear(width, width * 3, bias=False)
         self.output = nn.Linear(width, width, bias=False)
@@ -30,6 +31,15 @@ class Block(nn.Module):
         self.drop = nn.Dropout(dropout)
 
     def forward(self, x, mask):
+        if self.recompute and self.training and torch.is_grad_enabled():
+            from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
+
+            # Replay the complete block math. Block-level output probes still fire just once.
+            with set_checkpoint_early_stop(False):
+                return checkpoint(self._compute, x, mask, use_reentrant=False, preserve_rng_state=True)
+        return self._compute(x, mask)
+
+    def _compute(self, x, mask):
         b, t, d = x.shape
         q, k, v = self.qkv(self.norm(x)).view(b, t, 3, self.heads, d // self.heads).permute(2, 0, 3, 1, 4).unbind()
         attn = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
@@ -48,6 +58,13 @@ def layout(tokens, window):
     return pos - starts, allowed[:, None]
 
 
+def recompute_blocks(cfg):
+    enabled = cfg.get('recompute_blocks', False)
+    if type(enabled) is not bool:
+        raise ValueError('Choose true or false for recompute_blocks.')
+    return enabled
+
+
 class Decoder(nn.Module):
     def __init__(self, cfg):
         super().__init__()
@@ -55,7 +72,9 @@ class Decoder(nn.Module):
         self.window = cfg['window']
         self.token = nn.Embedding(VOCAB, width)
         self.position = nn.Embedding(cfg['context'], width)
-        self.blocks = nn.ModuleList(Block(width, cfg['heads'], cfg['dropout']) for _ in range(cfg['layers']))
+        recompute = recompute_blocks(cfg)
+        self.blocks = nn.ModuleList(Block(width, cfg['heads'], cfg['dropout'], recompute=recompute)
+                                    for _ in range(cfg['layers']))
         self.norm = nn.LayerNorm(width)
         for param in self.parameters():
             if param.ndim > 1:
@@ -72,10 +91,15 @@ class Decoder(nn.Module):
         return F.linear(self.norm(h), self.token.weight)
 
 
+def convention(cfg):
+    return 'dense-decoder-recompute-v1' if recompute_blocks(cfg) else 'dense-decoder-v1'
+
+
 def cost(cfg):
-    # Two FLOPs per multiply-add. Forward plus both gradients, full square for either mask.
+    # Two FLOPs per multiply-add. Only the blocks replay, never the output projection.
     d, t = cfg['width'], cfg['context']
-    return 6 * cfg['batch'] * t * (cfg['layers'] * (12 * d * d + 2 * d * t) + d * VOCAB)
+    passes = 4 if recompute_blocks(cfg) else 3
+    return 2 * cfg['batch'] * t * (passes * cfg['layers'] * (12 * d * d + 2 * d * t) + 3 * d * VOCAB)
 
 
 @torch.inference_mode()

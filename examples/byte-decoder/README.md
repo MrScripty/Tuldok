@@ -69,6 +69,32 @@ permissions before sharing products, completions or training inputs.
 A changed source inventory stops extraction. To study another Python
 installation, prepare a new project.
 
+### Trade extra compute for less activation memory
+
+Add `--recompute-blocks` to the preparation command for a fresh study.
+For example, replace the preparation line above with
+
+```bash
+python examples/byte-decoder/prepare.py "$root" --profile quick --recompute-blocks
+```
+
+Both attention arms now save block inputs and repeat the block math
+during backward. PyTorch restores dropout randomness for the repeat.
+The setting applies only during training with gradients enabled.
+Generation and evaluation still run a single forward pass. The first
+and last block output probes fire once per update. Hooks on operations
+inside those blocks can fire again during backward.
+
+Use this option when activation memory limits the batch or context.
+Weights, gradients, AdamW moments and recovery files still need space.
+The update count stays fixed and the design raises its compute ceiling.
+Compare the two attention arms **within** a study at matched compute.
+A default run and a recomputed run at equal updates spend different
+amounts of compute. Use the original settings and trainer revision to
+continue any saved fit. The trainer checks both before loading state.
+For offline diagnosis of an older study, use the Tuldok revision that
+prepared it.
+
 ### Train and compare
 
 Inspect `design.json` and use the exact review ID printed above. Read
@@ -270,6 +296,12 @@ dense forward and backward matrix products including the output projection.
 It excludes nonlinearities, normalization, optimizer work and transfers.
 The first two updates count toward compute and are excluded from the
 throughput window. That window includes intermediate checkpoint time.
+
+With `--recompute-blocks`, the design and trainer both use
+`dense-decoder-recompute-v1`. Add `2 B T L (12 d² + 2 d T)` per update
+for one more forward pass over each block. The tied output projection
+is outside the repeated part. Both estimates count full square attention
+for either mask. Hardware instruction counts may differ.
 
 ## Budget checkpoint saves
 
