@@ -934,6 +934,16 @@ on that basis. Fail on repeated stale readings, excessive memory or low
 free space. Keep identities private. Check the case with and without
 desktop sharing and rerun supervised launch tests with CUDA hidden.
 
+At db5d711b both previously failing exit cases passed, with sharing on
+and off. A real child exited between readings, both before and after
+reaping. An unmatched start time, a running process missing attribution,
+a permission error and a second stale reading were refused. Final
+readings over the job threshold or below the reserve retained their
+respective stop reasons. With CUDA hidden and disposable PostgreSQL,
+all 105 GPU guard, CUDA trial, serving and sweep tests passed on CPU.
+All 17 workspace author tests passed. This verifies the simulated
+race only. Recheck physical shutdown on a fresh bounded attempt.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
