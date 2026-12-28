@@ -1,0 +1,148 @@
+{
+  "before": "7c3bcce8",
+  "after": "df15645f",
+  "installation": {"before": {"seconds": 7.122402922999754, "initial": {"cpu": {"avg10": 0.83, "total": 180320508}, "io": {"avg10": 0.0, "total": 587560004}}}, "after": {"seconds": 9.822623419997399, "initial": {"cpu": {"avg10": 0.37, "total": 180361610}, "io": {"avg10": 0.18, "total": 587588190}}}, "start": {"cpu": {"avg10": 0.21, "total": 180425438}, "io": {"avg10": 0.24, "total": 587616431}}},
+  "wheels": ["attrs-26.1.0-py3-none-any.whl", "jsonschema-4.26.0-py3-none-any.whl", "jsonschema_specifications-2025.9.1-py3-none-any.whl", "numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", "psycopg-3.3.6-py3-none-any.whl", "psycopg_binary-3.3.6-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "referencing-0.37.0-py3-none-any.whl", "rpds_py-2026.12.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "typing_extensions-4.16.0-py3-none-any.whl"],
+  "exploratory": {
+    "protocol": "B17",
+    "python": "3.12.3",
+    "torch": "2.14.0+cpu",
+    "script": "748c879e144469428aab0e9a6604e2bafc0667d212efb94d25384a70d8a9244a",
+    "runner": "7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217",
+    "affinity": [4],
+    "direct": [10.640327559005527, 3.526823959000467, 4.856641695994767, 5.001818185002776],
+    "reference": {
+      "1": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "52bfda924fa330e73bfec33153993e1811a618774cbf0279a9cc64358c1bbd16", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      },
+      "2": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "635278ec4b35f2339321d04e803e5a77a62c9e7f3fb92ae7612230a392309295", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      },
+      "4": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "960b11a61344791bec314ad037143f521f4fedf91df160af6a48e4dc072eed47", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      },
+      "8": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "6150907a855458ba2a10ad90bee7b4eba5b74ecb981ecc2bdf12afcf3ef272b1", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      }
+    },
+    "cache_bytes": 6593203,
+    "trials": [
+      {"pair": 0, "profile": "before", "cpu_avg10": 43.88, "task": "unchanged", "seconds": 1.0183851629990386, "stages": [], "revision": "1540243ab232bcfeb6eb4db4d2df8c9f00b6fda1", "count": 1},
+      {"pair": 0, "profile": "after", "cpu_avg10": 43.18, "task": "unchanged", "seconds": 0.5395445009999094, "stages": [], "revision": "c5408d69b0c9a2d4fb1339b756918897d390f703", "count": 1},
+      {"pair": 0, "profile": "before", "cpu_avg10": 39.88, "task": "note", "seconds": 0.8104675590002444, "stages": [], "revision": "396b7ae8eab1922dbe11ade4af611dad8668cee4", "count": 1},
+      {"pair": 0, "profile": "after", "cpu_avg10": 37.18, "task": "note", "seconds": 0.6046973549964605, "stages": [], "revision": "255c6c2a8dfb8fd93e641b70abeadaefa751ac0c", "count": 1},
+      {"pair": 0, "profile": "before", "cpu_avg10": 35.34, "task": "evaluator", "seconds": 5.3808379730035085, "stages": ["evaluate"], "revision": "cc0572fda884d76890a1597a992ca54fb1ecf0f8", "count": 2},
+      {"pair": 0, "profile": "after", "cpu_avg10": 31.91, "task": "evaluator", "seconds": 5.2686077390026185, "stages": ["evaluate"], "revision": "1a3fe9a8fb5e6a2cb9a4e8f15d92138b587760f1", "count": 2},
+      {"pair": 1, "profile": "after", "cpu_avg10": 31.25, "task": "unchanged", "seconds": 0.6745803049998358, "stages": [], "revision": "1a3fe9a8fb5e6a2cb9a4e8f15d92138b587760f1", "count": 2},
+      {"pair": 1, "profile": "before", "cpu_avg10": 32.29, "task": "unchanged", "seconds": 1.1999967720039422, "stages": [], "revision": "cc0572fda884d76890a1597a992ca54fb1ecf0f8", "count": 2},
+      {"pair": 1, "profile": "after", "cpu_avg10": 33.15, "task": "note", "seconds": 0.7743952939999872, "stages": [], "revision": "7669335c6e42a2e94690645efd601809f86b406d", "count": 2},
+      {"pair": 1, "profile": "before", "cpu_avg10": 32.94, "task": "note", "seconds": 1.1133724690007512, "stages": [], "revision": "48c38ac77e88e8cf38626f0c06f695ead64e9fa3", "count": 2},
+      {"pair": 1, "profile": "after", "cpu_avg10": 32.69, "task": "evaluator", "seconds": 5.130017292998673, "stages": ["evaluate"], "revision": "d6ea32505f5f196f0cccb7caab41c3a9606f0c31", "count": 4},
+      {"pair": 1, "profile": "before", "cpu_avg10": 32.32, "task": "evaluator", "seconds": 6.643577527000161, "stages": ["evaluate"], "revision": "f39b693c4d8ce3688c6fc3eac3960ff63a8ce197", "count": 4},
+      {"pair": 2, "profile": "before", "cpu_avg10": 36.25, "task": "unchanged", "seconds": 1.1032179620015086, "stages": [], "revision": "f39b693c4d8ce3688c6fc3eac3960ff63a8ce197", "count": 4},
+      {"pair": 2, "profile": "after", "cpu_avg10": 39.61, "task": "unchanged", "seconds": 0.7058362939933431, "stages": [], "revision": "d6ea32505f5f196f0cccb7caab41c3a9606f0c31", "count": 4},
+      {"pair": 2, "profile": "before", "cpu_avg10": 41.31, "task": "note", "seconds": 1.1088774419986294, "stages": [], "revision": "49590d34a52ad9d848c76a4254c03b335ffb3628", "count": 4},
+      {"pair": 2, "profile": "after", "cpu_avg10": 42.88, "task": "note", "seconds": 0.8418377569978475, "stages": [], "revision": "431a333f0a533a479a1d952d683bc2612ed0762b", "count": 4},
+      {"pair": 2, "profile": "before", "cpu_avg10": 43.99, "task": "evaluator", "seconds": 7.113063734002935, "stages": ["evaluate"], "revision": "d5c2bda69ac679498df30167de8a5dd60b786935", "count": 8},
+      {"pair": 2, "profile": "after", "cpu_avg10": 43.13, "task": "evaluator", "seconds": 5.763321336002264, "stages": ["evaluate"], "revision": "2af608c25341514fc62d9ce4dff9cba499acad78", "count": 8},
+      {"pair": 3, "profile": "after", "cpu_avg10": 23.53, "task": "unchanged", "seconds": 0.389306751996628, "stages": [], "revision": "3c40aea36eabdd32a0b016652eb1a39488f44905", "count": 1},
+      {"pair": 3, "profile": "before", "cpu_avg10": 23.53, "task": "unchanged", "seconds": 0.6022101569978986, "stages": [], "revision": "5f6e360d6b974ab5dad133a97206dcaac9ed5fe2", "count": 1},
+      {"pair": 3, "profile": "after", "cpu_avg10": 20.35, "task": "note", "seconds": 0.4010005939999246, "stages": [], "revision": "5f05c716ffba48d85626d844bdd93bbf8de993a4", "count": 1},
+      {"pair": 3, "profile": "before", "cpu_avg10": 20.35, "task": "note", "seconds": 0.5702812889940105, "stages": [], "revision": "2688bede1ab638f3fe36894d078ed7c3d6a8a03a", "count": 1},
+      {"pair": 3, "profile": "after", "cpu_avg10": 17.93, "task": "evaluator", "seconds": 4.214201748996857, "stages": ["evaluate"], "revision": "9b80bd969178a7eb3d246c31580b6f02785769eb", "count": 2},
+      {"pair": 3, "profile": "before", "cpu_avg10": 14.72, "task": "evaluator", "seconds": 2.3526885159953963, "stages": ["evaluate"], "revision": "450921fb072c482543a7b52384c8a37fdeb18ab2", "count": 2},
+      {"pair": 4, "profile": "before", "cpu_avg10": 12.42, "task": "unchanged", "seconds": 0.3592074610060081, "stages": [], "revision": "450921fb072c482543a7b52384c8a37fdeb18ab2", "count": 2},
+      {"pair": 4, "profile": "after", "cpu_avg10": 10.35, "task": "unchanged", "seconds": 0.24206622799829347, "stages": [], "revision": "9b80bd969178a7eb3d246c31580b6f02785769eb", "count": 2},
+      {"pair": 4, "profile": "before", "cpu_avg10": 10.35, "task": "note", "seconds": 0.37570774000050733, "stages": [], "revision": "8a93b03597738148e4c60ab8622546005fa4cae1", "count": 2},
+      {"pair": 4, "profile": "after", "cpu_avg10": 10.35, "task": "note", "seconds": 0.25790675899770577, "stages": [], "revision": "c35c4c64fc55e373dd8f6bd11d7088c204cac79a", "count": 2},
+      {"pair": 4, "profile": "before", "cpu_avg10": 9.2, "task": "evaluator", "seconds": 2.0178106609964743, "stages": ["evaluate"], "revision": "6909818b0ecda8f59a39ed0eb80e6376d45f1b05", "count": 4},
+      {"pair": 4, "profile": "after", "cpu_avg10": 7.89, "task": "evaluator", "seconds": 1.9034730339990347, "stages": ["evaluate"], "revision": "a9165748a64834f5670b49ff0f65c05cc867056f", "count": 4},
+      {"pair": 5, "profile": "after", "cpu_avg10": 6.64, "task": "unchanged", "seconds": 0.2407564099994488, "stages": [], "revision": "a9165748a64834f5670b49ff0f65c05cc867056f", "count": 4},
+      {"pair": 5, "profile": "before", "cpu_avg10": 6.64, "task": "unchanged", "seconds": 0.3554443339962745, "stages": [], "revision": "6909818b0ecda8f59a39ed0eb80e6376d45f1b05", "count": 4},
+      {"pair": 5, "profile": "after", "cpu_avg10": 5.98, "task": "note", "seconds": 0.2566558399994392, "stages": [], "revision": "a6cbe6c301b586c7bd004933cebeae3c96b002b3", "count": 4},
+      {"pair": 5, "profile": "before", "cpu_avg10": 5.98, "task": "note", "seconds": 0.3844024720019661, "stages": [], "revision": "35bd61f780bd5d426e7839f554f4ae6582fa2c60", "count": 4},
+      {"pair": 5, "profile": "after", "cpu_avg10": 5.26, "task": "evaluator", "seconds": 1.9008051159980823, "stages": ["evaluate"], "revision": "5be1f769db4ef86159551d084a71b9c9e1c9921d", "count": 8},
+      {"pair": 5, "profile": "before", "cpu_avg10": 4.49, "task": "evaluator", "seconds": 2.0411762450021342, "stages": ["evaluate"], "revision": "0d846e05819055e23cfc02d3619f1821c4921bd1", "count": 8}
+    ],
+    "summary": {"unchanged": {"before": 0.8102976599984686, "after": 0.4644256264982687, "ratio": 0.5731543473779085}, "note": {"before": 0.6903744239971275, "after": 0.5028489744981925, "ratio": 0.7283713837294251}, "evaluator": {"before": 3.8667632444994524, "after": 4.672109520997765, "ratio": 1.2082740073739797}}
+  },
+  "controlled": {
+    "protocol": "B17",
+    "python": "3.12.3",
+    "torch": "2.14.0+cpu",
+    "script": "748c879e144469428aab0e9a6604e2bafc0667d212efb94d25384a70d8a9244a",
+    "runner": "7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217",
+    "affinity": [4],
+    "direct": [8.829277155004092, 3.6750630640017334, 3.3610272999940207, 3.2645254300005035],
+    "reference": {
+      "1": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "52bfda924fa330e73bfec33153993e1811a618774cbf0279a9cc64358c1bbd16", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      },
+      "2": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "635278ec4b35f2339321d04e803e5a77a62c9e7f3fb92ae7612230a392309295", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      },
+      "4": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "960b11a61344791bec314ad037143f521f4fedf91df160af6a48e4dc072eed47", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      },
+      "8": {
+        "panel": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "6150907a855458ba2a10ad90bee7b4eba5b74ecb981ecc2bdf12afcf3ef272b1", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"},
+        "fields": "04f92f94d89a2e42325dc729e13107bba4239218fb947c99370fda5e906bf221",
+        "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"}
+      }
+    },
+    "cache_bytes": 6593863,
+    "trials": [
+      {"pair": 0, "profile": "before", "cpu_avg10": 0.22, "task": "unchanged", "seconds": 0.7817953710036818, "stages": [], "revision": "8e863f017c4ba3c6affac3021b6d81396d35e20e", "count": 1},
+      {"pair": 0, "profile": "after", "cpu_avg10": 0.18, "task": "unchanged", "seconds": 0.527270694001345, "stages": [], "revision": "de10a3ad0f53228611638d2a8bc68d0d4b7feee3", "count": 1},
+      {"pair": 0, "profile": "before", "cpu_avg10": 0.18, "task": "note", "seconds": 0.8127340849969187, "stages": [], "revision": "38fd6dbe887aefcb07c2dc5d7b9f30301bf260e3", "count": 1},
+      {"pair": 0, "profile": "after", "cpu_avg10": 0.27, "task": "note", "seconds": 0.558301137003582, "stages": [], "revision": "a3ead8ba3bbc2ec4f4096d92b71d3843f5d8dcf4", "count": 1},
+      {"pair": 0, "profile": "before", "cpu_avg10": 0.27, "task": "evaluator", "seconds": 4.475284760999784, "stages": ["evaluate"], "revision": "27c27b173260c85d1a496788cbdec53b090b44b7", "count": 2},
+      {"pair": 0, "profile": "after", "cpu_avg10": 0.41, "task": "evaluator", "seconds": 4.272234063995711, "stages": ["evaluate"], "revision": "22deadc98b08047bfe246ae511da01ea40652f77", "count": 2},
+      {"pair": 1, "profile": "after", "cpu_avg10": 0.35, "task": "unchanged", "seconds": 0.5384033869995619, "stages": [], "revision": "22deadc98b08047bfe246ae511da01ea40652f77", "count": 2},
+      {"pair": 1, "profile": "before", "cpu_avg10": 0.28, "task": "unchanged", "seconds": 0.8878899629999069, "stages": [], "revision": "27c27b173260c85d1a496788cbdec53b090b44b7", "count": 2},
+      {"pair": 1, "profile": "after", "cpu_avg10": 0.23, "task": "note", "seconds": 0.960571670999343, "stages": [], "revision": "ba7257d39b58472a87908b8f271e9755d4485282", "count": 2},
+      {"pair": 1, "profile": "before", "cpu_avg10": 6.53, "task": "note", "seconds": 2.0355254809983307, "stages": [], "revision": "09d90f32e0d1150685148a17b10025bc8d59d0c6", "count": 2},
+      {"pair": 1, "profile": "after", "cpu_avg10": 26.83, "task": "evaluator", "seconds": 5.328561898997577, "stages": ["evaluate"], "revision": "f21af27b7cf16c5ce317215ce0a45359c3606cdd", "count": 4},
+      {"pair": 1, "profile": "before", "cpu_avg10": 23.02, "task": "evaluator", "seconds": 5.102865228996961, "stages": ["evaluate"], "revision": "cbdf7c287d6a582d855e9dfdd661a3ef3b426fc7", "count": 4},
+      {"pair": 2, "profile": "before", "cpu_avg10": 10.63, "task": "unchanged", "seconds": 0.926235370003269, "stages": [], "revision": "cbdf7c287d6a582d855e9dfdd661a3ef3b426fc7", "count": 4},
+      {"pair": 2, "profile": "after", "cpu_avg10": 8.88, "task": "unchanged", "seconds": 0.6039041960029863, "stages": [], "revision": "f21af27b7cf16c5ce317215ce0a45359c3606cdd", "count": 4},
+      {"pair": 2, "profile": "before", "cpu_avg10": 7.27, "task": "note", "seconds": 0.9216371360016637, "stages": [], "revision": "535f41d45f4caf93682967072239aefb64e75e4a", "count": 4},
+      {"pair": 2, "profile": "after", "cpu_avg10": 5.95, "task": "note", "seconds": 0.6503842289966997, "stages": [], "revision": "6913395c1d90e2306aa16269eda3bd78ca186961", "count": 4},
+      {"pair": 2, "profile": "before", "cpu_avg10": 5.06, "task": "evaluator", "seconds": 5.138475671003107, "stages": ["evaluate"], "revision": "11018dc2c321f03b4336021827e230baf00bce92", "count": 8},
+      {"pair": 2, "profile": "after", "cpu_avg10": 2.77, "task": "evaluator", "seconds": 4.736881750999601, "stages": ["evaluate"], "revision": "5f03ac67e25159de740256de94751a0408d95fcb", "count": 8},
+      {"pair": 3, "profile": "after", "cpu_avg10": 0.19, "task": "unchanged", "seconds": 0.5974928950017784, "stages": [], "revision": "d6eeefbf50b48376aa7c4bb807f95590be3da4a2", "count": 1},
+      {"pair": 3, "profile": "before", "cpu_avg10": 0.15, "task": "unchanged", "seconds": 0.8145499819947872, "stages": [], "revision": "0b76832b4fe8a67482f7fd73319aa97f67e19297", "count": 1},
+      {"pair": 3, "profile": "after", "cpu_avg10": 0.31, "task": "note", "seconds": 0.5642310589973931, "stages": [], "revision": "b28772e97018560d3088754b3ee3cf9e52e47470", "count": 1},
+      {"pair": 3, "profile": "before", "cpu_avg10": 0.25, "task": "note", "seconds": 0.9160718269995414, "stages": [], "revision": "73d71ba6e8bf40df40cfdc55d11d486fd4bc3cc7", "count": 1},
+      {"pair": 3, "profile": "after", "cpu_avg10": 0.39, "task": "evaluator", "seconds": 4.301979643998493, "stages": ["evaluate"], "revision": "3018f1771a81e8febdf51c8b759ffd7325c61e24", "count": 2},
+      {"pair": 3, "profile": "before", "cpu_avg10": 0.21, "task": "evaluator", "seconds": 4.889977751998231, "stages": ["evaluate"], "revision": "91f9216ad30fc1e6026cd4d1596f7c6710e7d31c", "count": 2},
+      {"pair": 4, "profile": "before", "cpu_avg10": 0.11, "task": "unchanged", "seconds": 0.7568909409965272, "stages": [], "revision": "91f9216ad30fc1e6026cd4d1596f7c6710e7d31c", "count": 2},
+      {"pair": 4, "profile": "after", "cpu_avg10": 0.09, "task": "unchanged", "seconds": 0.5151567810025881, "stages": [], "revision": "3018f1771a81e8febdf51c8b759ffd7325c61e24", "count": 2},
+      {"pair": 4, "profile": "before", "cpu_avg10": 0.07, "task": "note", "seconds": 0.9174727569989045, "stages": [], "revision": "003bdd94361f6a7a841439fae2c89e46833190db", "count": 2},
+      {"pair": 4, "profile": "after", "cpu_avg10": 0.06, "task": "note", "seconds": 1.2182350160001079, "stages": [], "revision": "bbc639a27a138899fa657dda5ec31c065fc44f86", "count": 2},
+      {"pair": 4, "profile": "before", "cpu_avg10": 11.41, "task": "evaluator", "seconds": 5.4128029700004845, "stages": ["evaluate"], "revision": "a7c4e65a9886f0694cb4bd2a5f2f2322b371c128", "count": 4},
+      {"pair": 4, "profile": "after", "cpu_avg10": 12.65, "task": "evaluator", "seconds": 5.038003081994248, "stages": ["evaluate"], "revision": "bc441808efb4c5803dd9d01228dd68635f3e503b", "count": 4},
+      {"pair": 5, "profile": "after", "cpu_avg10": 8.74, "task": "unchanged", "seconds": 0.6803762540002936, "stages": [], "revision": "bc441808efb4c5803dd9d01228dd68635f3e503b", "count": 4},
+      {"pair": 5, "profile": "before", "cpu_avg10": 8.25, "task": "unchanged", "seconds": 0.9319232240013662, "stages": [], "revision": "a7c4e65a9886f0694cb4bd2a5f2f2322b371c128", "count": 4},
+      {"pair": 5, "profile": "after", "cpu_avg10": 8.2, "task": "note", "seconds": 0.7438823630000115, "stages": [], "revision": "05fcc92aafb0fc8195fc0178df66dc09b4360c9f", "count": 4},
+      {"pair": 5, "profile": "before", "cpu_avg10": 15.95, "task": "note", "seconds": 1.2202109429999837, "stages": [], "revision": "73e22e5ac51827d4cfb8f4c01b07881b23c0caf7", "count": 4},
+      {"pair": 5, "profile": "after", "cpu_avg10": 24.91, "task": "evaluator", "seconds": 8.48087805200339, "stages": ["evaluate"], "revision": "41ccbfc27c96148ec1cf060f4678faa2f30f38a0", "count": 8},
+      {"pair": 5, "profile": "before", "cpu_avg10": 33.37, "task": "evaluator", "seconds": 13.037077833992953, "stages": ["evaluate"], "revision": "b5279eb56e4b2ddf709fd76d729381d4fc99c5ef", "count": 8}
+    ],
+    "summary": {"unchanged": {"before": 0.851219972497347, "after": 0.5679481410006701, "ratio": 0.6672166529814832}, "note": {"before": 0.9195549465002841, "after": 0.6971332959983556, "ratio": 0.7581203261986261}, "evaluator": {"before": 5.120670450000034, "after": 4.887442416496924, "ratio": 0.9544536138811455}}
+  }
+}

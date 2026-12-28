@@ -9,13 +9,27 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import benchmark_checkpoint, benchmark_research as benchmark
+from scripts import benchmark_checkpoint, benchmark_profile_iteration, benchmark_research as benchmark
 
 
 EVIDENCE = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b1-cpu.json'
 
 
 class Benchmark(unittest.TestCase):
+    def test_profile_comparison_rejects_reordered_pairs_missing_edits_and_extra_work(self):
+        rows = []
+        for i in range(6):
+            for task in ('unchanged', 'note', 'evaluator'):
+                for label in (['before', 'after'] if i % 2 == 0 else ['after', 'before']):
+                    rows.append(dict(pair=i, task=task, profile=label, seconds=(i+1)*(2 if label == 'before' else 1),
+                                     stages=['evaluate'] if task == 'evaluator' else []))
+        summary = benchmark_profile_iteration.summarize(rows)
+        self.assertEqual(summary['evaluator'], dict(before=7, after=3.5, ratio=0.5))
+        for changed in (rows[:-1], rows[::-1], [dict(rows[0], stages=['fit']), *rows[1:]],
+                        [*rows[:-1], dict(rows[-1], stages=[])], [dict(rows[0], seconds=0), *rows[1:]]):
+            with self.assertRaises(ValueError):
+                benchmark_profile_iteration.summarize(changed)
+
     def test_publication_comparison_verifies_contents_and_cleans_each_pair(self):
         with tempfile.TemporaryDirectory() as root:
             data = b'a' * (1 << 20) + b'final'
@@ -123,6 +137,36 @@ class Benchmark(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_private_cli_fresh_commands_match_the_direct_control_in_both_sessions(self):
+        report = json.loads(EVIDENCE.with_name('b17-profile.json').read_text())
+        reference = report['controlled']['reference']
+        setup = report['installation']
+        for pressure in (setup['before']['initial'], setup['after']['initial'], setup['start']):
+            for resource in ('cpu', 'io'):
+                self.assertTrue(0 <= pressure[resource]['avg10'] < 1)
+        self.assertEqual(report['controlled']['runner'], report['exploratory']['runner'])
+        for session in ('exploratory', 'controlled'):
+            data = report[session]
+            self.assertEqual(data['protocol'], 'B17')
+            self.assertEqual(data['script'], benchmark.file_digest(Path(benchmark_profile_iteration.__file__)))
+            self.assertEqual(data['affinity'], [4])
+            self.assertEqual(data['summary'], benchmark_profile_iteration.summarize(data['trials']))
+            self.assertEqual(len(data['trials']), 36)
+            self.assertEqual(data['reference'], reference)
+            self.assertEqual(len(data['direct']), 4)
+            self.assertTrue(all(value > 0 for value in data['direct']))
+            self.assertTrue(0 < data['cache_bytes'] < 32 << 20)
+            for row in data['trials']:
+                self.assertEqual(row['count'], 2 ** (row['pair'] % 3 + (row['task'] == 'evaluator')))
+                self.assertGreaterEqual(row['cpu_avg10'], 0)
+        self.assertEqual(set(reference), {'1', '2', '4', '8'})
+        self.assertEqual(len({r['panel']['cases'] for r in reference.values()}), 4)
+        for result in reference.values():
+            self.assertEqual(result['panel']['observations'], 72)
+            self.assertEqual(result['panel']['scores'], reference['1']['panel']['scores'])
+            self.assertEqual(result['fit'], reference['1']['fit'])
+            self.assertEqual(result['fields'], reference['1']['fields'])
+
     def test_repeat_preserves_computation_and_tracks_training_pressure(self):
         first = json.loads(EVIDENCE.read_text())
         second = json.loads(EVIDENCE.with_name('b1-repeat.json').read_text())
