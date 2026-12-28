@@ -26,7 +26,8 @@ ERRORS = {
     'driver': 'The NVIDIA management query failed. Check device health before retrying.',
     'timeout': 'The NVIDIA management query timed out. Check device health before retrying.',
     'invalid': 'The monitor returned incomplete or invalid GPU data.',
-    'external': 'Another compute process is using the GPU. Wait for it to finish.',
+    'external': ('Another compute process is using the GPU. Wait for it to finish. '
+                 f'For small desktop clients, review {BACKGROUND} before starting a new run.'),
     'background': 'Existing GPU clients exceeded the combined background memory allowance.',
     'idle': f'Sharing requires a GPU utilization reading of {IDLE_PCT}% or less before launch.',
     'capacity': 'The requested GPU memory budget and desktop reserve do not fit in free VRAM.',

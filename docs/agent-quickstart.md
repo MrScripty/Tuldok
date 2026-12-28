@@ -170,8 +170,12 @@ Install [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) in the
 interpreter that runs Tuldok. Set `TULDOK_GPU_RESERVE_MIB` in the shell
 that starts the CLI or workspace to the free memory you want to leave
 for other activity. Optionally set `TULDOK_GPU_LIMIT_MIB` to the largest
-sampled compute allocation you will accept. Choose both values for your
-machine before starting Tuldok. Leave both unset to disable monitoring.
+sampled compute allocation you will accept for the job.
+If a desktop app keeps a small GPU context open, you can also set
+`TULDOK_GPU_BACKGROUND_MIB=128` to allow existing clients belonging to
+you up to 128 MiB combined. Sharing requires at most 10% device use
+when admitting those clients. New outside clients still stop the job.
+Choose values for your machine. Leave all three unset to disable monitoring.
 Read the plan before approving work. Afterward, `tu run project RUN_ID`
 shows sampled peaks and any stop reason. A spike between readings can
 still exhaust memory or disrupt the display.

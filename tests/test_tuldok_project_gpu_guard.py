@@ -288,6 +288,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                 start.assert_not_called()
                 detail = self.detail()
                 self.assertEqual(detail['gpu_report']['stop'], reason)
+                if reason == 'external':
+                    self.assertIn('TULDOK_GPU_BACKGROUND_MIB', detail['problem'])
                 self.assertFalse(detail['product'])
                 self.assertNotIn('None', detail['problem'])
 
