@@ -311,7 +311,12 @@ tu products "$PROJECT" --save-to "$copy"
 tu verify-products "$copy"
 ```
 
-Open `products.json` in the copy. Each run ID names the folder containing
+To find a model or evaluation by name, run `tu verify-products "$copy" --index`
+and open `first-fit.html` beside the copy. Expand a run for filenames and
+sizes or choose **Open folder**. Keep the page private. Move it with the
+folder and keep the folder name unchanged so the links still work.
+
+You can also open `products.json` in the copy. Each run ID names the folder containing
 that run's files. Move the whole copy to a second drive and verify it
 there too. You can verify offline with Tuldok and no running database.
 Keep the copy private. Keep the original profile and Git project for

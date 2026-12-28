@@ -10105,6 +10105,60 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
+## A9 · Find models and evaluations in a saved copy
+
+At `63aaa6f4`, offline verification tells a recipient to look up a
+reference in products.json and then find its opaque run directory.
+The curves study alone has 33 directories. Give the recipient a
+portable offline index with run folders, nested filenames, sizes,
+benchmark subjects and enough provenance to distinguish revisions,
+working files and adopted outputs. The local product reader owns
+the CLI option, index, verification walk, tests and user guidance.
+Keep the inventory and ordinary verification unchanged.
+
+Generate only on request, beside the copy. Check the whole copy
+before publishing. Collect file sizes in the same integrity walk.
+Bound the extra memory. Do not overwrite a file, follow an output
+link or load scripts, remote assets or saved file contents in the
+page. Expose the status at generation time and how to recheck it.
+Retain exact JSON behavior and avoid machine-specific paths.
+
+Check moved copies without a database, nested and unusual names,
+altered bytes, broken links, interrupted publication, access modes
+and limits. Verify both phone and desktop layouts in an isolated
+browser. Check the actual image, plume and nonlinear regression
+studies against independent counts and sizes and repeat the restore
+from the user's local backup. Preserve all original archives.
+
+### A9 verification
+
+On Linux with CPU Python 3.12 and isolated PostgreSQL 16, the product
+index, saved product, integrity, CLI and saved comparison export suites
+passed 49 tests. After adjusting recipe order and folder link labels,
+the first three passed all 19 tests again. With the saved model
+comparison from main at `389345df`, all 55 tests passed. The shared
+inventory reader supports both selected model verification and the
+full check for the page. The checks cover files with
+unusual names, a same-size edit, links, limits, disk failure, permissions
+and preserving both existing pages and the inventory.
+
+Restored six checked archives into fresh storage. Ran
+`tu verify-products DIRECTORY --index` at the restored and original
+locations. The pages matched byte for byte. An independent filesystem
+walk confirmed the totals below.
+
+| Study | Runs | Files | Bytes |
+| --- | ---: | ---: | ---: |
+| Nonlinear regression | 33 | 35 | 260,906 |
+| Character flow | 13 | 81 | 212,215,767 |
+| Plume transport | 13 | 460 | 146,045,777 |
+
+In headless Chromium at 390 and 1440 pixels, the three pages fit the
+viewport, Enter expanded the file lists and a folder link on each live
+page reached its local directory. No network requests were observed.
+The archives and derived pages stay local. This checks navigation and
+integrity. Independent handoff and study interpretation remain open.
+
 ## A8 · Keep trained outputs with a local study
 
 The model-family guide starts in temporary storage. A Git export by

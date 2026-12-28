@@ -231,15 +231,17 @@ def file_digest(path, *, info=None, ahead=None):
     return _files.get(path, _identity(info), ahead)
 
 
-def tree_digest(root, *, snapshot=False, ahead=None):
+def tree_digest(root, *, snapshot=False, ahead=None, on_file=None):
     """Hash names, types, empty directories and all bytes reachable as a product.
 
     A consumer can request the entire directory even for a named output.
     Walk it on every check, reusing only individual unchanged file digests.
     Names cannot contain NUL. File digests have fixed width. ahead is a
     ReadAhead a caller shares between the trees it is about to verify.
+    on_file receives relative names and sizes during the walk. Treat its
+    observations as provisional until the entire digest has been checked.
     """
-    return _tree_digest(root, snapshot, {}, 0, ahead=ahead)
+    return _tree_digest(root, snapshot, {}, 0, ahead=ahead, on_file=on_file)
 
 
 def verified_files(root, expected, paths, *, limit, digests=None, optional=False, total_limit=None):
@@ -257,7 +259,8 @@ def verified_files(root, expected, paths, *, limit, digests=None, optional=False
     return selected
 
 
-def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False, ahead=None, total_limit=None):
+def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False, ahead=None, total_limit=None,
+                 on_file=None):
     digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
     ahead = ahead or ReadAhead([root], skip=selected)
 
@@ -293,6 +296,8 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False
                 leaf = file_digest(path, info=info, ahead=ahead)
             if leaves and relative in leaves:
                 leaves[relative] = leaf.hex()
+            if on_file is not None:
+                on_file(relative, info.st_size)
             digest.update(b'f' + key + leaf)
         if _identity(before) != _identity(os.lstat(directory)):
             raise OSError('directory changed during verification')
