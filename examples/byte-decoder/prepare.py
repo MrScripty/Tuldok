@@ -38,13 +38,20 @@ def write(path, data):
         stream.write('\n')
 
 
-def prepare(root, profile, *, recompute_blocks=False):
+def prepare(root, profile, *, recompute_blocks=False, fit_seconds=None, effective_updates=False):
     cfg = settings(profile)
     if type(recompute_blocks) is not bool:
         raise ValueError('Choose true or false for recompute_blocks.')
     if recompute_blocks:
         cfg['recompute_blocks'] = True
     gpu = cfg['device'] == 'cuda'
+    fit_hours = 8 if gpu else 0.1666
+    if fit_seconds is not None:
+        if type(fit_seconds) is not int or not 1 <= fit_seconds <= fit_hours * 3600:
+            raise ValueError(f'Choose a fit limit of 1 to {int(fit_hours * 3600)} whole seconds.')
+        fit_hours = fit_seconds / 3600
+    if type(effective_updates) is not bool:
+        raise ValueError('Choose true or false for effective_updates.')
     packages = {name: metadata.version(name) for name in ('numpy', 'safetensors', 'torch')}
     if not gpu and not packages['torch'].endswith('+cpu'):
         raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
@@ -70,7 +77,7 @@ def prepare(root, profile, *, recompute_blocks=False):
     def command(argv, outputs, sources, *, split=None, train=False):
         run = dict(command=['python', *argv], environment='environments/python', sources=sources,
                    resources=dict(cpu_threads=cfg['threads'] if train else 4, disk_gb=training_gb if train else 0.1,
-                                  wall_hours=8 if train and gpu else 0.1666),
+                                  wall_hours=fit_hours if train else 0.1666),
                    outputs={k: dict(path=path, role=role) for k, (path, role) in outputs.items()})
         threads = str(run['resources']['cpu_threads'])
         run['env'] = dict(OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, OPENBLAS_NUM_THREADS='1')
@@ -86,8 +93,11 @@ def prepare(root, profile, *, recompute_blocks=False):
     definition('environment', 'python', 'Study interpreter', device=cfg['device'], packages=packages,
                python=f'{sys.version_info.major}.{sys.version_info.minor}')
     outputs = dict(train=('train.bin', 'data'), validation=('validation.npz', 'data'), test=('test.npz', 'data'))
+    pack = ['corpus.py', 'manifest.json', '{output}']
+    if gpu:
+        pack.extend(['--length', str(cfg['context'])])
     definition('dataset', 'python', 'Pinned CPython sources',
-               run=command(['corpus.py', 'manifest.json', '{output}'], outputs, ['corpus.py', 'manifest.json']))
+               run=command(pack, outputs, ['corpus.py', 'manifest.json']))
     products = dict(weights=('model.safetensors', 'weights'), trace=('trace.jsonl', 'log'), report=('fit.json', 'report'))
     definition('recipe', 'decoder', 'Causal byte decoder',
                run=command(['train.py', '{inputs.data}', '{settings}', '{output}'], products,
@@ -106,6 +116,8 @@ def prepare(root, profile, *, recompute_blocks=False):
                   ceiling_flops=str((cfg['steps'] + 2) * per_step),
                   arms=[dict(name=tag, settings=edits, flops_per_step=str(per_step), warmup_steps=2)
                         for tag, edits in [('full', {}), ('local', dict(window=cfg['context'] // 4))]])
+    if effective_updates:
+        design['recovery'] = 'effective-updates'
     write(root / 'design.json', design)
 
 
@@ -113,8 +125,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--profile', choices=['quick', 'reference', 'study'], default='quick')
+    parser.add_argument('--fit-seconds', type=int, help='tighten the time limit on each training attempt')
+    parser.add_argument('--effective-updates', action='store_true',
+                        help='compare verified checkpoint prefixes and continuations at matched update counts')
     parser.add_argument('--recompute-blocks', action='store_true',
                         help='Save activation memory by repeating each block forward during backward. '
                              'Increases the compute budget at the same update count.')
     args = parser.parse_args()
-    prepare(args.destination, args.profile, recompute_blocks=args.recompute_blocks)
+    prepare(args.destination, args.profile, recompute_blocks=args.recompute_blocks,
+            fit_seconds=args.fit_seconds, effective_updates=args.effective_updates)

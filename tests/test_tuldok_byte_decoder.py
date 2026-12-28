@@ -61,13 +61,40 @@ class ByteDecoder(unittest.TestCase):
         with patch.object(metadata, 'version', lambda name: '2.10.0' if name == 'torch' else version(name)), \
                 patch.object(self.torch.version, 'cuda', '12.8'), \
                 patch.object(self.torch.cuda, 'is_available', side_effect=AssertionError):
-            self.prep.prepare(destination, 'study')
+            self.prep.prepare(destination, 'study', effective_updates=True, fit_seconds=480)
+        dataset = json.loads((destination / 'project/datasets/python.json').read_bytes())
+        self.assertEqual(dataset['run']['command'][-2:], ['--length', '512'])
+        recipe = json.loads((destination / 'project/recipes/decoder.json').read_bytes())
+        self.assertEqual(recipe['run']['resources']['wall_hours'], 480 / 3600)
+        self.assertEqual(json.loads((destination / 'design.json').read_bytes())['recovery'], 'effective-updates')
         environment = json.loads((destination / 'project/environments/python.json').read_bytes())
         self.assertEqual(environment['packages']['torch'], '2.10.0')
         self.assertEqual(environment['device'], 'cuda')
         with patch.object(metadata, 'version', return_value='2.10.0+cu128'), self.assertRaisesRegex(ValueError, 'CUDA'):
             self.prep.prepare(self.root / 'invalid-build', 'study')
         self.assertFalse((self.root / 'invalid-build').exists())
+
+    def test_fit_limit_can_only_tighten_and_recovery_requires_opt_in(self):
+        for options in [dict(fit_seconds=n) for n in (0, True, 4.5, 600)] + [dict(effective_updates=1)]:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.prep.prepare(self.root / 'invalid', 'quick', **options)
+        self.assertFalse((self.root / 'invalid').exists())
+        self.prep.prepare(self.root / 'quick', 'quick')
+        self.assertNotIn('recovery', json.loads((self.root / 'quick/design.json').read_bytes()))
+
+    def test_long_panel_preserves_the_overlap_gate_and_short_default(self):
+        c = self.corpus
+        data = dict(a=hashlib.shake_256(b'a').digest(2048), b=hashlib.shake_256(b'b').digest(2048))
+        records = [dict(split='test', name=name) for name in data]
+        with patch.object(c, 'CASES', 2):
+            self.assertEqual(c.panel(records, data, 'test', [])['data'].shape, (2, 129))
+            panel = c.panel(records, data, 'test', [], length=512)
+            self.assertEqual(panel['data'].shape, (2, 513))
+            for key, row in zip(panel['ids'], panel['data'], strict=True):
+                name, pos = key.split('@')
+                self.assertEqual(row.tobytes(), data[name][int(pos):int(pos)+513])
+            with self.assertRaisesRegex(ValueError, 'clean windows'):
+                c.panel(records, data, 'test', [data['a']], length=512)
 
     def test_checkpoint_case_and_query_are_paired_with_stable_ties(self):
         t = self.torch
@@ -264,7 +291,70 @@ class ByteDecoder(unittest.TestCase):
         self.train.train(cfg, data, direct, bare=True)
         self.assertEqual((output / 'trace.jsonl').read_bytes(), (direct / 'trace.jsonl').read_bytes())
 
-    def test_trace_requires_all_retained_rows_and_ignores_discarded_work(self):
+    def test_trace_checks_discarded_work_against_later_attempts(self):
+        dirs = [self.root / name for name in ('parent', 'child', 'last')]
+        for path in dirs:
+            path.mkdir()
+        rows = [json.dumps(dict(step=n, offsets=[n])).encode() + b'\n' for n in range(1, 5)]
+        segments = [(path, 1) for path in dirs]
+        for index, path in enumerate(dirs):
+            (path / 'trace.jsonl').write_bytes(b''.join(rows[index:3]))
+        self.assertEqual(len(self.verify.trace(segments)), 3)
+        for changed in [rows[2].replace(b'[3]', b'[4]'), rows[2] + rows[3]]:
+            (dirs[0] / 'trace.jsonl').write_bytes(rows[0] + rows[1] + changed)
+            with self.assertRaises(ValueError):
+                self.verify.trace(segments)
+
+    def test_schedule_and_replay_require_every_fit_and_distinct_products(self):
+        from safetensors.numpy import save_file
+        arms = ('full', 'local')
+        plan = dict(steps=1, training=dict(warmup_steps=0))
+        report = dict(plans=dict.fromkeys(arms, plan), seeds=[17],
+                      fits={f'span-{arm}-s17': dict(run=arm) for arm in arms})
+        paths = {arm: self.root / arm for arm in arms}
+        for name, path in paths.items():
+            path.mkdir()
+            save_file({'w': self.np.array([0.5])}, path / 'model.safetensors')
+
+        def write(arm, offset=0, lr=0.1):
+            row = dict(step=1, offsets=[offset], lr=lr, loss=2, grad=1)
+            (paths[arm] / 'trace.jsonl').write_text(json.dumps(row) + '\n')
+
+        write('full')
+        for options in (dict(offset=1), dict(lr=0.2)):
+            write('local', **options)
+            with self.assertRaisesRegex(ValueError, 'offsets or learning rates'):
+                self.verify.paired_training(None, report, paths)
+        write('local')
+        training, _ = self.verify.paired_training(None, report, paths)
+        first = dict(matrix='study', training=training, packed_sha256='packed', runs=list(range(7)),
+                     validation={'a': 1}, test={'b': 2})
+        second = dict(first, runs=list(range(7, 14)))
+        self.verify.check_replay(first, second)
+        for changed in [dict(runs=list(range(6, 13))), dict(runs=[]), dict(packed_sha256='other'),
+                        dict(matrix='other'), dict(test={}), dict(validation={}), dict(training={})]:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                self.verify.check_replay(first, dict(second, **changed))
+
+    def test_verifier_scores_beyond_the_attention_window(self):
+        from safetensors.torch import save_file
+        cfg = dict(self.cfg, context=512, window=128, layers=1, width=24)
+        model = self.model.Decoder(cfg)
+        path = self.root / 'model.safetensors'
+        save_file(model.state_dict(), str(path), metadata=dict(settings=json.dumps(cfg)))
+        data = self.root / 'test.npz'
+        rows = self.np.random.default_rng(5).integers(0, 256, (32, 513), dtype='u1')
+        self.np.savez(data, ids=[str(i) for i in range(32)], data=rows)
+        self.evaluate.evaluate(data, path, 'subject', 'bench', self.root)
+        report = dict(fits={'subject': dict(run='train')}, runs={'subject': 'eval'})
+        paths = dict(train=self.root, eval=self.root)
+        with self.assertRaisesRegex(ValueError, '128 predictions'):
+            self.verify.verify_panel(paths, self.root, report, 'test', 128)
+        item = self.verify.verify_panel(paths, self.root, report, 'test', 512)['subject']
+        self.assertAlmostEqual((item['first_128'] + 3 * item['remaining']) / 4, item['mean'], delta=1e-5)
+        self.assertNotEqual(item['first_128'], item['remaining'])
+
+    def test_trace_requires_all_retained_rows_and_ignores_only_torn_tail(self):
         first, last = self.root / 'first', self.root / 'last'
         first.mkdir()
         last.mkdir()
@@ -366,7 +456,8 @@ class ByteDecoder(unittest.TestCase):
         def cli(action, *args):
             return command(sys.executable, '-m', 'tuldok_project', action, project, *args)
 
-        command(sys.executable, EXAMPLE / 'prepare.py', root, *options)
+        flags = ['--effective-updates', '--fit-seconds', '180'] if interrupt else []
+        command(sys.executable, EXAMPLE / 'prepare.py', root, *options, *flags)
         self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
         if interrupt:
             trainer = root / 'code/train.py'
@@ -377,8 +468,6 @@ class ByteDecoder(unittest.TestCase):
                 if cfg['seed'] == 17 and not cfg['window']:
                     raise RuntimeError('Interrupt after the scheduled save.')
 """ + point))
-            path = root / 'design.json'
-            path.write_text(json.dumps(dict(json.loads(path.read_bytes()), recovery='effective-updates')))
         command(*GIT, '-C', root, 'init', '-q')
         commit('Pin study.')
         cli('connect', 'python', sys.executable)

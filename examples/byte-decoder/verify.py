@@ -21,21 +21,67 @@ def read(path):
 
 
 def trace(segments):
-    """Take only the retained prefix of each interrupted command."""
+    """Count retained steps once and compare every complete discarded row."""
     rows = []
+    repeated = {}
+    total = sum(count for _, count in segments)
     for index, (directory, count) in enumerate(segments):
         with (directory / 'trace.jsonl').open('rb') as stream:
-            for _ in range(count):
-                line = stream.readline()
+            first = len(rows)
+            for offset, line in enumerate(stream):
                 if not line.endswith(b'\n'):
+                    if offset >= count and index < len(segments) - 1:
+                        break
                     raise ValueError('Incomplete decoder trace.')
                 row = json.loads(line)
-                if type(row['step']) is not int or row['step'] != len(rows) + 1:
+                step = first + offset + 1
+                if type(row['step']) is not int or row['step'] != step or step > total:
                     raise ValueError('Expected consecutive decoder updates.')
-                rows.append(row)
-            if index == len(segments)-1 and stream.read(1):
-                raise ValueError('Unexpected extra decoder updates.')
+                if step in repeated and repeated[step] != line:
+                    raise ValueError('Repeated decoder update changed after recovery.')
+                if offset < count:
+                    rows.append(row)
+                else:
+                    repeated[step] = line
+            if len(rows) != first + count:
+                raise ValueError('Incomplete decoder trace.')
     return rows
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def training(path, segments):
+    rows = trace(segments)
+    schedule = [(r['offsets'], r['lr']) for r in rows]
+    tensors = load_file(path / 'model.safetensors')
+    if not tensors or not all(np.isfinite(t).all() for t in tensors.values()):
+        raise ValueError('Missing or nonfinite trained weights.')
+    weights = {name: (list(t.shape), str(t.dtype), hashlib.sha256(t).hexdigest()) for name, t in tensors.items()}
+    return dict(updates=len(rows), trace=digest(rows), schedule=digest(schedule), weights=digest(weights))
+
+
+def paired_training(client, report, paths):
+    results, segments = {}, {}
+    for arm, plan in report['plans'].items():
+        count = plan['steps'] + plan['training']['warmup_steps']
+        for seed in report['seeds']:
+            name = f'span-{arm}-s{seed}'
+            fit = report['fits'][name]
+            path = paths[fit['run']]
+            history = []
+            for attempt in fit.get('recovery', {}).get('attempts', []):
+                run = client.call('run', run=attempt['run'])
+                history.append((Path(run['directory']) / 'output', attempt['steps'] + attempt['warmup_steps']))
+            segments[name] = history or [(path, count)]
+            results[name] = training(path, segments[name])
+            if results[name]['updates'] != count:
+                raise ValueError('Decoder update count differs from the matrix.')
+    for seed in report['seeds']:
+        if results[f'span-full-s{seed}']['schedule'] != results[f'span-local-s{seed}']['schedule']:
+            raise ValueError('Training offsets or learning rates differ across paired arms.')
+    return results, segments
 
 
 def control(direct, managed, segments=None):
@@ -56,11 +102,11 @@ def control(direct, managed, segments=None):
 
 
 @torch.inference_mode()
-def verify_panel(paths, data, report, split):
+def verify_panel(paths, data, report, split, length):
     with np.load(data / (split + '.npz')) as panel:
         rows, ids = panel['data'], panel['ids'].tolist()
-    if len(set(ids)) != 32 or rows.shape != (32, 129):
-        raise ValueError('Expected 32 distinct windows of 128 predictions.')
+    if length not in (128, 512) or len(set(ids)) != 32 or rows.shape != (32, length + 1):
+        raise ValueError(f'Expected 32 distinct windows of {length} predictions.')
     scores = {}
     for name, fit in report['fits'].items():
         evaluation = paths[report['runs'][name]]
@@ -74,15 +120,20 @@ def verify_panel(paths, data, report, split):
             logits = model(torch.tensor(row[None, :-1], dtype=torch.long))[0].double().numpy()
             log_z = np.logaddexp.reduce(logits, axis=1)
             gold = logits[np.arange(len(logits)), row[1:]]
-            losses.append(float(np.mean(log_z - gold)))
+            losses.append(log_z - gold)
         observed = [r['value'] for r in saved]
-        np.testing.assert_allclose(observed, losses, rtol=0, atol=1e-5)
+        losses = np.stack(losses)
+        means = losses.mean(axis=1)
+        np.testing.assert_allclose(observed, means, rtol=0, atol=1e-5, equal_nan=False)
         completion = generate(model, b'def count(items):\n    ', 32, 23)
         if completion.hex() != read(evaluation / 'sample.json')['hex']:
             raise ValueError('Completion changed.')
         scores[name] = dict(mean=float(np.mean(observed)), rows=len(ids), generated=len(completion),
                             completion_sha256=hashlib.sha256(completion).hexdigest(),
-                            max_error=float(np.max(np.abs(np.subtract(observed, losses)))))
+                            values_sha256=digest(saved), predictions=length,
+                            max_error=float(np.max(np.abs(np.subtract(observed, means)))))
+        if length > 128:
+            scores[name].update(first_128=float(losses[:, :128].mean()), remaining=float(losses[:, 128:].mean()))
     return scores
 
 
@@ -109,21 +160,24 @@ def verify(root, direct=None, *, weights=False):
         raise ValueError('The paired comparison is incomplete.')
     with v1.Project(project) as client:
         products = client.call('products')['products']
-        segments = []
-        if direct:
-            fit = report['fits']['span-full-s17']
-            for attempt in fit.get('recovery', {}).get('attempts', []):
-                run = client.call('run', run=attempt['run'])
-                segments.append((Path(run['directory']) / 'output', attempt['steps'] + attempt['warmup_steps']))
-    paths = {p['run_id']: Path(p['directory']) for p in products}
-    data, = [paths[p['run_id']] for p in products if p['reference'] == 'datasets/python']
-    result = dict(matrix=report['matrix'], validation=verify_panel(paths, data, report['validation'], 'validation'),
-                  test=verify_panel(paths, data, report, 'test'))
+        paths = {p['run_id']: Path(p['directory']) for p in products}
+        dataset, = [p['run_id'] for p in products if p['reference'] == 'datasets/python']
+        argv = client.call('run', run=dataset)['argv']
+        length = int(argv[-1]) if argv[-2] == '--length' else 128
+        trained, segments = paired_training(client, report, paths)
+    data = paths[dataset]
+    with (data / 'train.bin').open('rb') as stream:
+        packed = hashlib.file_digest(stream, 'sha256').hexdigest()
+    result = dict(matrix=report['matrix'], training=trained, packed_sha256=packed,
+                  runs=[dataset, *[f['run'] for f in report['fits'].values()],
+                        *report['validation']['runs'].values(), *report['runs'].values()],
+                  validation=verify_panel(paths, data, report['validation'], 'validation', length),
+                  test=verify_panel(paths, data, report, 'test', length))
     if weights:
         result['weights'] = inspect_weights(project, report)
     if direct:
         name = 'span-full-s17'
-        result['control'] = control(direct, paths[report['fits'][name]['run']], segments)
+        result['control'] = control(direct, paths[report['fits'][name]['run']], segments[name])
         evaluation = paths[report['validation']['runs'][name]]
         result['control'].update(same_sample=read(evaluation / 'sample.json') == read(direct / 'sample.json'),
                                  same_values=read(evaluation / 'results.json')['values'] ==
@@ -131,13 +185,27 @@ def verify(root, direct=None, *, weights=False):
     return result
 
 
+def check_replay(original, current):
+    for key in ('matrix', 'packed_sha256', 'training', 'validation', 'test'):
+        if original[key] != current[key]:
+            raise ValueError(f'Decoder replay differs in {key}.')
+    count = 1 + 3 * len(current['training'])
+    if (any(len(doc['runs']) != count for doc in (original, current))
+            or len(set(original['runs'] + current['runs'])) != 2 * count):
+        raise ValueError('Replay needs distinct data, training and evaluation runs.')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('--direct', type=Path)
+    parser.add_argument('--replay-of', type=Path, help='require an exact match to a previous verification JSON file')
     parser.add_argument('--weights', action='store_true', help='compare all learned tensors on the first seed')
     args = parser.parse_args()
     checked = verify(args.root, args.direct, weights=args.weights)
+    if args.replay_of:
+        check_replay(read(args.replay_of), checked)
+        checked['matched_replay'] = True
     print(json.dumps(checked, indent=2, allow_nan=False))
     if 'control' in checked:
         c = checked['control']
