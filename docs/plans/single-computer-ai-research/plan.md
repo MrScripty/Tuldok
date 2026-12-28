@@ -2213,6 +2213,20 @@ gather was worse than its untrained control (89.86% versus 80.49%).
 Scatter reached 8.64%. The numerical solver still won at both horizons.
 Repeat in fresh GPU storage and measure researcher outcomes separately.
 
+### S2 fresh replay gate
+
+At 8c292966 repeat the eight fits from a local clone of the committed
+study, with no original products, separate settings, home, PostgreSQL
+cluster and freshly unpacked integration code. Retain the exact package
+installations, hardware and host GPU slot. Use the same limits, checks
+and stop conditions as the revised series. No interruption this time.
+Build each recipe once, then both CPU panels. Require distinct run IDs,
+identical training trace and tensor hashes, identical panel cases,
+scores, curves and fields, and zero work on replanning. Use
+`verify.py --replay-of` against the first study. Record the result,
+counts, elapsed command seconds and monitored peaks here and update
+the issue. No cross-hardware or independent researcher claim.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
