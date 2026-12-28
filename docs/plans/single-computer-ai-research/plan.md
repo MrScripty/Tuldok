@@ -4134,6 +4134,65 @@ precludes independent pretraining claims. Report wall time and process
 peak separately from storage. Bound CPU commands to one math thread
 and 600 seconds per fit. Retain the study and restore a second copy.
 
+### F2 results on December 28, 2026
+
+Ran the [decoder adapter walkthrough](../../../examples/decoder-adapters/)
+at e312fa48 on Linux, Core Ultra 9 275HX, Python 3.12.3, NumPy 2.3.5,
+torch 2.14.0+cpu, safetensors 0.8.0 and disposable PostgreSQL 16.
+CUDA was hidden. The [quick run](f2-quick.json) used four adapter
+updates per fit and the [reference](f2-adapters.json) used 48.
+The reference first built `recipes/decoder` from byte-decoder at
+58331984 in the study, then added the new code and definitions via
+`extend(root, False)` at f1bce5b1. Building `benchmarks/adapters`
+reused the dataset and base. All 202,252,288 master tensor bytes
+matched the earlier decoder recovery study. The compatibility keys
+differ with trainer source. The tensor payload SHA-256 was
+`b96f617bee7d04aa17d600d3fb143fc90989d8afb1d49e93c8fed60fc86b7fd3`.
+
+| Seed | FP32 loss | Packed loss | Packed minus FP32 | FP32 / packed fit seconds | FP32 / packed peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 29 | 3.108452 | 3.119513 | +0.011061 | 22.32 / 28.25 | 661,904 / 496,504 |
+| 43 | 3.113271 | 3.090328 | −0.022943 | 22.37 / 31.06 | 664,360 / 498,716 |
+
+The frozen baselines scored 3.151464 and 3.151625 nats per byte.
+Both packed fits passed the hypothesis. Each improved on 29 or 30
+of 32 cases. FP32 won one pair. The study shares a single short
+pretraining run and the D11 validation overlap caveat. Measure
+independent base seeds before generalizing. Peak RSS includes the
+interpreter. Fit times include the midpoint save and exclude loading,
+packing and export. Some runs overlapped other CPU verification.
+These observations cannot establish a performance advantage.
+
+Frozen storage was 16.01% of FP32 on the reference. The initial
+verifier stopped on the quick profile at 24.38%. Its uncompressed
+embeddings and normalization make up a larger share. Kept the 20%
+criterion visible as a boolean and continued the other numerical
+checks. The quick profile misses this criterion.
+
+* `python examples/decoder-adapters/test_adapter.py` passed both CPU
+  tests, including a flipped code, zero groups and wrong-seed restart.
+  The full verifier checked all 64 matrices against NumPy, gradients
+  against dense multiplication and retained buffers via autograd hooks.
+  Merged dense updates matched all 384 validation readings at the
+  declared tolerances.
+* Continued the packed seed 29 fit directly from the managed midpoint
+  using `adapt.py` with the original data, packed file and settings,
+  `--resume-from` the fit output, `--step 24` and `--identity` from
+  its checkpoint receipt. All 24 remaining trace rows matched byte
+  for byte and all 32 adapter tensors matched exactly. This exercised
+  a saved midpoint from a completed run.
+* Fresh Git clone and separate database and storage reproduced all 11
+  products with new IDs. The verifier checked every weight tensor,
+  update trace and validation observation. Checked the saved validation
+  note at c827e5d6 with `tu saved-case --check` against the second set
+  of runs. Adding the note launched nothing. An evaluator comment
+  changed four evaluation run IDs, preserved all seven upstream IDs
+  and reproduced all four result files byte for byte.
+* Restored the archive into an empty directory, checked 160 file hashes,
+  cloned the Git bundle, verified both product inventories and reran
+  `verify.py outputs --replay SECOND_COPY --resumed resumed` from the
+  archived source. The resulting JSON matched the saved report exactly.
+
 ## F1 · Extending a study to other model families
 
 Own examples/model-families/, tests/test_tuldok_model_families.py, the

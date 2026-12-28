@@ -12,6 +12,9 @@ check the mechanics of an experiment. Neither produces a useful code
 assistant. The [longer study](#longer-study) ran twice on one GPU
 with **50,759,680 learned parameters**.
 
+To freeze this decoder and study low-rank updates, try
+[four-bit decoder adaptation](../decoder-adapters/).
+
 ## Choose a run
 
 | Profile | Layers × width | Heads | Context | Batch | Updates per fit | Seeds | Training |
