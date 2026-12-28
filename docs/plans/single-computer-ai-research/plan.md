@@ -6266,6 +6266,35 @@ decoder benchmark suite exposed a separate source identity failure on
 the unchanged base checkout after the work budget update. B12 checks
 the B1 traces directly and does not replace those pinned checkpoints.
 
+## B19 · Shorten the pause while saving a large checkpoint
+
+At `df2b1a70`, B1b recorded 153–176 ms hashing a decoder save after
+sync. B12 found no 10% decoder save advantage over either framework.
+Test overlapping sync and hashing after flushing the trainer's bytes.
+Keep synchronous publication, existing receipts, full verification,
+arbitrary stream writes, retention, directory syncs and failure behavior.
+The checkpoint maintainer owns tuldok_log/checkpoints.py, focused tests,
+scripts/benchmark_publication.py, the folder contract, this ledger,
+issues.md and b19-publication.json. Independent branch off main.
+
+Use trusted CPU decoder step 24 and character-flow step 800 saves.
+In six pairs per size, alternate order between the existing and new
+writer. Use fresh processes, the same CPU PyTorch, one math thread,
+CUDA hidden and one disposable directory per publication on local
+ext4. Verify and load the source before timing. Include torch.save,
+state sync, hashing, manifest and directory syncs in the wall and
+process CPU time. Reopen each save, compare all loaded state and
+require identical new bytes across revisions. Record each timing,
+peak RSS and CPU placement. Require at least 3 GiB free per launch,
+one copy at a time and a 90 second limit per process.
+
+Target at least 10% lower median decoder save latency with at most
+15% extra process CPU time. Keep the small save serial and flag
+median regressions greater than 10% and 5 ms. Exercise both orders
+of completion, thread unavailability, same-size edits, sync and
+read failure, retention and a fresh reader. Keep resume time,
+training throughput and GPU observations separate.
+
 ## B16 · Reduce the cost of preparing a checkpoint for continuation
 
 B12 measures trainer startup. A managed continuation additionally pins,
