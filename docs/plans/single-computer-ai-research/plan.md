@@ -4855,6 +4855,34 @@ whitespace checks passed. These trainers log controlled scores. Polling
 can allow extra steps. Verify real optimization and report the historical
 decisions from the CLI and Python before assessing compute savings.
 
+## G12 Inspect and reproduce a budgeted search
+
+Start `feat/research-sweep-report` at #319 (`f2d0be23`). The service
+already answers sweep queries. Make those same results available from
+the CLI and named Python calls. Keep recent history bounded, but accept
+an exact older ID only for the sweep that owns it. Show the recorded
+rule, goals, values, missed decisions, reuse, observed work and actual
+outcomes. Preserve earlier definitions across edits. Do not describe
+cancelled or failed trial processes as successful builds. Cover the
+empty, unbuilt, historical, wrong-ID and mixed-outcome cases. Own the
+sweep lookup and execution result, CLI, v1 helpers, sweep tests,
+project-folder contract, ledger and CPU example in examples/work-budget.
+
+Use the existing small attention decoder in a private Git project with
+one CPU thread and CPU-only PyTorch. Predeclare a two-rate comparison
+(0.002 and 0.000001, seed 1 for order) with identical initial weights,
+token batches and separate fixed validation sequences. Train up to 240
+updates of 16 × 64 tokens, log training every update and validation
+every 20 updates. Compare an unpruned control, fresh exact halving
+(first target 10, factor 2), and the same search extended from one to
+two trials. Require identical validation scores at common measured
+steps, identical decisions for fresh and extended searches, a reused
+first fit, one new launch on extension, and no change to prior evidence.
+Record actual final logged steps and elapsed times. Expect an early
+stop for the slower learner before 240 updates. Report late cancellation,
+a different winner or no savings if observed. Do not infer general speed,
+test quality or GPU performance from this check.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
