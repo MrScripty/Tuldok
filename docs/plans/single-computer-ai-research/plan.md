@@ -4785,6 +4785,34 @@ in gradients, parameters, update records and RNG state. The BF16
 interruption checks rejected changed modes and matched all tensors
 after resuming. Ruff and the Git whitespace check passed.
 
+## G11 Early stopping with reused trials and sparse validation
+
+Start `fix/research-sweep-stopping` from #318 at `5cb71de4`. The
+current implementation skips the rung history of a reused fit. Compare
+two trials from a fresh halving sweep with the same schedule extended
+from one completed trial. Require identical stopping decisions and
+counts at every rung, exactly one new launch and an untouched earlier
+run. Replay the recorded log under the current sweep's approved rule.
+Never cancel a reused run or claim a completed trial was stopped.
+
+Preserve the default latest-finite crossing rule for existing projects.
+Offer an explicit step-only exact observation rule. Never carry a
+different step's value or a nonfinite value into a comparison. Support
+separate training and validation lines at the same step. Show missed
+comparisons and the actual metric step. Verify multiple crossed rungs,
+late final reads, time-based legacy sweeps, higher and lower objectives,
+ties, missing values and the difference between a decision and actual
+cancellation. Preserve completed-trial ranking and historical evidence.
+
+Own `tuldok_project/{sweeps,sweep_definition}.py`, the sweep schema,
+the workspace sweep view, its headless browser check, the project sweep
+tests, the project-folder contract, this ledger and issue list. Verify
+the user-visible rule, trial state and missed observations as text in
+the existing table using the actual service in isolated PostgreSQL.
+Use the existing headless software-rendered browser fixture without a
+desktop session. Run project sweep and related regression suites on
+CPU. No GPU loads.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
