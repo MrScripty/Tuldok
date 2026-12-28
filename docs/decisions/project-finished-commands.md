@@ -1,6 +1,7 @@
 # Keep the source revision of a completed command
 
-Local decision for custom project steps and training recipes. Read with [plan review](project-plan-review.md)
+Local decision for custom dataset, step, recipe and benchmark commands.
+Read with [plan review](project-plan-review.md)
 and [comparison inspection](project-comparison-reads.md).
 
 ## Why this matters
@@ -21,7 +22,7 @@ inputs the command consumed. Those questions serve different purposes.
 | --- | --- |
 | May this command start? | The build request and engine check the approved selection, commit, exact definitions, execution settings and inputs before each launch. Ordinary committed builds require a clean checkout. An explicit continuation can select the interrupted run's commit as described below. |
 | Which bytes did the process see? | The committed execution archive and its integrity receipt. Snapshot checks the selected directory and checkout, including the root prefix. A damaged executed archive fails even if a fresh copy could be extracted. |
-| Is a completed command still current? | For a step or recipe with an explicit command and nonempty sources, the same Inspection.dependency_problem used for an existing product compares the current archive and tracked edits against the recorded dependency evidence. |
+| Is a completed command still current? | For a custom command with nonempty sources, the same Inspection.dependency_problem used for an existing product compares the current archive and tracked edits against the recorded dependency evidence. |
 | Is the product publishable? | The build engine still verifies the execution definition, staged inputs, runtime, local and external data, machine, upstream products, requested outputs and content. Failure leaves the run visible and cannot promote the output. |
 | What revision does the result cite? | The run retains the original approved commit. A different current commit never replaces it. Approval never moves to the new revision. |
 
@@ -39,8 +40,12 @@ The single-computer review reproduced the same loss during training.
 A researcher can edit, stage or commit a separate evaluator while the
 trainer runs. Changes to the trainer or its settings still block publication
 for ordinary builds.
-Built-in operations, commands without explicit sources, datasets,
-benchmarks, estimates and partial recovery retain their existing rules.
+The same check protects a running dataset command or a single benchmark
+subject. A benchmark must still use the approved data and trained product.
+An edited upstream trainer can invalidate those scores even when the
+evaluator itself is unchanged. A researcher-edited results file remains
+protected. Built-in operations, commands without explicit sources,
+estimates and partial recovery retain their existing rules.
 Scratch execution still uses working files. A new launch may stop
 after a successful earlier command. Review the remaining plan.
 

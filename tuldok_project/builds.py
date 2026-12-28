@@ -1561,8 +1561,9 @@ class _Build:
             root = inspection.code_root
             snapshot.verify_route(state['folder'], state['code_root'], root, self.code.commit)
             run = _run_block(document)
-            if self.parent_commit or (accepting and document['kind'] in ('step', 'recipe')
-                                      and run.get('command') and run.get('sources')):
+            declared_command = (document['kind'] in ('step', 'recipe', 'dataset', 'benchmark')
+                                and not run.get('step') and run.get('command') and run.get('sources'))
+            if self.parent_commit or (accepting and declared_command):
                 # Only a reviewed parent commit allows launch independently of the checkout.
                 problem = inspection.dependency_problem(reference, prepared)
             else:
