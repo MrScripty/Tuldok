@@ -2359,6 +2359,15 @@ the ten class values per fit, and t endpoints against the independent
 three-degree-of-freedom critical value within 1e-9. Keep fixed draws
 and classes out of the seed count. Use the same analysis for replay.
 
+The first secondary call on the original validation pairs returned
+the same estimate as the matrix and withheld the interval. The
+standalone analysis cannot verify a continued fit's ancestors from
+benchmark IDs alone. Preserve the refusal and inspect a separate
+matrix-aware read path before accepting that secondary analysis.
+The training, panel, score and driver checks all passed. The
+uninterrupted replay can proceed under the original bounds. It
+also provides a control for the withheld interval.
+
 ### I4 pairing check
 
 At 05b81f69 an uninterrupted trace could end early after any complete
