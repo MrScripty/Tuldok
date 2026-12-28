@@ -219,6 +219,11 @@ def check_values(text, find_benchmark, *, path=''):
     return ValuesFile(benchmark_name, subject, commit, produced, tuple(values), producer), problems
 
 
+def group_key(pairs):
+    """Exact measurement key from validated, sorted group pairs."""
+    return ';'.join(f'{key}={text}' for key, text in pairs)
+
+
 def _check_value(row, index, metrics, group_by, known):
     """Check one entry of values[]; return (Value or None, [(pointer, message)])."""
     problems = []
@@ -269,7 +274,7 @@ def _check_value(row, index, metrics, group_by, known):
             pairs.append((key, text))
     if problems:
         return None, problems
-    return Value(case, metric, ';'.join(f'{key}={text}' for key, text in pairs),
+    return Value(case, metric, group_key(pairs),
                  value, None if value is not None else reason, tuple(pairs)), problems
 
 

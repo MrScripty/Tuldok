@@ -1,0 +1,191 @@
+{
+  "runs": 13,
+  "panels": {
+    "validation": {
+      "worse": [
+        "validation-3",
+        "validation-6",
+        "validation-9",
+        "validation-8",
+        "validation-2",
+        "validation-1",
+        "validation-4",
+        "validation-5"
+      ],
+      "checked": [
+        {
+          "case": "validation-3",
+          "runs": [
+            "400e0c962a4946cd9925a84d2bc8091a",
+            "a80945a3708044f9bc41cc7bb543e860"
+          ],
+          "baseline": 0.023252361744240002,
+          "candidate": 0.024278213343104815
+        },
+        {
+          "case": "validation-3",
+          "runs": [
+            "be34e216394a49098c462b6f040c805b",
+            "e5828ae07ea344d3b60dfaf69d77a59f"
+          ],
+          "baseline": 0.024566354414573888,
+          "candidate": 0.024735595927925402
+        },
+        {
+          "case": "validation-6",
+          "runs": [
+            "400e0c962a4946cd9925a84d2bc8091a",
+            "a80945a3708044f9bc41cc7bb543e860"
+          ],
+          "baseline": 0.021929084082758565,
+          "candidate": 0.022529482388999822
+        },
+        {
+          "case": "validation-6",
+          "runs": [
+            "be34e216394a49098c462b6f040c805b",
+            "e5828ae07ea344d3b60dfaf69d77a59f"
+          ],
+          "baseline": 0.02203589729565364,
+          "candidate": 0.022602545083548475
+        },
+        {
+          "case": "validation-9",
+          "runs": [
+            "400e0c962a4946cd9925a84d2bc8091a",
+            "a80945a3708044f9bc41cc7bb543e860"
+          ],
+          "baseline": 0.02200930689075542,
+          "candidate": 0.02281633912446812
+        },
+        {
+          "case": "validation-9",
+          "runs": [
+            "be34e216394a49098c462b6f040c805b",
+            "e5828ae07ea344d3b60dfaf69d77a59f"
+          ],
+          "baseline": 0.02360457450658715,
+          "candidate": 0.023900984674403436
+        },
+        {
+          "case": "validation-8",
+          "runs": [
+            "400e0c962a4946cd9925a84d2bc8091a",
+            "a80945a3708044f9bc41cc7bb543e860"
+          ],
+          "baseline": 0.021079784459767492,
+          "candidate": 0.021646109945177516
+        },
+        {
+          "case": "validation-8",
+          "runs": [
+            "be34e216394a49098c462b6f040c805b",
+            "e5828ae07ea344d3b60dfaf69d77a59f"
+          ],
+          "baseline": 0.020591851630629876,
+          "candidate": 0.02096099617023378
+        },
+        {
+          "case": "validation-2",
+          "runs": [
+            "400e0c962a4946cd9925a84d2bc8091a",
+            "a80945a3708044f9bc41cc7bb543e860"
+          ],
+          "baseline": 0.022774527161165348,
+          "candidate": 0.02315248620985022
+        },
+        {
+          "case": "validation-2",
+          "runs": [
+            "be34e216394a49098c462b6f040c805b",
+            "e5828ae07ea344d3b60dfaf69d77a59f"
+          ],
+          "baseline": 0.02266385024262968,
+          "candidate": 0.023187091450100616
+        }
+      ]
+    },
+    "test": {
+      "worse": [
+        "test-2",
+        "test-9",
+        "test-4",
+        "test-0"
+      ],
+      "checked": [
+        {
+          "case": "test-2",
+          "runs": [
+            "475a512dc60f40e29a2c4bf48cd984ff",
+            "dac44dc2f0ca4a7cba19a768c8a90bb6"
+          ],
+          "baseline": 0.03273010476882732,
+          "candidate": 0.03356265470376979
+        },
+        {
+          "case": "test-2",
+          "runs": [
+            "5645087934324b69b44eff3e05c0262b",
+            "e4366350f361452ea2f0f4524b850167"
+          ],
+          "baseline": 0.03158189039498194,
+          "candidate": 0.03137621558756171
+        },
+        {
+          "case": "test-9",
+          "runs": [
+            "475a512dc60f40e29a2c4bf48cd984ff",
+            "dac44dc2f0ca4a7cba19a768c8a90bb6"
+          ],
+          "baseline": 0.026809552298167727,
+          "candidate": 0.026882361941235
+        },
+        {
+          "case": "test-9",
+          "runs": [
+            "5645087934324b69b44eff3e05c0262b",
+            "e4366350f361452ea2f0f4524b850167"
+          ],
+          "baseline": 0.02544179986421885,
+          "candidate": 0.025984922633820406
+        },
+        {
+          "case": "test-4",
+          "runs": [
+            "475a512dc60f40e29a2c4bf48cd984ff",
+            "dac44dc2f0ca4a7cba19a768c8a90bb6"
+          ],
+          "baseline": 0.02387987996536356,
+          "candidate": 0.02390546303084823
+        },
+        {
+          "case": "test-4",
+          "runs": [
+            "5645087934324b69b44eff3e05c0262b",
+            "e4366350f361452ea2f0f4524b850167"
+          ],
+          "baseline": 0.023548975079626333,
+          "candidate": 0.023858470276983845
+        },
+        {
+          "case": "test-0",
+          "runs": [
+            "475a512dc60f40e29a2c4bf48cd984ff",
+            "dac44dc2f0ca4a7cba19a768c8a90bb6"
+          ],
+          "baseline": 0.03395298504920974,
+          "candidate": 0.03437975006539179
+        },
+        {
+          "case": "test-0",
+          "runs": [
+            "5645087934324b69b44eff3e05c0262b",
+            "e4366350f361452ea2f0f4524b850167"
+          ],
+          "baseline": 0.035737446502322245,
+          "candidate": 0.03538600410170922
+        }
+      ]
+    }
+  }
+}

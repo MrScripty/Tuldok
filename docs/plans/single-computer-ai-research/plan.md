@@ -5761,6 +5761,84 @@ added no runs. Panels reuse cases across configurations. These are
 workflow checks on quick CPU fits. Measuring time to diagnose failures
 with independent researchers remains open.
 
+## B15 · Trace a matrix regression to both producers
+
+The workspace shows the worst cases and the ordered seed differences.
+Following one case into the evaluator still requires reconstructing the
+two subjects and finding the full measurement key. Make it possible to
+choose a seed and inspect both recorded runs from the report.
+
+* The matrix reader owns bounded group identifiers for the existing
+  regression examples. Keep rankings, case means, scientific units,
+  preview digests, selection checks and operation contracts intact.
+* The workspace matrix and case views own the controls. Use the existing
+  exact case reader with both full evaluation run IDs. Preserve the panel,
+  distinguish group scores from means and never substitute a newer run.
+  Keep assessment behavior unchanged.
+* Verify with managed validation and test panels in private PostgreSQL,
+  Python, browser and JS checks. Require exact paired results including
+  repeated groups, changed seed choices, stale controls, keyboard access
+  and narrow layouts. Check no builds or writes occur during inspection.
+  Record scope, limits and the change in manual selection steps.
+
+### B15 image study gate
+
+Repeat the character-flow CPU pilot in new persistent storage. Keep
+the original additive control, gate candidate, two seeds, 1,600 updates
+per fit and frozen finalist. Compare against the direct seed-17 fit and
+I1 numerical evidence. For each displayed regression in both panels,
+check every seed and group using the exact case reader against the two
+raw result files. Require matching values, producer IDs and count of runs
+before and after. Keep the project, generated samples, checkpoints and
+data attribution locally. No GPU or new dependencies. Stop on a data
+checksum mismatch, direct disagreement, run failure or less than 3 GiB
+available. This is an automated inspection exercise, not a user study.
+
+### B15 verification
+
+On December 28, 2026, the [I1 CPU pilot](i1-pilot.json) ran again
+with the same design and packages, using the implementation at
+`1713c5d3`. The retained Git project at `54df8912` used new run IDs.
+The additive seed-17 model matched direct PyTorch. The four training
+identities, validation and test scores, generated grids and paired
+comparison PNG matched the earlier record. The frozen gate finalist
+used all four existing fits. Run the [character-flow pilot](../../../examples/character-flow/README.md)
+through the final evaluation, then run the following with the checkout
+and tests directory on PYTHONPATH in the isolated CPU environment.
+
+```bash
+python tests/check_character_regressions.py "$root"
+python -m unittest test_tuldok_project_{matrix,uncertainty,case_inspection,results,assessment,service,http}
+python tests/browser_project_matrix.py
+python -m unittest acceptance_case_inspection
+node tests/test_workspace_approval_summary.cjs
+```
+
+The [independent check](../../../tests/check_character_regressions.py)
+ranked all ten classes directly from each split's result files.
+Gating increased energy distance on eight validation classes and
+four test classes. The report shows up to five per panel. All
+[18 inspections](b15-image-pairs.json) matched the scores and both
+producer IDs. The 13 run records were unchanged. A second read after
+database restart matched byte for byte.
+
+The mean test change was −0.000213. Test class 2 regressed by
+0.000313 on average, with +0.000833 at seed 17 and −0.000206 at seed
+29. The two fits disagree even on the overall direction. This result
+does not establish an architecture advantage.
+
+All 241 Python tests passed in 220.395 s. Identical evaluator outputs
+from newer producers could not satisfy either old run ID. Headless
+Chromium passed the matrix journey at 1440 and 390 pixels, including
+keyboard activation, separate group scores and a late reply after
+changing seed. Five case journeys and the Node assessment checks passed.
+The browser fixture provided scalar prediction traces. The image study
+provides separate sample grids. From an open report, one button checks
+the default pair. Changing both seed and group adds two selections.
+The previous report required finding both subjects and the case outside
+the report. These are automated interaction checks. User effort remains
+open for the candidate walkthrough.
+
 ## B11 · Inspect only the requested benchmark subjects
 
 Profiling ten repeated Python comparisons of one plume pair found

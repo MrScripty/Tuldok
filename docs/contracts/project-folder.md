@@ -2401,6 +2401,22 @@ comparisons, regressions and evaluation run IDs. A final report includes
 `selection` and verifies validation before returning just the test panel.
 Use the CLI or Python for full fit windows and nested validation evidence.
 
+In a report, each regression example can include `group_count` and
+`groups`. The latter contains the first 16 full measurement keys of at
+most 1,024 UTF-8 bytes each in the first control's file order. The empty
+string selects an ungrouped measurement. All groups still contribute to
+the displayed case and seed means. The workspace shows the available
+count when some keys are omitted. Older reports without keys still
+display the ranking. Previews and saved review IDs exclude these keys.
+
+For **Inspect pair**, the workspace takes the selected seed's candidate
+and baseline from `comparisons[arm].pairs`, confirms the run IDs against
+`runs` and passes both to `inspect_cases` with the case ID and exact
+`case_group`. A changed or damaged producer requires a fresh report.
+The opened scores and optional traces belong to that group alone.
+Changing seed or group discards the prior selection. Reopening the same
+selection in an unchanged report displays the previously checked evidence.
+
 Preview checks all generated names and definitions together, rolling
 back the edits. Saving verifies the review ID and creates new files.
 Resolve pending edits and unsaved benchmark summaries first. Existing

@@ -64,5 +64,51 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
     assert.ok(!text.includes(panel === 'final' ? 'validation-0' : 'test-0'));
     await inspect(theme + ' matrix');
     await shot(theme + '-matrix');
+    const first = box + ' article li:first-child';
+    const button = first + ' button', evidence = first + ' .checked-case';
+    await enter(button);
+    await until(() => evaluate(`document.querySelector('${evidence} table') !== null`), 'first paired trace');
+    const detail = () => evaluate(`document.querySelector('${evidence}').innerText`);
+    assert.ok((await detail()).includes('study-wide-s2 · error ' + (panel === 'validation' ? 5 : 6) + ' · run'));
+    assert.match(await detail(), /Baseline · study-base-s2 · error 4 · run/);
+    await choose(first + ' select', '5');
+    assert.equal(await detail(), '');
+    if (panel === 'validation') {
+      assert.match(text, /Each seed averages 2 groups/);
+      await choose(first + ' select:nth-child(2)', 'source=camera;view=right');
+    }
+    await enter(button);
+    await until(() => evaluate(`document.querySelectorAll('${evidence} table').length === 2`), 'both producer traces');
+    const offset = panel === 'validation' ? 100 : 0;
+    const result = await detail();
+    assert.ok(result.includes('study-wide-s5 · error ' + (offset ? 116 : 15) + ' · run'), result);
+    assert.ok(result.includes('Selected measurement · error change +' + (offset ? 6 : 5)), result);
+    assert.ok(result.includes('Baseline · study-base-s5 · error ' + (10 + offset) + ' · run'), result);
+    if (offset) assert.ok(result.includes('source=camera;view=right'));
+    const links = await evaluate(`Array.from(document.querySelectorAll('${evidence} a'), a => a.hash)`);
+    assert.deepEqual(links, Array.from(result.matchAll(/ · run ([0-9a-f]{32})/g), m => '#train/run%3A' + m[1]));
+    assert.equal(links.length, 2);
+    await inspect(theme + ' matrix pair');
+    await shot(theme + '-pair');
+    // A reply for another seed must not replace a newer selection.
+    await choose(first + ' select', '2');
+    await evaluate(`(() => {
+      const api = window.TuldokProject, call = api.call;
+      api.call = async (...args) => {
+        if (args[0] !== 'inspect_cases') return call(...args);
+        api.call = call;
+        const value = await call(...args);
+        await new Promise(resolve => { window.releasePair = resolve; });
+        return value;
+      };
+    })()`);
+    await enter(button);
+    await until(() => evaluate('!!window.releasePair'), 'delayed seed inspection');
+    await choose(first + ' select', '5');
+    await enter(button);
+    await until(() => evaluate(`document.querySelectorAll('${evidence} table').length === 2`), 'new selection');
+    await evaluate('window.releasePair()');
+    await settled('previous seed discarded');
+    assert.equal(await detail(), result);
   }
 };

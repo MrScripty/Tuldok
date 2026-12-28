@@ -158,7 +158,7 @@ window.LabCases = (() => {
   // Redraws reuse the exact assessment selection. A new report has new objects,
   // even when the case ID and the producer happen to be unchanged.
   const inspected = new WeakMap();
-  function checkedCase(cases, label, selection, key) {
+  function checkedCase(cases, label, selection, key, current = null) {
     const line = h('p', 'mono');
     cases.appendChild(line);
     if (!selection) { line.textContent = label; return; }
@@ -169,6 +169,7 @@ window.LabCases = (() => {
       body.setAttribute('aria-live', 'polite');
     }
     const button = action(label, key, async () => {
+      if (current && !current()) return;
       inspected.set(selection, body);
       body.hidden = !body.hidden;
       button.setAttribute('aria-expanded', String(!body.hidden));
@@ -177,8 +178,17 @@ window.LabCases = (() => {
       body.textContent = 'Checking the producing runs…';
       try {
         const result = await P.call('inspect_cases', selection);
-        const row = result.rows[0], links = pinnedProducerLinks(selection, result, row);
+        if (current && (!current() || !body.isConnected)) return;
+        const row = result.rows[0], links = row && pinnedProducerLinks(selection, result, row);
+        if (current && (!links?.subject || !links.baseline))
+          throw Error('The paired runs could not be confirmed. Check the matrix again.');
         body.replaceChildren(h('strong', null, selection.benchmark + ' · ' + caseLabel(row)));
+        if (current) {
+          const difference = row.value - row.baseline;
+          if (Number.isFinite(difference))
+            body.append(h('p', 'small', 'Selected measurement · ' + selection.metric + ' change ' +
+              (difference > 0 ? '+' : '') + text(difference)));
+        }
         for (const [side, data, value] of [['subject', result, row.value], ['baseline', result.comparison, row.baseline]]) {
           if (!data) continue;
           const title = (side === 'baseline' ? 'Baseline · ' : '') + selection[side];
@@ -188,6 +198,7 @@ window.LabCases = (() => {
           provenance(body, data, null, side, links[side]);
         }
       } catch (error) {
+        if (current && !current()) return;
         body.replaceChildren(h('p', 'failure', error.message));
       }
     });
