@@ -303,6 +303,32 @@ for one more forward pass over each block. The tied output projection
 is outside the repeated part. Both estimates count full square attention
 for either mask. Hardware instruction counts may differ.
 
+### Measure the memory tradeoff
+
+Use the [reference CPU environment](../../docs/plans/single-computer-ai-research/b1-cpu.json),
+a disposable local PostgreSQL database in `TULDOK_DATABASE_URL` and at
+least 6 GiB free. From the repository root, choose a new directory
+outside Git and an allowed CPU core. On the reference host we used
+
+```bash
+python scripts/benchmark_decoder_recompute.py /tmp/decoder-memory --core 4
+```
+
+The script runs eight 48-update fits sequentially on Linux. Each pair
+uses the same engine, corpus, seed and core. The second pair per engine
+reverses order. Read `report.json` for peak process RSS, tokens per
+second, scheduling flags and the first forward pass measured separately
+with autograd hooks. The latter counts unique underlying CPU storage
+saved for backward, including inputs and masks and excluding model
+parameters. It cannot predict peak VRAM. Treat a small drop in process
+peak alongside slower updates as a reason to measure your own workload
+before enabling this option for an overnight study.
+
+In the [50.56M reference comparison](../../docs/plans/single-computer-ai-research/plan.md#l2-results),
+Tuldok's median peak fell from 1,210 to 1,176 MiB, while training
+slowed from 305 to 221 tokens/s. At context 128 and batch two, the
+default is the better choice when the model already fits.
+
 ## Budget checkpoint saves
 
 For a fresh `reference` fit, run `tu budget PROJECT RUN --units 24064`.
@@ -358,6 +384,10 @@ To test recovery after starting a new experiment, use a second directory.
 ```sh
 python scripts/benchmark_recovery.py /tmp/decoder-edits --parallel-edits
 ```
+
+To exercise activation recomputation too, add `--recompute-blocks`
+and choose a destination that does not yet exist. This uses the separate
+recorded checkpoint for that mode.
 
 This version changes the trainer in the disposable repository after
 cancellation. It reviews the interrupted run's commit, then stages a
