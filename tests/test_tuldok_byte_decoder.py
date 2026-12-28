@@ -187,6 +187,9 @@ class ByteDecoder(unittest.TestCase):
         for invalid in (1, 'false', None):
             with self.assertRaisesRegex(ValueError, 'recompute_blocks'):
                 self.model.Decoder(dict(self.cfg, recompute_blocks=invalid))
+            with self.assertRaisesRegex(ValueError, 'recompute_blocks'):
+                self.prep.prepare(self.root / 'invalid', 'quick', recompute_blocks=invalid)
+            self.assertFalse((self.root / 'invalid').exists())
 
     def test_recompute_replays_only_in_training_and_preserves_dropout_and_rng(self):
         torch = self.torch
@@ -335,7 +338,13 @@ class ByteDecoder(unittest.TestCase):
         commit('Pin study.')
         cli('connect', 'python', sys.executable)
         design = json.loads((root / 'design.json').read_bytes())
+        self.assertEqual(design['convention'], 'dense-decoder-recompute-v1' if options else 'dense-decoder-v1')
         preview = v1.matrix(project, design)
+        self.assertEqual(preview['per_fit_flops'], design['ceiling_flops'])
+        self.assertEqual(int(preview['training_flops']), 4 * int(design['ceiling_flops']))
+        for arm in preview['plans'].values():
+            self.assertEqual(arm['steps'], 14)
+            self.assertEqual(arm['training']['convention'], design['convention'])
         v1.matrix(project, design, save=preview['review'])
         commit('Pair the seeds.')
         direct = self.root / 'direct'

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import benchmark_decoder as study, benchmark_recovery, profile_decoder
+from scripts import benchmark_decoder_recompute as recomputation
 
 
 class Diagnostics(unittest.TestCase):
@@ -94,14 +95,18 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            current = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
+            current = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
 
-    def test_accept_only_the_two_verified_source_and_checkpoint_pairs(self):
+    def test_previous_source_and_checkpoint_pairs_remain_verifiable(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         current = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
+        before = study.b1.read(study.REFERENCE.with_name('l2-before.json'))
         self.assertEqual(study.verified_reference(original['sources'], original), original)
         verified = study.verified_reference(current['sources'], original)
+        self.assertEqual(before['sources'], current['sources'])
+        self.assertEqual(before['fingerprint'], study.b1.digest(verified['fingerprint']))
+        self.assertEqual(before['ranking'], current['control']['cases'])
         self.assertNotEqual(verified['sources'], original['sources'])
         self.assertNotEqual(verified['fingerprint']['checkpoint'], original['fingerprint']['checkpoint'])
         self.assertEqual(verified['fingerprint'], dict(original['fingerprint'], checkpoint=current['first']['sha256']))
@@ -116,6 +121,50 @@ class Evidence(unittest.TestCase):
             forged[field]['checkpoint'] = original['fingerprint']['checkpoint']
             with patch.object(study.b1, 'read', return_value=forged), self.assertRaises(ValueError):
                 study.verified_reference(current['sources'], original)
+
+    def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
+        original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
+        data = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
+        self.assertEqual(data['summary'], recomputation.summarize(data))
+        self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
+        self.assertEqual(data['profile'], study.b1.file_digest(Path(profile_decoder.__file__)))
+        self.assertGreater(data['storage']['standard']['bytes'], data['storage']['recompute']['bytes'])
+        self.assertEqual(data['storage']['standard']['loss'], data['storage']['recompute']['loss'])
+        for mode in ['standard', 'recompute']:
+            enabled = mode == 'recompute'
+            control = study.verified_reference(data['sources'], original, recompute=enabled)
+            self.assertEqual(control['settings'].get('recompute_blocks', False), enabled)
+            self.assertEqual(control['fingerprint'], data[mode])
+            self.assertEqual(control['fingerprint'], dict(original['fingerprint'], checkpoint=data[mode]['checkpoint']))
+        for row in data['trials']:
+            fit = row['training']
+            self.assertEqual((fit['parameters'], fit['updates'], fit['work']), (50563072, 48, 11776))
+            self.assertEqual(row['save']['step'], 24)
+            self.assertEqual(row['flags'], study.assess(row['host'], fit, row['engine'], data['core']))
+            self.assertLessEqual(fit['peak_rss_kib'], 4 * 1024**2)
+            self.assertAlmostEqual(fit['rate'], 11776 / fit['seconds'])
+
+    def test_refuse_incomplete_pairs_changed_ranking_and_swapped_modes(self):
+        original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
+        data = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
+        with self.assertRaises(ValueError):
+            study.verified_reference(original['sources'], original, recompute=True)
+        with self.assertRaises(ValueError):
+            recomputation.summarize(dict(data, trials=data['trials'][::-1]))
+        incomplete = dict(data, trials=data['trials'][:-1])
+        with patch.object(study.b1, 'read', return_value=incomplete), self.assertRaises(ValueError):
+            study.verified_reference(data['sources'], original, recompute=True)
+        for key in ['ranking', 'fingerprint', 'engine', 'checkpoint', 'trace']:
+            damaged = copy.deepcopy(data)
+            if key in ['checkpoint', 'trace']:
+                damaged['recompute'][key] = 'changed'
+            else:
+                damaged['trials'][1][key] = 'changed'
+            with patch.object(study.b1, 'read', return_value=damaged), self.assertRaises(ValueError):
+                study.verified_reference(data['sources'], original, recompute=True)
+        swapped = dict(data, recompute=data['standard'], standard=data['recompute'])
+        with patch.object(study.b1, 'read', return_value=swapped), self.assertRaises(ValueError):
+            study.verified_reference(data['sources'], original, recompute=True)
 
     def test_checkpoint_forecast_counts_every_save_but_only_one_live_payload(self):
         data = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
@@ -158,6 +207,13 @@ class Evidence(unittest.TestCase):
     def test_parallel_edits_preserve_checkout_and_uninterrupted_reference(self):
         self.check_edits(self.check_recovery('r7-recovery.json'))
 
+    def test_recomputed_decoder_preserves_parallel_edits_and_exact_recovery(self):
+        data = study.b1.read(study.REFERENCE.with_name('l2-decoder.json'))
+        report = self.check_recovery('l2-recovery.json', sources=data['sources'], recompute=True)
+        self.check_edits(report)
+        self.assertTrue(report['settings']['recompute_blocks'])
+        self.assertEqual(report['fingerprint']['checkpoint'], data['recompute']['checkpoint'])
+
     def test_rotating_checkpoint_preserves_parallel_edits_and_exact_recovery(self):
         current = study.b1.read(study.REFERENCE.with_name('g10-decoder.json'))
         report = self.check_recovery('g10-recovery.json', sources=current['sources'])
@@ -175,12 +231,12 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len({report['revision'], edits['before']['head'], edits['evaluation_commit']}), 3)
         self.assertEqual(edits['ordinary_state'], 'out-of-date')
 
-    def check_recovery(self, filename, *, sources=None):
+    def check_recovery(self, filename, *, sources=None, recompute=False):
         reference = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         report = study.b1.read(study.REFERENCE.with_name(filename))
         if sources is not None:
             self.assertEqual(report['sources'], sources)
-            reference = study.verified_reference(sources, reference)
+            reference = study.verified_reference(sources, reference, recompute=recompute)
         self.assertEqual(report['reference'], study.b1.file_digest(study.REFERENCE))
         self.assertEqual(report['settings'], reference['settings'])
         self.assertEqual(report['parameters'], 50563072)
