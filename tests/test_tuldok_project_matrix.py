@@ -174,6 +174,79 @@ class Managed(BuildCase):
         return service.Service(self.folder).call('matrix_report', dict(args, **changes),
                                                  dict(kind='agent', scopes=scopes))
 
+    def draft(self, review=None, *, scopes=('inspect', 'edit'), **changes):
+        args = {'design_text': self.file.read_text(), **changes}
+        if review is not None:
+            args['review'] = review
+        return service.Service(self.folder).call('preview_matrix' if review is None else 'keep_matrix',
+                                                 args, dict(kind='agent', actor_id='research', scopes=scopes))
+
+    def test_workspace_draft_preserves_the_review_and_only_stages_exact_new_files(self):
+        self.write_code('settings/fit-a.json', json.dumps(dict(settings(), key='private-setting')))
+        self.commit('Include a private value.')
+        expected = self.matrix()
+        preview = self.draft(scopes=('inspect',))
+        self.assertNotIn('private-setting', json.dumps(preview))
+        self.assertEqual(preview['setting_paths'], {'base': [], 'wide': ['width', 'variant']})
+        self.assertEqual((preview['recipe'], preview['evaluator']), ('recipes/fit-a', 'benchmarks/dev'))
+        for key in ('seeds', 'control', 'review', 'target', 'plans', 'training_flops', 'definitions'):
+            self.assertEqual(preview[key], expected[key])
+        with self.opened() as project:
+            exact = matrix_design.expand(project, self.design).additions()
+            self.assertFalse(any(project.status().values()))
+        with self.assertRaises(ProjectError) as error:
+            self.draft(preview['review'], scopes=('inspect',))
+        self.assertEqual(error.exception.code, 'forbidden')
+        for bad in [dict(design_text='{"a":1,"a":2}'), dict(design_text='é'*530000), dict(save=True)]:
+            with self.assertRaises(ProjectError) as error:
+                self.draft(**bad)
+            self.assertEqual(error.exception.code, 'invalid')
+        self.write_code('settings/fit-a.json', json.dumps(settings()))
+        with self.assertRaisesRegex(ProjectError, 'review changed'):
+            self.draft(preview['review'])
+        self.write_code('settings/fit-a.json', json.dumps(dict(settings(), key='private-setting')))
+        kept = self.draft(preview['review'])
+        self.assertEqual(kept['target'], expected['target'])
+        with self.opened() as project:
+            self.assertFalse(builds.runs(project))
+            for ref, text in exact.items():
+                row = project.definition_record(ref)
+                self.assertTrue(row['unsaved'])
+                self.assertEqual(row['text'], text)
+                self.assertFalse((self.folder / (ref + '.json')).exists())
+        with self.assertRaisesRegex(ProjectError, 'pending'):
+            self.draft(preview['review'])
+
+    def test_workspace_final_draft_verifies_selection_and_never_stages_fits(self):
+        with self.assertRaises(ProjectError):
+            self.draft(finalist='wide')
+        target = self.build_matrix()
+        with self.opened() as project:
+            project.save()
+        self.commit('Record validation.')
+        preview = self.draft(finalist='wide')
+        self.assertEqual(preview['evaluator'], 'benchmarks/test')
+        self.assertEqual(preview['validation_runs'], self.inspect_panel()['runs'])
+        self.assertEqual(preview['definitions'], ['benchmarks/study-final'])
+        with self.assertRaises(ProjectError):
+            self.draft(preview['review'], finalist='base')
+        self.write_code('score.py', SCORE + '\n# Validation replay with identical scores.\n')
+        self.commit('Revise the evaluator.')
+        self.assertTrue(self.build(target, extra_env={'PYTHONPATH': str(REPOSITORY)})['ok'])
+        with self.opened() as project:
+            project.save()
+            before = builds.runs(project)
+        self.commit('Record new validation runs.')
+        with self.assertRaisesRegex(ProjectError, 'review changed'):
+            self.draft(preview['review'], finalist='wide')
+        refreshed = self.draft(finalist='wide')
+        self.assertNotEqual(preview['validation_runs'], refreshed['validation_runs'])
+        self.draft(refreshed['review'], finalist='wide')
+        with self.opened() as project:
+            self.assertTrue(project.definition_record('benchmarks/study-final')['unsaved'])
+            self.assertEqual(builds.runs(project), before)
+            self.assertFalse((self.folder / 'benchmarks/study-final.json').exists())
+
     def test_report_is_inspect_only_and_keeps_the_declared_panel(self):
         with self.assertRaises(ProjectError) as error:
             self.inspect_panel(scopes=('edit',))
@@ -404,6 +477,7 @@ class Managed(BuildCase):
         validation = json.loads(report.stdout)
         checked = self.inspect_panel()
         self.assertEqual(checked.pop('format'), 'tuldok_matrix_panel_v1')
+        self.assertTrue(checked.pop('has_final'))
         self.assertEqual(checked, {k: validation[k] for k in checked})
         self.assertEqual(checked['comparisons'], validation['comparisons'])
         self.assertEqual(checked['regressions'], validation['regressions'])

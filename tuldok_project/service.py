@@ -473,7 +473,7 @@ class Service:
                 raise
             if operation.mutation:
                 target = result.get('id', '') if name == 'request_build' else _target(arguments)
-                if name == 'draft_script':
+                if name in ('draft_script', 'keep_matrix'):
                     target = result['target']
                 self._record_activity(actor, name, target, 'done', _detail(name, result))
             return result
@@ -913,20 +913,48 @@ class Service:
         row['env_names'] = sorted(env)  # the values may be secrets: they are never sent
         return row
 
-    def _matrix_report(self, arguments, actor):
-        from . import matrix
+    @staticmethod
+    def _matrix_design(arguments):
         try:
             raw = arguments['design_text'].encode('utf-8')
             if len(raw) > folder.DEFINITION_LIMIT:
                 raise ValueError
-            design = documents.decode(raw, preserve_numbers=True)
+            return documents.decode(raw, preserve_numbers=True)
         except (ValueError, RecursionError) as error:
             raise store.ProjectError('Select a UTF-8 matrix design up to 1 MiB with unique JSON keys.', 'invalid') from error
+
+    def _preview_matrix(self, arguments, actor):
+        from . import matrix
+        design = self._matrix_design(arguments)
+        with self._open() as project:
+            preview = matrix.run(project, design, finalist=arguments.get('finalist'))
+        result = dict(format='tuldok_matrix_draft_v1', recipe=design['recipe'], evaluator=design[preview['stage']],
+                      setting_paths={arm['name']: list(arm['settings']) for arm in design['arms']})
+        for key in operations.by_name('preview_matrix').result:
+            if key not in result:
+                result[key] = preview[key]
+        if 'validation' in preview:
+            result['validation_runs'] = preview['validation']['runs']
+        return result
+
+    def _keep_matrix(self, arguments, actor):
+        from . import matrix
+        design = self._matrix_design(arguments)
+        with self._open() as project:
+            staged = matrix.run(project, design, finalist=arguments.get('finalist'),
+                                save=arguments['review'], stage_only=True)
+        return dict(target=staged['target'], definitions=staged['definitions'], unsaved=True)
+
+    def _matrix_report(self, arguments, actor):
+        from . import matrix
+        design = self._matrix_design(arguments)
         with self._open() as project:
             report = matrix.run(project, design, report=True, finalist=arguments.get('finalist'),
                                 expected_target='benchmarks/' + arguments['benchmark'])
         result = {key: report[key] for key in operations.by_name('matrix_report').result if key != 'format'}
         result['format'] = 'tuldok_matrix_panel_v1'
+        if report['stage'] == 'validation' and 'final' in design:
+            result['has_final'] = True
         if 'selection' in report:
             result['selection'] = report['selection']
         return result

@@ -116,7 +116,7 @@ def _selection(project, matrix, finalist, current, report):
     return match[1]
 
 
-def _stage(project, additions, review, save):
+def _stage(project, additions, review, save, *, stage_only):
     if save is None:
         with project._connection.transaction(force_rollback=True):
             project.create_definitions(additions)
@@ -124,16 +124,17 @@ def _stage(project, additions, review, save):
         if review != save:
             raise ProjectError('Matrix review changed. Preview this design again before saving.', 'conflict')
         project.create_definitions(additions)
-        project.save()
+        if not stage_only:
+            project.save()
 
 
-def run(project, design, *, save=None, report=False, finalist=None, expected_target=None):
+def run(project, design, *, save=None, report=False, finalist=None, expected_target=None, stage_only=False):
     if type(report) is not bool or (report and save is not None):
         raise ProjectError('Choose either a report or a save.', 'invalid')
     matrix = matrix_design.expand(project, design, validation_report=report and finalist is None)
     if expected_target is not None and expected_target != matrix.target(finalist):
         raise ProjectError('Choose the matching matrix benchmark and supply the finalist only for a final panel.', 'invalid')
-    result, _ = _run(project, matrix, save, report, finalist)
+    result, _ = _run(project, matrix, save, report, finalist, stage_only=stage_only)
     return result
 
 
@@ -161,7 +162,7 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
     return result
 
 
-def _run(project, matrix, save, report, finalist, *, retain=None):
+def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=False):
     arms = matrix.panel(finalist)
     result = dict(format='tuldok_matrix_review_v1', matrix=matrix.identity, name=matrix.name,
                   stage='final' if finalist else 'validation', target=matrix.target(finalist),
@@ -215,6 +216,7 @@ def _run(project, matrix, save, report, finalist, *, retain=None):
         result['warnings'].append('Recipes include the full JSON settings inline. Check for private values before saving.')
     additions = matrix.additions(finalist, selection=selection)
     review = dependencies.fingerprint([project.project_id, matrix.identity, additions, validation])
-    _stage(project, additions, review, save)
-    return dict(result, action='saved' if save is not None else 'preview', review=review,
+    _stage(project, additions, review, save, stage_only=stage_only)
+    action = 'preview' if save is None else 'staged' if stage_only else 'saved'
+    return dict(result, action=action, review=review,
                 definitions=list(additions)), None

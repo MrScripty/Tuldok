@@ -91,6 +91,20 @@ def digest(value):
 
 
 class Contracts(unittest.TestCase):
+    def test_matrix_drafts_require_text_and_an_explicit_review_before_editing(self):
+        for name, role in [('preview_matrix', 'inspect'), ('keep_matrix', 'edit')]:
+            key = 'project.' + name
+            args = dict(design_text='{}', finalist='wide')
+            self.assertEqual(operations.by_name(name).who, role)
+            if role == 'edit':
+                with self.assertRaises(agent_api.AgentAPIError):
+                    agent_api.validate_arguments(key, args, version=1)
+                args['review'] = 'b' * 64
+            agent_api.validate_arguments(key, args, version=1)
+            for change in [dict(design_text={}), dict(review=''), dict(save=True), dict(path='design.json')]:
+                with self.assertRaises(agent_api.AgentAPIError):
+                    agent_api.validate_arguments(key, dict(args, **change), version=1)
+
     def test_matrix_report_accepts_only_design_text_and_panel_selectors(self):
         from tuldok_project import v1
         key = 'project.matrix_report'
