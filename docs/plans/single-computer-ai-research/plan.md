@@ -1997,6 +1997,30 @@ pinned sources. The matrix preview declared 47,394,173,837,377,536
 estimated dense FLOPs. Keep the hardware measurements and replay
 evidence in a separate follow-up from main after this change lands.
 
+### L3 reference compatibility
+
+The source check in `test_tuldok_decoder_benchmark` failed on the
+original CPython inventory. The new corpus module changed the prepared
+source digest from `883a9bac` to `d343c306`. Compatibility includes
+the extractor even on the unchanged CPU path. Extend this branch to
+own the reference lookup in `scripts/benchmark_decoder.py`, its tests
+and `l3-decoder.json`. Rerun the G18 protocol on core 4. Require all
+eight 50.56M direct and managed CPU runs to match B1 data, traces,
+weights, scores, samples and rankings. Require one identical checkpoint
+digest per mode across both engines. Keep earlier records and refusal
+tests. These trials overlap GPU work and only assess correctness.
+
+Using the same CPython inventory and CPU packages as G18 with
+a separate PostgreSQL 16 database, run
+`python scripts/benchmark_decoder_recompute.py "$NEW_DIRECTORY" --core 4`.
+The [eight new trials](l3-decoder.json) preserved every scientific
+fingerprint and ranking. In both modes only the source-bound checkpoint
+hash changed. All four trials in each mode agreed, including direct
+and managed fits. The source lookup now checks the full new record
+alongside G18 and L2. The original B1 and G10 identities still resolve.
+All 17 tests passed in 1.78 s with
+`python -m unittest -v test_tuldok_decoder_benchmark`.
+
 ## L1 · A decoder at reference size
 
 The attention cost pilot has a single tiny layer and synthetic sequences.

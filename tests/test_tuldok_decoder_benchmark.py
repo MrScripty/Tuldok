@@ -174,7 +174,7 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            current = study.b1.read(study.REFERENCE.with_name('g18-decoder.json'))
+            current = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
 
     def test_previous_source_and_checkpoint_pairs_remain_verifiable(self):
@@ -202,7 +202,7 @@ class Evidence(unittest.TestCase):
                 study.verified_reference(current['sources'], original)
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
-        for name in ('l2-decoder.json', 'g18-decoder.json'):
+        for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json'):
             with self.subTest(name=name):
                 self.check_recomputed_comparison(study.b1.read(study.REFERENCE.with_name(name)))
 
