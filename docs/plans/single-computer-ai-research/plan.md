@@ -5484,6 +5484,35 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B20 · Diagnose case regressions from a saved study
+
+At `3f7797cf` the local Python comparison needs a live project
+database. A recipient with the Git history and saved products can
+inspect model weights but must write code to rank cases. The case
+reader maintainer owns the offline comparison, product selection,
+CLI and Python entry points, focused tests, guide, contract and
+evidence here. Keep the saved inventory and live operations unchanged.
+
+Use the metric direction, results path and subjects in the benchmark
+at the recorded Git revisions. Match project IDs and require identical
+benchmark definitions. Check both output trees and capture the actual
+values in the same walk. Reject ambiguous identities, damaged evidence,
+missing history and uncommitted products. Show the evaluation runs
+and limits of provenance. Match the full case and group, distinguish
+unavailable and one-sided measurements, keep ties stable, and count
+the entire panel before limiting output. Never guess which fit a
+historical evaluation used from today's recipe or a matching name.
+
+Use the B10 quick matrices, two seeds per reference study, fresh CPU
+storage, private PostgreSQL and CUDA hidden. Require all 108 case
+pairs to agree in order, score, difference and evaluation identities
+with direct raw files and the live client. After export, move the
+copies, disconnect the database and use a fresh Git clone. Check a
+same-size edit, a changed metric direction on disk, missing history,
+both metric directions, duplicate and incomplete rows. Also examine
+the retained image, plume and regression pilots without editing them.
+No speed or human usability claim.
+
 ## B10 · Recover the worst regressions from local experiment records
 
 The research benchmarking maintainer owns
