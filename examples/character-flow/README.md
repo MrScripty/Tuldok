@@ -29,6 +29,9 @@ evaluate in CPU FP32 with one thread. The CUDA profile requires separate
 capacity testing and approval on a shared desktop. This walkthrough uses
 only CPU profiles.
 
+For `study`, follow the [CUDA build check](../byte-decoder/README.md#longer-study).
+Preparation accepts CUDA builds with or without a `+cu` package suffix.
+
 Start in the Tuldok checkout on Linux with Bash, Git configured for
 local commits and a [local project database](../../docs/research-projects.md).
 Use a trusted interpreter with Tuldok's requirements and CPU-only PyTorch.

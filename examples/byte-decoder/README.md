@@ -419,6 +419,33 @@ key includes the trainer source. Generate a fresh project to measure
 this schedule. The new control must still reproduce the original
 dataset, updates, weights, scores, case ranking and sample artifacts.
 
+## Compare two completed recovery projects
+
+Use the offline checker for two committed single-fit projects with
+one current validation subject each. The control must have trained
+without interruption. The second must have continued a cancelled
+fit. Keep the original products, checkpoints and local database.
+The checker hides CUDA and launches no training.
+
+From the checkout with PyTorch and SafeTensors installed, use the
+actual update schedule. For the [128-update CUDA comparison](../../docs/plans/single-computer-ai-research/plan.md#g16-cuda-decoder-continuation-at-study-shape)
+the command was
+
+```bash
+python scripts/check_decoder_recovery.py "$control/project" "$resumed/project" \
+  --control-home "$control/products" --resumed-home "$resumed/products" \
+  --checkpoint 64 --cancel-after 68 --total 128
+```
+
+Omit the home options when both use the default products location.
+The total includes warmup. Use the update at which you requested
+cancellation even if more updates finished before the trainer stopped.
+The JSON result includes repeated work, recovery timing and digests.
+It checks both checkpoint payloads, every logged update including
+repeated work, named tensor bytes, data, validation scores and generation.
+It expects exact replay with matching training settings. A full matrix
+has multiple subjects and uses the separate matrix verification above.
+
 ## Check recovery at reference size
 
 From the repository root, use the [reference CPU environment](../../docs/plans/single-computer-ai-research/b1-cpu.json)
@@ -458,6 +485,19 @@ fixture so evaluation can reuse the resumed result. Inspect `edits` in
 `report.json` for the two checkout readings and the evaluation commit.
 
 ## Longer study
+
+Preparation reads `torch.version.cuda` without initializing the GPU.
+The installed package version can lack a `+cu` suffix even on a CUDA
+build. Keep the recorded package version unchanged. To check both the
+build and the SafeTensors import before connecting, run
+
+```bash
+CUDA_VISIBLE_DEVICES="" python -c 'import torch, safetensors.torch; print(torch.version.cuda)'
+```
+
+If this prints `None`, use a CUDA build. If SafeTensors 0.7.0 reports
+a missing `packaging` module, include it in that interpreter. A successful
+import alone cannot establish device availability or BF16 support.
 
 The `study` profile requires a CUDA torch build, a single selected GPU
 with native BF16, and a separate hardware plan. Preparation does not

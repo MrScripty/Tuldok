@@ -1,6 +1,7 @@
 """Interrupt the reference CPU decoder and check a reviewed continuation against direct PyTorch."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from importlib import metadata
 import json
 import os
@@ -13,7 +14,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import benchmark_checkpoint_budget as budget, benchmark_decoder, benchmark_research as b1  # noqa: E402
 
 REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
-STEP, CANCEL_AFTER, TOTAL = 24, 26, 48
+
+
+@dataclass(frozen=True)
+class Schedule:
+    checkpoint: int
+    cancel_after: int
+    total: int
+
+    def __post_init__(self):
+        b1.require(all(type(value) is int for value in (self.checkpoint, self.cancel_after, self.total))
+                   and 0 < self.checkpoint < self.cancel_after < self.total,
+                   'Choose whole updates with a checkpoint before cancellation and cancellation before completion.')
+
+
+REFERENCE_SCHEDULE = Schedule(24, 26, 48)
 
 
 def trace(directory):
@@ -21,24 +36,24 @@ def trace(directory):
     return [json.loads(line) for line in rows if line.endswith(b'\n')]
 
 
-def verify_trace(control, before, after):
-    b1.require([r['step'] for r in control] == list(range(1, TOTAL + 1)), 'Incomplete control.')
-    b1.require(CANCEL_AFTER <= len(before) < TOTAL, 'Cancellation missed its window.')
+def verify_trace(control, before, after, *, schedule=REFERENCE_SCHEDULE):
+    b1.require([r['step'] for r in control] == list(range(1, schedule.total + 1)), 'Incomplete control.')
+    b1.require(schedule.cancel_after <= len(before) < schedule.total, 'Cancellation missed its window.')
     b1.require(before == control[:len(before)], 'Interrupted trace diverged.')
-    b1.require(after == control[STEP:], 'Continued trace diverged.')
-    return dict(interrupted=len(before), repeated=len(before) - STEP, continued=len(after),
-                prefix=b1.digest(before), overlap=b1.digest(after[:len(before) - STEP]),
-                suffix=b1.digest(after), combined=b1.digest(before[:STEP] + after))
+    b1.require(after == control[schedule.checkpoint:], 'Continued trace diverged.')
+    return dict(interrupted=len(before), repeated=len(before) - schedule.checkpoint, continued=len(after),
+                prefix=b1.digest(before), overlap=b1.digest(after[:len(before) - schedule.checkpoint]),
+                suffix=b1.digest(after), combined=b1.digest(before[:schedule.checkpoint] + after))
 
 
-def interrupt(flow, recipe):
+def interrupt(flow, recipe, *, schedule=REFERENCE_SCHEDULE):
     start = time.perf_counter()
     asked = None
     with ThreadPoolExecutor(max_workers=1) as worker:
         build = worker.submit(flow.tu, 'build', recipe, '--yes')
         while not build.done() and asked is None:
             for path in (flow.root / 'products').glob('*/runs/*/output/trace.jsonl'):
-                if len(trace(path.parent)) >= CANCEL_AFTER:
+                if len(trace(path.parent)) >= schedule.cancel_after:
                     run = path.parents[1].name
                     when = time.perf_counter()
                     asked = json.loads(flow.tu('cancel', run, '--json'))
@@ -66,10 +81,10 @@ def checkout(root):
                 staged=git('rev-parse', ':code/train.py'), draft=git('hash-object', 'code/train.py'))
 
 
-def resume(flow, parent, times, *, parallel_edits):
+def resume(flow, parent, times, *, parallel_edits, schedule=REFERENCE_SCHEDULE):
     [checkpoint] = parent['recovery']['checkpoints']
-    b1.require(checkpoint['step'] == STEP, 'Unexpected checkpoint.')
-    selection = dict(run=parent['id'], step=STEP, identity=checkpoint['identity'])
+    b1.require(checkpoint['step'] == schedule.checkpoint, 'Unexpected checkpoint.')
+    selection = dict(run=parent['id'], step=schedule.checkpoint, identity=checkpoint['identity'])
     edits = {}
     options = []
     evaluation_revision = flow.revision
@@ -82,7 +97,7 @@ def resume(flow, parent, times, *, parallel_edits):
         options = ['--parent-commit', parent['commit']]
     review = flow.root.parent / 'review.json'
     start = time.perf_counter()
-    flow.tu('plan', parent['reference'], '--continue-from', parent['id'], str(STEP),
+    flow.tu('plan', parent['reference'], '--continue-from', parent['id'], str(schedule.checkpoint),
             checkpoint['identity'], *options, '--save-review', str(review))
     planned = time.perf_counter()
     b1.require(b1.read(review)['continuation'] == selection, 'Saved review changed the selected state or code.')
@@ -122,6 +137,7 @@ def resume(flow, parent, times, *, parallel_edits):
 
 
 def compare(root, *, parallel_edits=False, recompute=False):
+    schedule = REFERENCE_SCHEDULE
     template, jobs, design, bench = b1.prepare(root, 'byte-decoder', 'reference', None)
     sources = budget.sources(template)
     original = b1.read(REFERENCE)['studies']['byte-decoder']
@@ -143,18 +159,18 @@ def compare(root, *, parallel_edits=False, recompute=False):
     b1.require(control == baseline['fingerprint']
                and expected['cases'] == baseline['workflows']['direct']['requests'][0]['ranking'],
                'Control differs from the verified decoder reference.')
-    print('Requesting cancellation after update', CANCEL_AFTER, flush=True)
+    print('Requesting cancellation after update', schedule.cancel_after, flush=True)
     parent, times = interrupt(managed, design['recipe'])
-    print('Resuming from update', STEP, flush=True)
+    print('Resuming from update', schedule.checkpoint, flush=True)
     child, products, counts, edits = resume(managed, parent, times, parallel_edits=parallel_edits)
     before = Path(parent['directory']) / 'output'
     after = products[design['recipe']]
     updates = verify_trace(trace(dirs['fit']), trace(before), trace(after))
     restore = child['restoration']
-    state = before / 'checkpoints-v1' / f'step-{STEP}' / 'state'
+    state = before / 'checkpoints-v1' / f'step-{schedule.checkpoint}' / 'state'
     b1.require(restore['status'] == 'confirmed' and restore['last_logged_step'] == updates['interrupted']
                and restore['logged_step_gap'] == updates['repeated'] and restore['checkpoint_bytes'] == state.stat().st_size
-               and b1.read(after / 'fit.json')['start_step'] == STEP, 'Wrong recovery report.')
+               and b1.read(after / 'fit.json')['start_step'] == schedule.checkpoint, 'Wrong recovery report.')
     data = products[managed.refs[0]]
     observed = dict(dataset=b1.digest({v['path']: b1.file_digest(data / v['path'])
                                        for v in jobs['data']['outputs'].values()}),

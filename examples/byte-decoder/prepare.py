@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import sys
 
+import torch
+
 from tuldok_project import v1
 
 HERE = Path(__file__).resolve().parent
@@ -46,7 +48,7 @@ def prepare(root, profile, *, recompute_blocks=False):
     packages = {name: metadata.version(name) for name in ('numpy', 'safetensors', 'torch')}
     if not gpu and not packages['torch'].endswith('+cpu'):
         raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
-    if gpu and '+cu' not in packages['torch']:
+    if gpu and not torch.version.cuda:
         raise ValueError('Prepare the GPU study with a CUDA build of PyTorch.')
     records, _ = collect()
     root.mkdir()
