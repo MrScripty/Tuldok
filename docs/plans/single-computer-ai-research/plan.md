@@ -6383,6 +6383,18 @@ byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
 These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
 and `git diff --check` passed. Physical GPU tests remain outstanding.
 
+## W10 · Check both evaluation panels before spending the fit budget
+
+At `2110f6b4`, check the matrix reader's minimum row budget when
+uncertainty settings are omitted. Matrix design and review own the
+implementation, managed tests, project contract and evidence. Require
+the default and explicit fit paths to refuse impossible validation and
+final panels before writing definitions. Report the panel, lower bound,
+limit and an actionable case count. Count each contrast separately,
+accept equality and preserve inspection of an existing valid validation
+panel. Keep the actual file and row checks at report time. Exercise the
+CLI, Python and study reports with CUDA hidden in a private database.
+
 ## W5 · Paired fits across sampled cases or sources
 
 The W3 intervals condition on either a fixed panel or a fixed pair of
