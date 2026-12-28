@@ -5954,6 +5954,28 @@ The complete journey still passed, the final write finished and no
 profile remained. This checks fixture teardown only. The CI log does
 not establish which process made the original late write.
 
+## R9 · Explain a lost builder without accepting an unverified result
+
+Start `fix/interrupted-launcher-evidence` from main at `f9194993`.
+After four exact decoder replays the supervising process exited 143.
+For full attention seed 43 the run stayed unknown. The command's
+local outcome listed cancelled, exit −15, 89.352 seconds and zero
+strays. Its 1,645 complete trace rows matched the original. No
+training process remained and the kernel check found no NVIDIA error.
+The reason for termination and peak usage in this attempt are unknown.
+The isolated replacement ran all 4,096 updates and matched the original.
+Preserve both observations. See L3 for the complete study protocol.
+
+Own launcher and build detail reads, their launcher and continuation
+tests, the project contract and ledger. Show bounded local evidence of
+termination in the existing problem text only for unknown runs with
+no stored command result. Label it unverified. Ignore successes,
+malformed and unsafe files and all free text in the record. Never
+modify state, promote a product, infer an OOM, reconstruct timing
+telemetry or change continuation eligibility from a file. Test a lost
+builder with a real CPU command through CLI and service, verify recovery
+and check the original interrupted run without changing its history.
+
 ## R8 Recovery from operating-system resource failures
 
 Base `fix/research-resource-recovery` on #316 at `09fb7d00`. R2 raised
