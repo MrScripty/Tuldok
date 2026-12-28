@@ -3689,6 +3689,34 @@ PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_model_families te
 ruff check --no-cache examples/model-families tests/test_tuldok_model_families.py
 ```
 
+## A4 · Try a reviewed capture without retyping it
+
+At `81c4c94b` a real `tu capture --seconds 13` produced a bound
+step. Passing it to `tu trial --cpu PYTHON project --from-preview FILE`
+failed at argument parsing for missing output and command. The existing
+save, connect and scratch build sequence works. Repeating a declaration
+manually introduces a second opportunity to change its sources, package
+pins, argument boundaries and device.
+
+Add `trial_from_preview` to the local Python API and `trial --from-preview`
+to the CLI. Own tuldok_project/v1.py and __main__.py, existing trial
+tests, docs/agent-quickstart.md, docs/contracts/script-v1.md and these
+two tracking files. Reuse the save-only reader and project binding,
+then ordinary trial review and execution. Keep the portable receipt
+and service operations unchanged. The caller chooses a trusted
+interpreter or existing binding and explicitly selects CUDA. Show the
+exact argument array and wall limit before approval.
+
+Check a real capture, first run, decline, subsequent reuse, changed
+receipt, source edits, local data pins and mixed options. Reject
+benchmarks and mismatched device selection before saving. Check
+the same CUDA admission and scratch semantics with the stand-in.
+Exercise a PyTorch command from capture through trial to committed
+rebuild on CPU. Require identical output, exact definitions, no
+second execution for a clean repeat and separate trial provenance.
+Run the source, preview, capture, trial and API regressions against
+a private PostgreSQL cluster. No physical GPU needed.
+
 ## A1 · Adopt an existing script with its local Python environment
 
 On the da1b94b2 worktree after F1, a two-file CPU fit with a literal
