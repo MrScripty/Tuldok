@@ -8643,7 +8643,7 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
-## A7 · Keep trained outputs with a local study
+## A8 · Keep trained outputs with a local study
 
 The model-family guide starts in temporary storage. A Git export by
 itself leaves weights, samples and recovery files in the local run
@@ -8662,7 +8662,7 @@ local copy to the products CLI. Keep Git export and publication separate.
   Exercise the model-family quick workflow on CPU and document omissions.
   No database restore, automatic retention, publication or new build.
 
-### A7 verification
+### A8 verification
 
 On December 28, 2026, Linux, Python 3.12.3, CPU PyTorch 2.14.0 and
 private PostgreSQL, the model-family quick build completed five fits
@@ -8681,6 +8681,13 @@ on PYTHONPATH and one math thread. Run in the same isolated environment.
 python -m unittest -v test_tuldok_project_{saved_products,builds,cli,integrity,export_cli,adoption} \
   test_tuldok_model_families
 ```
+
+The repeated I1 CPU character-flow pilot at study commit `54df8912`
+also used `dd0676c1` to copy 13 current products. All four raw and EMA
+model pairs, their update-800 checkpoints, the data and eight evaluation
+directories verified offline after extracting a separate disk archive.
+The independent checksum list matched all 234 study and supporting files.
+These are local copies. The original GPU products remain unavailable.
 
 This checks output preservation for existing current products. It
 cannot recover lost runs, replace a profile backup, authenticate the
