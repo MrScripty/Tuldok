@@ -6148,6 +6148,39 @@ errors. The four protocol tests also recomputed the signed components
 from raw times and checked the trial order, costs and threshold decisions.
 Ruff, Node syntax and Git whitespace checks passed.
 
+## G23 · Forecast growing logs and rotating checkpoints together
+
+At `70433074`, scheduled output holds everything outside measured
+phases fixed. A pilot with two live saves and a per-update trace
+can therefore predict no growth for thousands more updates. The
+image and transport studies publish no save schedule. Their short
+sizing profiles also use a different save interval from full fits.
+
+Extend the private WorkMeter report with opt-in measured step output.
+Keep v1–v4 behavior, recovery prefixes and the public budget operation.
+Own tuldok_log/work.py, the project budget calculation and CLI,
+workspace Train, the work budget unit and browser tests, the project
+contract, these notes and issues. Exercise a real growing file with a
+rotating save. Require exact bytes at whole and rounded step targets,
+zero capacity, overflow handling, invalid measurement rejection and
+a correct comparison against a separate command. Preserve time,
+deadline and checkpoint behavior. Verify in a private database and
+headless browser at desktop and narrow widths.
+
+Apply this accounting to the image and transport trainers, guides
+and their tests. Measure only trace and metric bytes added after
+warmup, separate checkpoint costs and track the two newest states.
+Keep the direct trainer and scheduled checkpoint format compatible
+with the existing comparison and continuation checks. Never resume
+an old checkpoint under changed training code. Require identical
+direct and resumed update rows and tensors on CPU.
+
+Before physical trials, freeze the forecast, commands, GPU limits
+and accuracy gates. Use the same study shape, data product, save
+interval and seed for pilot and observation. Report actual errors,
+including misses. Distinguish end-of-command storage from transient
+peaks and measured durations from an overnight extrapolation.
+
 ## G10 Budget rotating checkpoints on the reference decoder
 
 Base `feat/research-checkpoint-budget` on PR #314 at `93bd9b40`.
