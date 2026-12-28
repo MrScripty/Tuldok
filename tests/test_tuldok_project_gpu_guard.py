@@ -1,8 +1,10 @@
 """A private GPU policy exercises real build admission and cleanup on CPU fixtures only."""
 import io
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
 import sys
@@ -14,7 +16,7 @@ from unittest import mock
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import builds, environments, gpu_guard, gpu_probe, launcher, plan, store
+from tuldok_project import builds, environments, gpu_guard, gpu_probe, launcher, plan, store, v1
 
 STAND_IN = Path(__file__).with_name("project_gpu_probe_stand_in.py")
 
@@ -63,6 +65,77 @@ class Admission(BuildCase):
 def reading(free=12000, **change):
     return dict({'total': 24576 * gpu_guard.MIB, 'free': free * gpu_guard.MIB,
                  'compute': [], 'utilization': 13}, **change)
+
+
+class Status(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(mock.patch.dict(os.environ, {
+            'TULDOK_PROJECT_HOME': str(self.home), gpu_guard.RESERVE: '8192',
+            gpu_guard.LIMIT: '1024', gpu_guard.BACKGROUND: '128', 'CUDA_VISIBLE_DEVICES': ''}))
+        stack.enter_context(mock.patch.object(gpu_guard, 'PROBE', self.home / 'probe.py'))
+        shutil.copyfile(STAND_IN, gpu_guard.PROBE)
+        self.client = [[os.getpid(), 53 * gpu_guard.MIB]]
+
+    def readings(self, *values):
+        (self.home / 'readings.json').write_text(json.dumps(values))
+
+    def cli(self, code, *options):
+        from tuldok_project import __main__
+        with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(__main__.main(['gpu-status', *options]), code)
+        return out.getvalue()
+
+    def test_aggregate_readings_and_cli_agree_without_a_launch(self):
+        self.readings(*(reading(compute=self.client, utilization=busy) for busy in (13, 9, 6)))
+        with mock.patch.object(gpu_guard.time, 'sleep'):
+            report = v1.gpu_status()
+            self.assertEqual(json.loads(self.cli(0, '--json')), report)
+        self.assertEqual(report['status'], 'passed')
+        self.assertEqual(report['samples'], [dict(total_bytes=24576 * gpu_guard.MIB,
+                                                  free_bytes=12000 * gpu_guard.MIB,
+                                                  client_bytes=53 * gpu_guard.MIB,
+                                                  utilization_pct=busy) for busy in (13, 9, 6)])
+        self.readings(reading(compute=self.client, utilization=4))
+        text = self.cli(0)
+        self.assertIn('53 MiB', text)
+        self.assertIn('128 MiB', text)
+        self.assertIn('8192 MiB', text)
+        self.assertIn('1024 MiB', text)
+        with builds.gpu_slot(True):
+            self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'busy')
+        self.assertEqual(len((self.home / 'count').read_text().splitlines()), 7)
+
+    def test_refusals_keep_measurements_and_never_retry_failed_telemetry(self):
+        self.readings(reading(compute=self.client), dict(error='driver'), reading())
+        report = json.loads(self.cli(3, '--json'))
+        self.assertEqual((report['status'], len(report['samples'])), ('driver', 1))
+        self.assertEqual((self.home / 'count').read_text().splitlines(), ['1', '2'])
+        for row, expected in [(reading(9000), 'capacity'), (reading(8000), 'reserve'),
+                              (reading(compute=self.client, utilization=None), 'idle'),
+                              (reading(compute=[[os.getpid(), 129 * gpu_guard.MIB]]), 'background')]:
+            self.readings(row)
+            self.assertEqual(v1.gpu_status()['status'], expected)
+        self.readings(reading(compute=[[os.getpid(), 128 * gpu_guard.MIB + 1]]))
+        self.assertIn('134,217,729 bytes', self.cli(3))
+        del os.environ[gpu_guard.BACKGROUND]
+        self.readings(reading(compute=self.client, utilization=4))
+        self.assertIn(gpu_guard.BACKGROUND, self.cli(3))
+        self.assertEqual(v1.gpu_status()['status'], 'external')
+
+    def test_invalid_or_disabled_policy_skips_probe(self):
+        del os.environ[gpu_guard.RESERVE]
+        self.assertIn(gpu_guard.RESERVE, self.cli(2))
+        del os.environ[gpu_guard.BACKGROUND], os.environ[gpu_guard.LIMIT]
+        self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'disabled')
+        self.assertFalse((self.home / 'count').exists())
+
+    def test_unavailable_lock_does_not_fall_back_to_a_different_home(self):
+        os.environ['TULDOK_PROJECT_HOME'] = str(gpu_guard.PROBE)
+        self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'unavailable')
+        self.assertFalse((self.home / 'count').exists())
 
 
 class Desktop(unittest.TestCase):
@@ -160,13 +233,20 @@ class TrainerExit(unittest.TestCase):
         self.probe.read.return_value = gpu_guard.checked(reading(free, compute=[[pid, mib * gpu_guard.MIB]]))
         self.monitor.sample(self.probe, running=True)
 
-    def finish(self):
-        with subprocess.Popen([sys.executable, '-I', '-c', 'input()'], stdin=subprocess.PIPE,
+    @contextmanager
+    def trainer(self):
+        # The child must have started before the first simulated device allocation.
+        with subprocess.Popen([sys.executable, '-I', '-c', 'print("ready", flush=True); input()'],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               env={launcher.RUN_ID_VARIABLE: 'trial'}) as job:
-            try:
-                self.sample(job.pid)
-            finally:
-                job.communicate(input=b'finish\n', timeout=3)
+            self.assertTrue(select.select([job.stdout], [], [], 3)[0])
+            self.assertEqual(job.stdout.readline(), b'ready\n')
+            self.sample(job.pid)
+            yield job
+
+    def finish(self):
+        with self.trainer() as job:
+            job.communicate(input=b'finish\n', timeout=3)
             self.assertEqual(job.returncode, 0)
             return job.pid
 
@@ -214,9 +294,7 @@ class TrainerExit(unittest.TestCase):
             self.assertFalse(self.monitor.jobs)
 
     def test_unreaped_trainer_must_match_the_recorded_start_time(self):
-        with subprocess.Popen([sys.executable, '-I', '-c', 'input()'], stdin=subprocess.PIPE,
-                              env={launcher.RUN_ID_VARIABLE: 'trial'}) as job:
-            self.sample(job.pid)
+        with self.trainer() as job:
             job.stdin.write(b'finish\n')
             job.stdin.close()
             os.waitid(os.P_PID, job.pid, os.WEXITED | os.WNOWAIT)
