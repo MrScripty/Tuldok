@@ -1926,6 +1926,51 @@ No physical retry, interruption, validation or continuation followed
 the monitor stop. Reproduce the process exit race in isolation before
 returning to the original recovery gate.
 
+## L3 · Test attention over the full decoder context
+
+Start `feat/decoder-study-context` directly from `main` at `8c177015`.
+The study trains on 512 positions but evaluates only 128. Every query
+in the existing panel fits inside the local attention window. Preserve
+the 128-position CPU benchmarks. For new CUDA studies sample 32 distinct
+513-byte windows per split with the existing overlap rule. A CPU probe
+found enough qualifying modules on CPython 3.12.3. Score positions
+1–512 including separate descriptive means for the first 128 and last
+384. Keep all positions in the primary analysis. Check the validation
+panel against its pinned sources.
+
+Own decoder preparation, corpus, validation audit, verification,
+guide, decoder and audit tests, this ledger, issues and `l3-results.json`.
+Expose effective updates and per-command limits before preview. Require
+complete retained and replayed traces, matched pack offsets and learning
+rates, exact weight contents, scores and completions. Prove the checks
+with CPU fixtures and managed CPU recovery before CUDA. Do not change
+the trainer, optimizer, evaluation kernel or recovery policy.
+
+Use the study profile without recomputation. Run seeds 17, 29, 43 and
+59, reversing arm order for alternating seeds. Compare 16 layers of full
+attention against a local window of 128 at the same dense cost. Each fit
+has two warmups and 4,094 measured updates of 4,096 tokens. Preselect
+local for test irrespective of validation. Report mean local minus full
+next-byte loss in nats with the default paired fit bootstrap, paired t
+sensitivity on the same fixed panel, all four differences, the largest
+case regressions and the two segments. Require each fit to beat uniform
+prediction on each panel, independently recomputed loss within 1e-5
+and exact generation. Preserve failures. Use validation only to inspect
+overlap sensitivity. Do not infer a benefit from a small sample alone.
+
+On the shared RTX 5090 Laptop GPU, hold the workstation slot, require
+three idle readings and check kernel errors before and after every
+command. Use an 8,192 MiB desktop reserve, 6,144 MiB job ceiling,
+128 MiB background allowance and 480 s per training attempt. Stop on
+lost monitoring, pressure, driver errors, display trouble, failed
+checks or under 8 GiB free product storage. No automatic retries.
+Cancel full seed 17 after update 2,080. Review and resume its scheduled
+2,048 checkpoint. Measure lost work, elapsed time, storage, sampled
+memory, data wait and throughput. Require zero GPU steps for both
+evaluation panels. Rebuild all eight fits uninterrupted in a clean
+clone with new products and an empty database. Require distinct run
+IDs and exact training, generation and evaluation replay.
+
 ## L1 · A decoder at reference size
 
 The attention cost pilot has a single tiny layer and synthetic sequences.
