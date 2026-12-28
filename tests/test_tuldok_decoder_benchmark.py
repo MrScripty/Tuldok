@@ -417,6 +417,21 @@ class Evidence(unittest.TestCase):
         self.assertEqual(report['fingerprint']['observations'], 32)
         self.assertGreater(report['seconds']['explicit_review'], 0)
 
+    def test_observed_recovery_progress_matches_decoder_thresholds(self):
+        source = study.b1.read(study.REFERENCE.with_name('b16-decoder.json'))['sources']
+        report = self.check_recovery('r12-progress.json', sources=source)
+        self.check_edits(report, protocol='R10')
+        restore = report['restoration']
+        first = restore['first_after_checkpoint']
+        past = restore['first_after_parent']
+        self.assertGreater(first['step'], report['selection']['step'])
+        self.assertGreater(past['step'], report['updates']['interrupted'])
+        self.assertLessEqual(first['step'], past['step'])
+        self.assertLessEqual(past['step'], 48)
+        self.assertLessEqual(restore['staging_seconds'], first['seconds'])
+        self.assertLessEqual(first['seconds'], past['seconds'])
+        self.assertLess(past['seconds'], report['seconds']['continuation'])
+
     def check_edits(self, report, protocol='R7a'):
         self.assertEqual(report['protocol'], protocol)
         self.assertEqual(report['selection']['parent_commit'], report['revision'])

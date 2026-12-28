@@ -4785,6 +4785,19 @@ iteration branch. All 16 rounded values matched. The guide links
 the separate PRs for B9, B10, B12 and J1 so the evidence remains
 attributable to each branch. No human session was conducted.
 
+## B13a · Distinguish measured searches from proposed comparisons
+
+The research documentation maintainer owns the guide and its links
+in this plan and the issue list. On December 28 we checked the four
+extension medians, winners and excess updates against the individual
+[B14 searches](b14-halving.json) and the two [G24 runs with file
+notifications](g24-wake.json). Only B14 compared against Optuna.
+Search quality across larger budgets and researcher time remain open.
+
+The seed sensitivity and overnight forecast records use W10a and G25a
+to distinguish them from the panel and storage checks developed on
+separate branches. Keep the original result anchors and artifact names.
+
 ## B7 · Compare full transport iteration on one GPU
 
 From `be3b4d1e`, use a separate `test/transport-gpu-iteration`
@@ -5543,6 +5556,81 @@ zero rows and an integrity warning. Seed 29 still matched and restoring
 the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
+
+## B20 · Diagnose case regressions from a saved study
+
+At `3f7797cf` the local Python comparison needs a live project
+database. A recipient with the Git history and saved products can
+inspect model weights but must write code to rank cases. The case
+reader maintainer owns the offline comparison, product selection,
+CLI and Python entry points, focused tests, guide, contract and
+evidence here. Keep the saved inventory and live operations unchanged.
+
+Use the metric direction, results path and subjects in the benchmark
+at the recorded Git revisions. Match project IDs and require identical
+benchmark definitions. Check both output trees and capture the actual
+values in the same walk. Reject ambiguous identities, damaged evidence,
+missing history and uncommitted products. Show the evaluation runs
+and limits of provenance. Match the full case and group, distinguish
+unavailable and one-sided measurements, keep ties stable, and count
+the entire panel before limiting output. Never guess which fit a
+historical evaluation used from today's recipe or a matching name.
+
+Use the B10 quick matrices, two seeds per reference study, fresh CPU
+storage, private PostgreSQL and CUDA hidden. Require all 108 case
+pairs to agree in order, score, difference and evaluation identities
+with direct raw files and the live client. After export, move the
+copies, disconnect the database and use a fresh Git clone. Check a
+same-size edit, a changed metric direction on disk, missing history,
+both metric directions, duplicate and incomplete rows. Also examine
+the retained image, plume and regression pilots without editing them.
+No speed or human usability claim.
+
+### B20 verification
+
+On December 28, 2026 the offline reader at `614986c3` recovered all
+108 measured pairs, including both evaluation IDs, from three moved
+copies. A fresh Git clone supplied the committed benchmark definitions.
+All 114 checks across the case, integrity, saved product,
+comparison, CLI, Python and tracking suites passed. Seven focused
+tests passed after adding missing examples and a live export, move
+and clone check. Ruff passed.
+
+Use the [B10 setup](#b10--recover-the-worst-regressions-from-local-experiment-records)
+with the quick profiles, one CPU thread, Python 3.12.3, torch 2.14.0+cpu
+and private PostgreSQL 16. For each study use
+`scripts.benchmark_local_tracking.snapshot(root)` to read raw scores
+and producer IDs. Check them against the live `query('tuldok', ...)`
+for both seeds. Run `tu products "$root/project" --save-to "$copy"`,
+move the copy and run `git clone --no-local "$root" "$received"`.
+Unset `TULDOK_DATABASE_URL`. In Python, make `psycopg.connect` raise
+on any use. For each seed's task, pass the second arm as candidate.
+
+```bash
+tu compare-saved-cases "$received/project" "$moved" "$benchmark" \
+  "$candidate" "$control" "$metric" --json --limit 200
+```
+
+Run `PYTHONPATH=.:tests python -m unittest test_tuldok_project_saved_cases`
+with the disposable database configured for the initial export.
+
+The CLI and Python reports agreed. Compare each ordered tuple of
+case, baseline, candidate and difference with the raw answer and
+the two evaluation run IDs with the second element of each producer
+pair. The 27 runs covered one dataset, four fits and four evaluations
+per study. No database connection was needed for the transferred read.
+
+| Quick validation | Metric | Pairs per seed | Worse at seed 17 | Worse at seed 29 |
+| --- | --- | ---: | ---: | ---: |
+| Decoder | nll | 32 | 23 | 5 |
+| Character flow | energy | 10 | 10 | 6 |
+| Plume | endpoint | 12 | 0 | 0 |
+
+An independent check on retained CPU test outputs matched all 556
+scores and rankings. Character flow had 9 declines across 20 pairs,
+regression 187 across 512 and plume none across 24. These are paired
+observations across seeds. They do not represent 556 independent fits.
+The saved inventory alone cannot verify upstream training lineage.
 
 ## B10 · Recover the worst regressions from local experiment records
 
@@ -7359,7 +7447,7 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
-## W10 · Check how much one paired seed changes a result
+## W10a · Check how much one paired seed changes a result
 
 At `63aaa6f4` a matrix reports the full paired estimate and a few
 poorly performing cases. It takes a separate calculation to see
@@ -7391,7 +7479,9 @@ individual raw case scores. Require 12 fits, eight final evaluations
 reusing their original fits, unchanged validation selection identity,
 identical second reports and no new runs when repeating either build.
 
-### W10 results
+<a id="w10-results"></a>
+
+### W10a results
 
 On December 28, 2026 at `61bc4ebe`, the reader used one paired
 difference per verified seed. The new grouped fixture weights a
@@ -8021,6 +8111,70 @@ review. [Usage and remaining limits](../../contracts/project-folder.md#resolve-i
 Ruff on the touched Python files, Node syntax and `git diff --check`
 passed. The disposable cluster had no project schemas left.
 
+## R12 · Measure when a continued run makes progress
+
+The recovery maintainer owns continuation.py, builds.py, GPU guard
+callback composition, CLI and workspace run details, the folder contract,
+focused tests, this record, issues.md and r12-progress.json. Starting
+at b3cacd76, the trainer restore time excludes startup and repeated
+updates. Observe the first logged step seen beyond the checkpoint and
+the first beyond the parent's last logged step. Start the clock before
+staging. Keep the two thresholds distinct. Sample on launcher ticks and
+at exit. Preserve GPU stops, cancellation and all verification checks.
+Only a confirmed restoration can carry these observations.
+
+Check sparse and damaged logs, missed ticks, unconfirmed attempts,
+unknown parent progress and desktop and phone layouts. Repeat the
+50.56M decoder CPU recovery with CUDA hidden, one math thread, two
+allowed CPUs and at least 6 GiB free. Require the uninterrupted trace,
+two or more repeated updates, identical weights, evaluation and reuse.
+Check observed steps against the saved log and both times against the
+enclosing continuation command. No timing advantage is assumed.
+
+### R12 results on December 28, 2026
+
+The sparse trainer test at b3cacd76 reproduced the missing observation.
+The builder now samples a bounded tail of the continued run's metrics
+at each launcher tick and on return, stopping after both applicable
+observations. It checks the device first. The two optional fields in
+the [run details](../../contracts/project-folder.md#continuing-training-from-a-checkpoint) reach the CLI,
+service and browser only after verification and trainer confirmation.
+
+The [R10 protocol repeated with progress readings](r12-progress.json)
+used the B16 decoder sources, Linux, CPython 3.12.3, CPU PyTorch
+2.14.0 and disposable PostgreSQL 16. The control and managed commands
+ran on CPUs 4 and 6 while other tests ran on the same machine.
+Staging 606,915,037 bytes took 0.688 s. The trainer reported 0.916 s
+for restore. From the start of staging, the builder first saw step 25
+at 6.743 s and step 27 at 10.247 s. The latter passed the interrupted
+run's last logged step of 26. Both steps occurred in the child log,
+1.835 and 5.356 s after logger creation. Both observations fell inside
+the 52.267 s continuation command. Polling can miss intermediate steps.
+One run cannot measure a speedup or predict GPU latency.
+
+The first 26 and last 24 updates matched the 48-update control exactly,
+including the two repeated rows. Final weights, all 32 validation
+scores, case ordering and generated artifacts matched. Committed,
+staged and working edits survived continuation from the original
+commit. The final plan requested no work.
+
+Repeat with the B16 CPU environment, a new directory and a disposable
+database. Run the two private volume tests separately under the R8
+8 MiB tmpfs procedure. The 134 continuation, guard and launcher tests
+passed across these runs, along with 22 decoder and 19 Node tests.
+The browser confirmed step 5 past checkpoint 4 with no observation
+past parent step 6 at widths 1440 and 390. Ruff and whitespace passed.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests"
+taskset -c 4,6 python -m scripts.benchmark_recovery "$BASE/recovery" --parallel-edits --by-step
+python -m unittest -q test_tuldok_project_continuation test_tuldok_project_gpu_guard \
+  test_tuldok_project_launcher test_tuldok_decoder_benchmark
+node --test tests/test_project_author.cjs
+node tests/browser_project_workspace_training.cjs
+```
+
 ## R10 · Plan continuation by run and step
 
 At `4908b956` a CLI user must transfer the recipe, 32-character
@@ -8520,7 +8674,7 @@ combined checks passed across decoder, restart, local tracking,
 baseline, GPU benchmark, CUDA declaration and by-step planning
 tests. The measured report remains bound to its own runner.
 
-## G25 · Check overnight forecasts against the pilot's stopping limits
+## G25a · Check overnight forecasts against the pilot's stopping limits
 
 At `63aaa6f4` the budget reader projects eight hours of work from
 a trial that defaults to stopping after one minute. The training
@@ -8550,7 +8704,9 @@ projection after observation and exact retained output prediction.
 Record whether the longer fit actually exceeded the original limit.
 Only this check changes the command duration and allowed wall time.
 
-### G25 results on December 28, 2026
+<a id="g25-results-on-december-28-2026"></a>
+
+### G25a results on December 28, 2026
 
 At `63aaa6f4` the one-minute trial fixture projected one million
 tokens within eight hours and supplied no cutoff check. At `55c48087`
