@@ -160,6 +160,19 @@ Git repositories, disposable PostgreSQL 16 and CUDA hidden. Run with
   `python -m tuldok_project check examples/tiny-project/project` was clean.
   These are CPU regression measurements only.
 
+## R11 · Keep completed evaluations and dataset commands across unrelated edits
+
+Extend R1 to an already launched custom dataset or benchmark command
+with declared sources. Build completion owns the decision in
+`tuldok_project/builds.py`, the completion tests, project contract and
+finished-command decision. Start from `7c3bcce8`. Reproduce loss in an
+isolated worker, then check dirty, staged and committed edits. Require
+the original execution revision, intact results and no redundant rebuild.
+Reject changes to direct and upstream inputs and damaged archives.
+Stop the next launch when its approval is stale. Keep built-ins, scratch,
+estimates and partial recovery unchanged. Run project regression tests
+and a real CPU evaluation against a direct control before acceptance.
+
 ### M1 measurement
 
 The original reader reported zero difference with 77 unread BF16 tensors
