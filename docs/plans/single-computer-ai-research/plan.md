@@ -2606,8 +2606,8 @@ before proceeding. Keep all private paths and local data out of Git.
 
 After round one, use `scripts/benchmark_image_edits.py` and the GPU
 iteration tests for a paired check of the CPU environment change.
-Keep all nine original
-training trials and scores in the baseline. After that series finishes,
+Keep all nine original training trials and scores in the baseline.
+After that series finishes,
 use the same three Tuldok projects and new committed requests for
 two, four and eight worst labels. Time both controllers per request.
 Alternate which goes first across the nine pairs, starting with the
@@ -2625,6 +2625,141 @@ no remaining work. Record command and wall seconds and compare the
 median of the three project medians. Report timing differences even
 below the 10% task threshold and the gap to direct Python. No claims
 about other evaluators or statistically independent fits.
+
+### B8 reproduction and controls
+
+Use revision `de7ed06e` for the benchmark and application with the
+same workstation, private PostgreSQL 16 database and three isolated
+interpreters as in [B7](#b7-reproduction). Include Pillow 12.3.0
+and install the SafeTensors PyTorch extra. Set `CACHE` to a new
+private directory for the four publisher archives. See the
+[image study](../../../examples/character-flow/README.md) for data
+attribution and the reference recipe. Set `BASE` to an empty private
+directory outside Git. Use trusted absolute executable paths and
+keep the shared host project home for the GPU reservation.
+
+```bash
+CUDA_VISIBLE_DEVICES="" "$CPU" examples/character-flow/fetch.py "$CACHE"
+CUDA_VISIBLE_DEVICES="" "$CUDA" -c 'from safetensors.torch import save_file'
+export CUDA_VISIBLE_DEVICES=0 TULDOK_GPU_RESERVE_MIB=8192
+export TULDOK_GPU_LIMIT_MIB=6144 TULDOK_GPU_BACKGROUND_MIB=128
+"$CPU" scripts/benchmark_gpu_iteration.py "$BASE" "$CUDA" "$DVC" 1 --kmnist "$CACHE"
+```
+
+Use each trial number once from 1 through 9. Before proceeding review
+the kernel log, headroom, desktop and the previous result. The shared
+slot covers all stages. The monitor covers DVC's first full pipeline
+or the individual trainer for the other engines. Every evaluation
+runs on CPU. The baseline controller can see the GPU during a build.
+The first-result clock includes startup and validation. Setup covers
+connecting the interpreter or initializing DVC. It excludes installation
+and generating the common study. The CPU verifier runs separately
+outside the clocks after the initial build and after the final edit.
+
+With CUDA hidden and one thread, the quick profile produced identical
+training and evaluation results across all three workflows. As expected,
+the full learning gate rejected the 16-update quick model. It had
+10% agreement and mean energy 0.464 against 0.334 for noise. The
+first full launch then exposed a missing `packaging` dependency.
+The direct trainer exited in 0.068 s during import with no fit, no
+monitor stop and zero running GPU samples. Restored packaging 26.0 and
+CUDA bindings 12.9.4 in the private environment. Verified dependencies,
+imported the trainer and constructed an optimizer with CUDA hidden.
+Started the measured series in a fresh directory. The refused start
+is excluded. Some CPU setup checks overlapped the first training run.
+
+### B8 results on December 28, 2026
+
+All [nine trials](b8-images.json) matched I4 for additive seed 17.
+A separate read of the files checked 180,000 trace rows against I4,
+compared all 54 raw and 54 averaged tensors per fit byte for byte
+against direct PyTorch, and checked each 397,791,645 byte step 19,000
+checkpoint. All 18 retained validation panels had the same 70 scores,
+640 draws, trajectory arrays and PNGs. Direct and DVC retained only
+the most recent panel per trial. The runner checked every request
+before the next edit and recomputed scores within 1e-6.
+
+| Round in execution order | Direct images/s | DVC images/s | Tuldok images/s | Tuldok / direct |
+| --- | ---: | ---: | ---: | ---: |
+| Direct, DVC, Tuldok | 26,558 | 26,517 | 26,718 | 100.6% |
+| DVC, Tuldok, direct | 26,514 | 26,253 | 26,879 | 101.4% |
+| Tuldok, direct, DVC | 27,223 | 26,956 | 26,217 | 96.3% |
+| Median by engine | 26,558 | 26,517 | 26,718 | 100.6% |
+
+Every round cleared 90%. The small differences changed direction.
+The data support similar sustained throughput on this workstation.
+Across 3,573 readings, peak compute memory was 1,060 MiB in each
+workflow. Background use peaked at 53.05 MiB with minimum free
+memory of 22,173.94 MiB. Sampling can miss transient peaks.
+
+| Median seconds | Direct | DVC | Tuldok |
+| --- | ---: | ---: | ---: |
+| Workflow setup | None | 0.761 | 1.768 |
+| First result | 206.366 | 208.434 | 208.477 |
+| 19 saves within training | 4.634 | 4.562 | 7.179 |
+| Unchanged request | Manual | 0.867 | 0.463 |
+| Note edit | Manual | 0.862 | 0.513 |
+| Evaluator edit | 10.349 | 11.269 | 12.106 |
+
+All 27 evaluator changes ran exactly one evaluation apiece. Neither
+automated engine rebuilt after an unchanged request or note edit.
+Tuldok saved 0.404 s (46.6%) and 0.350 s (40.6%) respectively against
+DVC. Direct Python used a hand-selected stage list. Tuldok took
+1.0% longer for a first result and 17.0% longer to change the
+evaluator than direct Python. These are timings for specific tasks
+and do not establish a general researcher productivity advantage.
+
+### B8 paired reproduction
+
+Use the driver at `10755768` after the nine trials in the same
+database. Retain the three managed projects. Set `ORIGINAL` to a
+clean checkout at `de7ed06e` and `FIXED` to one at `3402b6ca`.
+Keep the same GPU settings. The old controller checks CUDA during
+setup even when only a CPU step runs. Repeat the command for 5 and
+7 after checking each result and the kernel log.
+
+```bash
+"$CPU" scripts/benchmark_image_edits.py "$BASE" 3 "$ORIGINAL" "$FIXED"
+```
+
+The raw report includes each `edits.json` row in execution order.
+The clock excludes committing, inspecting plans and checking results.
+The original baseline stays separate from these 18 new builds.
+
+| Project | Original wall s | Fixed wall s | Original command s | Fixed command s |
+| --- | ---: | ---: | ---: | ---: |
+| 3 | 12.024 | 10.908 | 10.298 | 10.244 |
+| 5 | 11.953 | 10.927 | 10.233 | 10.271 |
+| 7 | 11.956 | 10.653 | 10.233 | 9.999 |
+| Median of project medians | 11.956 | 10.908 | 10.233 | 10.244 |
+
+The fixed controller finished sooner in all nine pairs. Each build
+launched one CPU evaluation, preserved both upstream run IDs, matched
+the full panel and rankings and left no work. Median elapsed time
+fell 1.047 s (8.8%). This misses the 10% task threshold. The median
+of project medians for wall time minus command time fell from
+1.726 s to 0.656 s. The remaining end-to-end gap to the earlier
+direct Python measurement is 0.560 s (5.4%). The direct run was
+timed separately. The measurements support avoiding the CUDA check
+for CPU work on this host. They do not isolate every startup cost.
+
+### B8 regression checks
+
+The initial image test failed on a missing reference comparison.
+With CUDA hidden, PostgreSQL 16 and `PYTHONPATH=tests:.`, use
+`python -m unittest test_tuldok_gpu_iteration test_tuldok_project_gpu_guard
+test_tuldok_research_benchmark`. All 60 original tests passed.
+Ruff passed for the modified Python files. After adding the paired
+protocol and published evidence, all ten iteration tests passed.
+The driver refused the wrong controller revision before editing.
+
+In an isolated export of `70433074` with `4e155ecb`, `1bee9889`
+and `363cc2f2` applied together, the CPU regression set also included
+the decoder GPU benchmark, CPU runtime, study preparation and three
+CUDA preparation checks. Eighty passed. The packaging marker case
+skipped on CPU and passed among 12 checks in the CUDA build with
+the device hidden. A three-engine quick CPU repeat again matched
+the outputs and expected stage counts for every request type.
 
 ## I4 · Recover a full image study and replay it from scratch
 
