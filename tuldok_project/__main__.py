@@ -626,6 +626,8 @@ def _parser(only=None):
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
     listing_products = add('products', [reading], 'list the current products')
     listing_products.add_argument('reference', nargs='?', help=listing_help)
+    listing_products.add_argument('--matching', action='store_true',
+                                  help='find a complete benchmark matching committed code and current inputs')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
@@ -1763,6 +1765,17 @@ def _size(count):
 def _products(project, arguments):
     from . import builds
 
+    if arguments.matching:
+        from . import replay
+        result = replay.matching_evaluations(project, arguments.reference)
+        if arguments.json:
+            _json(result)
+        else:
+            print(f"Matched plan {result['plan_id']} after checking {result['checked']}. Current products unchanged.")
+            _columns([('subject', 'run', 'commit', 'selection', 'directory'),
+                      *((item['subject'], item['run_id'], item['commit'], 'current' if item['current'] else 'earlier',
+                         item['directory']) for item in result['products'])])
+        return 0
     rows = builds.products(project, arguments.reference)
     if arguments.json:
         _json(rows)
@@ -3919,7 +3932,7 @@ def _run_store(arguments, dsn):
         arguments.seconds = time.monotonic() - started
         if arguments.command != 'products' or arguments.save_to is None:
             return _STORE_COMMANDS[arguments.command](project, arguments)
-        selection = builds.products_for_copy(project, arguments.reference)
+        selection = builds.products_for_copy(project, arguments.reference, matching=arguments.matching)
     # A large copy must not keep the project locked.
     return _saved_products(arguments, selection)
 

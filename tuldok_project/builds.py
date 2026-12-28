@@ -1282,9 +1282,14 @@ def products(project, reference=None):
     return _products(project, reference, with_digest=False)
 
 
-def products_for_copy(project, reference):
+def products_for_copy(project, reference, *, matching=False):
     """Capture the run IDs, locations and expected digests together before releasing the project."""
-    return project.project_id, _code_root(project), _products(project, reference, with_digest=True)
+    if matching:
+        from . import replay
+        products = replay.matching_evaluations(project, reference)['products']
+    else:
+        products = _products(project, reference, with_digest=True)
+    return project.project_id, _code_root(project), products
 
 
 def _products(project, reference, *, with_digest):
@@ -2634,12 +2639,17 @@ def trial_inputs(inspection, product):
     if not inspection.same_execution(ref, product['id'], recorded, settings):
         raise store.ProjectError(f'The execution definition of {ref} changed since the selected run. '
                                  'Restore it or review the new method as a separate trial.', 'stale')
-    run = inspection.definitions[ref]['run']
-    runtime = inspection.definitions.get(run.get('environment'), {})
+    return sorted(extra_variables(inspection.definitions, ref, names))
+
+
+def extra_variables(definitions, ref, names):
+    """Names beyond the declared command, inherited settings and runtime defaults."""
+    run = definitions[ref]['run']
+    runtime = definitions.get(run.get('environment'), {})
     extra = set(names).difference(PASSED_VARIABLES, run.get('env') or {}, PYTHON_DEFAULTS, (GPU_VARIABLE, COMMIT_VARIABLE))
     if run.get('resources', {}).get('gpu') and environments.cuda_backend(runtime.get('packages', {})) == 'jax':
         extra.difference_update(environments.JAX_CUDA_ENV)
-    return sorted(extra)
+    return extra
 
 
 def run_details(project, text):

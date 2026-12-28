@@ -5557,6 +5557,27 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B24 · Find an earlier evaluation after restoring its source
+
+On 5a6bff42 a one-case report requested after a two-case report
+ran the evaluator again on all three quick CPU studies. Add an
+explicit read-only search to `products` for a complete matching
+benchmark. Reuse the historical replay checks, require exact current
+upstream runs and keep publication, current selections and assessment
+unchanged. The project reader owns the CLI, replay, focused tests,
+contract, user guide and record here. Limit the search and disclose
+its scope. No permission to execute, replace or promote anything.
+
+Check a return to committed evaluator A after B, more recent
+incompatible runs, damaged products, working edits, changed upstream
+IDs, partial deployments and independent copies. For three quick
+CPU studies repeat A to B then restore A. Require the original
+evaluation IDs, all ranked cases and sample files, no run changes,
+and unchanged B as the current selection. Compare fresh command
+through checked result with DVC and the manually kept direct result
+in four rotating rounds. Require 10% less median time on each task
+for an advantage over that control. Keep human outcomes open.
+
 ## B20 · Diagnose case regressions from a saved study
 
 At `3f7797cf` the local Python comparison needs a live project
