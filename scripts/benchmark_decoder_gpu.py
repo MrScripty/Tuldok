@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 from statistics import median
 import sys
@@ -23,6 +24,10 @@ TOKENS = 4094 * 4096
 
 
 def check(row):
+    identity = row['identity']
+    fields = ('recipe', 'sources', 'data', 'trace', 'schedule', 'weights', 'checkpoint')
+    require(identity.get('updates') == 4096 and all(re.fullmatch('[0-9a-f]{64}', identity.get(k, ''))
+                                                   for k in fields), 'Incomplete fit identity.')
     gpu, fit = row['gpu'], row['fit']
     require(gpu['policy'] == POLICY and gpu['stop'] is None and gpu['samples'] > 0
             and 0 < (gpu['peak_compute_bytes'] or 0) <= 6144 << 20
@@ -38,7 +43,9 @@ def check(row):
     if row['engine'] == 'direct':
         require(window is None, 'Unexpected instrumentation in control.')
     else:
-        require(window and window['steps'] == 4094 and window['timing'] == 'synchronized',
+        require(window and window['steps'] == 4094 and window['timing'] == 'synchronized'
+                and window['units'] == TOKENS and window['batch_size'] == 8
+                and window['context_length'] == 512 and window['precision'] == 'bf16',
                 'Missing synchronized work report.')
 
 

@@ -1,0 +1,215 @@
+{
+  "rows": [
+    {
+      "engine": "direct",
+      "command_seconds": 209.99,
+      "fit": {
+        "parameters": 50759680,
+        "estimated_flops_per_step": 1446355402752,
+        "timed_tokens": 16769024,
+        "seconds": 206.17607584399957,
+        "tokens_per_second": 81333.51035688574,
+        "snapshots": [
+          {"step": 512, "seconds": 0.3721857170021394, "size": 609280539},
+          {"step": 1024, "seconds": 0.3708808719966328, "size": 609280539},
+          {"step": 1536, "seconds": 0.3490943979995791, "size": 609280539},
+          {"step": 2048, "seconds": 0.3638949089945527, "size": 609280539},
+          {"step": 2560, "seconds": 0.3648163249963545, "size": 609280539},
+          {"step": 3072, "seconds": 0.3523696190022747, "size": 609280539},
+          {"step": 3584, "seconds": 0.35376571599772433, "size": 609280539}
+        ],
+        "peak_rss_kib": 1934252,
+        "start_step": 0,
+        "window": null
+      },
+      "gpu": {
+        "format": "tuldok_gpu_v1",
+        "policy": {"reserve_mib": 8192, "limit_mib": 6144, "background_mib": 128},
+        "samples": 418,
+        "total_bytes": 25651314688,
+        "initial_free_bytes": 24371068928,
+        "min_free_bytes": 21743206400,
+        "peak_compute_bytes": 2619342848,
+        "peak_utilization_pct": 100,
+        "stop": null,
+        "peak_background_bytes": 55623680
+      },
+      "identity": {
+        "recipe": "1f3fb2dcfd16b3167f326dccfa9907ae7819fd13fe7aefefc9bbacbb95149f13",
+        "sources": "c48064164df51b99a7f25e6aafb4de0248de02b28f9afb809c2e2205077e0788",
+        "data": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+        "updates": 4096,
+        "trace": "a73c0c9a0a7fd2a1a2d1a6417cb353c0f6108843acef1aa64e719ff0f107c53e",
+        "schedule": "35e99de6ab241f8c30b98204bbb1d40551c5a63aacd3e82b43657e8acf4f31f9",
+        "weights": "d32a85ede10e6698458a98998a7ed8668a1e0b9df962a549be52292d2526fd03",
+        "checkpoint": "a15d4fa7c134eb6d5acbe89ca8c49ff2cb82256b7c6803da1b35128f96f78eaa"
+      }
+    },
+    {
+      "engine": "tuldok",
+      "command_seconds": 216.694,
+      "fit": {
+        "parameters": 50759680,
+        "estimated_flops_per_step": 1446355402752,
+        "timed_tokens": 16769024,
+        "seconds": 212.97051417700277,
+        "tokens_per_second": 78738.71209261875,
+        "snapshots": [
+          {"step": 512, "seconds": 0.5864908500007004, "size": 609280539},
+          {"step": 1024, "seconds": 0.6919340510066831, "size": 609280539},
+          {"step": 1536, "seconds": 0.5597481050062925, "size": 609280539},
+          {"step": 2048, "seconds": 0.5623715070032631, "size": 609280539},
+          {"step": 2560, "seconds": 0.552636316002463, "size": 609280539},
+          {"step": 3072, "seconds": 0.5557119470031466, "size": 609280539},
+          {"step": 3584, "seconds": 3.5183325830003014, "size": 609280539}
+        ],
+        "peak_rss_kib": 1928356,
+        "start_step": 0,
+        "window": {
+          "format": "tuldok_work_v4",
+          "workload": "python-bytes",
+          "unit": "tokens",
+          "batch_size": 8,
+          "context_length": 512,
+          "precision": "bf16",
+          "timing": "synchronized",
+          "steps": 4094,
+          "units": 16769024,
+          "elapsed_ns": 212970395097,
+          "data_wait_ns": 582049303,
+          "compute_ns": 205156461772,
+          "phases": {"checkpoint": {"every": 512, "elapsed_ns": 7026497400, "count": 7, "retained_bytes": 609280539, "offset": 2, "skip_last": true, "keep_last": 1}},
+          "training": {"convention": "dense-decoder-v1", "variant": "full", "flops_per_step": "1446355402752", "warmup_steps": 2, "total_flops": "5924271729672192"}
+        }
+      },
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128},
+        "samples": 432,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 21756641280,
+        "initial_free_bytes": 24384503808,
+        "peak_compute_bytes": 2619342848,
+        "peak_utilization_pct": 99,
+        "peak_background_bytes": 55623680
+      },
+      "identity": {
+        "recipe": "1f3fb2dcfd16b3167f326dccfa9907ae7819fd13fe7aefefc9bbacbb95149f13",
+        "sources": "c48064164df51b99a7f25e6aafb4de0248de02b28f9afb809c2e2205077e0788",
+        "data": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+        "updates": 4096,
+        "trace": "a73c0c9a0a7fd2a1a2d1a6417cb353c0f6108843acef1aa64e719ff0f107c53e",
+        "schedule": "35e99de6ab241f8c30b98204bbb1d40551c5a63aacd3e82b43657e8acf4f31f9",
+        "weights": "d32a85ede10e6698458a98998a7ed8668a1e0b9df962a549be52292d2526fd03",
+        "checkpoint": "a15d4fa7c134eb6d5acbe89ca8c49ff2cb82256b7c6803da1b35128f96f78eaa"
+      }
+    },
+    {
+      "engine": "tuldok",
+      "command_seconds": 214.665,
+      "fit": {
+        "parameters": 50759680,
+        "estimated_flops_per_step": 1446355402752,
+        "timed_tokens": 16769024,
+        "seconds": 210.7731706830018,
+        "tokens_per_second": 79559.57556486277,
+        "snapshots": [
+          {"step": 512, "seconds": 0.5952018480020342, "size": 609280539},
+          {"step": 1024, "seconds": 0.7901266260014381, "size": 609280539},
+          {"step": 1536, "seconds": 0.5572335889955866, "size": 609280539},
+          {"step": 2048, "seconds": 0.5759022179991007, "size": 609280539},
+          {"step": 2560, "seconds": 0.573388762997638, "size": 609280539},
+          {"step": 3072, "seconds": 0.5652548010039027, "size": 609280539},
+          {"step": 3584, "seconds": 0.573493370997312, "size": 609280539}
+        ],
+        "peak_rss_kib": 1948164,
+        "start_step": 0,
+        "window": {
+          "format": "tuldok_work_v4",
+          "workload": "python-bytes",
+          "unit": "tokens",
+          "batch_size": 8,
+          "context_length": 512,
+          "precision": "bf16",
+          "timing": "synchronized",
+          "steps": 4094,
+          "units": 16769024,
+          "elapsed_ns": 210773071538,
+          "data_wait_ns": 619478226,
+          "compute_ns": 205721222986,
+          "phases": {"checkpoint": {"every": 512, "elapsed_ns": 4229876847, "count": 7, "retained_bytes": 609280539, "offset": 2, "skip_last": true, "keep_last": 1}},
+          "training": {"convention": "dense-decoder-v1", "variant": "full", "flops_per_step": "1446355402752", "warmup_steps": 2, "total_flops": "5924271729672192"}
+        }
+      },
+      "gpu": {
+        "stop": null,
+        "format": "tuldok_gpu_v1",
+        "policy": {"limit_mib": 6144, "reserve_mib": 8192, "background_mib": 128},
+        "samples": 428,
+        "total_bytes": 25651314688,
+        "min_free_bytes": 21753757696,
+        "initial_free_bytes": 24384503808,
+        "peak_compute_bytes": 2619342848,
+        "peak_utilization_pct": 100,
+        "peak_background_bytes": 55623680
+      },
+      "identity": {
+        "recipe": "1f3fb2dcfd16b3167f326dccfa9907ae7819fd13fe7aefefc9bbacbb95149f13",
+        "sources": "c48064164df51b99a7f25e6aafb4de0248de02b28f9afb809c2e2205077e0788",
+        "data": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+        "updates": 4096,
+        "trace": "a73c0c9a0a7fd2a1a2d1a6417cb353c0f6108843acef1aa64e719ff0f107c53e",
+        "schedule": "35e99de6ab241f8c30b98204bbb1d40551c5a63aacd3e82b43657e8acf4f31f9",
+        "weights": "d32a85ede10e6698458a98998a7ed8668a1e0b9df962a549be52292d2526fd03",
+        "checkpoint": "a15d4fa7c134eb6d5acbe89ca8c49ff2cb82256b7c6803da1b35128f96f78eaa"
+      }
+    },
+    {
+      "engine": "direct",
+      "command_seconds": 218.73,
+      "fit": {
+        "parameters": 50759680,
+        "estimated_flops_per_step": 1446355402752,
+        "timed_tokens": 16769024,
+        "seconds": 214.77370703199995,
+        "tokens_per_second": 78077.63916605267,
+        "snapshots": [
+          {"step": 512, "seconds": 0.4357366009935504, "size": 609280539},
+          {"step": 1024, "seconds": 0.3858909579939791, "size": 609280539},
+          {"step": 1536, "seconds": 0.3801908690002165, "size": 609280539},
+          {"step": 2048, "seconds": 0.37599094699544366, "size": 609280539},
+          {"step": 2560, "seconds": 0.40495406500122044, "size": 609280539},
+          {"step": 3072, "seconds": 0.37396316900412785, "size": 609280539},
+          {"step": 3584, "seconds": 0.38992752399644814, "size": 609280539}
+        ],
+        "peak_rss_kib": 1947068,
+        "start_step": 0,
+        "window": null
+      },
+      "gpu": {
+        "format": "tuldok_gpu_v1",
+        "policy": {"reserve_mib": 8192, "limit_mib": 6144, "background_mib": 128},
+        "samples": 436,
+        "total_bytes": 25651314688,
+        "initial_free_bytes": 24382406656,
+        "min_free_bytes": 21743140864,
+        "peak_compute_bytes": 2619342848,
+        "peak_utilization_pct": 100,
+        "stop": null,
+        "peak_background_bytes": 55623680
+      },
+      "identity": {
+        "recipe": "1f3fb2dcfd16b3167f326dccfa9907ae7819fd13fe7aefefc9bbacbb95149f13",
+        "sources": "c48064164df51b99a7f25e6aafb4de0248de02b28f9afb809c2e2205077e0788",
+        "data": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+        "updates": 4096,
+        "trace": "a73c0c9a0a7fd2a1a2d1a6417cb353c0f6108843acef1aa64e719ff0f107c53e",
+        "schedule": "35e99de6ab241f8c30b98204bbb1d40551c5a63aacd3e82b43657e8acf4f31f9",
+        "weights": "d32a85ede10e6698458a98998a7ed8668a1e0b9df962a549be52292d2526fd03",
+        "checkpoint": "a15d4fa7c134eb6d5acbe89ca8c49ff2cb82256b7c6803da1b35128f96f78eaa"
+      }
+    }
+  ],
+  "summary": {"tokens_per_second": [81333.51035688574, 78738.71209261875, 79559.57556486277, 78077.63916605267], "paired_ratios": [0.9680968120903524, 1.0189802921122957], "median_ratio": 0.9930189207669142, "median_pass": true, "below_target": []}
+}

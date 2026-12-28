@@ -4240,6 +4240,86 @@ volume. Stop on pressure, lost monitoring, kernel or display trouble,
 unverified results or command failure. Keep incomplete attempts and
 review before continuing.
 
+### B6 reproduction
+
+Use Linux and the [decoder setup](../../../examples/byte-decoder/README.md#prepare-and-review).
+Run from a trusted checkout at `d5d4c1b8`. Set `CPU` to a controller
+with the project dependencies, nvidia-ml-py, NumPy, SafeTensors and
+CPU-only PyTorch. Use a private PostgreSQL database and keep the
+usual workstation project home for the outer GPU reservation.
+The benchmark creates separate inner project homes under `BASE`.
+Set `CUDA` to the absolute path of the trusted study interpreter.
+We used CPython 3.12.3, PostgreSQL 16 and the same 24 GiB GPU.
+The trainer used PyTorch 2.10.0+cu128, NumPy 1.26.4 and SafeTensors
+0.7.0. The controller used PyTorch 2.14.0+cpu.
+
+First set `BASE` to a new private directory outside the repository.
+Run each numbered command separately. Review the previous result,
+free storage, desktop and kernel status before proceeding. Stop on
+any problems. Skip hardware runs on other setups until the bounds
+and local GPU slot have been reviewed.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0 TULDOK_GPU_RESERVE_MIB=8192
+export TULDOK_GPU_LIMIT_MIB=6144 TULDOK_GPU_BACKGROUND_MIB=128
+"$CPU" scripts/benchmark_decoder_gpu.py "$BASE" "$CUDA" 1
+"$CPU" scripts/benchmark_decoder_gpu.py "$BASE" "$CUDA" 2
+"$CPU" scripts/benchmark_decoder_gpu.py "$BASE" "$CUDA" 3
+"$CPU" scripts/benchmark_decoder_gpu.py "$BASE" "$CUDA" 4
+```
+
+The first preparation check looked for the expanded matrix recipe
+before saving the design. The base `recipes/decoder` has exactly
+the same run definition as full seed 17. Use it directly. With
+CUDA hidden the connection correctly reported the device unavailable.
+The first GPU guard test invocation inherited the desktop allowance,
+changing three tests that expected the default policy. With a private
+test home and no GPU variables, the 44 benchmark and guard tests
+passed in 21.763 s. Run with CUDA hidden and `PYTHONPATH=tests:.`
+using `python -m unittest test_tuldok_decoder_gpu_benchmark test_tuldok_project_gpu_guard`.
+
+### B6 results on December 28, 2026
+
+Both pairs cleared 90%. The [four measurements](b6-decoder.json)
+give a median of 79,149 tokens/s with Tuldok and 79,706 directly,
+a ratio of **99.3%**. Each post-warmup interval covers 16,769,024
+tokens. Command time includes trainer startup and final output.
+Preparation, project checks and CLI overhead are outside that clock.
+
+| Pair | Engine in execution order | Command s | Timed s | Save s | Tokens/s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Direct | 209.990 | 206.176 | 2.527 | 81,334 |
+| 1 | Tuldok | 216.694 | 212.971 | 7.027 | 78,739 |
+| 2 | Tuldok | 214.665 | 210.773 | 4.231 | 79,560 |
+| 2 | Direct | 218.730 | 214.774 | 2.747 | 78,078 |
+
+Tuldok reached 96.8% of direct throughput in pair one and 101.9%
+in pair two. In both pairs the first engine ran faster. Seven saves
+cost more under Tuldok in each comparison. Differences elsewhere in
+the loop reversed the overall ordering. These four measurements
+support comparable sustained throughput here. They cannot establish
+a speed advantage, quantify a specific overhead in isolation or
+predict another model's performance.
+
+All four recipes, source trees, packed training files, trace rows,
+schedules, final weights and step 3,584 checkpoint contents matched.
+A separate read compared each raw trace file, all 132 named tensors
+and the 609,280,539-byte checkpoint with the prior uninterrupted
+full-attention replay. All agreed. An independent calculation from
+elapsed seconds matched both ratios and the ratio of medians within
+1e-12. The 1,714 GPU samples showed at least 20,735 MiB free and
+peaks of 2,498 MiB for the trainer and 53.05 MiB for background work.
+Short peaks could have escaped sampling. No stop or matching kernel
+error occurred.
+
+After measurement, two negative controls exposed gaps in the summary
+reader. Four equally incomplete identities could agree, as could
+managed work labeled with the wrong precision. The tightened checks
+reject both. The unchanged raw comparison passed again. An additional
+regression check recomputes the published results from the four
+records. All 47 benchmark and GPU guard tests passed in 21.486 s.
+Ruff passed for both Python files.
+
 ## B5 Inspect paired regressions in the workspace
 
 Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
