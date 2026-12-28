@@ -62,6 +62,8 @@ managed training, two interruption checks and same-host reproduction.
 I2 compares [three sampling methods](#i2-results) on those architectures.
 S1 covers a controlled world model on CPU through recovery, interactive
 forecast inspection, fresh local replay and 192-step extrapolation.
+S2 verifies [eight full CUDA fits](s2-results.json), exact checkpoint
+continuation and a held-out comparison on the same task.
 F1 exercises the additional model families and a separate extension
 on CPU. A1 verifies adoption of an existing Python fit with reviewed
 package pins. A2 checks installation, prerequisites and an automated
@@ -2642,6 +2644,187 @@ PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_plume_world test_
 ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
 BROWSER=/path/to/chrome-headless-shell node examples/plume-world/check_viewer.cjs "$base/forecasts.html"
 ```
+
+## S2 · Full CUDA transport study
+
+From 28866785 own the plume example, tests/test_tuldok_plume_world.py,
+this record, issues and s2 evidence here. Keep the original 5,000-update
+study. Add a capacity profile using the same shape and precision. Record
+counted checkpoint prefixes on capable runners and reconstruct full
+traces for recovered fits. Require original CPU checks and an isolated
+integration check with guard 9374d964, work accounting c7819386 and
+the interruption helper at a8eeef24. Use disposable local projects
+and PostgreSQL. No change to global runtime or device configuration.
+
+On the 24 GB desktop, serialize commands under the workstation GPU
+slot. Keep 8,192 MiB free, limit sampled job use to 6,144 MiB and
+allow up to 128 MiB combined for existing same-user clients at no
+more than 10% utilization before launch. Check three samples and
+kernel errors before and after each command. Stop the series on a
+monitor refusal, missing readings, pressure, timeout, driver or desktop
+trouble. No automatic retries. First run seed 17 gather and scatter
+with 128 updates including two warmups, width 128, training horizon
+12, batch 32, BF16 and a checkpoint at 64. Allow 30 seconds per
+training command. For each, forecast the full command as observed
+seconds outside the window plus the timed rate scaled to 4,998 steps.
+Advance only if each estimate is below 135 seconds and sampled peak
+below 4,096 MiB. Cap each full command at 180 seconds.
+
+Keep S1 panels, controls, metrics and learning gates. Compare gather
+with scatter at seeds 17, 29, 43 and 59, retaining scatter regardless
+of validation. Predeclare effective updates with checkpoint work.
+Use a separate uninterrupted gather 17 control. Cancel its matrix
+counterpart after 2,520 updates and continue at 2,500 by receipt.
+Require all update rows including the overlap, model tensors, scores
+and validation fields to match exactly. Verify every reported score
+and simulated family within 1e-6, unchanged validation fits for final,
+zero repeat work and aligned spatial inspection. Require each scatter
+fit to improve over persistence and zero response, remain nonnegative
+and stay within 1e-5 relative mass drift. Report endpoint differences
+by seed, failures, runtime, forecast error, held-out control response,
+192-step extrapolation and the upwind reference. Keep the claims
+conditional on these scenes, hardware and four training seeds.
+
+### S2 first capacity series and revised admission
+
+All 24 isolated CPU checks passed. Gather completed in 4.471 seconds,
+forecasting 46.87 seconds, with 780 MiB sampled peak. The next command
+stopped on the 10% idle check before training. The same idle check
+failed after refusal. No matching kernel errors appeared. A read-only
+12-second observation saw 0–12% whole-device utilization, 53 MiB held by
+one client and 23,252 MiB free throughout. No app attribution is possible.
+
+Run both capacity commands anew in a separate project after CPU tests
+with G14 at 1d5c1db0. Keep the same bounds and stop conditions. For an
+initial 11–20% device reading, G14 takes two more samples 0.5 s apart.
+Require mean and last utilization at most 10% with no sample above 20%.
+Maintain memory and identity checks on all readings. Keep this first
+series separate from the forecasts and study times.
+
+### S2 recovery comparison
+
+The repeated CPU integration subset passed 16 tests. An attempted
+project clone retained the first project's identity and the local
+database refused the new path. Prepare a fresh project instead. Check
+the recipe settings and the 30-second cap against the first project.
+The fresh capacity fits at seed 17 took 4.435 and 4.439 command seconds.
+Both forecasts and memory readings passed the gates.
+
+Freeze the same study code, data and gather configuration in two
+separately prepared projects. The uninterrupted control has one subject
+in `benchmarks/validation`. In the matrix project, request cancellation
+after update 2,520 and review the step 2,500 receipt. The cancelled
+attempt left 2,587 complete trace rows and no accepted product. The
+231,890-byte state passed integrity checks. Read it on CPU and check
+the scheduler, six AdamW step counters, model weights and three RNG
+states. Verify equal training arrays. The checkpoint retained two
+warmups and 2,498 measured updates. The reviewed child restored the
+state in 2.90 ms and ran 2,500 measured updates.
+
+The uninterrupted control took 47.357 command seconds. The two attempts
+took 28.999 and 31.163 seconds including the 87 repeated updates. The
+cancel request through builder exit took 0.945 seconds. The continuation
+build took 32.751 seconds including launch. Every trace row matched the
+control, including the overlap, with identical batch hashes, losses,
+learning rates and gradient norms. Joining at the checkpoint reproduced
+the complete control trace byte for byte. All six final tensors were
+finite and equal elementwise.
+
+### S2 results · 2026-12-27
+
+See the [data and integration revisions](s2-results.json) and
+[instructions](../../../examples/plume-world/README.md#gpu-sizing).
+Use the S2 training code with the listed guard, measured checkpoint
+and interruption changes in a disposable checkout. Prepare capacity,
+study and control projects separately. Set the control validation
+subject to the original transport recipe and the matrix argument.
+Leave the control uninterrupted. Use the schedule (2500, 2520, 5000)
+with `scripts/benchmark_recovery.py` for the first matrix fit. Review
+the step and identity explicitly. Keep one active training command.
+
+The 18,181-parameter transition model took 463.689 training command
+seconds across eight fits, including both attempts at gather seed 17.
+Of 40,087 logged updates, 40,000 contributed to the final models.
+The table of attempts reports timings for the retained post-warmup
+windows. Command seconds include lost work, startup and shutdown.
+For full uninterrupted commands, actual minus forecast ranged from
+−0.48 to +13.54 seconds for gather (including the control) and +6.82
+to +9.43 for scatter. The short pilots underpredicted all seven later
+uninterrupted fits. Allow margin for longer studies. Order and shared
+desktop use confound comparisons of speed between architectures.
+
+The revised series recorded 1,032 GPU samples across the two sizing
+commands, control and nine study attempts. Peak job memory was 780 MiB,
+background 53 MiB and minimum free memory 22,464 MiB. No guard stops
+or matching kernel errors. This small study does not establish safety
+at higher loads or explain the earlier display problem.
+
+Build validation, save its scores and request the predeclared scatter
+pair for final testing. Each panel ran eight CPU evaluations with zero
+GPU steps. Replanning found zero builds. All fits were reused. All 72
+validation scores, curves and spatial fields for the continued fit
+matched the control exactly. Run `verify.py`, `stress.py`, `forecast.py`
+and `compare.py` as in the example. Verification covered 120 simulator
+families (maximum discrepancy 1.20e-7 or less), 1,152 scores and both
+branches at each horizon. Maximum score discrepancy was below 5e-16.
+Worst-case aligned field slices matched the API exactly. Headless
+Chromium with GPU disabled passed `check_viewer.cjs` on all 12 seed 17
+test scenes and the S1 single scene. Check both commands at steps 8
+and 48, playback and four viewport widths. A separate prediction for
+scene 120 from the saved scatter 17 model produced 192 finite,
+nonnegative fields with maximum relative mass drift below 1.32e-7.
+
+On test, scatter reduced step-48 relative error from 64.12% to 4.47%.
+Mean response error fell from 79.09% to 5.66%. No scene regressed on
+average. All scatter fits passed the gates on both panels. Gather failed
+the mass gate, with up to 66.93% drift on test. The paired difference
+was −0.5964, with a descriptive 95% percentile interval of
+[−0.6005, −0.5927] conditional on 12 families. Only four training
+pairs contribute. Coverage can be poor. At 192 steps on new scenes
+gather was worse than its untrained control (89.86% versus 80.49%).
+Scatter reached 8.64%. The numerical solver still won at both horizons.
+Repeat in fresh GPU storage and measure researcher outcomes separately.
+
+### S2 fresh replay gate
+
+At 8c292966 repeat the eight fits from a local clone of the committed
+study, with no original products, separate settings, home, PostgreSQL
+cluster and freshly unpacked integration code. Retain the exact package
+installations, hardware and host GPU slot. Use the same limits, checks
+and stop conditions as the revised series. No interruption this time.
+Build each recipe once, then both CPU panels. Require distinct run IDs,
+identical training trace and tensor hashes, identical panel cases,
+scores, curves and fields, and zero work on replanning. Use
+`verify.py --replay-of` against the first study. Record the result,
+counts, elapsed command seconds and monitored peaks here and update
+the issue. No cross-hardware or independent researcher claim.
+
+The verifier should also catch a missing final row on an uninterrupted
+fit without needing a second trace for comparison. Use the accepted
+training window and warmup count in `examples/plume-world/verify.py`.
+Exercise truncation and malformed update indices in the plume tests,
+then verify the original and replay with the same stricter reader.
+
+### S2 replay result
+
+All 12 standalone CPU tests passed. The stricter reader at 3ad7094c
+reproduced the original verification report byte for byte. In fresh
+storage, 15 CPU checks passed before launch. Replay training took
+475.892 command seconds. In seed order the gather times were 59.461,
+57.264, 57.863 and 68.229 seconds. Scatter took 64.409, 52.210,
+60.510 and 55.946. All 946 GPU samples passed, with peaks of 780 MiB
+for training and 53 MiB for the client, and at least 22,466 MiB free.
+
+All 40,000 retained update rows and eight sets of weights matched.
+Both panels built exactly eight CPU evaluations and replanned to zero
+builds. The verifier matched all 1,152 scores, curves and field arrays
+with distinct training and evaluation run IDs. An extra assertion
+initially expected `original_runs` to be true in the clone. That flag
+compares current runs to the selection committed in Git. Confirmed it
+was false, the recorded selection was unchanged and each test fit was
+the exact validation fit from the fresh project. This establishes
+same-machine replay with independent storage. Independent user and
+workflow comparisons remain open.
 
 ## F1 · Extending a study to other model families
 
