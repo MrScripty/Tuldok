@@ -82,6 +82,15 @@ instead of package pins. Omit the package choice to reuse an existing
 environment. Python version checks still apply. Installed packages
 remain importable. See [environment compatibility](project-folder.md#environment).
 
+Check for `"cuda"` in `v1.capabilities()["local_trial"].get("devices", [])`
+before using the local CUDA path. Pass `device="cuda"` to `preview_script`,
+`script` or `trial`. A first trial takes `interpreter` and `use=["torch"]`
+plus any other required packages. A new script or a preview takes exact
+versions in `packages`, including `torch`. The default environment name
+is the selected device. CUDA previews bind both `environment_request.device`
+and `definition.run.resources.gpu`. The delegated `draft_script` operation
+retains its CPU contract. Review the [local checks and limits](project-folder.md#device-selection-for-ordinary-scripts).
+
 | Field | Shape and meaning |
 | --- | --- |
 | plan.targets, notes, blocked_targets | Lists of strings, including resolved references and live advice |
@@ -118,6 +127,58 @@ For a passing multi-case objective with a fixed target, look for
 limit or the `minimum` for a lower limit in its `kind` field. Use its
 `selection` exactly as for a missed example. Older versions omit this
 field. A relative target varies by case and has no single fixed limit.
+
+## Rank current cases
+
+```sh
+tu cases project validation --subject baseline --metric nll --limit 4 --json
+```
+
+For a committed benchmark this reads the same current measurements as
+`project.call("inspect_cases", benchmark="validation", subject="baseline", metric="nll")`
+in a v1 Project session. The CLI adds benchmark, subject, metric,
+better, rank and baseline to the page. It prints up to 10 rows by default.
+Choose `--limit` from 1 to 50 and a zero-based `--offset`. The first
+row sets selected, selected_group and the optional prediction trace.
+Use the offset to move a case to the first row.
+
+The default `--rank value` uses the subject's own metric. Smaller values come first for
+`better=higher`, larger values otherwise. Without a direction the
+ranking is descriptive. Ties break by case ID then full group. Missing
+measurements come last with their reasons. Filter on one declared pair
+with `--group KEY=VALUE`. With `--baseline NAME`, pair by ID and full
+group. The comparison counts lower, higher, equal and missing across
+the union of both subjects in the filter, including cases outside the
+displayed page. A baseline-only case contributes to missing.
+
+To rank by the change from a control, use CLI options
+`--baseline NAME --rank regression`. For example, compare validation
+losses on one paired seed after running the decoder study.
+
+```sh
+tu cases project span-validation --subject span-local-s17 --metric nll \
+  --baseline span-full-s17 --rank regression --json
+```
+
+The candidate row's `difference` is its value minus the baseline.
+A positive difference worsens a loss where lower is better. A negative
+difference worsens accuracy where higher is better. The largest decline
+comes first across the full filtered panel, before paging. Rows marked
+`worse` precede `equal`, then `better`. If neither model lost ground
+on any paired case, no rows are marked worse. A missing value or
+absent control gives outcome `missing` and a null difference at the
+end. Check `comparison.counts.missing` for coverage of the full union.
+The CLI refuses to rank changes if either producer cannot be checked
+or the metric lacks a direction. This ranks individual measurements.
+Use a multi-seed matrix report to examine variation across fits.
+
+Read lineage for producing runs and commits. Check truncated before
+assuming the list is complete. The comparison has its own lineage.
+Exit 1 means no current page or an unavailable requested comparison.
+Inspect reason or comparison.reason, review the plan and rebuild stale
+inputs. A missing optional trace alone still exits 0 with rows and a
+reason. For a saved selection that must keep the original run IDs, use
+the next procedure.
 
 ## Open a measured example
 
@@ -502,6 +563,64 @@ dependency checks. An omitted file can cause incorrect reuse.
 Drafting gives no new access to read files on a remote workspace.
 Existing projects need no migration. Removing the optional preview
 still leaves ordinary source declarations usable by older clients.
+
+## Capture a script in a trusted environment
+
+`tu capture` and `v1.capture_script` combine source review and package
+metadata into one `SaveableScriptPreview` for a new step in an initialized
+project. The [quickstart](../agent-quickstart.md#capture-an-existing-python-environment)
+shows the CLI. For example, in the intended Python environment use
+
+```python
+import sys
+from tuldok_project import v1
+
+draft = v1.capture_script(
+    "project", "baseline", ["python", "fit.py", "{output}", "--seed", "19"],
+    outputs={"cases": "cases.csv"}, interpreter=sys.executable, seconds=60,
+)
+print(draft["definition"], draft["environment_request"], draft["notes"])
+```
+
+Choose an absolute **trusted** interpreter. Capture starts that interpreter
+with `-I -B`, a temporary home and working directory, a minimal environment,
+CUDA hidden and a 30-second query timeout. Interpreter startup can run site
+hooks. The query uses standard library and distribution metadata without
+importing the script or model packages. Capture does not require a database,
+install anything, connect an environment, check hardware or authorize a run.
+`--device cuda` requests a CUDA declaration and requires a torch pin.
+Use `--use torch` if the code loads it dynamically.
+
+Review exact settings in `definition.run.command`. Tuldok preserves
+argument boundaries, repeated flags and literal separators. It cannot
+infer parser defaults or settings supplied by the shell. Keep secrets out
+of arguments. Use stable working files during review. The save identity
+binds the declaration and manifest. It does not freeze file contents.
+
+| Review item | CLI before the project name | Python argument |
+| --- | --- | --- |
+| Extra source or configuration path relative to the code root | `--source settings.yaml` | `sources=["settings.yaml"]` |
+| Additional installed distribution | `--use myplugin` | `use=["myplugin"]` |
+| Explicit provider for a top-level import | `--map PIL=pillow` | `mapping={"PIL": "pillow"}` |
+| Unused conditional import | `--ignore-import optional_lib` | `ignore=["optional_lib"]` |
+
+The scan follows local Python sources reachable from the command and
+matches other top-level imports against the selected Python's standard
+library and installed distributions. A missing or ambiguous provider
+requires review. A mapping pins the named distribution without checking
+its implementation. For a shared namespace, check all needed providers
+and add any others explicitly. Supplemental source paths are included
+without following additional imports from those paths. Review computed
+imports, optional branches, editable installs and local namespace packages
+manually. These direct pins do not lock the entire environment or attest
+to package contents. If the scan cannot read a module, fix the source or
+use the manual declaration below.
+
+After review, use `v1.save_script_preview("project", draft)` or
+`tu script project --from-preview FILE` with a configured project store.
+Saving rechecks the same declaration and conflict rules as a bound
+manual preview. Existing steps need no migration. The ordinary
+`sources` and `script --preview` paths never query an interpreter.
 
 ## Preview a script declaration offline
 
@@ -1779,7 +1898,8 @@ tu vary project --from-preview "../$name.json" --save-only
 
 ## Change a saved trial
 
-Use a saved CPU Python step with named outputs and a wall limit.
+Use a saved Python step with named outputs and a wall limit. A CUDA parent
+must declare `run.resources.gpu`. Its variant keeps the runtime and limits.
 The parent can be exploratory. No Git commit or previous success is
 required. This copies the current definition. Use [a matched case](#branch-a-matched-validation-case)
 when a specific prior observation is the reason for branching.
