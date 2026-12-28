@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import random
 import shutil
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -347,6 +348,41 @@ class Halving(unittest.TestCase):
 
 
 # ======================================================================= a trial's definition
+
+class SweepMeasurements(unittest.TestCase):
+    def test_paired_wakeup_measurements_match_both_rate_orders(self):
+        folder = REPOSITORY / 'docs/plans/single-computer-ai-research'
+        report = json.loads((folder / 'g24-wake.json').read_bytes())
+        controls = json.loads((folder / 'g12-halving.json').read_bytes())['results'][0]['control']['trials']
+        rates = [record['rate'] for record in controls]
+        winner = [rates[0], controls[0]['validation'][-1][1]]
+        self.assertEqual(list(report['rows']), ['A1', 'B1', 'B2', 'A2'])
+        fits = set()
+        for name, pair in report['rows'].items():
+            for key, order in [('keep', rates[::-1]), ('prune', rates)]:
+                row = pair[key]
+                self.assertEqual(row['winner'], winner)
+                self.assertEqual([fit['rate'] for fit in row['trials']], order)
+                for i, fit in enumerate(row['trials']):
+                    fits.add(fit['fit'])
+                    if i == 1 and key == 'prune':
+                        self.assertEqual(fit['state'], 'pruned')
+                        self.assertEqual(fit['decisions'], [[20, False]])
+                        self.assertEqual(fit['steps'] - 20, row['gap'])
+                        if name.startswith('B'):
+                            self.assertTrue(0 <= row['gap'] <= 2)
+                    else:
+                        self.assertEqual((fit['state'], fit['steps']), ('completed', 240))
+                        self.assertEqual(fit['trace'], report['control'][str(fit['rate'])])
+        self.assertEqual(len(fits), 16)
+        for metric, key, field in [('extra_steps', 'prune', 'gap'), ('keep_seconds', 'keep', 'extension'),
+                                   ('prune_seconds', 'prune', 'extension')]:
+            summary = report['summary'][metric]
+            for version in ('A', 'B'):
+                samples = [report['rows'][version + n][key][field] for n in ('1', '2')]
+                self.assertEqual(median(samples), summary[version])
+            self.assertAlmostEqual(summary['ratio'], summary['B'] / summary['A'])
+
 
 class Trial(unittest.TestCase):
 

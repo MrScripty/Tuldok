@@ -1,0 +1,126 @@
+{
+  "versions": {
+    "A": "90f5daf131582cb7bb8a46d6fbbc8ebba532f70c",
+    "B": "fdeaecee65b61562c31db4de00842cd386a557c1",
+    "measurement": "a2128aed74f1522ebb4475ee71dcc0f8ed4eb8b2"
+  },
+  "control": {
+    "0.002": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4",
+    "1e-06": "3ceb3d4cff40972057239d37b81766f9285abed81064570a8b5201df936ba0b2"
+  },
+  "summary": {
+    "extra_steps": {
+      "A": 14.0,
+      "B": 1.0,
+      "ratio": 0.07142857142857142
+    },
+    "keep_seconds": {
+      "A": 4.697949370500282,
+      "B": 4.708516187500209,
+      "ratio": 1.0022492402890244
+    },
+    "prune_seconds": {
+      "A": 3.791712208498211,
+      "B": 3.7742657930029964,
+      "ratio": 0.9953988028268304
+    }
+  },
+  "rows": {
+    "A1": {
+      "prune": {
+        "first": 4.706238770006166,
+        "extension": 3.775516265995975,
+        "commits": ["34b2ce8455dd3440b07de3d9a450b60435cdd526", "32a2cb582edb405e19048dd682c87d477da15101"],
+        "trials": [
+          {"fit": "268b52aacf3f47d09d2c1666f7a4dfd4", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"},
+          {"fit": "6c791a7bedd049738d8c91a5dc726613", "rate": 1e-06, "state": "pruned", "decisions": [[20, false]], "steps": 37, "trace": "2a0b711bc13a28619b4faac242bc2526682d41425f79a59ca7a05fa57b6552ff"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": 17
+      },
+      "keep": {
+        "first": 4.613598732998071,
+        "extension": 4.661526821000734,
+        "commits": ["d17de1691d1f10fb9f8c4b7b4b59f79907362bad", "8da2602e32991cac3f39fa411cdb2768cc7818b4"],
+        "trials": [
+          {"fit": "6352b7643414490584e46de2508dadbc", "rate": 1e-06, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "3ceb3d4cff40972057239d37b81766f9285abed81064570a8b5201df936ba0b2"},
+          {"fit": "6ac7a6473af84384b02127580c813d88", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": null
+      }
+    },
+    "B1": {
+      "prune": {
+        "first": 4.603726887995435,
+        "extension": 3.7866306620053365,
+        "commits": ["44f97ba5060f01740cfccd170dbcf22252a8f3a4", "ca61ab6c44c9bd37ef9dacc6e7bf2d0ea605f2a3"],
+        "trials": [
+          {"fit": "d8229de4ba944f929df49aaffb2ce127", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"},
+          {"fit": "9e8c8877a27a4d59b6264d852eb6908e", "rate": 1e-06, "state": "pruned", "decisions": [[20, false]], "steps": 21, "trace": "1d74e458058d4c023ab55e7a322d23ecc9f9443cc6732cc6259f819fd68547ff"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": 1
+      },
+      "keep": {
+        "first": 4.684772567001346,
+        "extension": 4.670134353997128,
+        "commits": ["e6c900f76579cdf9e8c7aeee7a8de2946e82ff24", "36e4e9cb03c0f4cf158bab2b2aa73bf0e4206a90"],
+        "trials": [
+          {"fit": "5308f86ed9b74d64a09385450abb10a9", "rate": 1e-06, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "3ceb3d4cff40972057239d37b81766f9285abed81064570a8b5201df936ba0b2"},
+          {"fit": "3979ea4d37d64e04b0bf48ddd8f321c9", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": null
+      }
+    },
+    "B2": {
+      "prune": {
+        "first": 4.594314898997254,
+        "extension": 3.7619009240006562,
+        "commits": ["3e359c6efe202db0e56de906d924cfcd9a7acd96", "c9094435714f4901ba0af5a2287c38c2eb837867"],
+        "trials": [
+          {"fit": "c7bcc325e14444308edab1a7c73d61b3", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"},
+          {"fit": "8272b7cdae22487c861aefe6c5812a25", "rate": 1e-06, "state": "pruned", "decisions": [[20, false]], "steps": 21, "trace": "1d74e458058d4c023ab55e7a322d23ecc9f9443cc6732cc6259f819fd68547ff"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": 1
+      },
+      "keep": {
+        "first": 4.678432035994774,
+        "extension": 4.74689802100329,
+        "commits": ["13e73ca4ffb336ae7c5aa28be37a081d7f728e81", "4b34053a6c26efd58cd883270ce8689205e12eab"],
+        "trials": [
+          {"fit": "fb01d23123eb4e3a983e967154b74dab", "rate": 1e-06, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "3ceb3d4cff40972057239d37b81766f9285abed81064570a8b5201df936ba0b2"},
+          {"fit": "61101cb5be8a4f9e86ff4274f265806c", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": null
+      }
+    },
+    "A2": {
+      "prune": {
+        "first": 4.671345471004315,
+        "extension": 3.807908151000447,
+        "commits": ["4d984b9cf0f0c40e6697170747741e67fec1b8b2", "dac8dc98725bd1092fe4ab16e70fdfeab71530e0"],
+        "trials": [
+          {"fit": "a707ebc1f54244b29c7f20f30e25d80a", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"},
+          {"fit": "4c7ecbd7daf645afa7554f257d65f2a2", "rate": 1e-06, "state": "pruned", "decisions": [[20, false]], "steps": 31, "trace": "9b0b409f55a525e35d95bf8ff140da74989de1bb201928bacda519a96ea92a4b"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": 11
+      },
+      "keep": {
+        "first": 4.636167255004693,
+        "extension": 4.73437191999983,
+        "commits": ["743095c6699a2b7a5bc8f29f3a4ed4cb5335e9d9", "dc200341e2eb013a1b1f0017ac8ccc2035fda6ca"],
+        "trials": [
+          {"fit": "5fd40e4a2a0e46c3a53c0e212a40685a", "rate": 1e-06, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "3ceb3d4cff40972057239d37b81766f9285abed81064570a8b5201df936ba0b2"},
+          {"fit": "e423618c4ea24e598ae42c6ff6ca3ecf", "rate": 0.002, "state": "completed", "decisions": [[20, true], [40, true], [80, true], [160, true]], "steps": 240, "trace": "75b4ce17f5e44957d69a93ee98e574e53a4408f2ab435ce9c341636d2edb44d4"}
+        ],
+        "winner": [0.002, 2.4600486755371094],
+        "gap": null
+      }
+    }
+  }
+}
