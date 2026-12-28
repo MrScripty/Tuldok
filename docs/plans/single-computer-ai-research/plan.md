@@ -6601,6 +6601,34 @@ Each model performed better with its trained mask. This observation
 cannot separate useful distant information from disruption of the
 learned attention pattern. Keep the paired training comparison separate.
 
+## A6 · Reproduce an ordinary attention experiment on CUDA
+
+Owner is the script workflow maintainer. The CUDA quickstart at 6b25742b
+assumes a user-supplied training script. The first-trial example rejects
+its device, batch and output flags at argument parsing. Earlier studies
+used prepared recipes. Supply a separate runnable PyTorch example under
+`examples/cuda-trial`, its isolated CPU checks, a link in the CUDA
+quickstart and results here. Keep the existing dependency-free fit intact.
+
+Use one fixed seed and identical data and updates to test whether a
+single attention head can recover a symbol at a requested position.
+Hold out 256 unique permutations containing all 16 symbols. Require
+at least 90% correct with position keys and below 15% without them.
+This is a mechanism check. It cannot estimate between-fit variation.
+Check disjoint sequences, targets, all paired rows and deterministic
+repetition on CPU first. With a private database and separate project
+storage, require byte-identical working and committed predictions and
+scores per device, plus correct regression counts. Also exercise
+import from a saved capture. Record any mismatch or unavailable path.
+
+On the shared 24 GiB host use one reserved slot, three idle checks on
+each side and the G14 monitor. Keep 8,192 MiB free, cap the job at
+6,144 MiB and allow 128 MiB total for existing same-user clients.
+Allow at most eight sequential managed fits of 60 seconds each.
+Stop on monitoring, identity, client or memory violations, new kernel
+errors or display trouble. Review before continuing if the first fit
+exceeds 30 seconds or sampled usage exceeds 4,096 MiB.
+
 ## G16 CUDA decoder continuation at study shape
 
 Use the original G15 recovery gate with the shutdown fix at f0cff20a
