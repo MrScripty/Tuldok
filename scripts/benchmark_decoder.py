@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import benchmark_checkpoint_budget as budget, benchmark_research as b1, profile_decoder  # noqa: E402
 
 REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
+RECOMPUTATION_RECORDS = ('l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 
 
 def quiet_start():
@@ -85,11 +86,14 @@ def verified_reference(sources, original, *, recompute=False):
 
 
 def recomputation_reference(sources, original, recompute):
-    report = b1.read(REFERENCE.with_name('g18-decoder.json'))
-    if report['sources'] != sources:
-        report = b1.read(REFERENCE.with_name('l2-decoder.json'))
+    for name in RECOMPUTATION_RECORDS:
+        report = b1.read(REFERENCE.with_name(name))
+        if report['sources'] == sources:
+            break
+    else:
+        raise ValueError('Unknown decoder source. Repeat the checkpoint comparison on this revision.')
     b1.require(report['protocol'] == 'L2' and report['baseline'] == b1.file_digest(REFERENCE)
-               and report['sources'] == sources and report['settings'] == original['settings']
+               and report['settings'] == original['settings']
                and 'summary' in report and len(report['trials']) == 8,
                'Unknown decoder source or inconsistent reference evidence.')
     ranking = original['workflows']['direct']['requests'][0]['ranking']

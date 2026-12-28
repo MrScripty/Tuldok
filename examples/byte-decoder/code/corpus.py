@@ -1,4 +1,5 @@
 """Pin local Python sources and pack next-byte pairs. Never import or execute a corpus file."""
+import argparse
 from collections import Counter
 import hashlib
 import json
@@ -53,9 +54,9 @@ def collect():
     return records, sources
 
 
-def candidates(name, raw):
+def candidates(name, raw, length=LENGTH):
     # Try multiple windows per module in a fixed order independent of model behavior.
-    width = LENGTH + 1
+    width = length + 1
     for index in range(8):
         pos = int(digest(f'{name}/{index}'.encode())[:16], 16) % (len(raw) - width + 1)
         yield pos, raw[pos:pos + width]
@@ -71,9 +72,9 @@ def overlaps(windows, documents):
     return {doc[i:i + 32] for doc in documents for i in range(len(doc) - 31) if doc[i:i + 32] in wanted}
 
 
-def panel(records, sources, split, previous):
+def panel(records, sources, split, previous, *, length=LENGTH):
     names = sorted((r['name'] for r in records if r['split'] == split), key=lambda n: digest(n.encode()))
-    options = {name: list(candidates(name, sources[name])) for name in names}
+    options = {name: list(candidates(name, sources[name], length)) for name in names}
     common = overlaps((w for windows in options.values() for _, w in windows), previous)
     chosen, ids = [], []
     for name, windows in options.items():
@@ -89,7 +90,7 @@ def panel(records, sources, split, previous):
     raise ValueError(f'Only {len(chosen)} clean windows in {split}. Check the interpreter installation.')
 
 
-def pack(records, sources, out):
+def pack(records, sources, out, *, length=LENGTH):
     unique = set()
     with (out / 'train.bin').open('xb') as stream:
         for record in records:
@@ -105,20 +106,25 @@ def pack(records, sources, out):
         raise ValueError('Missing training documents.')
     previous = [sources[r['name']] for r in records if r['split'] == 'train']
     for split in PANELS:
-        selected = panel(records, sources, split, previous)
+        selected = panel(records, sources, split, previous, length=length)
         np.savez(out / (split + '.npz'), **selected)
         previous.extend(sources[r['name']] for r in records if r['split'] == split)
     return dict(files=dict(Counter(r['split'] for r in records)), train_documents=len(unique),
-                train_pairs=(out / 'train.bin').stat().st_size // 4, windows=CASES, length=LENGTH)
+                train_pairs=(out / 'train.bin').stat().st_size // 4, windows=CASES, length=length)
 
 
-def build(manifest, out):
+def build(manifest, out, *, length=LENGTH):
     records, sources = collect()
     if records != json.loads(manifest.read_bytes()):
         raise ValueError('Python sources changed. Use the recorded installation or start a new study.')
     out.mkdir(exist_ok=True)
-    print(json.dumps(pack(records, sources, out)))
+    print(json.dumps(pack(records, sources, out, length=length)))
 
 
 if __name__ == '__main__':
-    build(Path(sys.argv[1]), Path(sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('manifest', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--length', type=int, choices=(LENGTH, 512), default=LENGTH)
+    args = parser.parse_args()
+    build(args.manifest, args.output, length=args.length)

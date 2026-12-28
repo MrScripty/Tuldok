@@ -116,6 +116,17 @@ class DecoderAudit(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build()
 
+    def test_full_context_source_must_match_through_the_last_byte(self):
+        window = self.window + b'y' * 384
+        self.source.write_bytes(b'prefix' + window)
+        self.records[-1].update(size=self.source.stat().st_size,
+                                sha256=hashlib.sha256(self.source.read_bytes()).hexdigest())
+        self.save_panel(window[:-1] + b'z')
+        with self.assertRaisesRegex(ValueError, 'pinned source'):
+            self.build()
+        self.save_panel(window)
+        self.build()
+
     def test_no_silent_replacement_for_split_utf8(self):
         raw = b'prefix' + self.window[:-1] + 'é'.encode()
         self.source.write_bytes(raw)

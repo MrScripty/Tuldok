@@ -50,7 +50,7 @@ def validation(records, panel):
     with np.load(panel, allow_pickle=False) as saved:
         ids, rows = saved['ids'], saved['data']
     if (ids.shape != (corpus.CASES,) or ids.dtype.kind != 'U' or rows.dtype != np.uint8
-            or rows.shape != (corpus.CASES, corpus.LENGTH + 1)):
+            or rows.shape not in ((corpus.CASES, corpus.LENGTH + 1), (corpus.CASES, 513))):
         raise ValueError('Unexpected validation panel shape or type.')
     pinned = {r['name']: r for r in records if r['split'] == 'validation'}
     paths = {name: path for split, name, path in corpus.inventory() if split == 'validation'}
