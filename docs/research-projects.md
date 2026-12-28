@@ -153,6 +153,12 @@ the shared interpreter and package versions with CUDA hidden. It keeps
 the last hardware check and runs the evaluator without reserving the
 GPU. The saved device details describe that earlier check.
 
+For a benchmark with several independent CPU subjects, try
+`tu build project benchmarks/validation --evaluation-jobs 2`. Each
+evaluation needs its own memory and thread budget. Keep the default
+of one if your code writes to shared locations. See
+[concurrent evaluation and cancellation](contracts/project-folder.md#score-cpu-subjects-together).
+
 If the interpreter changed or the binding failed its last check, verify
 the environment again with the intended device visible. Each GPU command
 still checks its selected device under the GPU reservation before launch.
