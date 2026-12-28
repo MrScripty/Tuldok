@@ -562,13 +562,13 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, dsn=Non
         return studies.run(project, design, save=save, report=report, finalist=finalist)
 
 
-def uncertainty(directory, metric, pairs, *, unit, group_by=None, limit=20, dsn=None):
-    """Compare benchmark run pairs. Use fit-case or fit-source to vary both seeds and panel units."""
+def uncertainty(directory, metric, pairs, *, unit, group_by=None, limit=20, interval_method='bootstrap', dsn=None):
+    """Compare verified pairs. Only fixed-panel fit differences support the optional paired-t interval."""
     from . import builds, study_runs, uncertainty as analysis
-    analysis.options(unit, group_by, limit)
+    analysis.options(unit, group_by, limit, interval_method)
     with builds.opened(directory, dsn) as project:
         study = study_runs.read(project, metric, pairs)
-    return analysis.analyse(study, unit=unit, group_by=group_by, limit=limit)
+    return analysis.analyse(study, unit=unit, group_by=group_by, limit=limit, interval_method=interval_method)
 
 
 def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',
