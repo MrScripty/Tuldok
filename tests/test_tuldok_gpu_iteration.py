@@ -34,6 +34,14 @@ class Comparisons(unittest.TestCase):
         self.assertNotIn('direct', result['timings']['unchanged']['seconds'])
         self.assertFalse(result['timings']['evaluator']['win'])
 
+    def test_recorded_series_recalculates_and_matches_the_original_study(self):
+        published = gpu.b1.read(gpu.REFERENCE.with_name('b7-transport.json'))
+        self.assertEqual(gpu.summary(published['trials']), published['summary'])
+        first = published['trials'][0]['identity']
+        expected = gpu.b1.read(gpu.REFERENCE)['recovery']['identity']
+        self.assertEqual({key: first[key] for key in expected}, expected)
+        self.assertEqual(first['observations'], 72)
+
     def test_medians_across_trials_and_individual_misses(self):
         self.rows[2]['fit']['seconds'] = 60
         result = gpu.summary(self.rows)
