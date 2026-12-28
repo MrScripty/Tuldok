@@ -826,6 +826,18 @@ def _ranked_cases():
 
 # Local Python supports these extensions too. The on-disk formats have their own versions.
 RESEARCH_V2 = {
+    'draft_script': replace(
+        _BY_NAME['draft_script'],
+        summary='Stage a Python declaration or a project-bound preview and its environment as unsaved edits.',
+        arguments={
+            **_SCRIPT, 'required': [],
+            'properties': {**_SCRIPT['properties'], 'device': {'enum': ['cpu', 'cuda']},
+                           'preview': {'type': 'string', 'minLength': 1, 'maxLength': 1024 * 1024}},
+            'if': {'required': ['preview']},
+            'then': {'maxProperties': 1},
+            'else': {'required': _SCRIPT['required']},
+        },
+    ),
     'inspect_cases': _ranked_cases(),
     'plan': _with_continuation('plan'),
     'request_build': _with_continuation('request_build'),

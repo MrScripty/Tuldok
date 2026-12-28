@@ -1496,6 +1496,22 @@ class Service:
 
     def _draft_script(self, arguments, actor):
         from . import scripts
+        if 'preview' in arguments:
+            try:
+                draft = documents.decode(arguments['preview'])
+            except (ValueError, RecursionError):
+                raise store.ProjectError('Use the original JSON from tu capture or a saveable script preview.',
+                                         'invalid') from None
+            with self._open() as project:
+                state = project._state()
+                if (project.project_id != self.project_id or not state or state['folder'] != self.folder
+                        or state['project'] != folder.read_project_file(self.folder)):
+                    raise store.ProjectError('The project binding changed. Reopen the project and capture again.', 'stale')
+                # Local file reselection belongs to the owner CLI. Never open a path sent by a client.
+                manifest, target, definition, request = scripts.reopen_preview(self.folder, draft, None)
+                if manifest != state['project'] or manifest.get('code_root', '.') != state['code_root']:
+                    raise store.ProjectError('The project changed. Review a fresh preview.', 'stale')
+                return scripts.stage(project, target, definition, exact_sources=True, **request)
         packages = arguments.pop('packages', None)
         python = arguments.pop('python', None)
         target, definition = scripts.declare(**arguments)
