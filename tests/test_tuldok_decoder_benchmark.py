@@ -330,8 +330,18 @@ class Evidence(unittest.TestCase):
         self.assertEqual(report['fingerprint'], current['managed'])
         self.assertEqual(report['restoration']['checkpoint_bytes'], current['first']['payload_bytes'])
 
-    def check_edits(self, report):
-        self.assertEqual(report['protocol'], 'R7a')
+    def test_saved_step_review_reproduces_the_l3_decoder_with_parallel_edits(self):
+        source = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))['sources']
+        report = self.check_recovery('r10-review.json', sources=source)
+        self.check_edits(report, protocol='R10')
+        self.assertIs(report['identical_reviews'], True)
+        self.assertEqual(report['prefix'], report['selection']['run'][:12])
+        self.assertEqual(report['step'], report['selection']['step'])
+        self.assertEqual(report['fingerprint']['observations'], 32)
+        self.assertGreater(report['seconds']['explicit_review'], 0)
+
+    def check_edits(self, report, protocol='R7a'):
+        self.assertEqual(report['protocol'], protocol)
         self.assertEqual(report['selection']['parent_commit'], report['revision'])
         edits = report['edits']
         self.assertEqual(edits['before'], edits['after'])

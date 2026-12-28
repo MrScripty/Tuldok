@@ -26,6 +26,27 @@ def _validate(choice):
         raise ProjectError('Choose the full commit ID of the interrupted run from tu run --json.', 'invalid')
 
 
+def _inspect(output, step):
+    try:
+        return checkpoints.inspect_checkpoint(output, step)
+    except (OSError, checkpoints.CheckpointError) as exc:
+        raise ProjectError(f'Cannot inspect the selected checkpoint. {exc}', 'stale') from None
+
+
+def select_step(project, text, step):
+    """Resolve a planning request. The normal review rechecks the exact returned identity."""
+    from . import builds
+
+    row = builds.run_details(project, text)
+    if (not row['reference'].startswith('recipes/') or row['scratch'] or not row['commit']
+            or row['state'] not in (*builds.ENDED_BADLY, 'cancelled') or not row['directory']):
+        raise ProjectError('Choose an interrupted committed recipe run.', 'invalid')
+    item = _inspect(os.path.join(row['directory'], builds.OUTPUT), step)
+    if item.run_id != row['id']:
+        raise ProjectError('The selected checkpoint belongs to a different run.', 'stale')
+    return row['reference'], dict(run=row['id'], step=step, identity=item.identity)
+
+
 def parent_checkpoint(project, reference, choice):
     from . import builds
     _validate(choice)
@@ -61,10 +82,7 @@ def parent_checkpoint(project, reference, choice):
         confirm(parent['output'], parent['continuation'])
         if choice['step'] <= parent['continuation']['step']:
             raise ProjectError('Choose a checkpoint after the step restored by this attempt.', 'invalid')
-    try:
-        item = checkpoints.inspect_checkpoint(parent['output'], choice['step'])
-    except (OSError, checkpoints.CheckpointError) as exc:
-        raise ProjectError(f'Cannot inspect the selected checkpoint. {exc}', 'stale') from None
+    item = _inspect(parent['output'], choice['step'])
     if item.run_id != choice['run'] or item.identity != choice['identity']:
         raise ProjectError('The selected checkpoint does not match that run and identity.', 'stale')
     return parent, item

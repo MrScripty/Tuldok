@@ -6965,6 +6965,75 @@ review. [Usage and remaining limits](../../contracts/project-folder.md#resolve-i
 Ruff on the touched Python files, Node syntax and `git diff --check`
 passed. The disposable cluster had no project schemas left.
 
+## R10 · Plan continuation by run and step
+
+At `4908b956` a CLI user must transfer the recipe, 32-character
+attempt ID and 64-character manifest identity alongside the step.
+The normal run view shows only the latest step. Expose a shorter
+planning path, retaining the exact selection and explicit review.
+The CLI maintainer owns tuldok_project/__main__.py, continuation.py,
+tests/test_tuldok_project_continuation.py, the project folder
+contract, docs/research-projects.md, this ledger and issues.md.
+
+Require a named run or unique prefix and an explicit whole step.
+Resolve only an interrupted committed recipe. Show recent steps and
+an actionable preview. Never automatically choose the newest, infer
+a parent revision, deserialize state, approve or launch during
+planning. Use the same existing plan and saved review as the full
+identity command. No new build option or public JSON fields.
+Use a private cluster on CPU to compare both selectors, exercise
+multiple saves and an earlier choice, refuse bad input and changed
+checkpoints, continue through a saved review, and retain explicit
+original-commit recovery. Check ordinary build and run commands.
+
+Extend scripts/benchmark_recovery.py with an opt-in comparison for
+the 50.56M CPU decoder. Keep the existing modes. Before launching
+the shorter review at step 24 require identical saved plans including
+the original trainer commit. Preserve committed, staged and unstaged
+edits through launch. Require exact trace, weights, 32 validation
+scores and final reuse against the existing R7a checks. Record
+r10-review.json here. One pair measures agreement only, with no
+claim about researcher effort or timing.
+
+### R10 results on December 28, 2026
+
+The first CLI checks failed before parsing the option, then again
+at the check for an empty target list. Both now pass. On Linux with
+CPython 3.12.3, a disposable PostgreSQL 16 database and CUDA hidden,
+129 tests passed with two private-volume tests skipped. Use
+`PYTHONPATH=tests:.` and `python -m unittest -q` with
+test_tuldok_project_continuation, test_tuldok_project_cli,
+test_tuldok_project_build_requests and test_tuldok_project_builds_commands.
+
+The [50.56M decoder](r10-review.json) used the CLI and harness from
+`af222de4` against the pinned L3 training sources. The current
+budget module changes the prepared source identity, so the original
+source check refused it. In a separate export, restore that one
+historical file and require the entire source digest to match L3.
+Use the B1 CPU environment and a disposable local database. Set
+TREE and OUTPUT to new paths outside Git. From the Tuldok repository
+run the following with a trusted checkout.
+
+```sh
+mkdir "$TREE"
+git archive af222de4 | tar -x -C "$TREE"
+git archive d279b61e tuldok_log/work.py | tar -x -C "$TREE"
+cd "$TREE"
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+python -m unittest -q test_tuldok_decoder_benchmark
+python scripts/benchmark_recovery.py "$OUTPUT" --parallel-edits --by-step
+cmp "$OUTPUT/explicit.json" "$OUTPUT/review.json"
+```
+
+The two saved reviews matched byte for byte. With an explicit
+original commit, a 12-character prefix and step 24 selected the same
+parent and checkpoint. The run stopped at 26. The child repeated
+two updates and matched the control through 48 including all 32
+validation scores. The three later trainer versions were unchanged
+and the later draft still needed a build. Evaluation with the original
+trainer left zero pending builds. This is one agreement check on
+historical trainer inputs. No time or ease-of-use advantage follows.
+
 ## R7 Continue training after moving to another experiment
 
 Offer the interrupted run's exact commit as an explicit choice in

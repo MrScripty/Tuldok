@@ -509,6 +509,8 @@ def _parser(only=None):
     planning.add_argument('--save-review', metavar='FILE', help='save the selection privately for build --review')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
     planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
+    planning.add_argument('--continue-at', nargs=2, metavar=('RUN', 'STEP'),
+                          help='look up the recipe and checkpoint for review only. Use --save-review to pin this choice')
     add('environments', [reading], 'list the environments: which interpreter fulfils each here and its last check')
     connecting = add('connect', [reading], 'record an existing interpreter for an environment, then check it')
     connecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
@@ -530,7 +532,7 @@ def _parser(only=None):
         command.add_argument('--continue-from', nargs=3, metavar=('RUN', 'STEP', 'IDENTITY'),
                              help='restore one interrupted recipe from an exact checkpoint listed by tu run --json')
         command.add_argument('--parent-commit', metavar='ID',
-                             help='with --continue-from, use the interrupted run’s full Git commit despite later edits')
+                             help='for continuation, use the interrupted run’s full Git commit despite later edits')
         command.add_argument('--targets-only', action='store_true',
                              help='refuse builds outside the named targets, including training dependencies')
         command.add_argument('--recover', action='store_true',
@@ -1630,18 +1632,30 @@ def _plan_lines(plan, *, local_preview=False):
     return lines
 
 
-def _plan_options(arguments):
+def _checkpoint_step(text):
+    if not text.isascii() or not text.isdecimal() or len(text) > 19 or int(text) >= 2 ** 63:
+        raise UsageError('Supply a nonnegative checkpoint step below 2**63.')
+    return int(text)
+
+
+def _plan_options(project, arguments):
+    targets = arguments.targets
     continuation = None
-    if arguments.continue_from:
+    if arguments.command == 'plan' and arguments.continue_at:
+        from .continuation import select_step
+        if targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch or arguments.continue_from:
+            raise UsageError('Use --continue-at RUN STEP alone to select an interrupted committed recipe.')
+        run, step = arguments.continue_at
+        reference, continuation = select_step(project, run, _checkpoint_step(step))
+        targets = [reference]
+    elif arguments.continue_from:
         run, step, identity = arguments.continue_from
-        if not step.isascii() or not step.isdecimal() or len(step) > 19:
-            raise UsageError('Supply a nonnegative checkpoint step.')
-        continuation = dict(run=run, step=int(step), identity=identity)
+        continuation = dict(run=run, step=_checkpoint_step(step), identity=identity)
     if arguments.parent_commit is not None:
         if continuation is None:
-            raise UsageError('Use --parent-commit with --continue-from RUN STEP IDENTITY.')
+            raise UsageError('Use --parent-commit with a checkpoint selection.')
         continuation['parent_commit'] = arguments.parent_commit
-    return dict(continuation=continuation, targets=arguments.targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover,
+    return dict(continuation=continuation, targets=targets, every=arguments.all, eligible=arguments.eligible, recover=arguments.recover,
                 targets_only=arguments.targets_only)
 
 
@@ -1653,7 +1667,7 @@ def _plan(project, arguments):
     if arguments.env and not arguments.scratch:
         raise UsageError('For committed work, preview without --env and supply local inputs with build --env. '
                          'Use plan --env only with --scratch for a working-file preview.')
-    made = plan.review(project, **_plan_options(arguments), working_files=arguments.scratch,
+    made = plan.review(project, **_plan_options(project, arguments), working_files=arguments.scratch,
                        extra_env=_extra_env(arguments.env))
     if arguments.save_review is not None:
         from . import operations
@@ -1671,6 +1685,8 @@ def _plan(project, arguments):
     else:
         for line in _plan_lines(made, local_preview=True):
             print(line.rstrip())
+        if arguments.continue_at and arguments.save_review is None:
+            print('To keep this selection, repeat the plan with --save-review FILE outside the project and Git.')
         if arguments.save_review is not None:
             import shlex
             print('To recheck and confirm this selection locally, run')
@@ -1788,8 +1804,9 @@ def _show_memory(report):
         print(line)
 
 
-def _show_run(row, event):
+def _show_run(row, event, folder):
     import shlex
+    from . import builds
 
     code = _run_code(row, detail=True)
     builder = '-' if row['owner_pid'] is None else (
@@ -1883,14 +1900,22 @@ def _show_run(row, event):
             rows.append((f'output {name}', f'{output["path"]}  {output["role"]}  {_size(output["bytes"])}'))
     rows.append(('progress', 'Waiting for the GPU' if row.get('waiting_for_gpu') else _event_words(event)))
     recovery = row.get('recovery')
+    preview = None
     if recovery and recovery['status'] == 'listed':
         latest = recovery['checkpoints'][-1]
         rows.append(('checkpoints', f'{recovery["count"]} listed, contents unchecked'))
         rows.append(('latest step', latest['step']))
         rows.append(('checkpoint id', latest['identity']))
+        if row['commit'] and not row['scratch'] and row['state'] in (*builds.ENDED_BADLY, 'cancelled'):
+            steps = ', '.join(str(item['step']) for item in recovery['checkpoints'][-8:])
+            rows.append(('recent steps', steps))
+            preview = ['tu', 'plan', _positional_path(folder), '--continue-at', row['id'], str(latest['step'])]
     elif recovery and recovery['status'] != 'none':
         rows.append(('checkpoints', f'{recovery["status"]}. Check the run output before continuing.'))
     _columns(rows)
+    if preview:
+        print('Preview continuation from the latest listed step, or replace the step number.')
+        print(shlex.join(preview))
     if row.get('memory_report'):
         _show_memory(row['memory_report'])
     if row['problem']:
@@ -1988,7 +2013,7 @@ def _single_run(arguments, dsn):
         if arguments.json:
             _json({**row, 'event': found['event']})
         else:
-            _show_run(row, found['event'])
+            _show_run(row, found['event'], arguments.folder)
             if arguments.lineage:
                 lineage = row['lineage']
                 if lineage['state'] != 'complete':
@@ -2850,7 +2875,7 @@ def _build(arguments, dsn):
                                  dsn=dsn)
     try:
         if choice is None:
-            selection = _plan_options(arguments)
+            selection = _plan_options(project, arguments)
         else:
             if choice['project'] != project.project_id:
                 raise UsageError('This build review belongs to another project.')
@@ -3739,8 +3764,9 @@ def _run_store(arguments, dsn):
         except AdoptionError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-    if arguments.command == 'plan' and not arguments.targets and not arguments.all and not arguments.eligible:
-        raise UsageError('Name at least one definition to plan, or pass --all or --eligible.')
+    if (arguments.command == 'plan' and not arguments.targets and not arguments.all and not arguments.eligible
+            and not arguments.continue_at):
+        raise UsageError('Name at least one definition to plan, or pass --all, --eligible or --continue-at RUN STEP.')
     # The app that serves a folder, and a build, open the project for a moment at a time: wait for them.
     started = time.monotonic()
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict,

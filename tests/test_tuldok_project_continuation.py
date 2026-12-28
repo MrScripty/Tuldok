@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -547,6 +548,57 @@ Path(__file__).write_text('changed')
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         result = self.cli('run', self.folder, self.runs(FIT)[0]['id'], '--json')
         self.assertEqual(json.loads(result.stdout)['continuation'], self.selection)
+
+    def test_plan_by_step_saves_the_same_identity_and_can_choose_an_earlier_save(self):
+        self.interrupt()
+        run = self.selection['run']
+        before = self.runs(FIT)
+        shown = self.cli('run', self.folder, run[:10])
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('2, 4', shown.stdout)
+        hint, = [line for line in shown.stdout.splitlines() if line.startswith('tu plan ')]
+        command = shlex.split(hint)
+        self.assertEqual(command, ['tu', 'plan', str(self.folder), '--continue-at', run, '4'])
+        preview = self.cli(*command[1:], '--json')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(json.loads(preview.stdout)['continuation']['step'], 4)
+        exact = self.temporary / 'exact.json'
+        short = self.temporary / 'short.json'
+        result = self.cli('plan', self.folder, FIT, '--continue-from', *self.selection.values(), '--save-review', exact)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.cli('plan', self.folder, '--continue-at', run[:10], 2, '--save-review', short)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.selection['identity'], result.stdout)
+        self.assertEqual(json.loads(short.read_bytes()), json.loads(exact.read_bytes()))
+        self.assertEqual(self.runs(FIT), before)
+        result = self.cli('build', self.folder, '--review', short, '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        child = self.runs(FIT)[0]
+        self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '2')
+
+    def test_plan_by_step_never_substitutes_a_different_save_or_starts_a_build(self):
+        self.interrupt()
+        run = self.selection['run']
+        review = self.temporary / 'plan.json'
+        for token, step in [(run, 3), (run, -1), (run, 'latest'), (run, 2 ** 63), (run[:3], 2)]:
+            result = self.cli('plan', self.folder, '--continue-at', token, step, '--save-review', review)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(review.exists())
+        for other in [(FIT,), ('--all',), ('--eligible',), ('--recover',), ('--scratch',),
+                      ('--continue-from', *self.selection.values())]:
+            result = self.cli('plan', self.folder, *other, '--continue-at', run, 2)
+            self.assertNotEqual(result.returncode, 0, other)
+        self.assertNotEqual(self.cli('build', self.folder, '--continue-at', run, 2, '--yes').returncode, 0)
+        self.assertEqual(len(self.runs(FIT)), 1)
+        parent = self.runs(FIT)[0]['commit']
+        result = self.cli('plan', self.folder, '--continue-at', run, 2, '--parent-commit', parent, '--save-review', review)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(review.read_bytes())['continuation'], dict(self.selection, parent_commit=parent))
+        self.payload.write_bytes(b'X')
+        result = self.cli('build', self.folder, '--review', review, '--yes')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('digest', self.runs(FIT)[0]['problem'])
+        self.assertFalse(self.products(FIT))
 
     def test_parent_commit_saved_review_from_dirty_checkout(self):
         self.interrupt()

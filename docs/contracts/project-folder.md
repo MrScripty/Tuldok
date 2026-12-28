@@ -5547,7 +5547,24 @@ metadata. Retry from the original run after restoring space. A hint
 never starts a retry or certifies a checkpoint.
 
 **Reviewed continuation.** Select one checkpoint of an interrupted committed
-recipe. Use the full run ID and the step and identity from the same entry.
+recipe. To look up the recipe and checkpoint identity locally, choose
+a run ID or unique prefix of at least six characters and a listed step.
+
+```sh
+tu run FOLDER RUN
+tu plan FOLDER --continue-at RUN STEP --save-review FILE
+tu build FOLDER --review FILE
+```
+
+The run shows up to eight recent steps and a preview command. Use
+`tu run FOLDER RUN --json` for the full list. The preview never
+chooses a different step. It resolves the full run and manifest
+identity before review. Check the displayed values. Planning alone
+does not load trainer state or start a run. Only `plan` accepts
+`--continue-at`. Use it without a target or another selection.
+
+If you already know which identity to expect, pin it from the start
+using the full run ID and the step and identity from the same entry.
 
 ```sh
 tu run FOLDER RUN --json

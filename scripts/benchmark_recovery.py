@@ -81,7 +81,7 @@ def checkout(root):
                 staged=git('rev-parse', ':code/train.py'), draft=git('hash-object', 'code/train.py'))
 
 
-def resume(flow, parent, times, *, parallel_edits, schedule=REFERENCE_SCHEDULE):
+def resume(flow, parent, times, *, parallel_edits, schedule=REFERENCE_SCHEDULE, by_step=False):
     [checkpoint] = parent['recovery']['checkpoints']
     b1.require(checkpoint['step'] == schedule.checkpoint, 'Unexpected checkpoint.')
     selection = dict(run=parent['id'], step=schedule.checkpoint, identity=checkpoint['identity'])
@@ -96,10 +96,18 @@ def resume(flow, parent, times, *, parallel_edits, schedule=REFERENCE_SCHEDULE):
         selection['parent_commit'] = parent['commit']
         options = ['--parent-commit', parent['commit']]
     review = flow.root.parent / 'review.json'
+    explicit = flow.root.parent / 'explicit.json' if by_step else review
     start = time.perf_counter()
     flow.tu('plan', parent['reference'], '--continue-from', parent['id'], str(schedule.checkpoint),
-            checkpoint['identity'], *options, '--save-review', str(review))
+            checkpoint['identity'], *options, '--save-review', str(explicit))
+    if by_step:
+        times['explicit_review'] = time.perf_counter() - start
+        start = time.perf_counter()
+        flow.tu('plan', '--continue-at', parent['id'][:12], str(schedule.checkpoint),
+                *options, '--save-review', str(review))
     planned = time.perf_counter()
+    if by_step:
+        b1.require(b1.read(review) == b1.read(explicit), 'Run and step changed the reviewed plan.')
     b1.require(b1.read(review)['continuation'] == selection, 'Saved review changed the selected state or code.')
     if parallel_edits:
         trainer.write_text('raise RuntimeError("staged")\n')
@@ -136,7 +144,7 @@ def resume(flow, parent, times, *, parallel_edits, schedule=REFERENCE_SCHEDULE):
     return child, {ref: Path(item['directory']) for ref, item in products.items()}, counts, edits
 
 
-def compare(root, *, parallel_edits=False, recompute=False):
+def compare(root, *, parallel_edits=False, recompute=False, by_step=False):
     schedule = REFERENCE_SCHEDULE
     template, jobs, design, bench = b1.prepare(root, 'byte-decoder', 'reference', None)
     sources = budget.sources(template)
@@ -162,7 +170,7 @@ def compare(root, *, parallel_edits=False, recompute=False):
     print('Requesting cancellation after update', schedule.cancel_after, flush=True)
     parent, times = interrupt(managed, design['recipe'])
     print('Resuming from update', schedule.checkpoint, flush=True)
-    child, products, counts, edits = resume(managed, parent, times, parallel_edits=parallel_edits)
+    child, products, counts, edits = resume(managed, parent, times, parallel_edits=parallel_edits, by_step=by_step)
     before = Path(parent['directory']) / 'output'
     after = products[design['recipe']]
     updates = verify_trace(trace(dirs['fit']), trace(before), trace(after))
@@ -178,7 +186,12 @@ def compare(root, *, parallel_edits=False, recompute=False):
                     weights={p: b1.tensors(after / p) for p in control['weights']})
     observed.update(b1.verify_results(products[b1.TARGET], bench, design['metric'], 1))
     b1.require(observed == dict(control, cases=expected['cases']), 'Recovered results differ from the control.')
-    return dict(protocol='R7a' if edits else 'R4a', **({'edits': edits} if edits else {}),
+    protocol = 'R7a' if edits else 'R4a'
+    comparison = {}
+    if by_step:
+        protocol = 'R10'
+        comparison = dict(prefix=parent['id'][:12], step=schedule.checkpoint, identical_reviews=True)
+    return dict(protocol=protocol, **comparison, **({'edits': edits} if edits else {}),
                 reference=b1.file_digest(REFERENCE), sources=sources, script=b1.file_digest(Path(__file__)),
                 torch=metadata.version('torch'), parameters=fit['parameters'], settings=jobs['fit']['settings'],
                 control=request, revision=managed.revision, selection=child['continuation'], run=child['id'],
@@ -192,6 +205,8 @@ def main():
                         help='interrupt the verified activation recomputation fit')
     parser.add_argument('--parallel-edits', action='store_true',
                         help='commit a different trainer and stage further edits around review in the disposable project')
+    parser.add_argument('--by-step', action='store_true',
+                        help='compare both plans and launch the review saved by run prefix and step')
     args = parser.parse_args()
     root = args.destination.resolve()
     b1.require(os.environ.get('TULDOK_DATABASE_URL'), 'Configure a disposable local Tuldok database.')
@@ -202,7 +217,7 @@ def main():
     root.mkdir(mode=0o700)
     (root / 'home').mkdir()
     os.environ.update(HOME=str(root / 'home'), CUDA_VISIBLE_DEVICES='')
-    report = compare(root, parallel_edits=args.parallel_edits, recompute=args.recompute_blocks)
+    report = compare(root, parallel_edits=args.parallel_edits, recompute=args.recompute_blocks, by_step=args.by_step)
     b1.write(root / 'report.json', report)
     print(report['updates'], flush=True)
 
