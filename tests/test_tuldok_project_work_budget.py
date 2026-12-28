@@ -17,6 +17,44 @@ from tuldok_project import builds, local, store, v1, work_budget
 
 
 class Meter(unittest.TestCase):
+    def test_rotating_phase_counts_global_updates_and_excludes_the_final_save(self):
+        schedule = {'checkpoint': tuldok_log.PhaseSchedule(4, offset=2, skip_last=True, keep_last=1),
+                    'validation': 5}
+        with self.assertRaisesRegex(ValueError, 'measured_steps'):
+            tuldok_log.WorkMeter('tiny', 'tokens', schedule=schedule)
+        meter = tuldok_log.WorkMeter('tiny', 'tokens', schedule=schedule, measured_steps=10)
+        saves = []
+        for i in range(1, 11):
+            with meter.step() as step:
+                step.compute(3)
+            if meter.due('checkpoint'):
+                saves.append(i)
+                with meter.phase('checkpoint') as phase:
+                    with self.assertRaises(ValueError):
+                        phase.retain(7)
+                    phase.retain_total(i * 10)
+            if meter.due('validation'):
+                with meter.phase('validation') as phase:
+                    with self.assertRaises(ValueError):
+                        phase.retain_total(7)
+                    phase.retain(7)
+            if i == 9:
+                with self.assertRaises(ValueError):
+                    meter.summary()
+        self.assertEqual(saves, [2, 6])
+        window = meter.summary()
+        self.assertEqual(window['format'], 'tuldok_work_v4')
+        self.assertEqual(window['phases']['checkpoint']['retained_bytes'], 60)
+        self.assertEqual(window['phases']['validation']['retained_bytes'], 14)
+        with self.assertRaises(ValueError), meter.step():
+            pass
+
+    def test_schedule_fields_reject_ambiguous_counts(self):
+        for change in [dict(every=True), dict(offset=4), dict(offset=-1), dict(offset=True),
+                       dict(keep_last=False), dict(keep_last=0), dict(skip_last=1)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                tuldok_log.PhaseSchedule(**{'every': 4, **change})
+
     def test_terminal_phases_are_inside_the_window_and_snapshots_are_detached(self):
         syncs = []
         meter = tuldok_log.WorkMeter('toy', 'tokens', schedule={'check': 1, 'save': 2},
@@ -171,6 +209,35 @@ class Observations(unittest.TestCase):
         for phases in (None, {}, [], {'validation': None}, {'save': {}}, {'x': ['every']}):
             self.path.write_text(json.dumps(dict(self.window, phases=phases)))
             self.assertEqual(self.capture(), {'status': 'invalid'})
+
+    def test_rotating_cost_matches_enumerated_saves_and_retained_files(self):
+        phase = dict(every=4, offset=2, skip_last=True, keep_last=2, count=3,
+                     elapsed_ns=600_000_000, retained_bytes=100)
+        window = dict(self.window, format='tuldok_work_v4', phases={'save': phase},
+                      elapsed_ns=3_000_000_000, compute_ns=2_000_000_000)
+        self.path.write_text(json.dumps(window))
+        report = self.capture()
+        self.assertEqual(report['status'], 'measured')
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=report, memory_report=None)
+        for steps in range(1, 37):
+            saves = len([i for i in range(1, steps) if (i + 2) % 4 == 0])
+            ns = 2_000_000_000 + (steps + saves) * 200_000_000
+            projected = work_budget._project(row, ns / 3.6e12, 5 * steps - 1)
+            self.assertEqual(projected['budget_units'], steps * 5)
+            self.assertEqual(projected['target_seconds'], ns / 1e9)
+            scheduled = projected['schedule']
+            self.assertEqual(scheduled['counts']['save']['target'], saves)
+            self.assertEqual(scheduled['counts']['save']['target_kept'], min(2, saves))
+            self.assertEqual(scheduled['target_output_bytes'], 23 + 50 * min(2, saves))
+            self.assertEqual(scheduled['budget_output_bytes'], scheduled['target_output_bytes'])
+            self.assertEqual(work_budget._capacity(window, 2_000_000_000, (ns - 1) / 3.6e12), (steps - 1) * 5)
+        for change in [dict(keep_last=0), dict(skip_last=0), dict(offset=4), dict(count=2), dict(extra=True)]:
+            self.path.write_text(json.dumps(dict(window, phases={'save': dict(phase, **change)})))
+            self.assertEqual(self.capture()['status'], 'invalid')
+        self.path.write_text(json.dumps(dict(window, phases={'save': dict(phase, retained_bytes=None)})))
+        row['work_report'] = self.capture()
+        self.assertIsNone(work_budget._project(row, 1, 125)['schedule']['target_output_bytes'])
 
     def test_scheduled_capacities_match_naive_simulation_at_every_boundary(self):
         ns = 10**9
@@ -491,6 +558,24 @@ out.joinpath('weights.bin').write_bytes(b'M' * 1024)
             with self.subTest(bad=bad), self.assertRaises(store.ProjectError):
                 read([pilot], **bad)
         self.assertEqual(len(served.call('runs', {}, agent('inspect'))['runs']), 5)
+
+    def test_cli_distinguishes_writes_from_rotating_output(self):
+        file = self.root / 'fit.py'
+        template = file.read_text().replace('import WorkMeter', 'import PhaseSchedule, WorkMeter')
+        template = template.replace("precision='fp32'", """precision='fp32', measured_steps=int(sys.argv[3]),
+                  schedule={'save': PhaseSchedule(3, offset=1, skip_last=True, keep_last=1)}""")
+        file.write_text(template.replace('meter.publish()', """    if meter.due('save'):
+        with meter.phase('save') as phase:
+            out.joinpath('latest').write_bytes(b'a' * 300)
+            phase.retain_total(300)
+meter.publish()"""))
+        pilot = self.trial('pilot', steps=5)
+        actual = self.trial('actual', steps=11)
+        detail = run('run', self.folder, pilot)
+        self.assertIn('offset 1 · skip final step · keep last 1', detail.stdout)
+        shown = run('budget', self.folder, pilot, '--actual', actual)
+        self.assertIn('3 (1 kept)', shown.stdout)
+        self.assertIn('Scheduled output minus observed +0 B', shown.stdout)
 
     def test_scheduled_storage_forecast_cli_and_comparison_guards(self):
         file = self.root / 'fit.py'

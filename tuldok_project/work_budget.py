@@ -55,7 +55,13 @@ def capture_memory(directory):
 
 
 def _cadence(window):
-    return {name: p['every'] for name, p in window.get('phases', {}).items()}
+    return {name: (p['every'], p.get('offset', 0), p.get('skip_last', False), p.get('keep_last'))
+            for name, p in window.get('phases', {}).items()}
+
+
+def _kept(phase, occurrences):
+    limit = phase.get('keep_last')
+    return min(limit, occurrences) if limit is not None else occurrences
 
 
 def _scheduled_cost(window, steps, field, initial):
@@ -65,7 +71,12 @@ def _scheduled_cost(window, steps, field, initial):
         return None
     remaining = initial - sum(p[field] for p in phases)
     base = Fraction(remaining * steps, window['steps']) if field == 'elapsed_ns' else remaining
-    return base + sum(Fraction(p[field] * (steps // p['every']), p['count']) for p in phases)
+    for p in phases:
+        observed, projected = p['count'], work.phase_count(p, steps)
+        if field == 'retained_bytes':
+            observed, projected = _kept(p, observed), _kept(p, projected)
+        base += Fraction(p[field] * projected, observed)
+    return base
 
 
 def _scheduled_time(window, steps):
@@ -145,12 +156,18 @@ def _schedule_projection(w, output_bytes, target, capacity):
         size = _scheduled_cost(w, count, 'retained_bytes', output_bytes)
         return math.ceil(size) if size is not None and size <= work.MAX_INT else None
 
+    counts = {}
+    for name, phase in w['phases'].items():
+        row = {}
+        for key, total in (('target', steps), ('budget', budget_steps)):
+            row[key] = work.phase_count(phase, total) if total is not None else None
+            if phase.get('keep_last') is not None:
+                row[key + '_kept'] = _kept(phase, row[key]) if total is not None else None
+        counts[name] = row
     return dict(units_per_step=per_step, target_steps=steps, budget_steps=budget_steps,
                 target_output_bytes=storage(steps), budget_output_bytes=storage(budget_steps),
                 unobserved=sorted(name for name, p in w['phases'].items() if not p['count']),
-                counts={name: dict(target=steps // every if steps is not None else None,
-                                   budget=budget_steps // every if budget_steps is not None else None)
-                        for name, every in _cadence(w).items()})
+                counts=counts)
 
 
 def _project(row, hours, target):

@@ -271,6 +271,37 @@ It excludes nonlinearities, normalization, optimizer work and transfers.
 The first two updates count toward compute and are excluded from the
 throughput window. That window includes intermediate checkpoint time.
 
+## Budget checkpoint saves
+
+For a fresh `reference` fit, run `tu budget PROJECT RUN --units 24064`.
+The target covers 94 measured updates at 256 tokens each, plus two
+warmups outside the window. Saves fall on global updates 24, 48 and
+72. The trainer skips the final update and keeps the latest payload.
+The estimate charges all three writes and counts one retained checkpoint.
+Allow extra disk for the new payload while the previous one is still
+present, earlier runs, metadata and other temporary files.
+
+To check the estimate, use the CPU environment above with a disposable
+local PostgreSQL database in `TULDOK_DATABASE_URL`, at least 6 GiB free
+and a new directory outside Git. From the repository root run
+
+```sh
+python scripts/benchmark_checkpoint_budget.py /tmp/decoder-budget
+```
+
+The script compares direct PyTorch with a managed 48-update fit,
+writes `forecast.json` before starting a fresh 96-update fit and
+saves the comparison in `report.json`. The fit duration excludes
+packing and evaluation. This is one short CPU trial. Repeat with your
+own hardware and data before budgeting a long run.
+
+The instrumented trainer reports `tuldok_work_v4`. Use a matching
+Tuldok reader. Existing projects keep their copied code. Continue old
+checkpoints with their original trainer commit because the compatibility
+key includes the trainer source. Generate a fresh project to measure
+this schedule. The new control must still reproduce the original
+dataset, updates, weights, scores, case ranking and sample artifacts.
+
 ## Check recovery at reference size
 
 From the repository root, use the [reference CPU environment](../../docs/plans/single-computer-ai-research/b1-cpu.json)

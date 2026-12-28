@@ -10,6 +10,7 @@ from . import _reports
 FORMAT = 'tuldok_work_v1'
 SCHEDULED = 'tuldok_work_v2'
 COUNTED = 'tuldok_work_v3'
+PERIODIC = 'tuldok_work_v4'
 MAX_FLOPS = 10**40 - 1
 VARIABLE = 'TULDOK_WORK_REPORT'
 MAX_INT = (1 << 53) - 1
@@ -74,12 +75,37 @@ def _validate_training(report):
         raise ValueError('Training estimate disagrees with step counts.')
 
 
+@dataclass(frozen=True)
+class PhaseSchedule:
+    """Schedule after every N updates, optionally skipping the final update."""
+    every: int
+    offset: int = 0
+    skip_last: bool = False
+    keep_last: int | None = None
+
+    def __post_init__(self):
+        _count(self.every, 'phase interval')
+        _count(self.offset, 'phase offset', minimum=0)
+        if self.offset >= self.every or type(self.skip_last) is not bool:
+            raise ValueError('Use an offset below the interval and a boolean skip_last.')
+        if self.keep_last is not None:
+            _count(self.keep_last, 'phase retention')
+
+
+def phase_count(phase, steps, *, final=True):
+    """Count occurrences at global boundaries in a measured prefix."""
+    if final and phase.get('skip_last'):
+        steps = max(0, steps - 1)
+    return (steps + phase.get('offset', 0)) // phase['every']
+
+
 def _schedule(schedule):
     if type(schedule) is not dict or not 1 <= len(schedule) <= 8:
         raise ValueError('Supply one to eight named phases.')
     for name, every in schedule.items():
         _identifier(name, 'phase')
-        _count(every, 'phase interval')
+        if not isinstance(every, PhaseSchedule):
+            _count(every, 'phase interval')
 
 
 def _validate_phases(report):
@@ -87,16 +113,21 @@ def _validate_phases(report):
     if type(phases) is not dict or report['units'] % report['steps']:
         raise ValueError('Scheduled work requires constant units per step.')
     total = report['compute_ns'] + report['data_wait_ns']
+    fields = {'every', 'count', 'elapsed_ns', 'retained_bytes'}
+    if report['format'] == PERIODIC:
+        fields.update(('offset', 'skip_last', 'keep_last'))
     for p in phases.values():
-        if type(p) is not dict or p.keys() != {'every', 'count', 'elapsed_ns', 'retained_bytes'}:
+        if type(p) is not dict or p.keys() != fields:
             raise ValueError('Invalid phase measurement.')
+        if report['format'] == PERIODIC:
+            PhaseSchedule(p['every'], p['offset'], p['skip_last'], p['keep_last'])
     _schedule({name: p['every'] for name, p in phases.items()})
     for p in phases.values():
         _count(p['count'], 'phase count', minimum=0)
         _count(p['elapsed_ns'], 'phase duration', minimum=p['count'])
         if p['retained_bytes'] is not None:
             _count(p['retained_bytes'], 'retained bytes', minimum=0)
-        if (p['count'] != report['steps'] // p['every']
+        if (p['count'] != phase_count(p, report['steps'])
                 or not p['count'] and (p['elapsed_ns'] or p['retained_bytes'] is not None)):
             raise ValueError('Phase measurement disagrees with schedule.')
         total += p['elapsed_ns']
@@ -106,10 +137,10 @@ def _validate_phases(report):
 
 def validate(report):
     """Apply the same strict contract to handwritten private reports."""
-    if type(report) is not dict or report.get('format') not in (FORMAT, SCHEDULED, COUNTED):
+    if type(report) is not dict or report.get('format') not in (FORMAT, SCHEDULED, COUNTED, PERIODIC):
         raise ValueError('Expected a work measurement.')
-    counted = report['format'] == COUNTED
-    scheduled = report['format'] == SCHEDULED or (counted and 'phases' in report)
+    counted = report['format'] == COUNTED or (report['format'] == PERIODIC and 'training' in report)
+    scheduled = report['format'] in (SCHEDULED, PERIODIC) or (counted and 'phases' in report)
     fields = FIELDS | ({'phases'} if scheduled else set()) | ({'training'} if counted else set())
     if report.keys() != fields or report['timing'] not in ('host', 'synchronized'):
         raise ValueError('Expected a work measurement.')
@@ -125,11 +156,23 @@ def validate(report):
 
 
 class _Phase:
-    def __init__(self):
+    def __init__(self, rotating):
         self.size = None
+        self._rotating = rotating
 
     def retain(self, size):
         """Declare new output bytes kept permanently from this occurrence, including zero."""
+        if self._rotating:
+            raise ValueError('Use retain_total for a rotating phase.')
+        self._record(size)
+
+    def retain_total(self, size):
+        """Declare all payload bytes still live for this phase after rotation."""
+        if not self._rotating:
+            raise ValueError('Use retain for an additive phase.')
+        self._record(size)
+
+    def _record(self, size):
         _count(size, 'retained bytes', minimum=0)
         if self.size is not None:
             raise ValueError('Declare retained bytes once per phase.')
@@ -156,7 +199,7 @@ class WorkMeter:
     one compute(units) boundary and all computation through step exit.
     """
     def __init__(self, workload, unit, *, batch_size=None, context_length=None, precision=None, synchronize=None,
-                 schedule=None, training=None):
+                 schedule=None, training=None, measured_steps=None):
         _configuration(workload, unit, batch_size, context_length, precision)
         if synchronize is not None and not callable(synchronize):
             raise TypeError('synchronize must be callable.')
@@ -171,11 +214,22 @@ class WorkMeter:
         if training is not None and not isinstance(training, TrainingCost):
             raise TypeError('Pass a TrainingCost for training.')
         self._training = training
+        if measured_steps is not None:
+            _count(measured_steps, 'measured_steps')
+        self._measured_steps = measured_steps
         if schedule is not None:
             _schedule(schedule)
-            self._data.update(format=SCHEDULED, phases={
-                name: dict(every=every, elapsed_ns=0, count=0, retained_bytes=None)
-                for name, every in schedule.items()})
+            extended = any(isinstance(item, PhaseSchedule) for item in schedule.values())
+            phases = {}
+            for name, item in schedule.items():
+                policy = item if isinstance(item, PhaseSchedule) else PhaseSchedule(item)
+                if policy.skip_last and measured_steps is None:
+                    raise ValueError('Supply measured_steps when skipping the final update.')
+                phase = dict(every=policy.every, elapsed_ns=0, count=0, retained_bytes=None)
+                if extended:
+                    phase.update(offset=policy.offset, skip_last=policy.skip_last, keep_last=policy.keep_last)
+                phases[name] = phase
+            self._data.update(format=PERIODIC if extended else SCHEDULED, phases=phases)
 
     def _ready(self):
         if self._active or self._pending:
@@ -193,14 +247,14 @@ class WorkMeter:
         if self._active or not self.due(name):
             raise ValueError('Run this phase once when due, outside the step.')
         self._active = True
-        item = _Phase()
+        p = self._data['phases'][name]
+        item = _Phase(p.get('keep_last') is not None)
         start = time.perf_counter_ns()
         yield item
         if self._sync is not None:
             self._sync()
         end = time.perf_counter_ns()
-        p = self._data['phases'][name]
-        if not p['count']:
+        if not p['count'] or p.get('keep_last') is not None:
             p['retained_bytes'] = item.size
         elif item.size is None or p['retained_bytes'] is None:
             p['retained_bytes'] = None
@@ -217,6 +271,8 @@ class WorkMeter:
         self._ready()
         if self._published:
             raise ValueError('Start a fresh meter after publication or an unfinished step.')
+        if self._data['steps'] == self._measured_steps:
+            raise ValueError('Already reached the declared measured_steps.')
         self._active = True
         if self._origin is None and self._sync is not None:
             self._sync()
@@ -239,15 +295,20 @@ class WorkMeter:
         self._data['compute_ns'] += end - item.boundary
         self._data['elapsed_ns'] = end - self._origin
         for name, p in self._data.get('phases', {}).items():
-            if self._data['steps'] % p['every'] == 0:
+            steps = self._data['steps']
+            if phase_count(p, steps, final=steps == self._measured_steps) > p['count']:
                 self._pending.add(name)
         self._active = False
 
     def summary(self):
         self._ready()
+        if self._measured_steps is not None and self._data['steps'] != self._measured_steps:
+            raise ValueError('Complete the declared measured_steps before reporting.')
         report = deepcopy(self._data)
         if self._training is not None:
-            report.update(format=COUNTED, training=self._training.report(report['steps']))
+            if report['format'] != PERIODIC:
+                report['format'] = COUNTED
+            report['training'] = self._training.report(report['steps'])
         validate(report)
         return report
 

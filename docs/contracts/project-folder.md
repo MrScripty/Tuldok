@@ -3930,9 +3930,9 @@ ends after the last step or its final scheduled phase. A missed task
 prevents advancing or publishing. Nested phases and changing work
 counts are errors. Count only new bytes retained in the final output
 tree, once per phase occurrence. Use zero for no growth. Omit
-`retain` when unsure. In particular, rotating checkpoints, scratch
-space and a continuation store outside the output do not follow this
-additive output model. Budget their disk needs separately.
+`retain` when unsure. For rotating checkpoints in the output directory,
+use the retention policy below. Budget scratch space and any separate
+continuation store independently.
 
 Scheduled windows have format `tuldok_work_v2` and the same fields as
 v1 plus `phases`, a map of 1 to 8 short identifiers. Each value has
@@ -3969,10 +3969,62 @@ still covers the whole window. The schedule changes the forecasts.
   step. The pilot must have observed every phase. The optional
   `scheduled_output_error_bytes` uses the same signed convention.
 
-A window starting partway through an existing cadence, adaptive
-validation, changing update sizes or a one-off final evaluation needs
-different treatment. Use a representative unscheduled window for
-irregular work. Keep fixed completion tasks outside either window.
+#### Checkpoints that rotate or skip the last update
+
+Use `PhaseSchedule` for an interval aligned to the trainer's global
+update number. The example begins after two warmup updates. It saves
+at update 24 and skips update 48 because training ends there. At 96
+total updates the same policy saves three times and keeps one payload.
+
+```python
+from tuldok_log import PhaseSchedule, WorkMeter
+
+save = PhaseSchedule(24, offset=2, skip_last=True, keep_last=1)
+meter = WorkMeter("decoder", "tokens", measured_steps=46,
+                  schedule={"checkpoint": save})
+for update in range(3, 49):
+    with meter.step() as step:
+        batch = next(batches)
+        step.compute(batch.numel())
+        train_step(batch)
+    if meter.due("checkpoint"):
+        with meter.phase("checkpoint") as phase:
+            item = writer.save(update, write_state)
+            phase.retain_total(item.size)
+meter.publish()
+```
+
+The trainer owns deletion. Configure `writer` with the same retention
+limit. `retain_total` reports the current live bytes belonging to this
+phase after rotation. For multiple retained items, include them all.
+The latest reading replaces earlier ones. Omit the reading when unknown.
+Budgeting uses the mean size per retained item, capped at the declared
+count. Time still includes every write. Temporary space for a new payload
+before retiring the old one can be substantial. Scheduled output covers
+final retained bytes only.
+
+- `offset` is the number of earlier updates modulo `every`, including
+  warmup or restored updates. It defaults to zero. Each measured step
+  whose index plus offset is divisible by the interval is due.
+- `skip_last` defaults to false. When true, exclude the final measured
+  step from the due set. Provide the exact positive `measured_steps`
+  count in this case. A partial or overlong window cannot be published.
+- `keep_last` defaults to null for permanent additive growth using
+  `retain`. A positive integer selects rotating output and adds
+  `target_kept` and `budget_kept` to that phase's projected counts.
+  These are the smaller of the relevant occurrence count and the limit.
+
+Passing a `PhaseSchedule` opts into `tuldok_work_v4`. This format has
+v2 fields and optionally v3's `training`. Each phase additionally
+requires integer `offset` from zero through `every - 1`, boolean
+`skip_last` and `keep_last` as above. Integer schedule entries in a
+mixed declaration use the defaults. The actual check compares all
+three controls. Existing integer-only declarations keep their original
+formats. Upgrade the project reader before emitting v4. Earlier readers
+treat this measurement as invalid.
+
+For adaptive validation or changing update sizes use a representative
+unscheduled window. Keep fixed completion tasks outside either window.
 
 #### Match estimated training FLOPs
 

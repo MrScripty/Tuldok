@@ -182,6 +182,22 @@ class ByteDecoder(unittest.TestCase):
         self.assertEqual(evaluation['resources']['cpu_threads'], 4)
         self.assertEqual(self.prep.settings('study')['threads'], 4)
 
+    def test_budget_charges_three_saves_but_retains_one_and_skips_the_terminal_update(self):
+        data = self.root / 'train.bin'
+        self.np.random.default_rng(71).integers(0, 256, (8192, 2), dtype='<u2').tofile(data)
+        cfg = dict(self.cfg, save_every=4)
+        output = self.root / 'measured'
+        self.train.train(cfg, data, output)
+        report = json.loads((output / 'fit.json').read_bytes())
+        self.assertEqual([s['step'] for s in report['snapshots']], [4, 8, 12])
+        last, = checkpoints.discover(output)
+        self.assertEqual(last.step, 12)
+        phase = report['window']['phases']['checkpoint']
+        self.assertEqual((phase['count'], phase['offset'], phase['retained_bytes']), (3, 2, last.size))
+        direct = self.root / 'direct'
+        self.train.train(cfg, data, direct, bare=True)
+        self.assertEqual((output / 'trace.jsonl').read_bytes(), (direct / 'trace.jsonl').read_bytes())
+
     def test_bf16_interruption_after_update_ten_resumes_from_eight(self):
         cfg = self.cfg
         data = self.root / 'train.bin'
@@ -202,6 +218,12 @@ class ByteDecoder(unittest.TestCase):
             self.train.train(dict(cfg, window=32), data, self.root / 'changed', resume=selection)
         self.train.train(cfg, data, resumed, resume=selection)
         self.train.train(cfg, data, control)
+        child = json.loads((resumed / 'fit.json').read_bytes())
+        full = json.loads((control / 'fit.json').read_bytes())
+        self.assertEqual(child['window']['phases']['checkpoint']['offset'], 0)
+        self.assertEqual(child['window']['phases']['checkpoint']['count'], 0)
+        self.assertEqual(full['window']['phases']['checkpoint']['count'], 1)
+        self.assertEqual(full['window']['phases']['checkpoint']['offset'], 2)
         self.assertEqual(json.loads((resumed / 'continuation.json').read_bytes())['parent_checkpoint'], item.identity)
         expected = (control / 'trace.jsonl').read_bytes().splitlines()
         self.assertEqual(len(expected), 16)

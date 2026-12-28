@@ -30,7 +30,8 @@ fixed training cost. G8 adds budget comparisons and repeat forecasts in
 Train. Both [single](g8-pilots.json) and [repeated](g8-repeat.json)
 CPU forecasts missed the timing threshold. G9 separates measured work
 from overhead and compares [four rounds of forecasts](g9-calibration.json)
-under low CPU pressure. W2 protects comparisons with a single shared
+under low CPU pressure. G10 verifies [rotating checkpoint costs](g10-decoder.json)
+for a prospective 96-update CPU decoder fit. W2 protects comparisons with a single shared
 measurement. W3 covers paired fit, case, source and session estimates
 and replay of eight small CPU fits. W4 covers matched multi-seed
 studies with validation, final evaluation, case regressions and a
@@ -4287,6 +4288,118 @@ disabled. All 12 CLI checks reproduced the saved Python forecasts and
 errors. The four protocol tests also recomputed the signed components
 from raw times and checked the trial order, costs and threshold decisions.
 Ruff, Node syntax and Git whitespace checks passed.
+
+## G10 Budget rotating checkpoints on the reference decoder
+
+Base `feat/research-checkpoint-budget` on PR #314 at `93bd9b40`.
+The decoder saves at multiples of 24 updates including two warmups,
+skips the final save and retains one checkpoint. Plain proportional
+estimates blend saves into training time and scale all retained bytes.
+An interval counted only in measured updates cannot describe this run.
+
+Extend `tuldok_log/{__init__,work}.py` and
+`tuldok_project/{work_budget,__main__}.py` with an opt-in versioned
+schedule. Include phase offset, terminal policy and retention in
+comparison controls. Show how many files remain in CLI and
+`static/project-workspace/{screens,training}.js`. Preserve v1 through v3.
+Test counts and bytes against direct enumeration, truncated windows,
+malformed reports, mismatched policies and unknown sizes in
+`tests/test_tuldok_project_{work_budget,compute}.py` and
+`tests/browser_project_workspace_training.cjs`. Update the project contract.
+
+Measure the decoder's existing schedule in
+`examples/byte-decoder/code/train.py`. Keep original save positions,
+retention, random stream and optimizer updates. Verify direct equality
+and restoration in `tests/test_tuldok_byte_decoder.py`. Add a reproducible
+CPU comparison in `scripts/benchmark_checkpoint_budget.py`, document it
+in the decoder README and record `g10-decoder.json` here. Use one thread,
+CPU FP32, seed 17 and identical packed data. Save the 48-update reference
+prediction before running 96 updates. Require one then three saves,
+one live payload each, no final save, dataset reuse, no extra fit for
+budget queries and no stale reuse of the shorter fit. Compare signed
+time and retained bytes with the same G4 criteria (under 30% and 10%)
+and the previous unscheduled estimate. Include staging costs and limits
+when interpreting storage. Keep misses. No desktop GPU work.
+
+### G10a Reference continuity
+
+Inspection found that the B3 source check and R7a checkpoint hash
+bind the trainer source. The decoder includes its source in the
+serialized compatibility key. Changing its measurement code therefore
+requires a new verified source and checkpoint pair. Preserve the B1
+runner and evidence unchanged. Run a fresh direct CPU control at
+48 updates, require its dataset, all model tensors, trace, evaluation
+scores, ranking and sample artifacts to match B1. Require direct and
+managed payload digests to agree. In `scripts/benchmark_decoder.py`,
+`scripts/benchmark_recovery.py` and `tests/test_tuldok_decoder_benchmark.py`,
+admit only the original pair and this exact independently verified
+pair. Test an unknown source and a changed baseline. Record the source
+digest used in subsequent comparisons. Repeat the parallel-edit recovery
+experiment against the current trainer and record `g10-recovery.json`
+alongside the unmodified R7 evidence.
+
+### G10 measurements
+
+The [CPU report](g10-decoder.json) uses the trainer and benchmark
+committed at `a8560893`. On Linux Mint 22.2 with an Intel Core Ultra 9
+275HX, CPython 3.12.3 and PyTorch 2.14.0+cpu, run
+`python scripts/benchmark_checkpoint_budget.py /tmp/decoder-budget`
+as described in the [decoder guide](../../../examples/byte-decoder/README.md#budget-checkpoint-saves).
+All projects and PostgreSQL were disposable. The direct 48-update fit
+matched the B1 dataset, weight tensors, full update trace, scores,
+case ranking and artifacts. Its checkpoint bytes matched the managed
+fit on the new trainer. The source pin initially caught the changed
+trainer. Tests now reject an unknown source, a changed trace or either
+control's checkpoint diverging. No prior report was replaced. The B3
+throughput comparison with DVC was not repeated.
+
+The 42.951 s managed pilot measured 46 updates after warmup and one
+save at 24. The forecast was persisted before extending the measured
+length to 94 updates in a new commit. The longer fit reused packing
+and performed three writes at 24, 48 and 72. Only step 72 remained.
+Four managed runs covered packing, the pilot, its evaluation and the
+longer fit. Budget queries triggered no builds.
+
+| Quantity | Prediction | Observed | Prediction minus observed |
+| --- | ---: | ---: | ---: |
+| Scheduled fit | 82.528 s | 81.966 s | +0.562 s (+0.69%) |
+| Proportional fit | 82.086 s | 81.966 s | +0.120 s (+0.15%) |
+| Scheduled or fixed output | 809,192,555 B | 809,204,237 B | −11,682 B (−0.00144%) |
+| Proportional output | 1,653,567,395 B | 809,204,237 B | +844,363,158 B (+104.34%) |
+
+Both G10 thresholds passed. Measured work contributed +0.591 s and
+outside work −0.028 s to the scheduled error. The simpler estimate
+was closer on time. The schedule correctly modeled retention and tied
+fixed storage in this case. Two 606,915,037-byte payloads can coexist
+during rotation before the older one is removed. Final output excludes
+that transient space and prior runs. One short pair cannot establish
+variance, overnight accuracy or a GPU performance advantage.
+
+The [continuation check](g10-recovery.json) used the same CPU settings
+and source with `python scripts/benchmark_recovery.py /tmp/decoder-resume --parallel-edits`.
+Cancellation after update 26 took 0.848 s to exit. The child staged the
+step-24 checkpoint in 0.483 s, verified it in 0.177 s and reported
+0.483 s to restore. The full continuation took 28.324 s including those
+costs. Some regression tests ran concurrently with recovery. Treat these
+as observations of this run. Updates 25 and 26 repeated exactly. The
+combined trace through 48, weights, evaluation and checkpoint matched
+the direct control. The later commit, index and working copy were unchanged
+through recovery. Evaluation on the original code left zero pending builds.
+
+All 121 tests passed in 175.835 s with CPU-only PyTorch and isolated
+PostgreSQL. Run from the repository root with the test environment active.
+
+```sh
+PYTHONPATH=tests:. python -m unittest test_tuldok_project_{work_budget,compute,memory,matrix} \
+  test_tuldok_{checkpoints,byte_decoder,decoder_benchmark,decoder_diagnostics,research_benchmark}
+node tests/browser_project_workspace_training.cjs
+```
+
+Chromium at 390 and 1440 px verified the counts and CLI agreement,
+preserved the staged edit through approval and linked the restored run
+to its parent. No failed requests or script errors. Ruff, Node syntax and
+Git whitespace checks passed. Next compare multiple durations and seeds
+under recorded load before interpreting accuracy for long runs.
 
 ## Remaining acceptance
 

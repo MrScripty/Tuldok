@@ -142,13 +142,16 @@ def train(cfg, data, out, *, bare=False, resume=None):
     log = meter = writer = None
     variant = 'local' if cfg['window'] else 'full'
     if not bare:
-        from tuldok_log import Logger, TrainingCost, WorkMeter, checkpoints
+        from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter, checkpoints
 
         parent = fit.restore(*resume, out) if resume else None
         begin = fit.step
         log = Logger(out)
-        writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent, keep_last=1)
+        first = max(begin, WARMUP)
+        save = PhaseSchedule(cfg['save_every'], offset=first % cfg['save_every'], skip_last=True, keep_last=1)
+        writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent, keep_last=save.keep_last)
         meter = WorkMeter('python-bytes', 'tokens', batch_size=cfg['batch'], context_length=cfg['context'],
+                          measured_steps=fit.total - first, schedule={'checkpoint': save},
                           precision=cfg['precision'], synchronize=torch.cuda.synchronize if fit.device == 'cuda' else None,
                           training=TrainingCost('dense-decoder-v1', variant, cost(cfg), 0 if resume else WARMUP))
     elif resume:
@@ -166,9 +169,12 @@ def train(cfg, data, out, *, bare=False, resume=None):
             if fit.step < fit.total and fit.step % cfg['save_every'] == 0:
                 when = time.perf_counter()
                 if writer:
-                    item = writer.save(fit.step, fit.write)
-                    log.checkpoint(fit.step, item.path, loss=row['loss'])
-                    size = item.size
+                    with meter.phase('checkpoint') if fit.step > WARMUP else nullcontext() as phase:
+                        item = writer.save(fit.step, fit.write)
+                        log.checkpoint(fit.step, item.path, loss=row['loss'])
+                        size = item.size
+                        if phase:
+                            phase.retain_total(size)
                 else:
                     with (out / 'state.pt').open('wb') as stream:
                         fit.write(stream)

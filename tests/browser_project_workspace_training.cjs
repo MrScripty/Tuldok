@@ -122,11 +122,12 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
   recipe('trainer-live', 'Stand-in trainer, slowed', 'TRL', ['--steps', String(LIVE_STEPS), '--lr', '0.05', '--seed', '2', '--sleep', String(LIVE_SLEEP)]);
   fs.writeFileSync(path.join(code, 'pilot.py'), `import sys, time
 from pathlib import Path
-from tuldok_log import Logger, TrainingCost, WorkMeter
+from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter
 out = Path(sys.argv[1])
 batch, steps = map(int, sys.argv[2:])
 meter = WorkMeter('training-browser', 'tokens', batch_size=batch, context_length=4, precision='fp32',
-                  schedule={'save': 2}, training=TrainingCost('test-v1', 'tiny', batch * 9007199254740993, 1))
+                  schedule={'save': PhaseSchedule(2, offset=1, skip_last=True, keep_last=1)},
+                  measured_steps=steps, training=TrainingCost('test-v1', 'tiny', batch * 9007199254740993, 1))
 with Logger(out) as log:
     for i in range(1, steps + 1):
         with meter.step() as step:
@@ -135,8 +136,8 @@ with Logger(out) as log:
         log.log(i, loss=1 / i)
         if meter.due('save'):
             with meter.phase('save') as saved:
-                (out / f'{i}.bin').write_bytes(b'm' * 100)
-                saved.retain(100)
+                (out / 'latest.bin').write_bytes(b'm' * 100)
+                saved.retain_total(100)
 meter.publish()
 (out / 'weights.json').write_text('1')
 `);
@@ -387,7 +388,8 @@ with open("gpu.lock", "a") as slot:
     assert.match(projected, /65 tokens · 2 h/);
     assert.match(projected, /68 tokens/);
     assert.match(projected, /72 tokens/);
-    assert.ok(projected.includes('save × 8') && projected.includes('save × 3'));
+    assert.ok(projected.includes('save × 8 (1 kept)') && projected.includes('save × 3 (1 kept)'));
+    assert.ok(projected.includes('offset 1 · skip final step · keep last 1'));
     for (const item of cliForecast.runs) {
       const bytes = item.schedule.target_output_bytes;
       assert.ok(await evaluate(`!!document.querySelector('.budget-card[data-pilot="${item.run}"] [title="${bytes} bytes"]')`));
