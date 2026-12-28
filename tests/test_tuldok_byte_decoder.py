@@ -308,6 +308,7 @@ class ByteDecoder(unittest.TestCase):
         self.check_managed('--recompute-blocks')
 
     def check_managed(self, *options):
+        from decoder_audit_check import check_managed_audit
         from paired_case_check import check_paired_cases
         from test_tuldok_project_builds import GIT, _writable
 
@@ -363,6 +364,7 @@ class ByteDecoder(unittest.TestCase):
             self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
             check_paired_cases(self, cli, design, target)
             if stage == 'validation':
+                check_managed_audit(self, root, cli, commit)
                 original = cli('runs', '--json')
                 report = json.loads(command(sys.executable, EXAMPLE / 'diagnose.py', root))
                 self.assertEqual(cli('runs', '--json'), original)

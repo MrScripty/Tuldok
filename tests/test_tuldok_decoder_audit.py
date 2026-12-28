@@ -80,6 +80,28 @@ class DecoderAudit(unittest.TestCase):
                 self.build()
         self.assertFalse((self.out / 'records.jsonl').exists())
 
+    def test_consistent_pair_substitution_and_wide_tokens(self):
+        original = bytearray(self.train.read_bytes())
+        for index in (2, 3):
+            changed = original.copy()
+            changed[index] ^= 1
+            changed[index + 2] ^= 1
+            self.train.write_bytes(changed)
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                self.build()
+
+    def test_duplicate_inventory_and_repeated_validation_source(self):
+        self.records.append(self.records[-1])
+        with self.assertRaisesRegex(ValueError, 'inventory'):
+            self.build()
+        self.records.pop()
+        self.np.savez(self.panel, ids=['pkg/sample.py@6'] * 2, data=self.np.stack(
+            [self.np.frombuffer(self.window, dtype='u1')] * 2))
+        inventory = [('validation', 'pkg/sample.py', self.source)]
+        with patch.object(self.audit.corpus, 'CASES', 2), patch.object(self.audit.corpus, 'inventory', return_value=inventory):
+            with self.assertRaisesRegex(ValueError, 'repeated'):
+                self.audit.build(self.records, self.train, self.panel, self.out)
+
     def test_refuse_wrong_case_source_offset_bytes_and_shape(self):
         for case in ('pkg/sample.py@5', 'one.py@6', 'pkg/sample.py@-1', 'missing.py@6'):
             self.save_panel(self.window, case)
