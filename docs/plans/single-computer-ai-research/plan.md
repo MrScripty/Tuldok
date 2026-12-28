@@ -1860,6 +1860,37 @@ the native library honored them. CPU `python -m unittest -v` passed
 overlapping L1 checks. Rechecked the updated L1 matrix on both
 panels. Ruff and `git diff --check` passed.
 
+## I3 · CUDA image generation and recovery
+
+On a fresh branch from dff96641 add a `cuda-pilot` profile to
+`examples/character-flow/prepare.py`. Use the study architecture,
+precision and batch with 2,048 total updates and one checkpoint at
+1,024. Pair additive and gated conditioning at seeds 17 and 29 with
+identical dense compute. Keep the existing profiles intact. Own the
+example guide, character flow tests, this ledger, issue entry and
+aggregate results and generated grids in this directory.
+
+First use CPU tests, including the G14 guard at f0cff20a and a
+disposable database. For hardware use that guard, the G15 build check
+at 9ec78212 and verified publisher archives. Reserve the shared GPU
+slot and 8192 MiB desktop headroom. Limit each training command to
+120 seconds and 6144 MiB sampled job memory with 128 MiB combined
+background allowance. Check the kernel log and three idle samples
+around each run. Stop on driver or monitor failure, pressure,
+unexpected compute, timeout or desktop trouble. No automatic retries.
+
+Run an uninterrupted additive seed 17 control. In a separate matrix
+request cancellation after 1,040 updates and resume from 1,024 by
+receipt. Require identical training data, checkpoint payload, batch
+digests and logged metrics including repeated updates, all named raw
+and EMA tensors, generated observations, validation values and images.
+Retain the original learning checks and verify all 70 metrics per fit
+and split within 0.000001. Keep the gated candidate for final evaluation
+regardless of validation rank. Require no new fits for final evaluation.
+Report paired energy changes by seed, label failures and sampling costs.
+Two seeds cannot establish a winner. The four-seed 20,000-update study
+and independent recipient comparison remain separate.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
