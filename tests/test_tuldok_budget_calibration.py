@@ -13,6 +13,40 @@ spec.loader.exec_module(calibrate)
 
 
 class Calibration(unittest.TestCase):
+    def test_saved_observations_reproduce_the_forecasts_and_signed_errors(self):
+        report = json.loads((ROOT / 'docs/plans/single-computer-ai-research/g9-calibration.json').read_bytes())
+        ids = set()
+        for number, record in enumerate(report['rounds'], 1):
+            pair = [160, 640] if number % 2 else [640, 160]
+            self.assertEqual([r['steps'] for r in record['order']], pair * 3 + [1600])
+            ids.update(r['run'] for r in record['order'])
+            held = record['observed']
+            self.assertEqual(held['run'], record['order'][-1]['run'])
+            self.assertEqual(held['window']['units'], 1228800)
+            for name, steps in [('first_short', 160), ('short_median', 160), ('long_median', 640)]:
+                forecast = record['forecasts'][name]
+                self.assertIsNone(forecast['actual'])
+                selected = [r['run'] for r in record['order'] if r['steps'] == steps]
+                self.assertEqual([r['run'] for r in forecast['runs']],
+                                 selected[:1] if name == 'first_short' else selected)
+                totals = []
+                for pilot in forecast['runs']:
+                    window = pilot['window']
+                    self.assertEqual(window['units'], steps * 768)
+                    elapsed = window['elapsed_ns'] / 1e9
+                    predicted = pilot['seconds'] + (1600 / steps - 1) * elapsed
+                    self.assertAlmostEqual(predicted, pilot['target_seconds'])
+                    totals.append((predicted, elapsed * (1600 / steps)))
+                total, measured = sorted(totals)[len(totals) // 2]
+                result = record['results'][name]
+                self.assertEqual(result['run'], held['run'])
+                self.assertAlmostEqual(result['time_error_fraction'], total / held['seconds'] - 1)
+                inside = measured - held['window']['elapsed_ns'] / 1e9
+                self.assertAlmostEqual(result['window_error_seconds'], inside)
+                self.assertAlmostEqual(result['outside_error_seconds'], total - held['seconds'] - inside)
+        self.assertEqual(len(ids), 28)
+        self.assertEqual(report['summary'], calibrate.summarize(report['rounds']))
+
     def simulate(self, number, *, change=False):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

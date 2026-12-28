@@ -28,7 +28,9 @@ scripted allocator counters. G6 covers fixed-cadence validation and
 snapshot forecasts on CPU. G7 covers exact matching under a declared
 fixed training cost. G8 adds budget comparisons and repeat forecasts in
 Train. Both [single](g8-pilots.json) and [repeated](g8-repeat.json)
-CPU forecasts missed the timing threshold. W2 protects comparisons with a single shared
+CPU forecasts missed the timing threshold. G9 separates measured work
+from overhead and compares [four rounds of forecasts](g9-calibration.json)
+under low CPU pressure. W2 protects comparisons with a single shared
 measurement. W3 covers paired fit, case, source and session estimates
 and replay of eight small CPU fits. W4 covers matched multi-seed
 studies with validation, final evaluation, case regressions and a
@@ -4234,6 +4236,57 @@ only if the longer strategy also lowers median absolute percentage
 error against both shorter alternatives. Report its cost even then.
 These are descriptive checks on one short CPU task. A separate GPU
 study and sustained workloads remain required.
+
+### G9 evidence on December 27, 2026
+
+The calculation and protocol were committed in `444c3054`. The
+[driver](../../../examples/work-budget/calibrate.py) ran from the working
+tree and was committed unchanged in `bb1c1928`. The G8 trainer hash matched.
+Used Linux Mint 22.2, Core Ultra 9 275HX, Python 3.12.3, PyTorch 2.14.0+cpu,
+PostgreSQL 16, local scratch storage, CUDA hidden and one math thread.
+Use the private CPU interpreter, disposable database and project home
+described in the [example](../../../examples/work-budget/README.md).
+
+```sh
+export PYTHONPATH="$PWD/tests:$PWD"
+python -m unittest test_tuldok_project_{compute,work_budget,memory}
+node tests/browser_project_workspace_training.cjs
+python examples/work-budget/calibrate.py NEW_DIRECTORY --run
+python -m unittest test_tuldok_budget_calibration
+```
+
+[Raw results](g9-calibration.json) include 28 unique commands, their
+order and 12 checks against four observations. Each row below uses
+those same four observations. Cost is summed command time across rounds.
+
+| Strategy | Pilot cost (s) | Median absolute error | Worst absolute error | Fixed output error |
+| --- | ---: | ---: | ---: | ---: |
+| First 160-step pilot | 14.699 | 0.388% | 1.737% | 0 B |
+| Median of three 160-step pilots | 44.492 | 0.462% | 1.481% | 0 B |
+| Median of three 640-step pilots | 57.210 | 0.144% | 0.839% | 0 B |
+
+Observed seconds were 6.896, 6.918, 6.924 and 7.049. In the fourth
+round the first short pilot underestimated measured work by 0.041 s
+and outside time by 0.082 s. The two terms explain the 0.122 s miss
+to rounding. Linux CPU pressure during calls ranged from 0.063% to
+0.383% of wall time. These measurements cannot establish what caused
+the G8 misses on the earlier host session.
+
+All strategies passed both accuracy gates. The longer pilots met the
+criterion for improved median accuracy but cost 3.89 times as much as
+one short pilot. Their 57.210 s total also exceeded the 27.787 s spent
+on the four held-out commands. On jobs this small one short pilot was
+sufficient for the stated tolerance. There is no evidence here for
+changing the default or extrapolating overnight. Next check costs and
+checkpoint cadence on the 50.56M decoder and retain the GPU gate.
+
+Before the implementation the new tests lacked the timing breakdown.
+Afterward 46 focused Python tests passed and Chromium verified both
+new and earlier responses at 390 and 1440 pixels with GPU acceleration
+disabled. All 12 CLI checks reproduced the saved Python forecasts and
+errors. The four protocol tests also recomputed the signed components
+from raw times and checked the trial order, costs and threshold decisions.
+Ruff, Node syntax and Git whitespace checks passed.
 
 ## Remaining acceptance
 
