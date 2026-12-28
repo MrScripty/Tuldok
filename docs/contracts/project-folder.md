@@ -2747,6 +2747,31 @@ Buildable steps display command templates as argument arrays. Use JSON
 for exact spacing. Free space is advisory. These examples omit command
 templates and live notes for brevity.
 
+### Score CPU subjects together
+
+For an independent per-subject evaluator, try
+`tu build project benchmarks/validation --evaluation-jobs 2`.
+Choose 1 to 4. The default is 1. Review the plan and leave enough
+memory, CPU threads and disk for every simultaneous command. For
+example, two subjects using four threads each can use eight threads
+at once. Limits still apply per run. Plan totals describe work and
+storage across all subjects. They do not predict parallel elapsed time.
+
+This setting applies only to the current committed local CLI build.
+Keep one job for scratch builds, sweeps or commands that share writable
+files or depend on execution order. Each process should write only to
+its own `{output}`. Training, other steps, GPU benchmarks and builds
+requested through the workspace keep their existing order. A CPU
+evaluation can still use a previously trained GPU model.
+
+Tuldok groups pending subjects in definition order within a single
+benchmark. Commands can start or finish in either order within a
+group. Each retains its own run ID, supervisor, input checks, output
+and logs. A failure or cancellation stops the next group. Already
+admitted siblings can finish and publish valid results. To stop the
+active group use Ctrl+C. To cancel just one run use its run ID.
+Review `tu plan` before retrying. Completed subjects can be reused.
+
 ### Edit during a committed build
 
 Each command starts only on the clean, approved revision. If you
@@ -3108,7 +3133,9 @@ state, its command line, the code and inputs it used and how it ended.
    under the output directory, and a benchmark's results are imported. Then
    the output directory becomes the definition's current product (one per
    subject for a benchmark).
-8. A run that does not succeed stops the build. Later steps are not run.
+8. A run that does not succeed stops the build before later steps.
+   With [parallel CPU evaluation](#score-cpu-subjects-together), other
+   subjects admitted to the same group can finish.
 
 A step whose command cannot even be started (a program that is not found, an
 input with no current product, a settings file that cannot be read) is

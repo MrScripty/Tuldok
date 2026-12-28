@@ -6102,6 +6102,29 @@ The previous report required finding both subjects and the case outside
 the report. These are automated interaction checks. User effort remains
 open for the candidate walkthrough.
 
+## B22 · Run independent CPU benchmark subjects together
+
+At 01eba146 a fresh CLI plume evaluator change spent 1.47 of
+1.95 profiled seconds waiting on one supervised command. Each
+additional subject launches another command serially. Extend local
+committed CLI builds with explicit CPU evaluation concurrency.
+Own the build dispatcher, CLI, contract, integration tests and
+timing harness. Default to one. Bound concurrent work, keep each
+custodian and product independent, serialize project access and
+leave training, GPU and delegated execution unchanged. Verify stop
+signals, failure, stale inputs, selective reuse and output identities.
+
+Use new clones of the three quick CPU validation studies, two arms
+and two seeds each. At every edit change only evaluator code and
+force all four evaluations. Compare fresh CLI serial and two-job
+execution against a direct Python two-job control on the same
+models and panels. Rotate order over three rounds, cap each request
+at 180 s and use a common CPU affinity with CUDA hidden. Require
+identical observations, retained fits and dataset, exact executed
+subject sets and at least 15% lower median time with two jobs
+versus serial on each project. Require 10% less than direct for a
+competitive timing win. Disclose resource and scheduling tradeoffs.
+
 ## B17 · Reduce fresh CLI overhead on evaluator edits
 
 B7–B9 include a fresh command for each edit. A quick CPU plume

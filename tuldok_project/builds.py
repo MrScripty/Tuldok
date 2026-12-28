@@ -40,7 +40,7 @@ stores what they print in a fourth table, estimates, keyed by reference and
 the SHA-256 of the definition text it was measured for; stored_estimates
 gives plan.py the ones whose definition is unchanged.
 """
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import datetime
 import fcntl
 from functools import cached_property
@@ -1683,11 +1683,15 @@ class _Build:
             raise store.ProjectError('The local GPU memory policy changed. Review a fresh plan.', 'stale')
         return selected
 
-    def _launch(self, prepared, project_id=None, *, estimate=False, fast_cancel=False):
+    def _launch(self, prepared, project_id=None, *, estimate=False, fast_cancel=False, group=None):
         """Check the device under the slot and recheck the exact inputs before starting."""
         cancel = None if estimate else os.path.join(prepared['directory'], launcher.CANCEL_FILE)
         arguments = dict(argv=prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
                          run_id=prepared['id'], directory=prepared['directory'], limits=prepared['limits'])
+        if group is not None:
+            if prepared['gpu']:
+                raise StepProblem('GPU commands cannot join a parallel evaluation group.')
+            arguments['on_tick'] = group.tick
         if fast_cancel:
             arguments['fast_cancel'] = True
         if not estimate:
@@ -1720,12 +1724,15 @@ class _Build:
                 if monitor:
                     monitor.sample(probe, running=False)
                 # Recheck working files after both potentially blocking device queries.
-                with opened(self.folder, self.dsn) as project:
+                with group.lock if group else nullcontext(), opened(self.folder, self.dsn) as project:
                     if project_id is not None and project.project_id != project_id:
                         raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
                     self._verify_inputs(project, prepared, estimate=estimate)
                 if prepared['gpu'] and cancel and os.path.lexists(cancel):
                     raise _CancelledBeforeLaunch()
+                if group and group.interrupted:
+                    return launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
+                                            problem='Evaluation interrupted before launch.')
                 outcome = monitor.run(probe, arguments) if monitor else launcher.run(**arguments)
             except gpu_guard.Stop as error:
                 monitor.report['stop'] = error.code
@@ -2186,9 +2193,10 @@ class _Build:
 
     # ------------------------------------------------------------------- run
 
-    def run_one(self, reference, subject=None, *, fast_cancel=False):
+    def run_one(self, reference, subject=None, *, fast_cancel=False, group=None):
         """Run one step (one subject of a benchmark); return the item reported for it."""
-        with opened(self.folder, self.dsn) as project:
+        access = group.lock if group else nullcontext()
+        with access, opened(self.folder, self.dsn) as project:
             project_id = project.project_id
             prepared = self._resolve(project, reference, subject)
             item = {'reference': reference, 'subject': prepared['subject'], 'run_id': prepared['id'],
@@ -2209,10 +2217,11 @@ class _Build:
                     handle.write(data)
             self._insert(project, prepared, 'running')
         try:
-            self.on_event('start', item)
+            with access:
+                self.on_event('start', item)
             if 'checkpoint' in prepared:
                 continuation.stage(prepared)
-            outcome = self._launch(prepared, project_id, fast_cancel=fast_cancel)
+            outcome = self._launch(prepared, project_id, fast_cancel=fast_cancel, group=group)
         except _CancelledBeforeLaunch:
             outcome = launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
                                        problem='No command started while waiting for the GPU.')
@@ -2221,7 +2230,7 @@ class _Build:
             outcome = launcher.Outcome('failed', None, 0.0, 0, _size(prepared['directory']))
             started_problem = str(exc) or f'The command could not be started ({type(exc).__name__}).'
         except BaseException:
-            with finishing(project_id, self.dsn) as project:
+            with access, finishing(project_id, self.dsn) as project:
                 project._execute("UPDATE {schema}.runs SET state = 'unknown', finished_at = now(), "
                                  "problem = 'The build was interrupted while the command ran.' "
                                  "WHERE id = %s AND plan_id = %s AND state = 'running'",
@@ -2236,7 +2245,7 @@ class _Build:
                     if outcome.state == 'succeeded':
                         started_problem = str(exc)
         try:
-            with finishing(project_id, self.dsn) as project:
+            with access, finishing(project_id, self.dsn) as project:
                 state, problem = self._finish(project, prepared, outcome, started_problem)
         finally:
             if 'resume' in prepared:
@@ -2416,7 +2425,7 @@ def _reserve_code(project, scratch, *, parent_commit=None):
 
 
 def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn=None, on_event=None, expect=None,
-            stop=None):
+            stop=None, evaluation_jobs=1):
     """Run the build steps of plan (plan.build_plan's result) in order; return what was done.
 
     Refuses (ProjectError, before confirm is called) a plan with a blocked
@@ -2438,12 +2447,22 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     returns true the build ends there with ok false. Without them nothing
     differs.
 
+    A direct committed build can request concurrent CPU evaluation. Each group
+    drains before the next one. Start callbacks may run on worker threads.
+
     A launched sweep also returns sweep_run, the ID for inspecting its trial outcomes.
     Returns {plan_id, confirmed, ok, steps: [{reference, subject, run_id,
     state, problem, seconds}], skipped: [references already built]}.
     """
     folder = os.fspath(project_folder)
     from . import plan as planning
+    if type(evaluation_jobs) is not int or not 1 <= evaluation_jobs <= 4:
+        raise store.ProjectError('Choose 1 to 4 CPU evaluation jobs.', 'invalid')
+    if evaluation_jobs > 1:
+        from . import cpu_evaluations
+        if scratch or expect is not None or stop is not None or plan.get('sweep'):
+            raise store.ProjectError('Use parallel evaluation only for direct committed builds without sweeps.', 'invalid')
+        cpu_evaluations.require_foreground()
     planning.require_build_mode(recover=plan.get('recover', False), scratch=scratch)
     planning.require_unblocked(plan)
     to_build = [step for step in plan['steps'] if step['action'] == 'build']
@@ -2519,6 +2538,10 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
                 raise store.ProjectError(f'{reference} needs additional subjects. Review a fresh plan.', 'stale')
             subjects = [subject for subject in _subjects(document)
                         if subject['name'] in step['subjects']['run'] and subject['name'] not in built]
+            if evaluation_jobs > 1 and len(subjects) > 1 and not step['resources']['gpu']:
+                if not cpu_evaluations.run(build, reference, subjects, evaluation_jobs):
+                    return result
+                continue
         else:
             subjects = [None]
         for subject in subjects:
