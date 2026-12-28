@@ -643,8 +643,12 @@ def _parser(only=None):
     paired.add_argument('metric', help='benchmark metric ID')
     paired.add_argument('--unit', choices=('fit', 'fit-case', 'fit-source', 'case', 'source', 'session'), required=True,
                         help='use fit-case or fit-source to resample paired seeds and a shared evaluation panel')
-    paired.add_argument('--pair', nargs=2, metavar=('BASELINE', 'CANDIDATE'), required=True, action='append',
-                        help='benchmark run IDs or prefixes, repeat for paired fit seeds')
+    evidence = paired.add_mutually_exclusive_group(required=True)
+    evidence.add_argument('--pair', nargs=2, metavar=('BASELINE', 'CANDIDATE'), action='append',
+                          help='benchmark run IDs or prefixes, repeat for paired fit seeds')
+    evidence.add_argument('--matrix', metavar='DESIGN', help='check an interval on a verified matrix (JSON or -)')
+    paired.add_argument('--arm', help='non-control matrix arm to compare with the control')
+    paired.add_argument('--final', action='store_true', help='check the saved final panel for this arm')
     paired.add_argument('--group-by', action='append', metavar='KEY',
                         help='benchmark group field, repeat from outermost source or session to innermost subgroup')
     paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
@@ -2130,13 +2134,15 @@ def _matrix(arguments, dsn):
 
 
 def _uncertainty(arguments, dsn):
-    from . import builds, study_runs, uncertainty
+    from . import v1
 
-    fields = uncertainty.options(arguments.unit, arguments.group_by, arguments.limit, arguments.interval_method)
-    with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
-        study = study_runs.read(project, arguments.metric, arguments.pair)
-    result = uncertainty.analyse(study, unit=arguments.unit, group_by=fields, limit=arguments.limit,
-                                 interval_method=arguments.interval_method)
+    design = None
+    if arguments.matrix is not None:
+        design = _read_object(arguments.matrix, 'matrix design', regular=True, preserve_numbers=True)
+    result = v1.uncertainty(arguments.folder, arguments.metric, arguments.pair, unit=arguments.unit,
+                            group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
+                            matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
+                            rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     interval = result['interval']
     if arguments.json:
         _json(result)

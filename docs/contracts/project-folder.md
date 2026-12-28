@@ -2176,12 +2176,36 @@ For `fit`, `fit-case` and `fit-source`, use a top-level integer `seed` in each r
 Pair seeds exactly and use each seed once. The design check compares
 recipe revision, model, run block excluding settings and settings-file
 path, settings apart from seed, input run bindings, recorded environment
-and evaluator subject argument within each side. Ordinary uncertainty
-reports withhold fit intervals for continued fits. A matrix may verify
+and evaluator subject argument within each side. Explicit run pairs
+withhold fit intervals for continued fits. A matrix may verify
 checkpoint ancestry under the recovery policy below. Repeated training
 ancestors or inconsistent designs always disable fit intervals. This
 check cannot establish how a script used a seed, what untracked files it
 read or whether two sessions on a shared machine were independent.
+
+To check sensitivity to the interval method after a recovery, give
+the original matrix design and one non-control arm. For a fixed panel
+with a fit bootstrap as the primary analysis, run
+
+```bash
+tu uncertainty project energy --matrix design.json --arm gate --unit fit --interval-method paired-t
+tu uncertainty project energy --matrix design.json --arm gate --unit fit --interval-method paired-t --final
+```
+
+In Python, load the design object and call
+`v1.uncertainty("project", "energy", matrix_design=design, arm="gate", unit="fit", interval_method="paired-t", final=True)`.
+Omit `final` for validation. Keep the declared metric, unit and group
+order. The matrix supplies every seed pair. Do not pass individual
+run IDs. This rechecks the current products, including every required
+checkpoint attempt. The final panel also requires the selected fits
+and disjoint evaluation cases. Resolve any incomplete or descriptive
+primary comparison first.
+
+This check leaves the saved design and products alone. Report the
+declared interval alongside the secondary result. The JSON `matrix`
+field includes the design identity, arm, stage, primary analysis and
+`primary_interval`. On the final panel, check `matrix.selection.same_runs`
+and the warnings before interpreting a replay.
 
 | Status | Interpretation |
 | --- | --- |
