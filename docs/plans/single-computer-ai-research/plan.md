@@ -919,6 +919,21 @@ modeset error, timeout or bus loss before or after the check. This
 short result does not establish display stability, sustained training
 performance or the cause of the previous desktop failure.
 
+### G14 follow-up for trainer shutdown
+
+At 7fed0645 a CPU subprocess carrying a real run ID exited zero between
+two identical scripted driver readings. The second reading classified
+the reaped trainer as outside work. This reproduces a possible cause of
+the physical decoder refusal. The actual process behind that refusal
+remains unknown.
+
+In the same guard, tests and contract, charge one final reading to a
+job process observed in the preceding sample only when Linux confirms
+exit. Do not accept an unknown, live, inaccessible or replacement client
+on that basis. Fail on repeated stale readings, excessive memory or low
+free space. Keep identities private. Check the case with and without
+desktop sharing and rerun supervised launch tests with CUDA hidden.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
