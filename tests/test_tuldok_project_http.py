@@ -313,6 +313,22 @@ class Served(builds_base.BuildCase):
 
 class Routes(Served):
 
+    def test_usage_attributes_capabilities_and_refusals_to_the_bound_caller(self):
+        from queue import Queue
+        from tuldok_project import usage
+
+        lines = Queue()
+        with mock.patch.dict(os.environ, {usage.LOG_VARIABLE: str(self.temporary / 'usage')}), mock.patch.object(
+                usage, '_append', side_effect=lambda path, line: lines.put(json.loads(line))):
+            self.assertEqual(self.http('/api/agent/capabilities', token=self.owner.token)[0], 200)
+            owner = lines.get(timeout=5)
+            self.assertEqual(self.http('/api/project/summary', {})[0], 409)
+            agent = lines.get(timeout=5)
+        self.assertEqual((owner['caller'], owner['outcome']), ('person', 'done'))
+        self.assertEqual((agent['caller'], agent['outcome']), ('agent', 'refused'))
+        self.assertTrue(owner['session'] and agent['session'])
+        self.assertNotEqual(owner['session'], agent['session'])
+
     def test_a_request_without_its_contract_is_refused(self):
         self.assertEqual(self.http('/api/project/summary', {})[0], 409)
         status, value = self.http('/api/project/summary', {})
