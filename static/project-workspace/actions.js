@@ -492,10 +492,15 @@ window.LabActions = (() => {
   }
 
   function appendPlanDetails(ins, plan, { go, eligible } = {}) {
-    if (plan.notes.length) {
+    // Reviewed plans with pending work put live capacity first. Keep it visible above collapsed exclusions.
+    const [first, ...rest] = plan.notes;
+    const lead = eligible && plan.counts.build && first;
+    if (lead) ins.appendChild(h('p', 'small', lead));
+    const details = lead ? rest : plan.notes;
+    if (details.length) {
       const notes = h('details', 'plan-notes');
       notes.appendChild(h('summary', null, eligible ? 'Review exclusions and dependencies' : 'Plan notes'));
-      for (const n of plan.notes) notes.appendChild(h('p', 'small', n));
+      for (const n of details) notes.appendChild(h('p', 'small', n));
       notes.open = !eligible;
       ins.appendChild(notes);
     }

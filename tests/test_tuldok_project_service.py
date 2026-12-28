@@ -696,6 +696,31 @@ class Reads(ServiceCase):
             runtime = next(step for step in made['steps'] if step['kind'] == 'environment')
             self.assertEqual(set(runtime['requirements']), {'python', 'device', 'packages'})
 
+    def test_capacity_counts_each_pending_evaluation_and_preserves_approval(self):
+        self.edit('benchmarks/score', lambda doc: doc['run'].update(resources=dict(disk_gb=2)))
+        self.commit('Declare a limit per evaluation.')
+        args = dict(targets=['benchmarks/score'])
+        with patch('tuldok_project.local.free_bytes', return_value=3_000_000_000):
+            low = self.call('plan', args)
+        self.assertIn('4.01 GB', low['notes'][0])
+        self.assertIn('2 pending evaluations', low['notes'][0])
+        self.assertIn('exceeds free space by 1.01 GB', low['notes'][0])
+        self.assertIn('1 build step has no disk budget or estimate', low['notes'][0])
+        self.assertEqual(low['disk_gb'], 2.01)
+        with patch('tuldok_project.local.free_bytes', return_value=5_000_000_000):
+            high = self.call('plan', args)
+        self.assertNotIn('exceeds free space', high['notes'][0])
+        self.assertEqual(low['review'], high['review'])
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        self.assertEqual(self.call('plan', args)['counts']['build'], 0)
+        self.write_code('train.py', (self.code / 'train.py').read_text() + '\n# Refit.\n')
+        self.commit('Change training only.')
+        with patch('tuldok_project.local.free_bytes', return_value=3_000_000_000):
+            partial = self.call('plan', args)
+        self.assertEqual(partial['steps'][-1]['subjects']['run'], ['fit-a'])
+        self.assertIn('2 GB', partial['notes'][0])
+        self.assertNotIn('exceeds free space', partial['notes'][0])
+
     def test_run_never_returns_variable_values(self):
         made = self.plan('datasets/numbers')
         done = builds_base.builds.execute(self.folder, made, confirm=lambda given: True,

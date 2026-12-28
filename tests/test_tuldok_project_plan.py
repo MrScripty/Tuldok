@@ -298,6 +298,17 @@ class Subjects(PlanCase):
 class Totals(PlanCase):
     """Section 4: build steps only, with how many declare no figure."""
 
+    def test_storage_advice_excludes_blocked_work_and_default_limits(self):
+        self.mark('recipes/stepper-k2', 'needs-work')
+        self.documents['benchmarks/rollout']['run']['resources'] = {'disk_gb': 1}
+        estimates = {'recipes/stepper-k2': {'disk_bytes': 10**12}}
+        made = plan.make_plan(self.documents, ['benchmarks/rollout', 'recipes/stepper-k2'], estimates=estimates)
+        self.assertEqual(made['counts']['blocked'], 1)
+        note = plan._storage_advice(made['steps'], 2_000_000_000)
+        self.assertIn('Allow 1.1 GB', note)
+        self.assertIn('2 build steps have no disk budget or estimate', note)
+        self.assertNotIn('exceeds free space', note)
+
     def test_fixture_figures(self):
         made = self.make('benchmarks/rollout')
         self.assertEqual((made['disk_gb'], made['disk_unknown']), (0.1, 4))
