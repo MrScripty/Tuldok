@@ -196,8 +196,26 @@ class CharacterFlow(unittest.TestCase):
             self.assertEqual(job['env']['CUBLAS_WORKSPACE_CONFIG'], ':4096:8')
             design = json.loads((root / 'design.json').read_bytes())
             self.assertEqual(design['seeds'], seeds)
+            self.assertNotIn('recovery', design)
             self.assertEqual(int(design['ceiling_flops']), updates * self.flow.cost(expected))
             self.assertEqual([int(a['flops_per_step']) for a in design['arms']], [self.flow.cost(expected)] * 2)
+
+    def test_recovery_and_shorter_training_limit_are_predeclared(self):
+        root = self.root / 'study'
+        with patch.object(self.torch.version, 'cuda', '12.8'), patch.object(self.prep, 'FILES', ()), \
+                patch.object(self.torch.cuda, 'is_available', side_effect=AssertionError):
+            for invalid in [0, -1, True, 420.5, 28801]:
+                with self.subTest(seconds=invalid), self.assertRaisesRegex(ValueError, 'fit'):
+                    self.prep.prepare(root, self.root, 'study', fit_seconds=invalid)
+                self.assertFalse(root.exists())
+            self.prep.prepare(root, self.root, 'study', fit_seconds=420, effective_updates=True)
+        design = json.loads((root / 'design.json').read_bytes())
+        self.assertEqual(design['recovery'], 'effective-updates')
+        job = json.loads((root / 'project/recipes/flow.json').read_bytes())['run']
+        self.assertEqual(job['settings'], self.prep.settings('study'))
+        self.assertEqual(job['resources']['wall_hours'] * 3600, 420)
+        self.assertEqual(json.loads((root / 'project/datasets/characters.json').read_bytes())
+                         ['run']['resources']['wall_hours'], 0.1666)
 
     def test_ema_uses_updated_weights(self):
         fit = self.train.Fit(self.data_file(), self.cfg)
@@ -278,7 +296,8 @@ class CharacterFlow(unittest.TestCase):
         def cli(action, *args):
             return command(sys.executable, '-m', 'tuldok_project', action, project, *args)
 
-        command(sys.executable, EXAMPLE / 'prepare.py', root, os.environ['TULDOK_KMNIST_CACHE'])
+        options = ['--effective-updates', '--fit-seconds', '90'] if interrupt else []
+        command(sys.executable, EXAMPLE / 'prepare.py', root, os.environ['TULDOK_KMNIST_CACHE'], *options)
         self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
         if interrupt:
             trainer = root / 'code/train.py'
@@ -289,9 +308,6 @@ class CharacterFlow(unittest.TestCase):
                 if cfg['seed'] == 17 and not cfg['gated']:
                     raise RuntimeError('Stop after ten updates.')
 """ + point))
-            design_path = root / 'design.json'
-            design = dict(json.loads(design_path.read_bytes()), recovery='effective-updates')
-            design_path.write_text(json.dumps(design))
         command(*GIT, '-C', root, 'init', '-q')
         commit('Pin study.')
         cli('connect', 'python', sys.executable)
