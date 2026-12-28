@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tuldok_log import Logger, checkpoints as cp
+from tuldok_log import Logger, TrainingCost, WorkMeter, checkpoints as cp
 
 
 KEY = 'decoder-v1/data-a/sequential'
@@ -39,6 +39,49 @@ class Checkpoints(unittest.TestCase):
         with cp.open_checkpoint(self.output, item.step, identity=item.identity, compatibility=KEY) as stream:
             self.assertFalse(stream.writable())
             return stream.read()
+
+    def test_measured_prefix_survives_staging_without_changing_legacy_bytes(self):
+        old = dict(step=2, size=8, sha256=hashlib.sha256(b'previous').hexdigest(), compatibility=KEY,
+                   run_id=os.environ.get('TULDOK_RUN_ID'), parent=None, format='tuldok_checkpoint_v1')
+        encoded = (json.dumps(old, sort_keys=True, separators=(',', ':')) + '\n').encode()
+        self.assertEqual(hashlib.sha256(encoded).hexdigest(), self.previous.identity)
+        self.assertIsNone(self.previous.window)
+        meter = WorkMeter('matrix', 'images', training=TrainingCost('dense', 'base', 123, 2), precision='fp32')
+        with meter.step() as step:
+            step.compute(4)
+        window = meter.summary()
+        writer = cp.CheckpointWriter(self.output, compatibility=KEY)
+        item = writer.save(3, lambda f: f.write(b'next'), window=window)
+        window['units'] += 1
+        item.window['training']['variant'] = 'changed'
+        self.assertEqual(item.window, meter.summary())
+        staged = self.output / 'staged'
+        staged.mkdir()
+        cp.stage_checkpoint(self.output, staged, item)
+        self.assertEqual(cp.inspect_checkpoint(staged, 3), item)
+        self.assertEqual(self.load(item), b'next')
+        receipt = (staged / item.path).with_name(item.identity + '.json')
+        content = json.loads(receipt.read_bytes())
+        self.assertEqual(content['window'], meter.summary())
+        content['window']['units'] += 1
+        receipt.write_text(json.dumps(content))
+        with self.assertRaises(cp.CheckpointError):
+            cp.inspect_checkpoint(staged, 3)
+        content['window']['training']['total_flops'] = '1'
+        encoded = (json.dumps(content, sort_keys=True, separators=(',', ':')) + '\n').encode()
+        receipt.write_bytes(encoded)
+        receipt.rename(receipt.with_name(hashlib.sha256(encoded).hexdigest() + '.json'))
+        with self.assertRaisesRegex(cp.CheckpointError, 'Training estimate'):
+            cp.inspect_checkpoint(staged, 3)
+
+    def test_invalid_work_cannot_publish_a_checkpoint(self):
+        meter = WorkMeter('matrix', 'images')
+        with meter.step() as step:
+            step.compute(4)
+        for window in [meter.summary(), {}, {'steps': True}]:
+            with self.subTest(window=window), self.assertRaises(cp.CheckpointError):
+                self.publish(4, b'next', window=window)
+        self.assertEqual(cp.discover(self.output), (self.previous,))
 
     def reopened(self):
         result = subprocess.run([sys.executable, '-S', '-c', READER, self.output, KEY, self.previous.identity],

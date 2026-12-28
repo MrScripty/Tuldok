@@ -5266,6 +5266,18 @@ launcher or null, `parent` identity or null, state length `size` and payload
 `sha256`. Its JSON uses sorted keys, ASCII escapes, compact separators and
 one trailing newline. The limit is 8 KiB. Extra keys and files are rejected.
 
+Pass `window=meter.summary()` to `publish` or `CheckpointWriter.save`
+after a measured update to bind the work so far in **this attempt** to
+the payload. This opts into `tuldok_checkpoint_work_v1` in the same slot.
+It adds exactly one field, `window`, a counted `tuldok_work_v3` training
+measurement without scheduled phases. The checkpoint identity covers it.
+Use a fresh meter after restoring. Declare zero warmup on that meter.
+The first attempt includes all warmup. Read `checkpoint.window` for a
+copy of the measurement. Omit the argument for the original manifest
+and identity, whose `window` property returns `None`. Older readers
+reject the measured format as unsupported. Upgrade the trainer and
+runner together before opting in.
+
 The writer syncs both files and the private staging directory before
 renaming the directory into place. Writers serialize publication and
 never replace an occupied step. Successful return requires a final sync
