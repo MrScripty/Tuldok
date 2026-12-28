@@ -2973,7 +2973,7 @@ and up to one hour each:
 
 ```
 uv venv --python PYTHON TARGET
-uv pip install --python TARGET/bin/python -r CODE_ROOT/REQUIREMENTS [--extra-index-url URL]...
+uv pip install --python TARGET/bin/python -r CODE_ROOT/REQUIREMENTS [--extra-index-url URL]... [--compile-bytecode]
 ```
 
 `TARGET` is `<local home>/environments/<name>`, `PYTHON` the definition's
@@ -2985,6 +2985,14 @@ goes to `TARGET.log`, which is replaced each time.
 | --- | --- |
 | `--dry-run` | Prints each command on its own line as it would be run, then the target and the log path. Nothing is made and nothing is run. |
 | `--replace` | A target that exists and is not empty is refused without this option; with it, the target is removed first. |
+| `--compile-bytecode` | Asks uv to compile Python files in the installed packages during installation. This costs setup time and disk space and can shorten repeated starts. Omit it to keep the previous command and uv defaults. |
+
+Compilation requires a uv version that accepts the flag. Review the
+commands with `--dry-run` before installing. The flag applies only to
+that installation. It leaves connected interpreters alone. Treat the
+package caches as executable code and keep them private. Install package
+changes in a fresh environment instead of editing cached dependencies
+in place. The normal environment check still checks package versions.
 
 When a command fails or runs out of time, the half-made target is removed,
 the log is kept, nothing is recorded, and the refusal ends with the last lines
@@ -3005,7 +3013,7 @@ prints that directory's path, to delete by hand when it is no longer needed.
 | `environments` | Prints one row per environment: reference, state, origin, when it was last checked and the interpreter; under it the versions the last check found (with what the definition asks for where they differ) and its problems, or how to set it up. A closing line says how many are ready. |
 | `connect ENVIRONMENT INTERPRETER` | Records and checks an existing interpreter. Exit status 1 when the check fails. |
 | `check-environment [ENVIRONMENT...]` | Checks the named environments again, or every recorded one when none is named. Exit status 1 when any fails, or when a named one is not set up. |
-| `set-up ENVIRONMENT [--dry-run] [--replace]` | Installs, records and checks the environment, or with `--dry-run` prints what it would run. Exit status 1 when it is refused, a command fails, or the check fails. |
+| `set-up ENVIRONMENT [--dry-run] [--replace] [--compile-bytecode]` | Installs, records and checks the environment, or with `--dry-run` prints what it would run. Exit status 1 when it is refused, a command fails, or the check fails. |
 | `disconnect ENVIRONMENT` | Removes the record. |
 
 An environment may be named bare (`lab-cpu`) or as a reference

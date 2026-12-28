@@ -6190,107 +6190,118 @@ The previous report required finding both subjects and the case outside
 the report. These are automated interaction checks. User effort remains
 open for the candidate walkthrough.
 
-## B23 · Recover an earlier evaluator after a research detour
+## B21 · Cut repeated decoder startup costs in installed environments
 
-At 5a6bff42 the iteration comparisons cover edits in one direction.
-What happens when the researcher wants the earlier result back?
-The comparison owns scripts/benchmark_evaluator_reverts.py, focused
-tests, the evidence here and the study guide. Keep the tools optional.
+At 8cae42a5 a fresh uv environment with no bytecode took 4.82 s from
+Python entry through the first resumed CPU update. The retained
+environment took 2.67 s. Import and construction accounted for the
+difference. Those installations differed in other ways. Test this
+separately with identical packages and a new environment for each mode.
 
-Use B1's three CPU projects, including the 50.56M reference decoder
-and the image and plume pilots, seed 17, one trainer thread, the same
-input bytes and fresh Git projects. Compare Tuldok, DVC 3.68.0,
-Snakemake 9.27.2 and a direct Python control. Use each tool's normal
-local storage. The direct control can keep its first result and manually
-select it again. Show its cost separately from automatic selection.
-Hide CUDA and use the same eight logical CPUs. Allow 600 seconds per
-command. Require 16 GiB free at startup, stop scheduling below 3 GiB
-and flag trainer RSS over 4 GiB or sustained rate below 90% of direct.
-Run quick profiles separately to verify the harness.
+The environment maintainer owns set-up in environments.py and the CLI,
+its tests, scripts/benchmark_decoder_startup.py, the project contract
+and research quickstart, this entry, issues.md and b21-startup.json.
+Offer explicit package compilation during installation. Leave existing
+environments, project code, source verification and default commands
+alone. Check dry run, actual command, failure cleanup and offline use.
 
-First build data, train, save a checkpoint and report the single
-worst validation case. In four rounds commit a change to report
-two, four, eight and six cases respectively. After each change
-commit the original evaluator bytes and request the one-case result
-again. Rotate the four tools to occupy every position once per task
-and study. Require exactly one data build and fit, a new evaluation
-on each novel edit and zero additional upstream work after restoration.
-Count evaluation reruns on restoration as avoidable work. Require
-the exact cases in order, all measurements, sample artifacts, model
-tensors, training traces, checkpoint bytes and data to agree. Check
-the original upstream identities after edits. Retain the projects.
+Use the private R12 50.56M CPU decoder checkpoint, one math thread,
+CPUs 4 and 6 and CUDA hidden. Compare ordinary and compiled Tuldok
+environments and direct PyTorch in the same compiled environment.
+Use the same interpreter version, pinned packages and state bytes.
+Rotate through all six launch orders in fresh processes. Include
+interpreter startup, imports, model construction, verified restore and
+one update. Check offsets, learning rate, gradient norm and loss exactly
+on both repeated updates and the first new one. Record memory, CPU and
+I/O pressure, setup cost and cache bytes. Require 3 GiB free before
+each launch and a 600 s process limit.
 
-Report setup separately, then measure from a fresh command through
-locating the output and checking its scores, generated artifacts and
-ranking. Record command time separately. Exclude shared preparation,
-Git edits, lock commits and the audit of producers and fit bytes.
-Use the four round medians. A competitive automatic win requires
-at least 10% less time than the faster of both other automatic tools
-with no extra executions relative to it. Compare against the manual
-control separately at the same threshold. Keep all failures visible.
-These are automated workflow measurements on one machine.
+Target at least 15% less median time to the first resumed update than
+ordinary setup, less than 256 MiB of package bytecode and at most
+10% extra time versus the matched direct control. Require a separate
+10% saving against direct to claim an advantage. Keep setup and
+repeated starts separate. Exclude project review, queueing, staging
+and human time. Report misses and costs.
 
-### B23 results on December 28, 2026
+Before closing B21, check both interpreters through real builds as
+well. Use scripts/check_study_startup.py with the three quick CPU
+projects. Rotate direct PyTorch with compiled packages and the two
+Tuldok settings through the three order positions. Check a first
+build, a note and one evaluator change in fresh Git projects. Require
+exact data, updates, weights, results and ranking matches, zero work
+for notes and evaluation alone for the source edit. Keep the single
+observations in b21-workflows.json as a functional check. They cannot
+estimate the distribution of end-to-end latency.
 
-At bd374705 all 36 quick requests passed before the 108 larger
-requests. [Full measurements](b23-reverts.json) include preparation,
-setup, first result, command and answer times, trainer performance
-and fingerprints. Each cell gives median seconds through checking the
-answer on a new edit and then on returning to the original evaluator.
+### B21 results on December 28, 2026
 
-| CPU study | Direct Python | DVC | Snakemake | Tuldok |
-| --- | ---: | ---: | ---: | ---: |
-| Decoder | 5.016 / 0.00036 | 6.699 / 1.555 | 7.021 / 6.749 | 6.634 / 7.735 |
-| Character flow | 2.011 / 0.00095 | 3.113 / 1.058 | 3.525 / 3.180 | 2.955 / 2.828 |
-| Plume | 1.530 / 0.00316 | 2.445 / 0.924 | 2.517 / 2.566 | 2.180 / 2.188 |
+`tu set-up --compile-bytecode` passes the option to uv during installation.
+Ordinary setup keeps its original command. The [18 fresh starts](b21-startup.json)
+used two installations with uv 0.9.17, CPython 3.12.9, PyTorch 2.14.0+cpu
+and identical package lists. The application used CPython 3.12.3.
+Both previews matched the actual commands. On Linux with an Intel Core
+Ultra 9 275HX, the 10-second pressure readings before launches ranged
+from 0 to 1.65% CPU and 0 to 0.44% I/O.
 
-Every workflow trained once per study. Tuldok beat the faster
-automatic control on a new edit by 1.0%, 5.1% and 10.8% respectively.
-Only plume cleared 10%. Tuldok and Snakemake ran all 12 returning
-evaluations again. DVC ran zero and won every automatic return.
-The direct control had the right directory supplied in advance.
-Its return times cover only selecting that directory and verifying
-the answer. No Tuldok task cleared the manual comparison threshold.
+| Median seconds over six starts | Startup and imports | Construct trainer | Restore | Through step 25 | Through step 27 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary Tuldok | 1.326 | 2.018 | 0.444 | 4.676 | 6.334 |
+| Compiled packages, Tuldok | 0.532 | 0.715 | 0.449 | 2.598 | 4.310 |
+| Compiled packages, direct PyTorch | 0.529 | 0.714 | 0.451 | 2.616 | 4.357 |
 
-Setup includes a project copy, Git and initial connections. Commands
-ran serially. Snakemake used directory outputs, four available cores
-and the greedy scheduler. DVC used local repro with its run cache.
-Both used the same shell commands. Tuldok used a running local database
-and a separate products query inside the answer timer. Direct Python
-used the trainer's bare option and kept the first output beside the
-edited report. We checked stage markers or committed run IDs, upstream
-paths, file identities, sizes and nanosecond modification times.
-Every panel agreed with the raw ranking. Scores, sample files, data,
-training traces, named tensors and checkpoint bytes matched across
-all four tools. Compared with the earlier B1 evidence, only the
-checkpoint hashes differed on all three projects. Cross-version
-checkpoint identity remains unverified.
+The last two columns include all preceding phases and the corresponding
+updates. Each column has its own median. Each process loaded the same
+606,915,037-byte state with the B12 checks, after disturbing the CPU RNG.
+All launches reproduced updates 25–27 exactly, including the two repeated
+batches. The managed reader used the original identity. The direct reader
+used the B12 inventory and digest. The staging and manifest preparation
+preceded timing. Peak trainer RSS was at most 1,229 MiB.
 
-Tuldok sustained 96.6%, 132.5% and 92.5% of direct throughput.
-All trainers stayed below 1.19 GiB peak RSS. Image training missed
-90% for DVC (87.2%) and Snakemake (88.3%). One fit per engine,
-fluctuating host load and overlapping development checks on separate
-cores preclude a general training speed conclusion. Elapsed times
-exclude operator effort and tool installation.
+The 44.4% reduction versus ordinary setup cleared 15%. The 0.7%
+difference versus compiled PyTorch met the overhead limit and missed
+the separate advantage target. Most savings occurred during imports
+and model and optimizer construction. The restore itself did not get
+faster. Setup took 0.945 s and 6.556 s respectively, once each with
+cached packages. Package bytecode occupied 14,833 and 130,071,758 bytes.
+At these medians the extra cost equalled 2.7 launches. No study sources
+gained bytecode. Existing interpreters may already have caches.
 
-Repeat on Linux with a fresh private PostgreSQL 16 database, an empty
-parent outside Git, the B1 KMNIST inputs and separate installations
-of DVC and Snakemake. Use CPython 3.12.3, PyTorch 2.14.0+cpu,
-NumPy 2.3.5, safetensors 0.8.0 and Pillow 12.3.0. The host was a
-Core Ultra 9 275HX. Use absolute executable paths.
+The [nine quick projects](b21-workflows.json) then used these
+interpreters through `connect` and the B1 build commands. Each row
+below has one first build and one evaluator edit per configuration.
+Each cell gives first build / evaluator edit in seconds. Connection,
+edits, commits and independent result checks were outside timing.
 
-```bash
-export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
-export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
-args=(--kmnist "$KMNIST" --dvc "$DVC" --snakemake "$SNAKEMAKE")
-taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_evaluator_reverts "$BASE/quick" "${args[@]}" --quick
-taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_evaluator_reverts "$BASE/full" "${args[@]}"
-python -m unittest -q test_tuldok_evaluator_reverts test_tuldok_research_benchmark
+| Project | Ordinary | Compiled | Compiled direct Python |
+| --- | ---: | ---: | ---: |
+| Decoder | 7.970 / 3.771 | 3.940 / 1.889 | 5.300 / 1.489 |
+| Character flow | 8.231 / 4.103 | 4.192 / 1.921 | 3.155 / 1.462 |
+| Plume | 8.226 / 5.708 | 6.513 / 3.530 | 3.567 / 1.742 |
+
+All three settings matched on data, training traces, checkpoint bytes,
+weights, validation panels and ranked cases. The panels contained 32,
+70 and 72 measurements respectively. No note edit launched a stage.
+Increasing the ranking from one case to two launched only evaluation.
+Direct Python selected that stage manually and finished sooner each
+time. The single runs include scheduling variation on a shared host.
+
+Use disposable PostgreSQL, the CPU research interpreter, a trusted
+offline uv cache containing the pinned packages and a fresh directory
+outside Git. Supply a trusted `benchmark_recovery` output directory
+with the verified reference checkpoint and direct control. The B21
+run used the retained CPU replay from R12. For a new control use the
+same B19 sources as the checked-out project. The decoder workflow
+uses the installed interpreter for both corpus collection and packing.
+Allow 6 GiB free initially in addition to the saved replay and cache.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests"
+taskset -c 4,6 python -m scripts.benchmark_decoder_startup "$BASE/startup" "$RECOVERY" "$(uv cache dir)"
+taskset -c 4,6 python -m scripts.check_study_startup "$BASE/check" "$BASE/startup" "$KMNIST"
+python -m unittest -q test_tuldok_project_environments test_tuldok_project_cli \
+  test_tuldok_decoder_benchmark test_tuldok_restarts
 ```
-
-All 19 focused tests passed. The next question is whether an earlier
-verified result can be found without running the evaluator or
-promoting a different result to current.
 
 ## B17 · Reduce fresh CLI overhead on evaluator edits
 
@@ -6416,6 +6427,108 @@ taskset -c 4 "$CPU" -m scripts.benchmark_profile_iteration "$BASE/result" "$BASE
 PYTHONPATH="$PWD:$PWD/tests" TULDOK_TEST_WHEELS="$WHEELS" "$CPU" -m unittest \
   test_tuldok_research_profile test_tuldok_research_benchmark test_tuldok_project_environments
 ```
+
+## B23 · Recover an earlier evaluator after a research detour
+
+At 5a6bff42 the iteration comparisons cover edits in one direction.
+What happens when the researcher wants the earlier result back?
+The comparison owns scripts/benchmark_evaluator_reverts.py, focused
+tests, the evidence here and the study guide. Keep the tools optional.
+
+Use B1's three CPU projects, including the 50.56M reference decoder
+and the image and plume pilots, seed 17, one trainer thread, the same
+input bytes and fresh Git projects. Compare Tuldok, DVC 3.68.0,
+Snakemake 9.27.2 and a direct Python control. Use each tool's normal
+local storage. The direct control can keep its first result and manually
+select it again. Show its cost separately from automatic selection.
+Hide CUDA and use the same eight logical CPUs. Allow 600 seconds per
+command. Require 16 GiB free at startup, stop scheduling below 3 GiB
+and flag trainer RSS over 4 GiB or sustained rate below 90% of direct.
+Run quick profiles separately to verify the harness.
+
+First build data, train, save a checkpoint and report the single
+worst validation case. In four rounds commit a change to report
+two, four, eight and six cases respectively. After each change
+commit the original evaluator bytes and request the one-case result
+again. Rotate the four tools to occupy every position once per task
+and study. Require exactly one data build and fit, a new evaluation
+on each novel edit and zero additional upstream work after restoration.
+Count evaluation reruns on restoration as avoidable work. Require
+the exact cases in order, all measurements, sample artifacts, model
+tensors, training traces, checkpoint bytes and data to agree. Check
+the original upstream identities after edits. Retain the projects.
+
+Report setup separately, then measure from a fresh command through
+locating the output and checking its scores, generated artifacts and
+ranking. Record command time separately. Exclude shared preparation,
+Git edits, lock commits and the audit of producers and fit bytes.
+Use the four round medians. A competitive automatic win requires
+at least 10% less time than the faster of both other automatic tools
+with no extra executions relative to it. Compare against the manual
+control separately at the same threshold. Keep all failures visible.
+These are automated workflow measurements on one machine.
+
+### B23 results on December 28, 2026
+
+At bd374705 all 36 quick requests passed before the 108 larger
+requests. [Full measurements](b23-reverts.json) include preparation,
+setup, first result, command and answer times, trainer performance
+and fingerprints. Each cell gives median seconds through checking the
+answer on a new edit and then on returning to the original evaluator.
+
+| CPU study | Direct Python | DVC | Snakemake | Tuldok |
+| --- | ---: | ---: | ---: | ---: |
+| Decoder | 5.016 / 0.00036 | 6.699 / 1.555 | 7.021 / 6.749 | 6.634 / 7.735 |
+| Character flow | 2.011 / 0.00095 | 3.113 / 1.058 | 3.525 / 3.180 | 2.955 / 2.828 |
+| Plume | 1.530 / 0.00316 | 2.445 / 0.924 | 2.517 / 2.566 | 2.180 / 2.188 |
+
+Every workflow trained once per study. Tuldok beat the faster
+automatic control on a new edit by 1.0%, 5.1% and 10.8% respectively.
+Only plume cleared 10%. Tuldok and Snakemake ran all 12 returning
+evaluations again. DVC ran zero and won every automatic return.
+The direct control had the right directory supplied in advance.
+Its return times cover only selecting that directory and verifying
+the answer. No Tuldok task cleared the manual comparison threshold.
+
+Setup includes a project copy, Git and initial connections. Commands
+ran serially. Snakemake used directory outputs, four available cores
+and the greedy scheduler. DVC used local repro with its run cache.
+Both used the same shell commands. Tuldok used a running local database
+and a separate products query inside the answer timer. Direct Python
+used the trainer's bare option and kept the first output beside the
+edited report. We checked stage markers or committed run IDs, upstream
+paths, file identities, sizes and nanosecond modification times.
+Every panel agreed with the raw ranking. Scores, sample files, data,
+training traces, named tensors and checkpoint bytes matched across
+all four tools. Compared with the earlier B1 evidence, only the
+checkpoint hashes differed on all three projects. Cross-version
+checkpoint identity remains unverified.
+
+Tuldok sustained 96.6%, 132.5% and 92.5% of direct throughput.
+All trainers stayed below 1.19 GiB peak RSS. Image training missed
+90% for DVC (87.2%) and Snakemake (88.3%). One fit per engine,
+fluctuating host load and overlapping development checks on separate
+cores preclude a general training speed conclusion. Elapsed times
+exclude operator effort and tool installation.
+
+Repeat on Linux with a fresh private PostgreSQL 16 database, an empty
+parent outside Git, the B1 KMNIST inputs and separate installations
+of DVC and Snakemake. Use CPython 3.12.3, PyTorch 2.14.0+cpu,
+NumPy 2.3.5, safetensors 0.8.0 and Pillow 12.3.0. The host was a
+Core Ultra 9 275HX. Use absolute executable paths.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+args=(--kmnist "$KMNIST" --dvc "$DVC" --snakemake "$SNAKEMAKE")
+taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_evaluator_reverts "$BASE/quick" "${args[@]}" --quick
+taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_evaluator_reverts "$BASE/full" "${args[@]}"
+python -m unittest -q test_tuldok_evaluator_reverts test_tuldok_research_benchmark
+```
+
+All 19 focused tests passed. The next question is whether an earlier
+verified result can be found without running the evaluator or
+promoting a different result to current.
 
 ## B11 · Inspect only the requested benchmark subjects
 

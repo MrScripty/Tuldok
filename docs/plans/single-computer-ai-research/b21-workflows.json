@@ -1,0 +1,68 @@
+{
+  "script": "066ee9deb812fdd08b169ae10667afd99ebe4b4ec701ab7719676be555909daf",
+  "studies": {
+    "byte-decoder": {
+      "fit": {"dataset": "86fe4e09d22e4b67c24999acc13a4430c9a873bc68106443c7ff605aebae566d", "weights": {"model.safetensors": "b759cb81293768a92ea2ada150555ea33c0b6ecb2495510efb8bbb9c2c6bbd85"}, "trace": "fee483d6122f807db238b53d4c86e15de8dd157e799532a00f76838883f9bf75", "checkpoint": "12039a5f7b732239b071c1ff40fd0773bd6081ce87d4c11e1140624b98924107"},
+      "panels": {"1": {"observations": 32, "scores": "3824c10cf92195b96ae3c9d80b825261baad8a4044b0971e213fbbab187a5251", "cases": "92716f53f01bead805ab05cfaa0a57649a193afedc34f2ead7a720eacc64e812", "artifacts": "cd17955bc71f4a5deceac483993974688f24092fa610b345e2d525d30b7e9bdd"}, "2": {"observations": 32, "scores": "3824c10cf92195b96ae3c9d80b825261baad8a4044b0971e213fbbab187a5251", "cases": "7c555afefb7f807e726e5f094e21b230feffe9f38e6924ca65c37b6ceb557bc4", "artifacts": "cd17955bc71f4a5deceac483993974688f24092fa610b345e2d525d30b7e9bdd"}},
+      "trials": [
+        {"mode": "ordinary", "requests": [
+          {"task": "first", "seconds": 7.969751615004498, "stages": ["data", "fit", "evaluate"], "revision": "0d7151459de692660a542a0b88c1ddb6ba948d1d", "count": 1},
+          {"task": "note", "seconds": 0.2908113739977125, "stages": [], "revision": "f291b32680c007b929dc07fa7d0dc4712467854a", "count": 1},
+          {"task": "evaluator", "seconds": 3.7708592580020195, "stages": ["evaluate"], "revision": "2e58852e9c189ecbb855f9da0a1da6a72b5ab489", "count": 2}
+        ]},
+        {"mode": "compiled", "requests": [
+          {"task": "first", "seconds": 3.940454335999675, "stages": ["data", "fit", "evaluate"], "revision": "c6509728720db8ee70f6a675bfee1b93f6f6cc48", "count": 1},
+          {"task": "note", "seconds": 0.29667404500651173, "stages": [], "revision": "a43108c4cd4c8f01a68c4662bb456a7b20411f07", "count": 1},
+          {"task": "evaluator", "seconds": 1.888725140990573, "stages": ["evaluate"], "revision": "97c716df804dd62adda8368be19c5429bb3153dc", "count": 2}
+        ]},
+        {"mode": "direct", "requests": [
+          {"task": "first", "seconds": 5.299989791994449, "stages": ["data", "fit", "evaluate"], "revision": "8220d1f697ece8533eca3a52031924594448358f", "count": 1},
+          {"task": "note", "seconds": null, "stages": [], "revision": "ef0b8dfde67d6a21efb732de29136c097fb062c6", "count": 1},
+          {"task": "evaluator", "seconds": 1.4893886019999627, "stages": ["evaluate"], "revision": "d877a4b5e13b3318b62cc1df331f408dfd71d086", "count": 2}
+        ]}
+      ]
+    },
+    "character-flow": {
+      "fit": {"dataset": "1ababbc050772340a974b69a55344668379aa95bed8870bc8f0d747affef6b7c", "weights": {"ema.safetensors": "af0dbc5521c8e664202d677cdc4b3222557c55589a1db16be9e2718007f7d526", "raw.safetensors": "61f9f19823b5fe772f06cbcda4bc3adb7fc7fea3fac74c45343accaf43bc4790"}, "trace": "7d862f3ac10c1cd4eb76d500ebbf9c25c0f677fc82df3c6e68eb444a8028d62e", "checkpoint": "26871d8cc5c9635580608404898cf680b25f7d65e1ea1b8a9d6654e6485af153"},
+      "panels": {"1": {"observations": 70, "scores": "76c23206d7452c5a799a5ed02dab78ca7f7b65e9bbb9d79492b77d3431a202a5", "cases": "19239a057723e0a2fa0bd0204b5fae0a3a84824b33d9f035cc533b1b022c230c", "artifacts": "f1e5ab400d93086707de674e4f3bb7a694a816c9a7518e949a9defd4f4d4845a"}, "2": {"observations": 70, "scores": "76c23206d7452c5a799a5ed02dab78ca7f7b65e9bbb9d79492b77d3431a202a5", "cases": "1c000404fdc410a9e4641c380a9eef09d2e81a780a89ef0dced68da8127aaa76", "artifacts": "f1e5ab400d93086707de674e4f3bb7a694a816c9a7518e949a9defd4f4d4845a"}},
+      "trials": [
+        {"mode": "compiled", "requests": [
+          {"task": "first", "seconds": 4.192118513004971, "stages": ["data", "fit", "evaluate"], "revision": "c74a584ddf80cdbfba69dd1f316deb8c5d8d0ffb", "count": 1},
+          {"task": "note", "seconds": 0.34383034499478526, "stages": [], "revision": "e65e65e1a39f7ea37d2402a2800b2d32c2d48080", "count": 1},
+          {"task": "evaluator", "seconds": 1.9208891020098235, "stages": ["evaluate"], "revision": "a62eb4905b6185eb415f618b6e2b374897f491fa", "count": 2}
+        ]},
+        {"mode": "direct", "requests": [
+          {"task": "first", "seconds": 3.1545874279981945, "stages": ["data", "fit", "evaluate"], "revision": "a6790175ba6cbfb9a266cdb35a912cb94754820f", "count": 1},
+          {"task": "note", "seconds": null, "stages": [], "revision": "03b5433d37fe61d14408c3b6d678b3e489850bf9", "count": 1},
+          {"task": "evaluator", "seconds": 1.46240133199899, "stages": ["evaluate"], "revision": "94d11df0a8180742d450d343c20b9a6a1d021a8b", "count": 2}
+        ]},
+        {"mode": "ordinary", "requests": [
+          {"task": "first", "seconds": 8.230986747992574, "stages": ["data", "fit", "evaluate"], "revision": "db09041c9003f3feb7881fab18d429d9a1b83946", "count": 1},
+          {"task": "note", "seconds": 0.3378607979975641, "stages": [], "revision": "b26600c0196cf8646e81d8e36324f923a7306d6c", "count": 1},
+          {"task": "evaluator", "seconds": 4.103433942000265, "stages": ["evaluate"], "revision": "c9c266489c7af702ce98f5a100b082d5396141cc", "count": 2}
+        ]}
+      ]
+    },
+    "plume-world": {
+      "fit": {"dataset": "341fa25fa6803ace3176238b5ef978f7af33b8c19100818eb74d46f004cf1610", "weights": {"model.safetensors": "28fc946582513cdba237ede3c95e504102cad6ad32139ce96bb5a825f60a718d"}, "trace": "8e85dcfb2624782ac63f2274259599eb9d61b1aa3af14c41c1d80a7694d76141", "checkpoint": "e99686203ee83681502ca0615bf8259795bd405a55e2f86c7563dc82fe3ee63d"},
+      "panels": {"1": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "52bfda924fa330e73bfec33153993e1811a618774cbf0279a9cc64358c1bbd16", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"}, "2": {"observations": 72, "scores": "c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97", "cases": "635278ec4b35f2339321d04e803e5a77a62c9e7f3fb92ae7612230a392309295", "artifacts": "183b900f39934cec522521ff98d422047cc8f282f58e8f3a376022f132ce4354"}},
+      "trials": [
+        {"mode": "direct", "requests": [
+          {"task": "first", "seconds": 3.5673513950023334, "stages": ["data", "fit", "evaluate"], "revision": "360fbaece5a3cd04c80673efdf74244a23eecf96", "count": 1},
+          {"task": "note", "seconds": null, "stages": [], "revision": "5dcc0cf7486651e931a2af7f63577299be8d55d4", "count": 1},
+          {"task": "evaluator", "seconds": 1.7421882780035958, "stages": ["evaluate"], "revision": "95961292b8dbbe53ad80f51f120c406a25f220ec", "count": 2}
+        ]},
+        {"mode": "ordinary", "requests": [
+          {"task": "first", "seconds": 8.226369537005667, "stages": ["data", "fit", "evaluate"], "revision": "953037dc6c3796b02e95c1a1815b3e85d2f9680b", "count": 1},
+          {"task": "note", "seconds": 0.5837541469954886, "stages": [], "revision": "1a4ea1591a4a5145092ff128c7592785061443cd", "count": 1},
+          {"task": "evaluator", "seconds": 5.7076334320008755, "stages": ["evaluate"], "revision": "8d5eae3dfed109b4e0e9379df3a459099cffb1d1", "count": 2}
+        ]},
+        {"mode": "compiled", "requests": [
+          {"task": "first", "seconds": 6.513173943007132, "stages": ["data", "fit", "evaluate"], "revision": "aa0cc8085ccbcbb2b27707e5f7ebebccaad6cffe", "count": 1},
+          {"task": "note", "seconds": 0.589238196000224, "stages": [], "revision": "3ad4b0056eaf49f82e7ff9cffdd9997e0d504045", "count": 1},
+          {"task": "evaluator", "seconds": 3.53038681599719, "stages": ["evaluate"], "revision": "24894cac7846067a1a326f4a8dbb8805c8193c5a", "count": 2}
+        ]}
+      ]
+    }
+  }
+}
