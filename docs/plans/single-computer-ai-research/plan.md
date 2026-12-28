@@ -5557,6 +5557,81 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B20 · Diagnose case regressions from a saved study
+
+At `3f7797cf` the local Python comparison needs a live project
+database. A recipient with the Git history and saved products can
+inspect model weights but must write code to rank cases. The case
+reader maintainer owns the offline comparison, product selection,
+CLI and Python entry points, focused tests, guide, contract and
+evidence here. Keep the saved inventory and live operations unchanged.
+
+Use the metric direction, results path and subjects in the benchmark
+at the recorded Git revisions. Match project IDs and require identical
+benchmark definitions. Check both output trees and capture the actual
+values in the same walk. Reject ambiguous identities, damaged evidence,
+missing history and uncommitted products. Show the evaluation runs
+and limits of provenance. Match the full case and group, distinguish
+unavailable and one-sided measurements, keep ties stable, and count
+the entire panel before limiting output. Never guess which fit a
+historical evaluation used from today's recipe or a matching name.
+
+Use the B10 quick matrices, two seeds per reference study, fresh CPU
+storage, private PostgreSQL and CUDA hidden. Require all 108 case
+pairs to agree in order, score, difference and evaluation identities
+with direct raw files and the live client. After export, move the
+copies, disconnect the database and use a fresh Git clone. Check a
+same-size edit, a changed metric direction on disk, missing history,
+both metric directions, duplicate and incomplete rows. Also examine
+the retained image, plume and regression pilots without editing them.
+No speed or human usability claim.
+
+### B20 verification
+
+On December 28, 2026 the offline reader at `614986c3` recovered all
+108 measured pairs, including both evaluation IDs, from three moved
+copies. A fresh Git clone supplied the committed benchmark definitions.
+All 114 checks across the case, integrity, saved product,
+comparison, CLI, Python and tracking suites passed. Seven focused
+tests passed after adding missing examples and a live export, move
+and clone check. Ruff passed.
+
+Use the [B10 setup](#b10--recover-the-worst-regressions-from-local-experiment-records)
+with the quick profiles, one CPU thread, Python 3.12.3, torch 2.14.0+cpu
+and private PostgreSQL 16. For each study use
+`scripts.benchmark_local_tracking.snapshot(root)` to read raw scores
+and producer IDs. Check them against the live `query('tuldok', ...)`
+for both seeds. Run `tu products "$root/project" --save-to "$copy"`,
+move the copy and run `git clone --no-local "$root" "$received"`.
+Unset `TULDOK_DATABASE_URL`. In Python, make `psycopg.connect` raise
+on any use. For each seed's task, pass the second arm as candidate.
+
+```bash
+tu compare-saved-cases "$received/project" "$moved" "$benchmark" \
+  "$candidate" "$control" "$metric" --json --limit 200
+```
+
+Run `PYTHONPATH=.:tests python -m unittest test_tuldok_project_saved_cases`
+with the disposable database configured for the initial export.
+
+The CLI and Python reports agreed. Compare each ordered tuple of
+case, baseline, candidate and difference with the raw answer and
+the two evaluation run IDs with the second element of each producer
+pair. The 27 runs covered one dataset, four fits and four evaluations
+per study. No database connection was needed for the transferred read.
+
+| Quick validation | Metric | Pairs per seed | Worse at seed 17 | Worse at seed 29 |
+| --- | --- | ---: | ---: | ---: |
+| Decoder | nll | 32 | 23 | 5 |
+| Character flow | energy | 10 | 10 | 6 |
+| Plume | endpoint | 12 | 0 | 0 |
+
+An independent check on retained CPU test outputs matched all 556
+scores and rankings. Character flow had 9 declines across 20 pairs,
+regression 187 across 512 and plume none across 24. These are paired
+observations across seeds. They do not represent 556 independent fits.
+The saved inventory alone cannot verify upstream training lineage.
+
 ## B10 · Recover the worst regressions from local experiment records
 
 The research benchmarking maintainer owns

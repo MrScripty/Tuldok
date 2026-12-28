@@ -335,6 +335,28 @@ Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
 
+### Find regressions in saved evaluations
+
+Keep the Git history alongside the saved outputs. For example, in the
+character-flow study, check which classes got worse when gating was
+added. Use the same seed on both sides. Set `PROJECT` to the project
+folder in the received checkout and `copy` to the transferred outputs.
+
+```bash
+tu compare-saved-cases "$PROJECT" "$copy" chars-final \
+  chars-gate-s17 chars-add-s17 energy --limit 5
+```
+
+Energy is lower when the samples fit the data better. A positive
+difference means the gated model did worse. The reader ranks the
+whole panel before printing five rows. If nothing got worse, the
+first row shows the smallest improvement or a tie. Inspect coverage
+before drawing conclusions. Repeat with the other paired seeds.
+
+The [offline report](contracts/project-folder.md#compare-saved-cases-offline)
+identifies the two evaluations. Open the original project with its
+database to trace those evaluations back to the exact fits.
+
 ### Compare two saved models offline
 
 For a character-flow copy, see how far the moving average has drifted
