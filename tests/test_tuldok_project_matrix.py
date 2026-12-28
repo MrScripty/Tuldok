@@ -6,7 +6,7 @@ import unittest
 from test_tuldok_project_builds import BuildCase, REPOSITORY
 from test_tuldok_project_cli import run
 from tuldok_log import checkpoints
-from tuldok_project import builds, matrix, matrix_design, plan, study_runs, v1
+from tuldok_project import builds, matrix, matrix_design, plan, service, study_runs, v1
 from tuldok_project.errors import ProjectError
 
 
@@ -154,6 +154,23 @@ class Managed(BuildCase):
 
     def matrix(self, **options):
         return v1.matrix(self.folder, self.design, **options)
+
+    def inspect_panel(self, benchmark='study-validation', *, scopes=('inspect',), **changes):
+        args = dict(benchmark=benchmark, design_text=self.file.read_text())
+        return service.Service(self.folder).call('matrix_report', dict(args, **changes),
+                                                 dict(kind='agent', scopes=scopes))
+
+    def test_report_is_inspect_only_and_keeps_the_declared_panel(self):
+        with self.assertRaises(ProjectError) as error:
+            self.inspect_panel(scopes=('edit',))
+        self.assertEqual(error.exception.code, 'forbidden')
+        for change in [dict(benchmark='other-validation'), dict(benchmark='study-final'), dict(finalist='wide'),
+                       dict(design_text='{"a":1,"a":2}'), dict(design_text='[1]'), dict(design_text='not JSON'),
+                       dict(design_text='é' * 530000), dict(save=True)]:
+            with self.subTest(keys=list(change)), self.assertRaises(ProjectError) as error:
+                self.inspect_panel(**change)
+            self.assertEqual(error.exception.code, 'invalid')
+        self.assertFalse((self.folder / 'benchmarks/study-validation.json').exists())
 
     def save(self, **options):
         preview = self.matrix(**options)
@@ -345,6 +362,15 @@ class Managed(BuildCase):
         report = run('matrix', self.folder, self.file, '--report', '--json')
         self.assertEqual(report.returncode, 0, report.stderr + report.stdout)
         validation = json.loads(report.stdout)
+        checked = self.inspect_panel()
+        self.assertEqual(checked.pop('format'), 'tuldok_matrix_panel_v1')
+        self.assertEqual(checked, {k: validation[k] for k in checked})
+        self.assertEqual(checked['comparisons'], validation['comparisons'])
+        self.assertEqual(checked['regressions'], validation['regressions'])
+        lossy = self.file.read_text().replace('"width": 3', '"width": 3.0000000000000001')
+        self.assertNotEqual(lossy, self.file.read_text())
+        with self.assertRaises(ProjectError):
+            self.inspect_panel(design_text=lossy)
         self.assertEqual(validation['comparisons']['wide']['estimate']['difference'], 3.5)
         shown = run('matrix', self.folder, self.file, '--report')
         self.assertEqual(shown.returncode, 0, shown.stderr)
@@ -358,6 +384,13 @@ class Managed(BuildCase):
         full = self.matrix(report=True, finalist='wide')
         self.assertEqual(full['validation'], {k: validation[k] for k in ('runs', 'fits', 'complete', 'comparisons', 'regressions')})
         self.assertTrue(full['selection']['same_runs'])
+        panel = self.inspect_panel('study-final', finalist='wide')
+        self.assertEqual(panel.pop('format'), 'tuldok_matrix_panel_v1')
+        self.assertEqual(panel, {k: full[k] for k in panel})
+        self.assertTrue(panel['selection']['same_runs'])
+        self.assertNotIn('validation', panel)
+        with self.assertRaises(ProjectError):
+            self.inspect_panel('study-final', finalist='base')
         self.assertEqual(full['regressions']['wide']['worse'], 6)
         self.assertEqual(full['fits'], validation['fits'])
         self.assertTrue(full['complete'])
@@ -375,6 +408,8 @@ class Managed(BuildCase):
         with self.assertRaisesRegex(ProjectError, 'overlap'):
             self.matrix(report=True, finalist='wide')
         self.edit('recipes/study-wide-s5', lambda doc: doc.update(title='Different'))
+        with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
+            self.inspect_panel()
         with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
             self.matrix(report=True)
 
@@ -540,6 +575,11 @@ class Managed(BuildCase):
         result = self.matrix(report=True)
         self.assertFalse(result['complete'])
         self.assertIsNone(result['regressions']['wide'])
+        panel = self.inspect_panel()
+        self.assertFalse(panel['complete'])
+        self.assertEqual(panel['comparisons'], result['comparisons'])
+        self.assertIsNone(panel['comparisons']['wide']['interval'])
+        self.assertIsNone(panel['regressions']['wide'])
         self.assertEqual(run('matrix', self.folder, self.file, '--report').returncode, 3)
         with self.assertRaisesRegex(ProjectError, 'incomplete'):
             self.matrix(finalist='wide')

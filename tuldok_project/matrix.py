@@ -109,10 +109,12 @@ def _stage(project, additions, review, save):
         project.save()
 
 
-def run(project, design, *, save=None, report=False, finalist=None):
+def run(project, design, *, save=None, report=False, finalist=None, expected_target=None):
     if type(report) is not bool or (report and save is not None):
         raise ProjectError('Choose either a report or a save.', 'invalid')
     matrix = matrix_design.expand(project, design)
+    if expected_target is not None and expected_target != matrix.target(finalist):
+        raise ProjectError('Choose the matching matrix benchmark and supply the finalist only for a final panel.', 'invalid')
     result, _ = _run(project, matrix, save, report, finalist)
     return result
 

@@ -25,7 +25,9 @@ const { checkDecisionRecoveryViewport } = require('./decision_recovery_viewport.
 const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2), labAt = argv.indexOf('--lab-root');
 const decisionOnly = argv.includes('--decision-proposal-only');
+const matrixOnly = argv.includes('--matrix-only');
 const labRoot = labAt >= 0 ? path.resolve(argv[labAt + 1] || '') : null;
+if (matrixOnly) assert.ok(labRoot && process.env.TULDOK_PROJECT_HOME, 'Use tests/browser_project_matrix.py');
 if (labAt >= 0) assert.ok(argv[labAt + 1] && fs.existsSync(path.join(labRoot, 'tuldok.json')), '--lab-root names a project folder (it holds tuldok.json)');
 assert.ok(!decisionOnly || !labRoot, 'Decision acceptance runs only on its disposable fixture');
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
@@ -36,7 +38,7 @@ const WIDTH = 1440, HEIGHT = 900;
 const TABS = ['map', 'data', 'train', 'benchmarks', 'analysis', 'overview'];
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'tuldok-workspace-browser-'));
-const report = qaDirectory(root, decisionOnly ? 'decision-proposal-actual' : labRoot ? 'project-workspace-lab' : 'project-workspace');
+const report = qaDirectory(root, matrixOnly ? 'project-matrix' : decisionOnly ? 'decision-proposal-actual' : labRoot ? 'project-workspace-lab' : 'project-workspace');
 const children = [], checks = [], errors = [], failedRequests = [], bounds = [];
 const decisionRequests = [], decisionAssets = new Map(), decisionNetworkErrors = [];
 let decisionLogoutRequest, decisionLogoutStatus;
@@ -76,11 +78,13 @@ function findBrowser() {
 }
 /** Drops the project's schema and the catalog's from the disposable database, so each run imports afresh. */
 function dropOwned(folder, catalog) {
-  const id = JSON.parse(fs.readFileSync(path.join(folder, 'tuldok.json'), 'utf8')).id;
+  // The Python matrix test owns its already built project. Only drop our catalog in that mode.
+  const id = matrixOnly ? '' : JSON.parse(fs.readFileSync(path.join(folder, 'tuldok.json'), 'utf8')).id;
   execFileSync(python, ['-c', `import json, os, pathlib, sys, psycopg
 from psycopg import sql
 from tuldok_project import store
-store.drop_project(sys.argv[1], os.environ['TULDOK_DATABASE_URL'])
+if sys.argv[1]:
+    store.drop_project(sys.argv[1], os.environ['TULDOK_DATABASE_URL'])
 root = pathlib.Path(sys.argv[2])
 if root.exists():
     with psycopg.connect(os.environ['TULDOK_DATABASE_URL'], autocommit=True) as c:
@@ -567,7 +571,8 @@ async function otherTabs(map) {
     const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
     execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
   }
-  const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
+  const home = matrixOnly ? process.env.TULDOK_PROJECT_HOME : path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog');
+  if (!matrixOnly) fs.mkdirSync(home);
   owned = [folder, catalog]; dropOwned(folder, catalog);
   if (!labRoot && !decisionOnly) {   // runs, products, a failed run, per-case values and a request awaiting approval, before Tuldok starts
     const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env: { ...process.env, TULDOK_PROJECT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
@@ -638,6 +643,14 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
   assert.notEqual((await send('Network.setCookie', { name: 'tuldok_session', value: inspector.token, url: origin + '/', httpOnly: true, sameSite: 'Strict', path: '/' })).success, false);
 
   if (decisionOnly) { await decisionJourney(proposal, activityBefore, folder, before); return; }
+  if (matrixOnly) {
+    await require('./matrix_journey.cjs')({ open, settled, send, evaluate, choose, inspect, shot, until, press },
+      path.join(path.dirname(folder), 'study.json'));
+    assert.equal((await api('activity')).total, activityBefore);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(failedRequests, []);
+    return;
+  }
 
   for (const theme of ['light', 'dark']) {
     await open(theme, 'map');

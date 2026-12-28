@@ -4846,6 +4846,67 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W8 · Review multi-seed results from Benchmarks
+
+Start `feat/workspace-matrix-report` on main at `6f3f6885`. A researcher
+who opens one of the reference studies can inspect individual subjects
+but cannot recheck the matrix design and its paired results in the
+browser. Let an inspector supply the original design as UTF-8 JSON text.
+Require the active benchmark and an explicit finalist for a final panel.
+Use only the verified report path. Keep validation and test separate,
+preserve the design's number tokens, show the unit of replication,
+uncertainty, direction, warnings and worst changes. A report must not
+save definitions, launch jobs or turn a descriptive result into inference.
+
+Own the operations, service and matrix modules, the Benchmarks tab and related
+workspace styling and script registration, service, HTTP and matrix tests,
+workspace browser checks and their tests.yml invocation, project contract,
+research guide and ledger.
+Keep all previous wire contracts. Test permission, bounded input,
+malformed and lossy JSON, changed evidence, mismatched benchmarks and
+missing or incorrect finalist. Compare against Python and CLI results
+on managed CPU validation and test. Use a real authenticated headless
+browser with GPU disabled, check errors and keyboard use, narrow and
+wide screens, stale replies and no extra runs. Check an existing
+eight-fit study on a read-only path before merging.
+
+### W8 verification
+
+On December 28, 2026, the first two tests found the operation missing.
+On Linux with Python 3.12, CPU PyTorch and isolated PostgreSQL 16, the
+matrix, service, HTTP, uncertainty and work budget suites passed
+155 tests in 247.197 s during development. Rerun on a private database
+with the repository and tests on the Python path and CUDA hidden.
+
+```bash
+python -m unittest -v test_tuldok_project_{matrix,service,http,uncertainty,work_budget}
+python tests/browser_project_matrix.py
+node tests/test_workspace_approval_summary.cjs
+```
+
+After giving the panel its own format and clarifying the count of fit
+pairs, four focused tests, the missing-case check and all 11 HTTP
+contract tests passed. The old operation digests stayed fixed. On
+the eight original decoder fits, call `Service.call` with inspect
+scope, the study design text and benchmarks `span-validation` and
+`span-final` (finalist `local`). Each returned field shared with the
+original CLI reports agreed exactly, including 21 and 19 worsened
+cases respectively and the 43 repeated updates. Run history did not
+change.
+
+At `7a8121a7` the authenticated browser check passed in 16.174 s
+on the two-pair fixture. It verified both panels, the +3.5 change,
+the [2, 5] interval, all six regressions counted, five displayed,
+keyboard use and no overflow at 1440 and 390 pixels. No changes to
+runs or activity. The first keyboard simulation omitted the Enter
+character. An empty list in Chromium's file setter kept the file
+selected. The test now confirms an empty selection before releasing
+a delayed response. The panel checks the file itself and ignores that
+reply. The earlier approval test needed the new script in its VM.
+Ruff passed for the changed modules and tests outside app.py.
+The same 24 existing diagnostics remained in app.py before and after
+the added asset route. No independent participant has tried this yet.
+
 ## D6 · Preserve held-out records in default freezes
 
 Reproduced on the working tree based on da1b94b2 with ordinary

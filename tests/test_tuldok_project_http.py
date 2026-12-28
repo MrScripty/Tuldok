@@ -73,6 +73,7 @@ WORKSPACE_FILES = {
     '/project-workspace/author.js': 'text/javascript',
     '/project-workspace/editor.js': 'text/javascript',
     '/project-workspace/cases.js': 'text/javascript',
+    '/project-workspace/matrix.js': 'text/javascript',
     '/project-workspace/tabs.js': 'text/javascript',
     '/project-workspace/app.js': 'text/javascript',
     '/static/vendor/ubuntu-sans/UbuntuSans[wdth,wght].ttf': 'font/ttf',
@@ -88,6 +89,21 @@ def digest(value):
 
 
 class Contracts(unittest.TestCase):
+    def test_matrix_report_accepts_only_design_text_and_panel_selectors(self):
+        from tuldok_project import v1
+        key = 'project.matrix_report'
+        published = agent_api.contract(key, 1)
+        self.assertEqual(published['input_schema'], v1.capabilities()['operations']['matrix_report']['arguments'])
+        self.assertEqual(published['effects'], 'read')
+        self.assertEqual(operations.by_name('matrix_report').who, 'inspect')
+        args = dict(benchmark='study-validation', design_text='{}')
+        agent_api.validate_arguments(key, args, version=1)
+        agent_api.validate_arguments(key, dict(args, benchmark='study-final', finalist='wide'), version=1)
+        for change in (dict(design_text={}), dict(design_text='x' * (2 ** 20 + 1)), dict(save='id'),
+                       dict(path='design.json'), dict(finalist=''), dict(benchmark='')):
+            with self.subTest(keys=list(change)), self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, dict(args, **change), version=1)
+
     def test_training_budget_is_an_inspection_with_exact_flop_strings(self):
         from tuldok_project import v1
         key = 'project.training_budget'

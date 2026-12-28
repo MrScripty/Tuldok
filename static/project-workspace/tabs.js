@@ -246,6 +246,7 @@
       if (A.may('edit') && view.runnable) heading.appendChild(button('btn sm', 'Branch study', () => act.go('overview', 'derive:benchmarks/' + view.name)));
       if (A.may('edit')) heading.appendChild(button('btn sm', 'Edit study', () => act.go('overview', 'edit:benchmarks/' + view.name)));
       frag.appendChild(heading);
+      if (A.may('inspect')) window.LabMatrix.append(frag, view, current);
       // Coverage: how many subjects have a result here, so the smaller plotted counts are explained.
       const every = view.subjects.filter(s => view.metrics.length && view.metrics.every(m => valueOf(s, m.id, stat) != null)).length;
       const some = view.subjects.filter(s => view.metrics.some(m => valueOf(s, m.id, stat) != null)).length - every;

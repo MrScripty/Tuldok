@@ -913,6 +913,24 @@ class Service:
         row['env_names'] = sorted(env)  # the values may be secrets: they are never sent
         return row
 
+    def _matrix_report(self, arguments, actor):
+        from . import matrix
+        try:
+            raw = arguments['design_text'].encode('utf-8')
+            if len(raw) > folder.DEFINITION_LIMIT:
+                raise ValueError
+            design = documents.decode(raw, preserve_numbers=True)
+        except (ValueError, RecursionError) as error:
+            raise store.ProjectError('Select a UTF-8 matrix design up to 1 MiB with unique JSON keys.', 'invalid') from error
+        with self._open() as project:
+            report = matrix.run(project, design, report=True, finalist=arguments.get('finalist'),
+                                expected_target='benchmarks/' + arguments['benchmark'])
+        result = {key: report[key] for key in operations.by_name('matrix_report').result if key != 'format'}
+        result['format'] = 'tuldok_matrix_panel_v1'
+        if 'selection' in report:
+            result['selection'] = report['selection']
+        return result
+
     def _training_budget(self, arguments, actor):
         if 'flops' in arguments:
             arguments['flops'] = int(arguments['flops'])
