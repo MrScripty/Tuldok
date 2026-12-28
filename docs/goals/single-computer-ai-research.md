@@ -129,6 +129,9 @@ model family without modifying Tuldok's core.
 
 ## How to judge leadership and completion
 
+See [the studies and comparison guide](../research/studies.md) for
+the questions, observed results and limits of each comparison.
+
 Before optimizing, establish reproducible baselines using the current Tuldok
 workflow, direct PyTorch and relevant established research tools. Predeclare
 comparison tasks, numerical tolerances, resource ceilings and success thresholds.
