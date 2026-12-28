@@ -13,11 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import benchmark_checkpoint_budget as budget, benchmark_research as b1, profile_decoder  # noqa: E402
 
 REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
-RECOMPUTATION_RECORDS = ('g23a-decoder.json', 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 # d00e7a78 extracted the GPU instrumentation while keeping the CPU defaults.
 SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93b'
 # af1d57b5 adds an opt-in GPU stage wrapper. CPU prepare still uses the original markers.
 DECODER_GPU_RUNNER = '7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217'
+REFERENCE_RUNNERS = {'b16-decoder.json': DECODER_GPU_RUNNER, 'g23a-decoder.json': SHARED_RUNNER}
+RECOMPUTATION_RECORDS = (*REFERENCE_RUNNERS, 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 
 
 def verified_runner(original):
@@ -102,8 +103,8 @@ def recomputation_reference(sources, original, recompute):
             break
     else:
         raise ValueError('Unknown decoder source. Repeat the checkpoint comparison on this revision.')
-    if name == 'g23a-decoder.json':
-        b1.require(report.get('runner') == SHARED_RUNNER, 'Unexpected decoder reference runner.')
+    if name in REFERENCE_RUNNERS:
+        b1.require(report.get('runner') == REFERENCE_RUNNERS[name], 'Unexpected decoder reference runner.')
     b1.require(report['protocol'] == 'L2' and report['baseline'] == b1.file_digest(REFERENCE)
                and report['settings'] == original['settings']
                and 'summary' in report and len(report['trials']) == 8,

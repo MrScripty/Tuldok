@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from scripts import benchmark_decoder as study, benchmark_recovery, profile_decoder
 from scripts import benchmark_decoder_recompute as recomputation
+from scripts import benchmark_staging
 from scripts import check_decoder_recovery as checker
 
 
@@ -183,20 +184,25 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            current = study.b1.read(study.REFERENCE.with_name('g23a-decoder.json'))
+            current = study.b1.read(study.REFERENCE.with_name('b16-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
 
-    def test_budget_update_keeps_both_l3_checkpoints_and_requires_the_reviewed_runner(self):
+    def test_shared_runner_updates_keep_both_l3_checkpoints_and_require_the_reviewed_runner(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         previous = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))
-        current = study.b1.read(study.REFERENCE.with_name('g23a-decoder.json'))
-        self.assertNotEqual(current['sources'], previous['sources'])
-        for mode in ('standard', 'recompute'):
-            self.assertEqual(current[mode], previous[mode])
-        for runner in (None, 'unreviewed'):
-            damaged = dict(current, runner=runner)
-            with patch.object(study.b1, 'read', return_value=damaged), self.assertRaisesRegex(ValueError, 'runner'):
-                study.verified_reference(current['sources'], original, recompute=True)
+        for record in ('g23a-decoder.json', 'b16-decoder.json'):
+            current = study.b1.read(study.REFERENCE.with_name(record))
+            self.assertNotEqual(current['sources'], previous['sources'])
+            for mode in ('standard', 'recompute'):
+                self.assertEqual(current[mode], previous[mode])
+            other = study.SHARED_RUNNER if record == 'b16-decoder.json' else study.DECODER_GPU_RUNNER
+            for runner in (None, 'unreviewed', other):
+                damaged = dict(current, runner=runner)
+                read = study.b1.read
+                with patch.object(study.b1, 'read', lambda p: damaged if p.name == record else read(p)), \
+                        self.assertRaisesRegex(ValueError, 'runner'):
+                    study.verified_reference(current['sources'], original, recompute=True)
+            previous = current
 
     def test_previous_source_and_checkpoint_pairs_remain_verifiable(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
@@ -223,11 +229,12 @@ class Evidence(unittest.TestCase):
                 study.verified_reference(current['sources'], original)
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
-        for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', 'g23a-decoder.json'):
+        for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', 'g23a-decoder.json', 'b16-decoder.json'):
             with self.subTest(name=name):
                 data = study.b1.read(study.REFERENCE.with_name(name))
-                if name == 'g23a-decoder.json':
-                    self.assertEqual(data['runner'], study.SHARED_RUNNER)
+                if name in ('g23a-decoder.json', 'b16-decoder.json'):
+                    expected = study.DECODER_GPU_RUNNER if name == 'b16-decoder.json' else study.SHARED_RUNNER
+                    self.assertEqual(data['runner'], expected)
                     self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
                 else:
                     self.assertEqual(data['harness'], '5919cfae35cd4ce7bef347eef7aea5e6a69b0fa7ea1ec70c24ba1ca5ca45becb')
@@ -312,6 +319,32 @@ class Evidence(unittest.TestCase):
 
     def test_cancelled_decoder_matches_uninterrupted_reference(self):
         self.check_recovery('r4-recovery.json')
+
+    def test_verified_staging_preserves_reference_recovery_and_meets_cpu_targets(self):
+        current = study.b1.read(study.REFERENCE.with_name('b16-decoder.json'))
+        recovery = self.check_recovery('b16-recovery.json', sources=current['sources'])
+        evidence = study.b1.read(study.REFERENCE.with_name('b16-staging.json'))
+        self.assertEqual(evidence['script'], study.b1.file_digest(Path(benchmark_staging.__file__)))
+        self.assertEqual(evidence['decoder']['sha256'], recovery['fingerprint']['checkpoint'])
+        self.assertEqual(evidence['decoder']['size'], recovery['restoration']['checkpoint_bytes'])
+        self.assertGreater(evidence['decoder']['size'], 64 << 20)
+        self.assertLess(evidence['image']['size'], 64 << 20)
+        self.assertEqual(evidence['decoder']['readers'], evidence['image']['readers'])
+        self.assertEqual(len(set(evidence['decoder']['readers'].values())), 2)
+        pairs = [(i, e) for i in range(1, 7) for e in (('before', 'after') if i % 2 else ('after', 'before'))]
+        for workload, limit in [('decoder', 0.90), ('image', 1.05)]:
+            sample = evidence[workload]
+            self.assertEqual(sample['affinity'], [4, 6])
+            trials = sample['trials']
+            self.assertEqual([(r['pair'], r['engine']) for r in trials], pairs)
+            for field, threshold in [('wall', limit), ('cpu', 1.15)]:
+                times = {e: median(r[field] for r in trials if r['engine'] == e) for e in ('before', 'after')}
+                ratio = times['after'] / times['before']
+                self.assertEqual(sample['summary'][field], dict(times, ratio=ratio))
+                self.assertLessEqual(ratio, threshold)
+            peak = max(r['rss_kib'] for r in trials)
+            self.assertEqual(sample['summary']['peak_rss_kib'], peak)
+            self.assertLessEqual(peak, 64 * 1024)
 
     def test_parallel_edits_preserve_checkout_and_uninterrupted_reference(self):
         self.check_edits(self.check_recovery('r7-recovery.json'))

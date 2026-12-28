@@ -6147,6 +6147,89 @@ decoder benchmark suite exposed a separate source identity failure on
 the unchanged base checkout after the work budget update. B12 checks
 the B1 traces directly and does not replace those pinned checkpoints.
 
+## B16 · Reduce the cost of preparing a checkpoint for continuation
+
+B12 measures trainer startup. A managed continuation additionally pins,
+verifies, copies and independently verifies the selected payload before
+launch. Measure this step separately. The trainer must still receive a
+private verified copy. Keep full integrity checks at restore and after
+the command. Keep the same checkpoint and public API formats.
+
+* Retain a new CPU reference decoder interruption and its uninterrupted
+  direct control. Require all 48 updates, final tensors, checkpoint,
+  validation cases and rankings to agree with the established reference.
+  Use the G23a source checks at `a8fb7433` for the baseline. Use the
+  retained image pilot's midpoint as the smaller case.
+* Benchmark the previous and proposed stage operations on the exact
+  same payloads. Use six alternating pairs per size with warm sources,
+  identical CPU affinity, isolated fresh destinations, no GPU and 3 GiB
+  minimum free space. Record wall time, process CPU, peak memory and
+  file identities. Verify both copies independently outside timing.
+  Target a 10% median wall reduction on the decoder, at most 5% slower
+  on images, at most 15% extra median CPU and 64 MiB worker peak RSS.
+  Preserve negative results. Exclude claims about end-to-end speed.
+* The checkpoint library owns pinning, byte checks and staging. Test
+  corruption of either file, replacement, partial writes, disk failure,
+  retention, lock release and unchanged managed continuation. Keep the
+  decoder source checks current with actual benchmark evidence. The
+  runner, targeted tests, contract and evidence live with this slice.
+
+### B16 results on December 28, 2026
+
+The [24 timed copies](b16-staging.json) met all four targets on this
+machine. Preparing the decoder checkpoint saved 87 ms in the median at
+a cost of 42 ms of additional process CPU. This measures only the
+verified private copy on a warm local filesystem. Training, command
+startup, restore and final verification are outside the timed region.
+The B12 launch finding still stands.
+
+| Selected checkpoint | Bytes | Median wall before → after | Median CPU before → after | Peak worker RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Decoder update 24 | 606,915,037 | 421.89 → 335.10 ms | 421.31 → 462.95 ms | 24,188 KiB |
+| Image update 800 | 22,439,947 | 17.13 → 17.05 ms | 17.12 → 17.05 ms | 23,660 KiB |
+
+The comparison uses a new R4a interruption at `a8fb7433` and a retained
+I1 image fit. Each pair alternates which implementation goes first.
+Fresh workers share affinity to logical CPUs 4 and 6. Each pre-reads
+the source and checks the two payloads and receipt again outside timing.
+The earlier development run before serial fallback handling for missing
+affinity information gave decoder and image wall ratios of 0.787 and
+0.993. The table uses the final implementation at `2842ae91`.
+
+The new [eight decoder fits](b16-decoder.json) pin the current CPU path
+through the runner introduced in `af1d57b5`. They cover ordinary and
+recomputed training in both PyTorch and Tuldok. All match the G23a
+mode-specific checkpoints, traces, final tensors, 32 validation scores
+and case rankings. The third pair's direct recomputation recorded 3.76 s
+of CPU pressure over 60.45 s, above the 5% threshold. Use these fits for equivalence only. The timing table
+above was collected separately before these fits.
+
+The [managed recovery](b16-recovery.json) resumed at update 24 after
+cancellation at update 26. Both repeated updates and the 48-update
+trajectory matched the uninterrupted control. Validation required
+zero further builds. The 85 checkpoint, continuation and matrix tests
+passed, including the two private volume tests run separately using
+the 8 MiB fixture documented under R8. All 39 decoder and research benchmark tests passed.
+
+To repeat, use the B12 CPU packages, a disposable local PostgreSQL
+cluster and an empty BASE outside Git. BEFORE is a trusted checkout of
+`a8fb7433`. DECODER and IMAGE are the parent output directories that
+contain `checkpoints-v1` for the two steps above. New run IDs can change
+receipt identities. Keep each pair on identical source files. Do not
+run other measurements during the copy comparison.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD:$PWD/tests" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir "$BASE/scratch"
+taskset -c 4,6 python scripts/benchmark_staging.py "$BEFORE" "$DECODER" "$IMAGE" "$BASE/scratch" > "$BASE/staging.json"
+python -m scripts.benchmark_decoder_recompute "$BASE/recompute" --core 4
+taskset -c 4,6 python -m scripts.benchmark_recovery "$BASE/recovery"
+python -m unittest test_tuldok_checkpoints test_tuldok_checkpoint_training test_tuldok_project_continuation \
+  test_tuldok_project_matrix test_tuldok_decoder_benchmark test_tuldok_research_benchmark \
+  test_tuldok_decoder_gpu_benchmark
+```
+
 ## R5 · Choose a checkpoint in the workspace
 
 Interrupted recipe runs should offer explicit review of a run-bound

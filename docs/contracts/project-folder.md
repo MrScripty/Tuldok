@@ -5700,7 +5700,12 @@ adopted inputs, sweeps, private local inputs and environment overrides.
 
 After approval, Tuldok stages an independent verified copy in the new run
 directory. Allow enough space in the run's disk budget for that copy as
-well as logs, checkpoints and outputs. The trainer receives three extra
+well as logs, checkpoints and outputs. With at least two available CPU
+cores, staging can use one helper thread to verify the source while copying
+payloads of at least 64 MiB. Both readers use the same pinned file. Tuldok
+checks the completed copy independently before starting the trainer.
+
+The trainer receives three extra
 arguments, `--resume-from DIRECTORY --step STEP --identity IDENTITY`.
 Reserve those flags in the recipe. Read the checkpoint from DIRECTORY
 through `open_checkpoint` and restore all training state before proceeding.
