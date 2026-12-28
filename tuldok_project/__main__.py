@@ -2230,6 +2230,15 @@ def _matrix(arguments, dsn):
                       f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
             if item['interval']:
                 _paired_interval(item['interval'])
+            if sensitivity := item.get('seed_sensitivity'):
+                print(f"Candidate scores by seed · {sensitivity['lower']} lower · {sensitivity['tied']} tied · "
+                      f"{sensitivity['higher']} higher")
+                print('Omitting one seed pair at a time · descriptive only')
+                labels = {'unchanged': '', 'reversal': ' · sign reverses',
+                          'tie': ' · becomes a tie', 'break_tie': ' · breaks the tie'}
+                for omission in sensitivity['omissions']:
+                    print(f"  Seed {omission['seed']} · difference {omission['difference']:+.6g} · "
+                          f"without this pair {omission['remaining_mean']:+.6g}{labels[omission['effect']]}")
             changes = result['regressions'][name]
             if changes:
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")

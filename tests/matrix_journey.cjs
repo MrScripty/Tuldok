@@ -62,6 +62,12 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
                             'Worse on 6 of 6 cases', 'By seed in order · +2, +5']) assert.ok(text.includes(finding), text);
     assert.ok(text.includes(panel === 'final' ? 'test-0' : 'validation-0'), text);
     assert.ok(!text.includes(panel === 'final' ? 'validation-0' : 'test-0'));
+    assert.ok(text.includes('Candidate scores by seed · 0 lower · 0 tied · 2 higher'), text);
+    assert.ok(text.includes('Omit one seed pair · +2 to +5'), text);
+    await enter(box + ' article .matrix-seeds summary');
+    const seeds = await evaluate("document.querySelector('.matrix-seeds').innerText");
+    assert.ok(seeds.includes('Seed 2 · difference +2 · without this pair +5'), seeds);
+    assert.ok(seeds.includes('Seed 5 · difference +5 · without this pair +2'), seeds);
     await inspect(theme + ' matrix');
     await shot(theme + '-matrix');
     const first = box + ' article li:first-child';

@@ -1,4 +1,5 @@
 """Controlled designs and real committed builds in a disposable CPU project."""
+from decimal import Decimal
 import json
 from pathlib import Path
 import unittest
@@ -24,6 +25,55 @@ def settings():
 
 
 class Designs(unittest.TestCase):
+    def sensitivity(self, pairs, mean):
+        examples = [dict(baseline_seed=seed, difference=delta) for seed, delta in pairs]
+        return matrix._seed_sensitivity(dict(estimate=dict(difference=mean), examples=examples))
+
+    def test_omitted_means_against_the_three_saved_gpu_studies(self):
+        folder = REPOSITORY / 'docs/plans/single-computer-ai-research'
+        for key, protocol in [('l3', 'protocol'), ('i4', 'study'), ('s2', 'training')]:
+            study = json.loads((folder / f'{key}-results.json').read_text(), parse_float=Decimal)
+            seeds = study[protocol]['seeds']
+            self.assertEqual(seeds, [17, 29, 43, 59])
+            for stage in ['validation', 'test']:
+                if key == 'l3':
+                    panel = study['identical'][stage]
+                    values, mean = panel['paired_differences']['mean'], panel['estimate']['difference']
+                elif key == 'i4':
+                    panel = study['panels'][stage]
+                    values, mean = panel['differences'], panel['mean']
+                else:
+                    values, mean = study[stage]['scatter_minus_gather'], study[stage]['mean']
+                self.assertLess(abs(sum(values) / 4 - mean), Decimal('1e-12'))
+                pairs = zip(seeds, map(float, values), strict=True)
+                result = self.sensitivity(pairs, float(mean))
+                for value, row in zip(values, result['omissions'], strict=True):
+                    expected = (sum(values) - value) / 3
+                    self.assertLess(abs(Decimal(row['remaining_mean']) - expected), Decimal('1e-12'))
+                    self.assertEqual(row['effect'], 'unchanged')
+
+    def test_seed_omission_recomputes_the_mean_and_tracks_ties(self):
+        result = self.sensitivity([(29, 5), (0, -2), (17, 2)], 5/3)
+        self.assertEqual((result['lower'], result['tied'], result['higher']), (1, 0, 2))
+        self.assertEqual(result['omissions'], [
+            dict(seed=29, difference=5, remaining_mean=0, effect='tie'),
+            dict(seed=0, difference=-2, remaining_mean=3.5, effect='unchanged'),
+            dict(seed=17, difference=2, remaining_mean=1.5, effect='unchanged')])
+        result = self.sensitivity([(11, -3), (12, 3), (9, 0)], 0)
+        self.assertEqual([r['effect'] for r in result['omissions']], ['break_tie', 'break_tie', 'unchanged'])
+        self.assertEqual(result['tied'], 1)
+        reversal = self.sensitivity([(3, -1e16), (5, 1)], -5e15)
+        self.assertEqual(reversal['omissions'][0]['remaining_mean'], 1)
+        self.assertEqual(reversal['omissions'][0]['effect'], 'reversal')
+
+    def test_all_64_seed_ids_survive_reordering(self):
+        pairs = [(i, i - 31) for i in range(64)]
+        for order in (pairs, pairs[::-1]):
+            report = self.sensitivity(order, 0.5)
+            self.assertEqual([r['seed'] for r in report['omissions']], [s for s, _ in order])
+            for item in report['omissions']:
+                self.assertEqual(item['remaining_mean'], (32 - (item['seed'] - 31)) / 63)
+
     def test_recovery_basis_is_explicit(self):
         for value in [None, False, 'auto', {}]:
             with self.subTest(value=value), self.assertRaises(ProjectError):
@@ -412,9 +462,13 @@ class Managed(BuildCase):
         with self.assertRaises(ProjectError):
             self.inspect_panel(design_text=lossy)
         self.assertEqual(validation['comparisons']['wide']['estimate']['difference'], 3.5)
+        omissions = validation['comparisons']['wide']['seed_sensitivity']['omissions']
+        self.assertEqual([(r['seed'], r['remaining_mean']) for r in omissions], [(2, 5), (5, 2)])
         shown = run('matrix', self.folder, self.file, '--report')
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn('Difference +3.5 (13 minus 9.5)', shown.stdout)
+        self.assertIn('Omitting one seed pair at a time', shown.stdout)
+        self.assertIn('Seed 2 · difference +2 · without this pair +5', shown.stdout)
         self.assertIn('worsened on 6 of 6 cases', shown.stdout)
         self.assertFalse((self.folder / 'benchmarks/study-final.json').exists())
         with self.opened() as project:
@@ -509,6 +563,7 @@ class Managed(BuildCase):
         for stage in [full, full['validation']]:
             contrast = stage['comparisons']['wide']
             self.assertEqual(contrast['axes'], dict(fits=2, panel_unit='case', panel_units=6))
+            self.assertEqual(contrast['seed_sensitivity']['higher'], 2)
             self.assertEqual(contrast['estimate']['difference'], 3.5)
 
     def test_default_plan_checks_both_panels_before_creating_recipes(self):
@@ -568,13 +623,19 @@ class Managed(BuildCase):
             with self.assertRaisesRegex(ProjectError, 'summary.group_by'):
                 self.matrix()
             self.edit('benchmarks/' + panel, lambda doc: doc.update(summary=dict(group_by=['family'])))
-        self.write_code('score.py', SCORE.replace("metric='error', value=", "metric='error', "
-                                                 "group=dict(family=str(i // 4)), value="))
+        grouped = SCORE.replace("metric='error', value=", "metric='error', group=dict(family=str(i // 4)), value=")
+        # For seed 2 the four-case source changes by +2 and the two-case source by -8.
+        self.write_code('score.py', grouped.replace(" + i)", " + i - (10 if i >= 4 and p['seed'] == 2 "
+                                                           "and p['variant'] == 'wide' else 0))"))
         self.commit('Different case IDs from the same two simulation families.')
         self.build_matrix()
         summary = self.matrix(report=True)
         self.assertEqual(summary['uncertainty'], groups)
         self.assertEqual(summary['comparisons']['wide']['axes'], dict(fits=2, panel_unit='source', panel_units=2))
+        comparison = summary['comparisons']['wide']
+        self.assertEqual(comparison['estimate']['difference'], 1)
+        self.assertEqual(comparison['seed_sensitivity']['omissions'][1],
+                         dict(seed=5, difference=5, remaining_mean=-3, effect='reversal'))
         with self.opened() as project:
             project.save()
         self.commit('Save the grouped results.')
@@ -650,6 +711,15 @@ class Managed(BuildCase):
         with self.assertRaisesRegex(ProjectError, 'TrainingCost'):
             self.matrix(report=True)
 
+    def test_descriptive_contrast_has_no_seed_check(self):
+        self.design['uncertainty'] = dict(unit='fit', interval_method='paired-t')
+        self.write_code('score.py', SCORE.replace(" * p['seed']", ""))
+        self.commit('Every fit pair has the same difference.')
+        self.build_matrix()
+        comparison = self.matrix(report=True)['comparisons']['wide']
+        self.assertEqual(comparison['status'], 'descriptive')
+        self.assertNotIn('seed_sensitivity', comparison)
+
     def test_missing_case_prevents_selection(self):
         self.write_code('score.py', SCORE.replace('range(6)', 'range(5)'))
         self.commit('Absent observations.')
@@ -661,6 +731,7 @@ class Managed(BuildCase):
         self.assertFalse(panel['complete'])
         self.assertEqual(panel['comparisons'], result['comparisons'])
         self.assertIsNone(panel['comparisons']['wide']['interval'])
+        self.assertNotIn('seed_sensitivity', panel['comparisons']['wide'])
         self.assertIsNone(panel['regressions']['wide'])
         self.assertEqual(run('matrix', self.folder, self.file, '--report').returncode, 3)
         with self.assertRaisesRegex(ProjectError, 'incomplete'):

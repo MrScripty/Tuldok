@@ -36,7 +36,11 @@ The [24.86M parameter flow model](../../examples/character-flow/)
 learned to turn noise into handwritten Japanese characters from
 Kuzushiji-MNIST. Gating the conditioning signal improved the energy
 score at all four validation seeds but only two test seeds. The held-out
-result was inconclusive. Compare [samples from matched noise](../plans/single-computer-ai-research/i4-paired.png)
+result was inconclusive. The [seed sensitivity check](../plans/single-computer-ai-research/plan.md#w10-results)
+helps explain why. The average test difference was −0.000135.
+Leaving out the pair at seed 17 reduced it to −0.000024. That one
+pair accounts for much of the apparent improvement. The primary
+comparison keeps all four pairs. Compare [samples from matched noise](../plans/single-computer-ai-research/i4-paired.png)
 and [scores from the GPU study](../plans/single-computer-ai-research/i4-results.json).
 
 We also asked whether sampling could cost less. On the smaller CPU

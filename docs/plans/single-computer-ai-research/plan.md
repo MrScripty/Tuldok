@@ -7087,6 +7087,101 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W10 · Check how much one paired seed changes a result
+
+At `63aaa6f4` a matrix reports the full paired estimate and a few
+poorly performing cases. It takes a separate calculation to see
+whether omitting one seed reverses the overall comparison. The matrix
+reader owns an inspection-only summary in Python, CLI, service and
+Benchmarks, focused tests, the contract, study guide and evidence.
+Keep every seed in the primary analysis. Preserve existing intervals,
+estimands, review fingerprints and selection. Add no training work.
+
+For each estimated contrast report the number of lower, equal and
+higher candidate scores across fit pairs. Average the remaining
+paired differences once per omitted seed with the original panel
+weighting. Distinguish a reversal from reaching or breaking a tie.
+Preserve seed identity and direction, including metrics without a
+preferred direction. Withhold the check on incomplete or descriptive
+contrasts. The omission range is descriptive and has no coverage claim.
+
+Verify both panels, missing observations, two and 64 seeds, exact ties,
+mixed signs, cancellation, reordered seeds and grouped panels. Check
+an authenticated desktop and narrow browser with no builds. Reanalyse
+the validation and test seed differences from L3, I4 and S2 without
+adding trials. Compare all 24 omitted means with decimal arithmetic
+to absolute tolerance 1e-12. Distinguish a stable sign from evidence
+for generalization. Record the limits of the four-seed examples.
+
+Repeat the W4 CPU study with its original settings, validation-only
+selection rule and tolerances. Compare all omissions with the
+individual raw case scores. Require 12 fits, eight final evaluations
+reusing their original fits, unchanged validation selection identity,
+identical second reports and no new runs when repeating either build.
+
+### W10 results
+
+On December 28, 2026 at `61bc4ebe`, the reader used one paired
+difference per verified seed. The new grouped fixture weights a
+four-case source and a two-case source equally. Their changes of
++2 and −8 give −3 for seed 2. Seed 5 gives +5. The full estimate
+is +1 and omitting seed 5 reverses its sign. A separate fixture
+checks that removing a difference of −10¹⁶ leaves +1 intact.
+The report leaves the validation review hash calculation alone.
+
+For a secondary check of the original GPU studies, omit seeds 17,
+29, 43 and 59 in order. Entries are candidate minus control means
+on the remaining three pairs. Lower scores are better on all three
+tasks. The largest absolute discrepancy against decimal recomputation
+from the published seed differences was below 6.4 × 10⁻¹⁷.
+
+| Panel | Full | Without 17 | Without 29 | Without 43 | Without 59 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Local minus full attention](l3-results.json), validation | +0.028190 | +0.051990 | +0.019233 | +0.016811 | +0.024726 |
+| Decoder, test | +0.032924 | +0.062756 | +0.019797 | +0.021739 | +0.027405 |
+| [Gated minus additive](i4-results.json), validation | −0.000336 | −0.000318 | −0.000371 | −0.000335 | −0.000321 |
+| Character flow, test | −0.000135 | −0.000024 | −0.000185 | −0.000133 | −0.000197 |
+| [Scatter minus gather](s2-results.json), validation | −0.593416 | −0.592335 | −0.592955 | −0.593697 | −0.594676 |
+| Plume, test | −0.596446 | −0.597523 | −0.597852 | −0.594277 | −0.596131 |
+
+Every omission preserved the sign. The image test advantage shrank
+by 82.4% without seed 17. The original decoder and image test
+intervals still include zero. No new GPU fits entered this check.
+These overlapping subsets cannot supply independent replications.
+
+Repeat the [W4 example](../../../examples/ablation-matrix/) on Linux,
+CPython 3.12.3, PyTorch 2.14.0+cpu and NumPy 2.3.5. Use one math
+thread and a private PostgreSQL 16 cluster, with CUDA hidden.
+The validation commit `3924b75` and test commit `5b2d6bb` refer
+to this generated study. All 12 fits used 1,245,184 estimated FLOPs
+each. Validation MAE rose 0.016512 with width and fell 0.202749
+with ReLU. ReLU advanced under the original rule. The eight final
+evaluations reused the selected fits. Test MAE fell from 0.680358
+to 0.503640. The four remaining means of paired differences ranged
+from −0.182054 to −0.170345. Both repeat builds did no work, both
+JSON reports repeated byte for byte and all 33 run IDs stayed fixed.
+The NumPy verifier checked 2,560 scores within 4.10 × 10⁻⁷ and
+all 12 omissions within 10⁻¹² against the underlying case scores.
+
+Reading the same final report at `63aaa6f4` reproduced all fields
+outside the three new `seed_sensitivity` objects. A separate restore
+verified all exported products with `tu verify-products`, cloned the
+study bundle at `08f82d5` and rebuilt both panels in a new database
+with new local settings and storage. All 33 run IDs changed. All 33
+product digests matched, as did both stages' estimates, intervals and
+omissions. The selection record kept the original digest and correctly
+marked the replay as different runs. This was a same-host replay.
+
+With the repository and tests on PYTHONPATH run `python -m unittest`
+on `test_tuldok_project_matrix`, `test_tuldok_project_uncertainty`,
+`test_tuldok_project_paired_history` and
+`test_tuldok_project_http.Contracts.test_matrix_report_accepts_only_design_text_and_panel_selectors`.
+53 tests passed. A separate run of all eight matrix design checks
+includes the added GPU arithmetic test. Run
+`python tests/browser_project_matrix.py` for the authenticated
+Chromium verification. Keyboard expansion at 1440 and 390 pixels
+showed the correct two remaining means and preserved the run history.
+
 ## W8 · Review multi-seed results from Benchmarks
 
 Start `feat/workspace-matrix-report` on main at `6f3f6885`. A researcher
