@@ -1031,6 +1031,41 @@ line missed zero. Before repeating the suite, synchronize the two
 exit fixtures on a bounded readiness signal. Keep the real ownership
 checks unchanged. Repeat the exit class 50 times.
 
+### G20 verification
+
+Linux Mint 22.2, Python 3.12.3, PostgreSQL 16, isolated home, private
+database and CUDA hidden. At 67101245 the new tests could find neither
+entry point. At `934ba32e` the CLI and Python returned the same aggregate
+measurements from an isolated stand-in. A 53 MiB client fit within
+128 MiB at 13%, 9% and 6% device utilization. A one-byte excess stopped
+admission. A held lock prevented probing. A driver error after the first
+sample stopped the helper before the third reading. Disabled monitoring
+and a malformed policy gave distinct exits without querying a device.
+
+With tests and the repository on PYTHONPATH, run
+`python -m unittest -v test_tuldok_project_{gpu_guard,cuda_trial,serving,sweeps}`
+in Bash. All 128 passed in 97.60 s after fixing the fixture. Repeating
+`test_tuldok_project_gpu_guard.TrainerExit` 50 times also passed all 300
+checks in 12.65 s. Ruff and Git whitespace checks passed.
+
+Separately, apply the branch changes at `ffdf410f`, `337a457c`,
+`bff12593`, `934ba32e` and `55ffbf00` to a temporary index based on
+`67101245` with three-way merge. In the isolated export with the four
+KMNIST archives cached, CPU PyTorch 2.14 and one math thread, run
+`python -m unittest -v test_tuldok_project_{matrix,uncertainty,work_budget,gpu_guard} test_tuldok_decoder_pilot test_tuldok_character_flow`.
+All 130 passed in 489.71 s. No combined branch is needed.
+
+On December 28, 2026 after the final evaluation released the shared
+slot, use the [quickstart limits](../../agent-quickstart.md) and run
+`python -m tuldok_project gpu-status --json` with CUDA hidden, no
+database URL and nvidia-ml-py 13.620.70. The RTX 5090 Laptop GPU
+reported 24,463 MiB total, 23,238.0625 MiB free, 7% utilization and
+53.046875 MiB across compute clients. The 8,192 MiB reserve, 6,144 MiB
+job threshold and 128 MiB background allowance passed in one reading.
+Kernel checks before and after found no NVIDIA timeout, modeset or Xid
+error. This verifies an instantaneous admission decision. A later
+launch still needs its own device, ownership and capacity checks.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
