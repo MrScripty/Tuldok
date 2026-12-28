@@ -631,6 +631,8 @@ def _parser(only=None):
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
     verify_products.add_argument('--json', action='store_true', help='print the verified inventory as JSON')
+    verify_products.add_argument('--index', action='store_true',
+                                 help='create a private DIRECTORY.html beside the verified copy')
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow named inputs to their original committed producer runs')
@@ -1763,10 +1765,15 @@ def _products(project, arguments):
 def _saved_products(arguments, selection=None):
     from . import saved_products
 
+    index = None
     try:
         if selection is None:
             path = arguments.directory
-            inventory = saved_products.verify(path)
+            if arguments.index:
+                from . import product_index
+                inventory, index = product_index.create(path)
+            else:
+                inventory = saved_products.verify(path)
         else:
             path = arguments.save_to
             inventory = saved_products.save(path, arguments.folder, *selection)
@@ -1777,6 +1784,8 @@ def _saved_products(arguments, selection=None):
         _json(inventory)
     else:
         print(f'Verified {len(inventory["products"])} products in {path}. See products.json for run IDs.')
+        if index is not None:
+            print(f'Open {index} in a browser. Keep it private and beside the copy.')
     return 0
 
 

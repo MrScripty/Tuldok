@@ -1,4 +1,5 @@
 """Private, independent copies of selected run outputs. No run-store access here."""
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -70,9 +71,10 @@ def _copy(directory, target):
             raise OSError(f'Cannot save link or special file {name!r}.')
 
 
-def _verify_run(root, item):
+def _verify_run(root, item, *, record=None):
     run = item['run_id']
-    if integrity.tree_digest(root / run) != item['content_sha256']:
+    note = partial(record, run) if record is not None else None
+    if integrity.tree_digest(root / run, on_file=note) != item['content_sha256']:
         raise ValueError(f'Output content differs from run {run} ({item["reference"]}).')
 
 
@@ -117,12 +119,12 @@ def save(destination, project, project_id, code_root, rows):
     return inventory
 
 
-def verify(directory):
-    """Check a trusted, possibly relocated copy without opening a project or database."""
+def verify(directory, *, record=None):
+    """Check a relocated copy offline. Discard any recorded file metadata on failure."""
     root = Path(directory)
     inventory = documents.decode(folder.read_relative(root, MANIFEST, LIMIT))
     if set(os.listdir(root)) != _check(inventory) | {MANIFEST}:
         raise ValueError('Saved run directories do not match the inventory.')
     for item in inventory['products']:
-        _verify_run(root, item)
+        _verify_run(root, item, record=record)
     return inventory
