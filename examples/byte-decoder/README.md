@@ -45,6 +45,12 @@ reference CPU study including the direct control retains roughly
 files, local snapshots and the operating system. Use a new private
 directory outside the Tuldok checkout. These commands assume Bash.
 
+Use the `safetensors[torch]` extra with your chosen PyTorch build.
+Preparation checks the training writer without querying a GPU. If
+the import fails, install the missing dependency in that interpreter,
+then rerun preparation. SafeTensors 0.7.0 needs `packaging` for this
+writer. Existing projects keep their original package pins.
+
 ### Prepare and review
 
 ```bash

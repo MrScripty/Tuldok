@@ -1,16 +1,16 @@
 """Write an offline Tuldok project from the current Python environment. No training or device probes."""
 import argparse
-from importlib import metadata
 import json
 from pathlib import Path
 import shutil
 import sys
 
-import torch
-
 from tuldok_project import v1
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from study_runtime import training_packages  # noqa: E402
+
 sys.path.insert(0, str(HERE / 'code'))
 from corpus import CASES, collect  # noqa: E402
 from model import convention, cost  # noqa: E402
@@ -52,11 +52,7 @@ def prepare(root, profile, *, recompute_blocks=False, fit_seconds=None, effectiv
         fit_hours = fit_seconds / 3600
     if type(effective_updates) is not bool:
         raise ValueError('Choose true or false for effective_updates.')
-    packages = {name: metadata.version(name) for name in ('numpy', 'safetensors', 'torch')}
-    if not gpu and not packages['torch'].endswith('+cpu'):
-        raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
-    if gpu and not torch.version.cuda:
-        raise ValueError('Prepare the GPU study with a CUDA build of PyTorch.')
+    packages = training_packages(gpu)
     records, _ = collect()
     root.mkdir()
     project, code = root / 'project', root / 'code'

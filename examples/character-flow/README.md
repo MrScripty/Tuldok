@@ -40,6 +40,12 @@ The pilot used CPython 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0
 and safetensors 0.8.0. Allow 3 GiB of free scratch space for the pilot in
 addition to the environment and database.
 
+Use the `safetensors[torch]` extra with your chosen PyTorch build.
+Preparation checks the training writer without querying a GPU. If
+the import fails, install the missing dependency in that interpreter,
+then rerun preparation. SafeTensors 0.7.0 needs `packaging` for this
+writer. Existing projects keep their original package pins.
+
 ## Short CUDA study
 
 The short study uses the full 24.86M parameter model with one checkpoint

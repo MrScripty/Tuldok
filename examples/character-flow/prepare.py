@@ -1,16 +1,16 @@
 """Copy verified archives and editable Python into an offline Git project, without running training."""
 import argparse
-from importlib import metadata
 import json
 from pathlib import Path
 import shutil
 import sys
 
-import torch
-
 from tuldok_project import v1
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from study_runtime import training_packages  # noqa: E402
+
 sys.path.insert(0, str(HERE / 'code'))
 from data import FILES, verified  # noqa: E402
 from flow import cost  # noqa: E402
@@ -58,11 +58,7 @@ def prepare(root, cache, profile, *, fit_seconds=None, effective_updates=False):
         fit_hours = fit_seconds / 3600
     if type(effective_updates) is not bool:
         raise ValueError('Choose true or false for effective_updates.')
-    packages = {name: metadata.version(name) for name in ('torch', 'numpy', 'safetensors', 'pillow')}
-    if not cuda and '+cpu' not in packages['torch']:
-        raise ValueError('Prepare CPU profiles with CPU-only PyTorch.')
-    if cuda and not torch.version.cuda:
-        raise ValueError('Prepare the GPU study with a CUDA build of PyTorch.')
+    packages = training_packages(cuda, 'pillow')
     archives = {}
     for name in FILES:
         with (cache / name).open('rb') as stream:
