@@ -35,14 +35,17 @@ class CharacterFlow(unittest.TestCase):
         cls.addClassCleanup(torch.use_deterministic_algorithms, previous[1])
         cls.addClassCleanup(torch.set_rng_state, previous[2])
         torch.set_num_threads(1)
-        with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
-            for name in ['prepare', 'data', 'flow', 'train', 'evaluate']:
+        paths = [str(EXAMPLE), str(EXAMPLE / 'code'), str(EXAMPLE / 'samplers'), *sys.path]
+        with patch.object(sys, 'path', paths), patch.dict(sys.modules):
+            for name in ['prepare', 'data', 'flow', 'train', 'evaluate', 'solver']:
                 sys.modules.pop(name, None)
             import prepare
             import data
             import evaluate
             import flow
             import train
+            import solver
+            cls.solver = solver
             cls.prep, cls.data, cls.flow, cls.train, cls.evaluate = prepare, data, flow, train, evaluate
 
     def setUp(self):
@@ -50,6 +53,48 @@ class CharacterFlow(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.cfg = self.prep.settings('quick')
+
+    def test_fixed_cost_solvers(self):
+        torch = self.torch
+        labels = torch.tensor([1, 9])
+        noise = torch.tensor([[2., 3.], [1., 0.]])
+        start = noise.clone()
+        calls = []
+
+        def linear(x, t, y):
+            calls.append(t.tolist())
+            self.assertTrue(torch.equal(y, labels))
+            return x + t[:, None]
+
+        # For x' = x + t, z = x + t + 1 advances by a constant factor per step.
+        for method, n in [('euler32', 32), ('euler8', 8), ('midpoint4', 4)]:
+            calls.clear()
+            paths = self.solver.solve(method, linear, noise, labels)
+            count = 32 if n == 32 else 8
+            self.assertEqual(calls, [[i/count]*2 for i in range(count)])
+            self.assertTrue(torch.equal(noise, start))
+            factor = 1 + 1/n + (1/(2*n*n) if n == 4 else 0)
+            expected = torch.stack([(start+1) * factor**(i*n//4) - i/4 - 1 for i in range(5)])
+            torch.testing.assert_close(paths, expected)
+        with self.assertRaisesRegex(ValueError, 'Non-finite'):
+            self.solver.solve('midpoint4', linear, noise * torch.inf, labels)
+
+    def test_sampler_reference_rows_and_draws(self):
+        np, torch = self.np, self.torch
+        path = self.root / 'source.npz'
+        ids = np.arange(1280)
+        data = dict(images=np.zeros((1280, 28, 28), dtype='u1'), labels=ids % 10)
+        np.savez(path, ids=ids, **data)
+        for split, start, seed in [('validation', 0, 419), ('test', 64, 2821)]:
+            _, labels, selected, noise = self.solver.references(path, split)
+            np.testing.assert_array_equal(selected, ids.reshape(128, 10)[start:start+64].T.ravel())
+            torch.testing.assert_close(labels, torch.arange(10).repeat_interleave(64))
+            draws = torch.randn(64, 784, generator=torch.Generator().manual_seed(seed))
+            self.assertTrue(torch.equal(noise, draws.repeat(10, 1)))
+        ids[-1] = ids[0]
+        np.savez(path, ids=ids, **data)
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            self.solver.references(path, 'test')
 
     def test_data_boundaries_and_corruption(self):
         np = self.np
