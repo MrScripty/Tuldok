@@ -1,0 +1,64 @@
+{
+  "protocol": "R4a",
+  "reference": "a80cc43cae6e6c3bc498fcc161d72ff93e4b0c9fa09a434f10729a0e2f63302f",
+  "sources": "1c1d2a54231b5196a44c979ee061473e55d7c3186c8eaef2e5d32b9cc2e79efb",
+  "script": "9da635135d46d7fab0770b51db7984bf0486f923c1e805b644fe6c2971b208cf",
+  "torch": "2.14.0+cpu",
+  "parameters": 50563072,
+  "settings": {"width": 512, "layers": 16, "heads": 8, "context": 128, "window": 0, "batch": 2, "precision": "fp32", "threads": 1, "seed": 17, "device": "cpu", "steps": 46, "lr": 0.0004, "dropout": 0.1, "save_every": 24},
+  "control": {"task": "first", "seconds": 104.25852750799822, "stages": ["data", "fit", "evaluate"], "revision": "f76a0a0bc749446c2d69aeb908dc45bd96206dbb", "count": 1},
+  "revision": "6e434109212d5341ac3f1420188ae4492e961b03",
+  "selection": {"run": "123eee402eb04979993023ae77ebc14b", "step": 24, "identity": "bb461552f9bf9b64b46e3a02594851e373f3ad1218c445617d7b505acc074260"},
+  "run": "d692837f18b24dd397ab445a72b54ff7",
+  "seconds": {"before_cancel": 44.98028338700533, "cancel_to_exit": 0.596637684997404, "review": 0.34080900099797873, "continuation": 39.60278124299657, "evaluation": 7.253814926996711},
+  "restoration": {
+    "status": "confirmed",
+    "checkpoint_work": {
+      "run": "123eee402eb04979993023ae77ebc14b",
+      "step": 24,
+      "window": {
+        "unit": "tokens",
+        "steps": 22,
+        "units": 5632,
+        "format": "tuldok_work_v4",
+        "phases": {"checkpoint": {"count": 0, "every": 24, "offset": 2, "keep_last": 1, "skip_last": true, "elapsed_ns": 0, "retained_bytes": null}},
+        "timing": "host",
+        "training": {"variant": "full", "convention": "dense-decoder-v1", "total_flops": "1937604870144", "warmup_steps": 2, "flops_per_step": "80733536256"},
+        "workload": "python-bytes",
+        "precision": "fp32",
+        "batch_size": 2,
+        "compute_ns": 32748064222,
+        "elapsed_ns": 32754537738,
+        "data_wait_ns": 3835369,
+        "context_length": 128
+      },
+      "identity": "bb461552f9bf9b64b46e3a02594851e373f3ad1218c445617d7b505acc074260"
+    },
+    "logged_step_gap": 2,
+    "restore_seconds": 0.5111673409992363,
+    "staging_seconds": 0.5040261179965455,
+    "checkpoint_bytes": 606915037,
+    "last_logged_step": 26,
+    "verification_seconds": 0.25540379200538155
+  },
+  "updates": {
+    "interrupted": 26,
+    "repeated": 2,
+    "continued": 24,
+    "prefix": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2",
+    "overlap": "4fd7c7cf74f810a503e178669f2120ecce25ed65e96c058c8524b647fd427d53",
+    "suffix": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08",
+    "combined": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b"
+  },
+  "fingerprint": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "checkpoint": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "weights": {"model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"},
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "final_plan": {"build": 0, "set-up": 0, "blocked": 0, "ready": 1, "built": 3}
+}

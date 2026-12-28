@@ -6457,6 +6457,139 @@ decoder benchmark suite exposed a separate source identity failure on
 the unchanged base checkout after the work budget update. B12 checks
 the B1 traces directly and does not replace those pinned checkpoints.
 
+## B19 · Shorten the pause while saving a large checkpoint
+
+At `df2b1a70`, B1b recorded 153–176 ms hashing a decoder save after
+sync. B12 found no 10% decoder save advantage over either framework.
+Test overlapping sync and hashing after flushing the trainer's bytes.
+Keep synchronous publication, existing receipts, full verification,
+arbitrary stream writes, retention, directory syncs and failure behavior.
+The checkpoint maintainer owns tuldok_log/checkpoints.py, focused tests,
+scripts/benchmark_publication.py, the folder contract, this ledger,
+issues.md and b19-publication.json. Independent branch off main.
+
+Use trusted CPU decoder step 24 and character-flow step 800 saves.
+In six pairs per size, alternate order between the existing and new
+writer. Use fresh processes, the same CPU PyTorch, one math thread,
+CUDA hidden and one disposable directory per publication on local
+ext4. Verify and load the source before timing. Include torch.save,
+state sync, hashing, manifest and directory syncs in the wall and
+process CPU time. Reopen each save, compare all loaded state and
+require identical new bytes across revisions. Record each timing,
+peak RSS and CPU placement. Require at least 3 GiB free per launch,
+one copy at a time and a 90 second limit per process.
+
+Target at least 10% lower median decoder save latency with at most
+15% extra process CPU time. Keep the small save serial and flag
+median regressions greater than 10% and 5 ms. Exercise both orders
+of completion, thread unavailability, same-size edits, sync and
+read failure, retention and a fresh reader. Keep resume time,
+training throughput and GPU observations separate.
+
+### B19 source qualification
+
+The first recovery attempt refused the new source fingerprint before
+training. The CPU harness includes the checkpoint writer in each study's
+source tree. Extend B19 to repeat the eight L2 comparisons, bind the new
+record in scripts/benchmark_decoder.py and verify it alongside all older
+records in tests/test_tuldok_decoder_benchmark.py. Require all four
+standard and all four recomputed fits to match the respective B16
+fingerprints including checkpoint bytes. Keep b19-decoder.json and the
+fresh interrupted 48-update comparison in b19-recovery.json. Verify
+the recovery trace, repeated updates, evaluation and reuse exactly as
+for B16. Use these runs for correctness, separate from publication timing.
+
+### B19 results on December 28, 2026
+
+The [24 publications](b19-publication.json) used Python 3.12.3, CPU
+PyTorch 2.14.0, Linux ext4 and an Intel Core Ultra 9 275HX. The writer
+used all 24 logical CPUs as its allowed set. It adds at most one helper
+for a state of at least 64 MiB with two or more available CPUs. Times
+include PyTorch serialization through return from CheckpointWriter.save.
+The table gives medians over six fresh processes per cell.
+
+| State | Bytes | Wall before → after | Process CPU before → after |
+| --- | ---: | ---: | ---: |
+| Decoder at update 24 | 606,915,037 | 573.68 → 463.21 ms | 472.32 → 492.62 ms |
+| Image at update 800 | 22,439,947 | 44.36 → 42.62 ms | 17.24 → 16.80 ms |
+
+Decoder median wall time fell 19.26% with 4.30% more process CPU.
+All six pairs improved, by 2.5–30.9%. The median of the paired
+reductions was 17.6%. Host CPU pressure averaged over the preceding
+ten seconds fell from 2.74% to 0.09% during the decoder series.
+Timing varied substantially even with alternating order. The smaller
+save remained serial. Its 1.74 ms change does not establish a speedup.
+These measurements concern a pause on one local drive. They cannot
+establish faster recovery, GPU throughput or an advantage over another
+framework.
+
+Independent reads confirmed that torch.save produced identical bytes
+across writers in every trial. Reloaded tensors (including strides),
+container types, optimizer state and scalar values matched the input.
+The decoder also reproduced the source file digest. Reserializing the
+image state changed the source digest on both writers. The original
+files remained read-only inputs.
+
+During the separate source qualification, the benchmark controller
+exited with status 143 while the fourth fit was running. The child
+continued to 48 updates. In its disposable project at `138ef29a`,
+`tu runs project --json` showed two successes and `tu plan project
+benchmarks/validation --json` requested only the evaluation. Building
+that target reused dataset `02bd7afa` and recipe `004ef5bc`. Evaluation
+`a1617665` cited both IDs. The dataset, trace, checkpoint, weights,
+32 case scores, worst case and validation artifacts matched the
+recomputed control using B1's fit and validation checks. The next plan
+requested no work. This was loss of a caller during an active build.
+It gives no evidence about losing the trainer itself.
+
+The interrupted controller could not record the fourth build time or
+its prelaunch readings. Exclude this extra fit from the eight L2
+measurements. A local continuation script checked the three rows in
+progress.json against the B16 fingerprints, case ranking, order and
+host checks, verified the runner, package and source identities and
+continued from the fourth fit with the same `profile_fit` and L2
+summary functions. The command below reproduces the uninterrupted
+eight-fit protocol. No extra fit counts as an independent seed.
+
+At `1962da08` all [eight decoder fits](b19-decoder.json) matched
+the corresponding B16 fingerprints, including both checkpoint variants
+and the 32 validation scores. When the sixth launch exceeded the
+180-second CPU pressure wait, the first five measurements were preserved
+and verified again. The remaining three used the same prelaunch gate.
+These fits pin one CPU, so they exercise serial publication.
+
+The [two-CPU recovery check](b19-recovery.json) exercised the large
+save path on CPUs 4 and 6. Cancellation after update 26 took 0.597 s
+to exit. Selecting update 24 required a 606,915,037-byte checkpoint.
+Staging took 0.504 s, verification 0.255 s and trainer restore 0.511 s.
+The two repeated updates and full 48-update trace matched the direct
+fit exactly, as did the final tensors, case scores and generated
+artifacts. The next plan requested zero builds. This single observation
+does not change the B12 recovery timing result.
+
+The 145 distinct passing tests covered checkpoints, training,
+continuation, matrices, decoder CPU and GPU benchmark records, research
+benchmarks and restarts. This includes both R8 disk-pressure tests run
+separately on a private 8 MiB volume. No GPU training ran for B19.
+
+To repeat, use the B12 CPU environment. BEFORE is a trusted checkout
+of `df2b1a70`. DECODER and IMAGE are trusted CPU output directories
+containing checkpoints-v1 with the indicated steps. Choose a private
+BASE outside Git on the target filesystem. Only the decoder qualification
+and recovery commands require the disposable PostgreSQL service.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD:$PWD/tests" OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir "$BASE/scratch"
+python -IB scripts/benchmark_publication.py "$BEFORE" "$DECODER" "$IMAGE" "$BASE/scratch" > "$BASE/saves.json"
+taskset -c 4,6 python -m scripts.benchmark_decoder_recompute "$BASE/recompute" --core 4
+taskset -c 4,6 python -m scripts.benchmark_recovery "$BASE/recovery"
+python -m unittest test_tuldok_checkpoints test_tuldok_checkpoint_training test_tuldok_project_continuation \
+  test_tuldok_project_matrix test_tuldok_decoder_benchmark test_tuldok_decoder_gpu_benchmark \
+  test_tuldok_research_benchmark test_tuldok_restarts
+```
+
 ## B16 · Reduce the cost of preparing a checkpoint for continuation
 
 B12 measures trainer startup. A managed continuation additionally pins,

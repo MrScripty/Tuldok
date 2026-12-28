@@ -263,14 +263,33 @@ def open_checkpoint(output, step, *, identity, compatibility):
         yield stream
 
 
-_PARALLEL_COPY = 64 << 20
+_PARALLEL_BYTES = 64 << 20
 
 
 def _can_overlap(size):
     try:
-        return size >= _PARALLEL_COPY and len(os.sched_getaffinity(0)) > 1
+        return size >= _PARALLEL_BYTES and len(os.sched_getaffinity(0)) > 1
     except (AttributeError, OSError):
         return False
+
+
+@contextmanager
+def _overlap(size, operation, *args):
+    """Run the operation once, before or alongside the body. Join before releasing any files."""
+    if _can_overlap(size):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                pending = pool.submit(operation, *args)
+            except RuntimeError:
+                # Thread creation may be unavailable under a process limit.
+                pending = None
+            if pending is not None:
+                yield True
+                pending.result()
+                return
+    operation(*args)
+    yield False
 
 
 def _copy_pinned(fd, target, item):
@@ -285,21 +304,12 @@ def _copy_pinned(fd, target, item):
 
 def _copy_verified(source, target, item, before):
     """Overlap the source digest with a private copy. Both must finish before writing the receipt."""
-    if _can_overlap(item.size):
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            try:
-                verified = pool.submit(_verify, source, item, before)
-            except RuntimeError:
-                # Thread creation may be unavailable under a process limit.
-                verified = None
-            if verified is not None:
-                _copy_pinned(source.fileno(), target, item)
-                verified.result()
-                return
-    _verify(source, item, before)
-    source.seek(0)
-    shutil.copyfileobj(source, target, length=1 << 20)
+    with _overlap(item.size, _verify, source, item, before) as parallel:
+        if parallel:
+            _copy_pinned(source.fileno(), target, item)
+        else:
+            source.seek(0)
+            shutil.copyfileobj(source, target, length=1 << 20)
 
 
 def stage_checkpoint(output, destination, item):
@@ -323,10 +333,11 @@ def _stage(directory, step, write, key, run_id, parent, window):
     with _file(directory, _STATE, create=True) as stream:
         write(stream)
         stream.flush()
-        os.fsync(stream.fileno())
         stamp = _stamp(stream)
         stream.seek(0)
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        # fsync uses the same open file without moving the digest reader's offset.
+        with _overlap(stamp[-1], os.fsync, stream.fileno()):
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     item = Checkpoint(step, stamp[-1], digest, key, run_id, parent, _window_json=window)
     with _file(directory, item.identity + '.json', create=True) as stream:
         stream.write(item._manifest())
