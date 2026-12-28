@@ -4401,6 +4401,41 @@ to its parent. No failed requests or script errors. Ruff, Node syntax and
 Git whitespace checks passed. Next compare multiple durations and seeds
 under recorded load before interpreting accuracy for long runs.
 
+## M5 Full billion-parameter comparisons
+
+Base `feat/research-full-weight-scan` on #315 at `6c6798ae`. The M3
+fixture refused a full read at one billion parameters. The 315,392-value
+sample misses most positions. Provide an explicit local read of up to
+one billion matched parameters per side across direct SafeTensors files
+or indexes. Preserve all existing service, archive, sample and graph
+limits. The scan reads finished products after closing the database,
+with existing product confinement and change detection. Return no partial
+report after a failed read. Existing same-user trust and retained product
+assumptions apply.
+
+Own `tuldok_project/{inside_weights,v1,__main__}.py`,
+`tests/test_tuldok_project_weights.py`, `scripts/check_weight_comparison.py`,
+`docs/contracts/project-folder.md`, this ledger and `m5-scans.json`.
+Reuse the current reader and Python reductions by default. Offer explicit
+NumPy acceleration for local scans to avoid Python work per scalar.
+Test NumPy 2.3.5 as in the CPU research examples, using bounded raw
+buffers, float64 arithmetic and single-threaded sums. NumPy has array
+conversion and reductions without needing a training runtime. A mandatory
+dependency would affect every reader installation. Keep the optional
+import local to the scan and reject an unavailable requested engine.
+Validate CLI and Python against the same managed products, including
+different partitions, late differences, layers, malformed and unreadable
+files, nonfinite inputs, piece boundaries and partial coverage.
+
+Keep the M3 four-value oracle, 77 tensors, fresh Linux processes and
+under 128 MiB VmHWM per reader. Check the unsampled norm within 1e-12
+relative error, all parameter counts and full coverage. Measure one full
+Python BF16 scan at 1B and three NumPy scans there, with eight and nine
+shards. Target under 30 seconds per accelerated scan on this CPU.
+Also compare three accelerated scans each of 100M FP16 and FP32 and the
+original 20,029,440 BF16 case. Retain misses. Use the same host, warm
+files, CPU only and no GPU or throughput claims about training.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
