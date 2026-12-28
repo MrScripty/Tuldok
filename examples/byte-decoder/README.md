@@ -69,6 +69,67 @@ permissions before sharing products, completions or training inputs.
 A changed source inventory stops extraction. To study another Python
 installation, prepare a new project.
 
+### Check GPU memory before a study
+
+Try one shape at a time in a disposable directory. Set `CUDA` to the
+absolute path of a trusted CUDA PyTorch interpreter with the project
+dependencies, NumPy and SafeTensors. Use the same GPU and Python
+installation you intend to train with. From the Tuldok checkout,
+prepare a separate copy of the full attention trainer and its inputs.
+Keep the packed data private.
+
+```bash
+export PYTHONPATH="$PWD"
+pilot="$(mktemp -d)"
+"$CUDA" examples/byte-decoder/prepare.py "$pilot/study" --profile study
+code="$pilot/study/code"
+"$CUDA" "$code/corpus.py" "$code/manifest.json" "$pilot/packed"
+mkdir "$pilot/trials"
+cp -r "$code"/{train.py,model.py,corpus.py,tuldok_log} "$pilot/packed/train.bin" \
+  "$pilot/study/project/recipes/decoder.json" examples/byte-decoder/pilot.py "$pilot/trials/"
+cd "$pilot/trials"
+```
+
+The reference host used the following limits. Choose a visible device
+and allowances suitable for your desktop. The monitor samples usage.
+A sudden allocation can cross the limit before the next sample.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0 TULDOK_GPU_RESERVE_MIB=8192
+export TULDOK_GPU_LIMIT_MIB=6144 TULDOK_GPU_BACKGROUND_MIB=128
+function decoder_pilot() {
+  local shape="$1"
+  shift
+  python -m tuldok_project trial --device cuda --seconds 60 "$@" \
+    --source train.py --source model.py --source corpus.py --source tuldok_log \
+    --source decoder.json --source train.bin --env CUBLAS_WORKSPACE_CONFIG=:4096:8 \
+    --output result=pilot.json project "$shape" -- python pilot.py '{output}' --device cuda --case "$shape"
+}
+decoder_pilot short --cuda "$CUDA" --use torch --use numpy --use safetensors
+```
+
+Inspect the run before trying another shape. Stop on a failed check,
+driver warning or missing telemetry. Reuse the connection with
+`decoder_pilot small`, then try `fp32`, `study` and `control` individually.
+Use `python -m tuldok_project budget project RUN1 RUN2 --units 65536`
+with the printed run IDs. The [reference measurements](../../docs/plans/single-computer-ai-research/plan.md#g19-results)
+show how to interpret the phases.
+
+| Case | Batch × context | Precision | Timed updates |
+| --- | ---: | --- | ---: |
+| short | 4 × 256 | BF16 | 64 |
+| small | 4 × 512 | BF16 | 32 |
+| fp32 | 4 × 512 | FP32 | 32 |
+| study, control | 8 × 512 | BF16 | 16 |
+
+Each trial runs two warmups and measures 65,536 training tokens.
+Only the second warmup collects storage samples. The control skips
+sampling entirely. Compare its `pilot.json` with the study result for
+exact replay. Shorter contexts change the position embedding size.
+The learning rate follows a shorter cosine schedule. These trials
+omit saves and evaluation, so use them to choose a feasible shape.
+Train the actual study to compare quality or forecast long runs.
+
 ### Trade extra compute for less activation memory
 
 Add `--recompute-blocks` to the preparation command for a fresh study.
