@@ -5200,6 +5200,36 @@ added no runs. Panels reuse cases across configurations. These are
 workflow checks on quick CPU fits. Measuring time to diagnose failures
 with independent researchers remains open.
 
+## B11 · Inspect only the requested benchmark subjects
+
+Profiling ten repeated Python comparisons of one plume pair found
+90 product checks. Each request needs only one dataset, two recipes
+and two evaluations, but verifies four of each model and evaluation.
+The case inspection maintainer owns tuldok_project/builds.py and
+case_inspection.py, tests/test_tuldok_project_case_inspection.py,
+this ledger, the issues table and `b11-inspection.json`. Start at
+`9d46e2e7`. Keep general project status, plans and evidence checks
+complete. Only case inspection may narrow the subject set. Preserve
+the original definitions, activity checks, exact producer IDs and
+all verification of selected and shared inputs.
+
+Require no product walks for unrelated subjects during inspection.
+Verify that a damaged unrelated fit is detected by full status and
+on selection. Reject damaged shared inputs and either side of a pair.
+Check ordinary single-subject reads, controls without recipes, ranks,
+stale products, service and CLI behavior. No schema changes.
+
+Use the existing three disposable CPU quick projects with seeds 17
+and 29. Alternate old then new and new then old in six rounds per
+project. Give each version a new Python process per round. After
+opening the client, time one initial read and twelve warm comparisons
+alternating seeds, starting at 29. Verify exact responses across
+versions and unchanged run IDs. Count product checks separately.
+Target five checks instead of nine per pair, at least 10% less
+median warm time across the per-process medians on each study, and
+no more than a 10% increase on initial reads. Report all misses.
+Keep these paired observations separate from other reader comparisons.
+
 ## R4 · Verify interrupted continuations and record recovery cost
 
 R3 rechecks the staged input only on successful exit. Attempt to
