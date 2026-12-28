@@ -2967,6 +2967,14 @@ is 32 hexadecimal characters:
 | `cancel` | present when cancellation was asked for |
 | `outcome.json` | how the command ended, written when every process of the run is gone |
 
+The command supervisor must exit successfully after publishing a valid
+outcome. A file by itself cannot establish success. An absent, unreadable
+or contradictory outcome leaves the command status `unknown`. In
+particular, a full volume or quota can prevent the supervisor from
+recording even the exit status. Check the run's `problem`, restore
+space and inspect available checkpoints before choosing a continuation.
+No product is published from an unknown outcome.
+
 A product stays where its run wrote it. A newer product of the same definition
 (and subject) becomes the current one and the earlier one is kept, no longer
 current. Tuldok leaves the files on disk. Marking a saved definition

@@ -536,6 +536,42 @@ def event(**change):
     return json.dumps(value)
 
 
+class OutcomeTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = Path(scratch.name)
+        self.path = self.directory / launcher.OUTCOME_FILE
+        self.success = dict(state='succeeded', exit_status=0, seconds=0.1, bytes=1, strays=0, problem=None)
+
+    def read(self, status=0):
+        with mock.patch.object(launcher, 'stop_strays', return_value=dict(killed=0, remaining=[])) as sweep:
+            result = launcher._read_outcome(self.path, status, 'isolated', self.directory, time.monotonic())
+        self.assertEqual(sweep.call_count, int(result.state == 'unknown'))
+        return result
+
+    def test_only_a_successful_custodian_can_publish_an_outcome(self):
+        self.path.write_text(json.dumps(self.success))
+        self.assertEqual(self.read().state, 'succeeded')
+        for status in (2, 3, -signal.SIGKILL):
+            with self.subTest(status=status):
+                result = self.read(status)
+                self.assertEqual(result.state, 'unknown')
+                self.assertIsNone(result.exit_status)
+                self.assertNotIn('storage space', result.problem)
+
+    def test_contradictory_or_invalid_receipts_cannot_publish_success(self):
+        for change in [dict(exit_status=1), dict(exit_status=None), dict(state='failed'),
+                       dict(seconds=-1), dict(seconds=float('inf')), dict(bytes=-1), dict(strays=-1),
+                       dict(problem='error'), dict(extra=True), dict(exit_status=False)]:
+            with self.subTest(change=change):
+                self.path.write_text(json.dumps(dict(self.success, **change)))
+                self.assertEqual(self.read().state, 'unknown')
+        for raw in ('{"exit_status":1,' + json.dumps(self.success)[1:], '[' * 2048, '{"error":{}}'):
+            self.path.write_text(raw)
+            self.assertEqual(self.read().state, 'unknown')
+
+
 class ProgressTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()

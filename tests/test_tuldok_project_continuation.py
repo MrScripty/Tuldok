@@ -42,11 +42,11 @@ report = dict(parent_run=item.run_id, parent_checkpoint=identity, restored_step=
 
 
 class Continuation(RequestCase):
-    def interrupt(self, trainer=TRAINER, step=2):
+    def interrupt(self, trainer=TRAINER, step=2, *, expected_state='failed'):
         self.write_code('train.py', trainer)
         self.commit('Checkpoint before interruption.')
         done = self.build(FIT)
-        self.assertEqual(self.ran(done)[-1], (FIT, '', 'failed'), done)
+        self.assertEqual(self.ran(done)[-1], (FIT, '', expected_state), done)
         run = self.runs(FIT)[0]
         self.source = Path(run['directory']) / 'output'
         item = checkpoints.inspect_checkpoint(self.source, step)
@@ -596,6 +596,26 @@ def oversized(state, stream):
 torch.save = oversized
 """)
 
+    @unittest.skipUnless(os.environ.get('TULDOK_TEST_PRIVATE_TMPFS') == '1', 'Requires a private 8 MiB test volume.')
+    def test_private_volume_full_through_outcome_publication(self):
+        self.assertTrue(os.path.ismount(self.temporary.parent))
+        self.assertEqual(shutil.disk_usage(self.temporary).total, 8 << 20)
+        self.check_resource_failure('outcome', 10, None, 'storage space', f"""
+import shutil
+from tuldok_log import Logger
+log_step = Logger.log
+def fill(self, step, **values):
+    log_step(self, step, **values)
+    if step == 10:
+        with Path({str(self.temporary / 'reserve')!r}).open('xb') as handle:
+            space = shutil.disk_usage(handle.name)
+            if space.total != 8 << 20:
+                raise AssertionError('Not on the private volume.')
+            os.posix_fallocate(handle.fileno(), 0, space.free)
+        os._exit(7)
+Logger.log = fill
+""")
+
     def check_resource_failure(self, mode, interrupted, evidence, hint, fault):
         import test_tuldok_checkpoint_training as training
         import textwrap
@@ -610,14 +630,24 @@ sys.path.insert(0, {str(REPOSITORY)!r})
 if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
 {textwrap.indent(fault, '    ')}
 """
-        self.interrupt(wrapper + training.TRAIN.read_text(), step=8)
+        state = 'unknown' if mode == 'outcome' else 'failed'
+        self.interrupt(wrapper + training.TRAIN.read_text(), step=8, expected_state=state)
+        if mode == 'outcome':
+            self.assertEqual(shutil.disk_usage(self.temporary).free, 0)
+            (self.temporary / 'reserve').unlink()
+            self.assertFalse((self.source.parent / launcher.OUTCOME_FILE).exists())
         before = self.payload.read_bytes()
         self.assertEqual(self.products(FIT), [])
         self.assertEqual([x.name for x in (self.source / 'checkpoints-v1').iterdir()], ['step-8'])
         parent = json.loads(self.cli('run', self.folder, self.selection['run'], '--json').stdout)
-        self.assertEqual(parent['state'], 'failed')
+        self.assertEqual(parent['state'], state)
         stderr = (self.source.parent / 'stderr.log').read_text()
-        self.assertIn(evidence, stderr)
+        if evidence:
+            self.assertIn(evidence, stderr)
+        else:
+            self.assertEqual(parent['strays'], 0)
+            self.assertIsNone(parent['exit_status'])
+            self.assertNotIn('could not be stopped', parent['problem'])
         self.assertIn(hint, parent['problem'], stderr)
         self.assertNotIn('CUDA', parent['problem'])
         self.assertEqual(parent['recovery']['count'], 1)
