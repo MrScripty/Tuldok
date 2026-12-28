@@ -204,6 +204,53 @@ or omit the label for all ten.
 python "$example/sample.py" /path/to/ema.safetensors "$base/new" --seed 757 --label 8
 ```
 
+## Can I sample faster with the same weights?
+
+The [CPU pilot](../../docs/plans/single-computer-ai-research/plan.md#i2-results)
+found a useful preview setting. Four explicit midpoint steps used eight
+model calls and took about 29% of the sampling time of 32 Euler steps.
+The increase in mean energy distance was 0.00022. Eight Euler steps
+were slightly faster but increased the distance by 0.00164. The images
+remain blurry and often look alike across requested labels. These
+metrics cannot establish perceptual quality.
+
+![First two fixed draws for each label with Euler 32, Euler 8 and midpoint 4](../../docs/plans/single-computer-ai-research/i2-samplers.png)
+
+For standalone sampling, add `--method midpoint4` or `--method euler8`
+to the command above. The default remains `euler32`. Midpoint estimates
+the velocity at the start of each quarter, uses it to predict the
+halfway position, then advances from the start with the velocity there.
+
+To compare all three methods on a completed character-flow project,
+use the same environment and shell functions as above. The following
+adds one evaluator and two benchmarks. Start with a clean project
+and review the new files before committing. Each plan should reuse
+the dataset and every fit. The CPU pilot adds 12 evaluations per panel.
+
+```bash
+python "$example/samplers/add.py" "$root"
+git -C "$root" add code/solver.py project/benchmarks/sampling-{validation,final}.json
+git -C "$root" diff --cached
+git -C "$root" commit -m 'Compare three samplers on the same EMA weights'
+character_project plan benchmarks/sampling-validation
+character_project build benchmarks/sampling-validation
+character_project plan benchmarks/sampling-final
+character_project build benchmarks/sampling-final
+python "$example/samplers/report.py" "$root" --grid "$base/samplers.png" > "$base/samplers.json"
+character_project cases sampling-final --metric energy --rank regression \
+  --subject chars-add-s17-euler8 --baseline chars-add-s17-euler32
+```
+
+The report replays every path and independently checks class scores.
+Validation repeats the original draws. The final panel uses seed 2821
+and the next 64 test images per class. In `test`, check each fit's
+`methods` and `vs_euler32`. Both alternatives must be judged across
+all fits. Each method has its own grid, trajectories and timing JSON.
+Three timings cover the solver alone after warmup. Starting Python,
+loading weights and scoring add to elapsed workflow time. The same
+fit appears under three names, so the comparisons measure sensitivity
+to the solver on these weights.
+
 ## Recover an interrupted fit
 
 Inspect the failed run with `character_project run RUN_ID --json`.

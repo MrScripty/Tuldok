@@ -59,6 +59,7 @@ activations reduced median managed peak RSS by 2.81% and training
 throughput by 27.53% at context 128.
 I1 covers conditional image generation on CPU, including direct and
 managed training, two interruption checks and same-host reproduction.
+I2 compares [three sampling methods](#i2-results) on those architectures.
 S1 covers a controlled world model on CPU through recovery, interactive
 forecast inspection, fresh local replay and 192-step extrapolation.
 F1 exercises the additional model families and a separate extension
@@ -2328,6 +2329,92 @@ verified files, 25 tests passed in 259.55 s.
 ```bash
 PYTHONPATH="$PWD/tests:$PWD" python -m unittest -v test_tuldok_character_flow test_tuldok_project_matrix test_tuldok_byte_decoder
 ruff check --no-cache examples/character-flow tests/test_tuldok_character_flow.py
+```
+
+## I2 Sampling quality at a fixed inference budget
+
+Branch `feat/flow-sampler-study` starts from `7a2eec50`. Own a separate
+sampler benchmark and guide under examples/character-flow, its tests,
+this ledger and i2 evidence. Keep the original training and evaluation
+sources and their dependencies unchanged. Use the I1 CPU pilot and
+reuse all four EMA products. Compare eight Euler steps with four
+explicit midpoint steps, both eight velocity evaluations, against
+I1's 32 Euler steps. Hold all methods, fits and labels to the same
+64 Gaussian draws per panel. Reproduce I1 validation at seed 419.
+For final evaluation use seed 2821 and positions 64–127 per label
+in the shuffled test split, excluding I1's first 64. Evaluate every
+method regardless of validation. No fitting or selection on this panel.
+
+Use I1's class-mean energy and label agreement. Call a cheaper method
+competitive here only if each final fit stays within 0.002 absolute
+energy above Euler 32 and 0.02 absolute agreement below it, with at
+most half its measured sampling time. Record median wall time for
+three calls of 640 images on one CPU thread after one warmup. Retain
+all timings, spread and per-class failures. Compare midpoint with
+Euler 8 at matched work even if neither meets the gate. These margins
+are study choices. They do not establish perceptual equivalence.
+
+Require zero new fits, unchanged I1 run IDs and zero work on repeat.
+Check analytic trajectories, actual network call counts, unchanged
+initial noise, validation endpoints against I1 and an independent
+float64 metric calculation within 1e-6. Use private Git and PostgreSQL,
+CPU-only PyTorch and the verified publisher archives. Keep the I1
+600 s and 3 GiB RSS per command and 3 GiB project storage ceilings.
+
+### I2 results
+
+On the held-out panel both cheaper methods passed all three gates on
+each of the four fits. The table averages per-fit means and per-fit
+median sampling times. Lower energy and higher agreement are better.
+Spread measures pairwise distance within a class. It has no preferred
+direction.
+
+| Panel | Method | Model calls | Energy | Agreement | Spread | Seconds per 640 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Validation | Euler 32 | 32 | 0.024112 | 58.09% | 0.28351 | 0.523 |
+| Validation | Euler 8 | 8 | 0.025318 | 58.71% | 0.26643 | 0.142 |
+| Validation | Midpoint 4 | 8 | 0.024508 | 58.71% | 0.28587 | 0.146 |
+| Final | Euler 32 | 32 | 0.032849 | 60.27% | 0.26758 | 0.503 |
+| Final | Euler 8 | 8 | 0.034485 | 61.05% | 0.25144 | 0.134 |
+| Final | Midpoint 4 | 8 | 0.033066 | 60.59% | 0.26994 | 0.147 |
+
+At eight calls midpoint reduced energy relative to Euler 8 for every
+final fit. Label agreement was mixed. The largest class-level increase
+from Euler 32 was 0.00357 with Euler 8 on class 7 for additive seed 17.
+For midpoint it was 0.00167 on class 7 for gated seed 17. Inspect the
+[paired samples](i2-samplers.png) and [per-class energies, run IDs and
+all timings](i2-pilot.csv). The [data attribution](../../../examples/character-flow/ATTRIBUTION.md)
+applies to the KMNIST study. Two independent seeds, the same noise
+across labels and a pixel-based classifier limit the conclusion.
+Desktop GPU timings, larger models and perceptual comparisons remain open.
+
+Follow the [character-flow guide](../../../examples/character-flow/README.md#can-i-sample-faster-with-the-same-weights)
+after the original pilot. Linux on an Intel Core Ultra 9 275HX with
+Python 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0,
+Pillow 12.3.0 and PostgreSQL 16.15. Protocol `1617f7aa`, evaluator
+`43a2ec8e`, local study commit `b254754d82a9ebb84429d0e5dd85757a373b2ff9`.
+All 13 original runs were unchanged. The two new builds took 58.93
+and 57.34 seconds for 12 evaluations apiece including interpreter startup,
+scoring and exports. Peak evaluator RSS was 407,728 KiB. Study and
+product storage used 361 MiB. All four repeat plans showed zero work.
+
+The checker reproduced every endpoint and saved intermediate field,
+checked held-out IDs and independently checked 720 class metrics within
+1e-6. Validation Euler 32 matched all four original generated panels
+exactly. Standalone sampling at seed 2821 with each method matched both
+PNG files for additive seed 17 byte for byte. The CLI case ranking
+returned the class 7 loss first. Repeating the report left all 37 run
+records unchanged. The experiment measured solver time inside the
+evaluator. It cannot establish a proportional reduction in workflow time.
+
+The checker at `5ef0f12a` also refused two modified copies of results
+after changing one class energy by 0.001 and one pixel in the last
+draw by 1. The following suite passed all nine tests in 192.798 s
+including a separate quick study on new storage and its 24 evaluations.
+
+```bash
+PYTHONPATH=tests:. TULDOK_KMNIST_CACHE="$KMNIST" CUDA_VISIBLE_DEVICES="" \
+  python -m unittest -v test_tuldok_character_flow
 ```
 
 ## S1 · Controlled transport world model
