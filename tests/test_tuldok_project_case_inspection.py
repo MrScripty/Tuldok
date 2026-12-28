@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_tuldok_project_builds as fixture
 from test_tuldok_project_cli import run
 from tuldok_project import case_inspection as cases
+from tuldok_project import v1
 
 
 class Trace(unittest.TestCase):
@@ -128,6 +129,14 @@ for i in range(65):
         self.assertEqual(first['total'], 65)
         self.assertEqual(last['rows'][-1]['baseline_reason'], 'Missing control')
         self.assertEqual(first['comparison']['counts'], dict(lower=1, higher=63, equal=0, missing=1))
+        before = self.runs()
+        with v1.Project(self.folder) as project:
+            for page in (first, last):
+                actual = project.compare('score', 'fit-a', 'zero', 'error', rank='regression', offset=page['offset'])
+                for key in ('selected', 'rows', 'total', 'comparison', 'lineage'):
+                    self.assertEqual(actual[key], page[key])
+            self.assertEqual(project.compare('score', 'fit-a', 'zero', 'error')['selected'], 'item-00')
+        self.assertEqual(self.runs(), before)
         text = self.ranked(*options, '--limit', '1')
         for expected in ('worst change first', 'item-64', 'difference', 'worse'):
             self.assertIn(expected, text)

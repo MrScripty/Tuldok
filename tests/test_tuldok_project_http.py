@@ -44,6 +44,8 @@ DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
 # Exported separately from the project registry at da1b94b2.
 RESEARCH_V1 = {
+    # Unchanged through 7a2eec50, before full-panel ordering in the workspace.
+    'inspect_cases': 'bade130be09b30f348da0fee5d4ae9eaa1c23856e9f42ab3120ba7e405ed9cd2',
     'embedding_leakage': '1d4ad293e17dad51878e2cc5abef953c16147c8942a2a6fdb1e61c389bab31c9',
     'plan': 'f0c6fc11e5b62761d9f29b94f517766ece85fa2b54150b45aab899ea8a76302a',
     'request_build': 'e9a8bf13938f936f873c764d98f533efd89b34c6ad1de95dc93526481c079406',
@@ -100,6 +102,22 @@ class Contracts(unittest.TestCase):
                         {'flops': '1\n'}, {'flops': '0'}, {'flops': '9' * 41}, {'env': {}}):
             with self.subTest(invalid=invalid), self.assertRaises(agent_api.AgentAPIError):
                 agent_api.validate_arguments(key, {'runs': runs[:1], **invalid}, version=1)
+
+    def test_case_ranking_requires_a_comparison_and_version_two(self):
+        from tuldok_project import v1
+        key = 'project.inspect_cases'
+        schema = agent_api.contract(key, 2)['input_schema']
+        self.assertEqual(schema, v1.capabilities()['operations']['inspect_cases']['arguments'])
+        args = dict(benchmark='score', subject='fit-a', metric='error', rank='regression')
+        paired = dict(args, baseline='zero')
+        agent_api.validate_arguments(key, paired, version=2)
+        agent_api.validate_arguments(key, dict(args, rank='value'), version=2)
+        with self.assertRaises(agent_api.AgentAPIError):
+            agent_api.validate_arguments(key, paired, version=1)
+        for invalid in (args, dict(paired, rank='best'), dict(paired, case='x', case_group='',
+                                                              run='a' * 32, baseline_run='b' * 32)):
+            with self.subTest(invalid=invalid), self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, invalid, version=2)
 
     def test_sampling_and_layer_arguments_need_version_three(self):
         from tuldok_project import v1
@@ -181,7 +199,11 @@ class Contracts(unittest.TestCase):
             self.assertEqual(new['output_schema']['oneOf'][0]['properties']['result']['required'], list(updated.result))
             for field in ('authority', 'effects', 'retry'):
                 self.assertEqual(old[field], new[field])
-            if name in ('plan', 'request_build'):
+            if name == 'inspect_cases':
+                self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
+                                 {'rank'})
+                self.assertEqual(new['output_schema'], old['output_schema'])
+            elif name in ('plan', 'request_build'):
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
                                  {'continuation'})
             else:

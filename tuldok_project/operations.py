@@ -803,8 +803,24 @@ def _with_results(name, *keys):
     return replace(operation, result=(*operation.result, *keys))
 
 
+def _ranked_cases():
+    operation = _BY_NAME['inspect_cases']
+    schema = operation.arguments
+    return replace(
+        operation,
+        summary=operation.summary + ' Use rank=regression to order all cases by decline against a baseline.',
+        arguments={
+            **schema,
+            'properties': {**schema['properties'], 'rank': {'enum': ['value', 'regression']}},
+            'if': {'required': ['rank'], 'properties': {'rank': {'const': 'regression'}}},
+            'then': {'required': ['baseline'], 'properties': {'run': False}},
+        },
+    )
+
+
 # Local Python supports these extensions too. The on-disk formats have their own versions.
 RESEARCH_V2 = {
+    'inspect_cases': _ranked_cases(),
     'plan': _with_continuation('plan'),
     'request_build': _with_continuation('request_build'),
     'training': _with_results('training', 'recovery'),
