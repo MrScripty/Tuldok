@@ -73,6 +73,7 @@ def _scheduled_time(window, steps):
 
 
 def _capacity(window, outside_ns, hours):
+    """Keep the exact count for deadline checks, even if JSON cannot carry it."""
     available = max(0, round(hours * 3600 * NS) - outside_ns)
     if 'phases' in window:
         if any(not p['count'] for p in window['phases'].values()):
@@ -86,13 +87,16 @@ def _capacity(window, outside_ns, hours):
                 low = mid
             else:
                 high = mid
-        count = low * (window['units'] // window['steps'])
-        return count if count <= work.MAX_INT else None
+        return low * (window['units'] // window['steps'])
     count = available * window['units'] // window['elapsed_ns']
     if 'training' in window:
         per_step = window['units'] // window['steps']
         count -= count % per_step
-    return count if count <= work.MAX_INT else None
+    return count
+
+
+def _reported_count(count):
+    return count if count is not None and count <= work.MAX_INT else None
 
 
 def capture(directory, seconds, gpu, output_size):
@@ -114,7 +118,7 @@ def capture(directory, seconds, gpu, output_size):
         return dict(status='measured', window=window, device='gpu' if gpu else 'cpu',
                     output_bytes=size, outside_ns=outside,
                     units_per_second=window['units'] * NS / window['elapsed_ns'],
-                    overnight_units=_capacity(window, outside, DEFAULT_HOURS))
+                    overnight_units=_reported_count(_capacity(window, outside, DEFAULT_HOURS)))
     except (OSError, ValueError, OverflowError, RecursionError):
         return {'status': 'invalid'}
 
@@ -158,9 +162,10 @@ def _project(row, hours, target):
         if count is None:
             return None
         result = (report['output_bytes'] * count + w['units'] - 1) // w['units']
-        return result if result <= work.MAX_INT else None
+        return _reported_count(result)
 
-    capacity = _capacity(w, outside, hours)
+    exact_capacity = _capacity(w, outside, hours)
+    capacity = _reported_count(exact_capacity)
     seconds = None
     extra = {}
     if 'training' in w and target is not None:
@@ -183,7 +188,7 @@ def _project(row, hours, target):
                 device=report['device'], window=w, seconds=row['seconds'],
                 units_per_second=report['units_per_second'], outside_seconds=outside / NS,
                 budget_units=capacity, budget_linear_output_bytes=scaled(capacity), target_seconds=seconds,
-                target_fits=None if target is None or capacity is None else target <= capacity,
+                target_fits=None if target is None or exact_capacity is None else target <= exact_capacity,
                 fixed_output_bytes=report['output_bytes'], linear_output_bytes=scaled(target),
                 peak_compute_bytes=(row.get('gpu_report') or {}).get('peak_compute_bytes'),
                 **extra,
