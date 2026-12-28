@@ -3286,6 +3286,26 @@ GPU build reviews show the policy or a warning that monitoring is off.
 Changing any value invalidates the review, including queued work.
 The local policy does not travel with the project.
 
+Run `tu gpu-status` in the same shell and project home to test admission
+before choosing a training command. For scripts use `tu gpu-status --json`
+or `v1.gpu_status()`. This takes the project-home GPU lock without waiting,
+checks the current policy through the isolated NVML helper and releases
+the lock. It can create the project home and lock file. It requires no
+project or database connection. With monitoring disabled it skips the
+probe. It never checks the trainer's CUDA environment or guarantees a
+fit. Builds still check the policy at launch.
+
+The CLI exits 0 for `passed`, 2 for `invalid-policy` and 3 otherwise.
+The `tuldok_gpu_status_v1` object contains `status`, a human-readable
+`message`, the parsed `policy` or null and up to three `samples`.
+Each reading has `total_bytes`, `free_bytes`, `utilization_pct` (null
+if unavailable) and `client_bytes`, the combined memory reported for
+all visible compute clients. A refusal can include measurements from
+before the failure. Process names and IDs stay private. For `busy`,
+wait for the current job. For `external`, check for competing work
+before considering a small background allowance. For `driver` or
+`timeout`, check device health before another attempt.
+
 Under the lock, CUDA environment checks, GPU builds, estimates and
 local GPU serving starts require free memory covering the reserve plus
 any run limit. Another compute process blocks admission by default. A build or estimate

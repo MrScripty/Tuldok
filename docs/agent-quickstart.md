@@ -176,6 +176,18 @@ If a desktop app keeps a small GPU context open, you can also set
 you up to 128 MiB combined. Sharing requires at most 10% device use
 when admitting those clients. New outside clients still stop the job.
 Choose values for your machine. Leave all three unset to disable monitoring.
+Check the current desktop load in the same shell before launching work.
+For example, on a 24 GiB desktop you could start with
+
+```sh
+export TULDOK_GPU_RESERVE_MIB=8192 TULDOK_GPU_LIMIT_MIB=6144
+export TULDOK_GPU_BACKGROUND_MIB=128
+tu gpu-status
+```
+
+Look for the combined memory of existing compute clients and free
+memory after desktop use. This check launches no CUDA job. A pass
+applies only to these readings. The actual launch checks again.
 Read the plan before approving work. Afterward, `tu run project RUN_ID`
 shows sampled peaks and any stop reason. A spike between readings can
 still exhaust memory or disrupt the display.

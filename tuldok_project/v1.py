@@ -525,6 +525,12 @@ def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview]
                           dsn=dsn, on_event=on_event, variant=proposal)
 
 
+def gpu_status():
+    """Check this host's monitored GPU policy without opening a project or launching CUDA."""
+    from . import gpu_guard
+    return gpu_guard.status()
+
+
 def trial(directory, name, command, *, outputs, confirm: Callable[[TrialReview], bool], interpreter=None,
           use=(), stdlib=False, sources=(), inputs=None, environment=None, device='cpu', seconds=60, extra_env=None, dsn=None,
           on_event=None) -> TrialResult:

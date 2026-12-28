@@ -167,6 +167,8 @@ def _parser(only=None):
     doctor.add_argument('--environment', help='project environment name, required if there are multiple')
     doctor.add_argument('--benchmark', help='check the committed summary and producer evidence before rebuilding')
     doctor.add_argument('--json', action='store_true', help='print the checks and recovery actions as JSON')
+    gpu = commands.add_parser('gpu-status', help='check GPU memory and desktop sharing without starting CUDA')
+    gpu.add_argument('--json', action='store_true', help='print policy, aggregate readings and decision as JSON')
     home = commands.add_parser('home', help="show the directory that holds every project's local home",
                                description="Show the directory that holds every project's local home, or save it "
                                            'as a setting with --set.')
@@ -859,6 +861,32 @@ def _marks(row):
 
 
 # --------------------------------------------------------------- commands
+
+def _gpu_status(arguments):
+    from . import gpu_guard, v1
+
+    def memory(size):
+        shown = f'{size / gpu_guard.MIB:,.2f}'.rstrip('0').rstrip('.')
+        if '.' not in shown and size % gpu_guard.MIB:
+            return f'{size:,} bytes'
+        return shown + ' MiB'
+
+    report = v1.gpu_status()
+    if arguments.json:
+        _json(report)
+    else:
+        if policy := report['policy']:
+            print(gpu_guard.advice(policy))
+        for sample in report['samples']:
+            busy = sample['utilization_pct']
+            activity = 'utilization unknown' if busy is None else f'{busy}% utilization'
+            print(f"{memory(sample['free_bytes'])} free of {memory(sample['total_bytes'])} · "
+                  f"compute clients {memory(sample['client_bytes'])} · {activity}")
+        print(report['message'])
+    if report['status'] == 'invalid-policy':
+        return 2
+    return 0 if report['status'] == 'passed' else 3
+
 
 def _check(arguments):
     report = check_folder(arguments.folder, code=not arguments.no_code)
@@ -4220,6 +4248,8 @@ def _decision_proposal(arguments):
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
     usage.note(name=arguments.command)
+    if arguments.command == 'gpu-status':
+        return _gpu_status(arguments)
     if arguments.command == 'doctor':
         from . import doctor
         if (((arguments.interpreter is not None or arguments.benchmark is not None) and arguments.folder is None)

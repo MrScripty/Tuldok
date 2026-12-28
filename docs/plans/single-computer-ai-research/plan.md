@@ -1023,6 +1023,14 @@ training releases the slot, use the same host limits for one read-only
 NVML admission check. Stop on any monitoring or device error. Keep
 launch approvals and installed client settings unchanged.
 
+The first combined suite failed at the initial process sample in an
+existing trainer-exit fixture. In 300 isolated launches at the prior
+guard revision, sampling the child's run marker immediately after
+process creation missed 100. Reading after the child's first printed
+line missed zero. Before repeating the suite, synchronize the two
+exit fixtures on a bounded readiness signal. Keep the real ownership
+checks unchanged. Repeat the exit class 50 times.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer

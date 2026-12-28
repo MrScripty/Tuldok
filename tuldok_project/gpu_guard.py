@@ -152,6 +152,42 @@ def checked(reading):
     return total, free, utilization, compute
 
 
+class _StatusProbe(Probe):
+    """Keep only aggregate measurements, including readings that fail admission."""
+    def __init__(self, samples):
+        self.samples = samples
+
+    def read(self):
+        total, free, utilization, compute = super().read()
+        self.samples.append(dict(total_bytes=total, free_bytes=free, utilization_pct=utilization,
+                                 client_bytes=sum(used for _, used in compute)))
+        return total, free, utilization, compute
+
+
+def status():
+    """Try the launch policy once under the usual slot. Never run CUDA."""
+    from . import builds, local
+
+    report = dict(format='tuldok_gpu_status_v1', policy=None, samples=[])
+    try:
+        budget = policy()
+    except ProjectError as error:
+        return dict(report, status='invalid-policy', message=str(error))
+    if budget is None:
+        return dict(report, status='disabled', message=advice(None))
+    report['policy'] = budget
+    try:
+        with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
+            Monitor(budget, None).sample(probe, running=False)
+    except Stop as error:
+        return dict(report, status=error.code, message=ERRORS[error.code])
+    except ProjectError as error:
+        return dict(report, status=error.code, message=str(error))
+    except (OSError, local.SettingsError):
+        return dict(report, status='unavailable', message='Check the project home and GPU lock permissions.')
+    return dict(report, status='passed', message='GPU policy passed at this check. Launch checks again.')
+
+
 def check_available():
     """Admit a CUDA environment check under the same slot as training."""
     budget = policy()
