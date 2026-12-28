@@ -3717,6 +3717,56 @@ second execution for a clean repeat and separate trial provenance.
 Run the source, preview, capture, trial and API regressions against
 a private PostgreSQL cluster. No physical GPU needed.
 
+### A4 verification
+
+At `f8d8ab7c` an isolated CPython 3.12.3 profile on Linux with
+PostgreSQL 16 ran a two-source regression fit under torch 2.14.0+cpu.
+The command trains a 1–32–1 tanh network with seed 19, one thread
+and 100 AdamW steps at 0.03 on 128 evenly spaced samples of sine
+on [−2, 2]. It writes 17 squared errors at evenly spaced positions
+on [−1.96, 1.96]. Capture selected fit.py, network.py and only the
+torch pin. The draft and direct output stayed outside the Git project.
+
+```bash
+"$CPU" fit.py "$direct" 19
+tu capture --seconds 60 --interpreter "$CPU" --output cases=cases.csv \
+  project sine -- python fit.py '{output}' 19 > "$draft"
+cat "$draft"
+tu trial --cpu "$CPU" project --from-preview "$draft"
+git add project fit.py network.py
+git commit -m 'Record the reviewed fit'
+tu check-trials project steps/sine --build --receipt ../matched.json --cite-trials
+tu check-trials project steps/sine --json
+tu plan project steps/sine --json
+```
+
+The saved step matched the draft definition. The working-file run
+`761dca84fcc24be39ce679ee2d17e166` and committed run
+`aa1c00cacb8d4a4ead51d24a237e4768` at
+`8d8ad0f4f727fd2fdd8739ff890361043cbb91ce` matched direct output
+with SHA-256 `57efee3cce58f13207144eb8fa3dbc6de4189485dab7fc54e0963bee5670ef09`.
+Mean squared error was 0.0010590225552107313. Repeat inspection
+reported a match and zero steps to build. History showed exactly
+one scratch and one committed run.
+
+The [quickstart](../../agent-quickstart.md#capture-an-existing-python-environment)
+now takes one invocation after capture to the first trial, replacing
+save, connect and scratch build. The local prompt shows the command
+and checks the current sources. The first-trial example and its
+committed replay agreed on all output bytes. No human timing inferred.
+Existing CPU previews without explicit limits still inherit 24 hours.
+The CLI discloses the default and explains how to create a shorter
+baseline before launching.
+
+At `2fa217c8`, `python -m unittest` on the test_tuldok_project modules
+for trial, cuda_trial, trial_decline_cli, local_review_hints, source_review,
+offline_sources, script_capture, script_preview, check_trials and v1
+passed 130 checks. Both optional skips also passed in the isolated
+PyTorch environment among 24 checks of cuda_trial and script_capture.
+Ruff and whitespace checks passed. The CUDA path used a stand-in
+with slot verification. No new physical GPU claim. The workspace
+still needs an equivalent way to try a captured command.
+
 ## A1 · Adopt an existing script with its local Python environment
 
 On the da1b94b2 worktree after F1, a two-file CPU fit with a literal
