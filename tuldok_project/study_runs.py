@@ -1,0 +1,141 @@
+"""Read the exact benchmark products and fit history selected for a paired study."""
+from dataclasses import dataclass
+import hashlib
+import json
+
+from . import builds, documents, integrity, result_rows, run_lineage
+from .errors import ProjectError
+
+MAX_PAIRS = 64
+MAX_ROWS = 200_000
+MAX_BYTES = result_rows.VALUES_LIMIT
+
+
+@dataclass
+class Panel:
+    evidence: dict
+    rows: dict
+
+
+@dataclass
+class Study:
+    benchmark: dict
+    pairs: list
+
+
+def _invalid(message):
+    raise ProjectError(message, 'invalid')
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def _fit(project, link, argument):
+    if not link:
+        return None
+    row = project._execute(
+        """SELECT definition, settings, inputs, commit, environment, continuation, env FROM {schema}.runs
+           WHERE id = %s AND reference = %s AND state = 'succeeded' AND NOT scratch""",
+        (link['run_id'], link['reference'])).fetchone()
+    if not row:
+        _invalid('Missing fit history. Check the recorded recipe input.')
+    definition, settings, inputs, commit, environment, continuation, env = row
+    doc = documents.decode(definition, preserve_numbers=True)
+    run = dict(doc['run'])
+    run.pop('settings', None)
+    run.pop('settings_file', None)
+    try:
+        params = documents.decode(settings, preserve_numbers=True) if settings else {}
+    except (ValueError, RecursionError):
+        # Settings files may use the trainer's own format. Case comparisons
+        # remain meaningful, but we cannot infer a seed from opaque bytes.
+        params = {}
+    seed = params.pop('seed', None)
+    # Keep exact numeric tokens outside the seed. Do not expose settings, private paths or env values.
+    design = _digest([commit, doc.get('model'), documents.render_copy(run),
+                      documents.render_copy(params) if type(seed) is int else settings,
+                      inputs, environment, env, argument])
+    return dict(run=link['run_id'], reference=link['reference'], commit=commit,
+                seed=seed if type(seed) is int else None, continued=bool(continuation), design_sha256=design)
+
+
+def _evidence(project, product, metric):
+    run = product['id']
+    if (not product['reference'].startswith('benchmarks/') or product['scratch'] or product['adopted']
+            or not product['commit']):
+        _invalid(f'Choose a completed committed benchmark run. Check {run}.')
+    subject, definition, settings, inputs, environment, env = project._execute(
+        'SELECT subject, definition, settings, inputs, environment, env FROM {schema}.runs WHERE id = %s',
+        (run,)).fetchone()
+    doc = documents.decode(definition)
+    lineage = run_lineage.recorded_lineage(project, dict(product, subject=subject))
+    if lineage['state'] != 'complete':
+        _invalid(f'Cannot trace all inputs of {run}. {lineage["description"]}')
+    entry = next(item for item in doc['subjects'] if item['name'] == subject)
+    selected = next((item for item in doc['metrics'] if item['id'] == metric), None)
+    if not selected:
+        _invalid(f'Choose a metric declared by {product["reference"]}.')
+    if doc.get('generations') == 'mixed':
+        _invalid('Choose a benchmark with a single data generation.')
+    fit = _fit(project, inputs.get(builds.RECIPE_INPUT), entry.get('argument'))
+    ancestors = sorted(item['run'] for item in lineage['runs'] if item['reference'].startswith('recipes/'))
+    data = {name: edge for name, edge in inputs.items() if name != builds.RECIPE_INPUT}
+    benchmark = dict(reference=product['reference'], commit=product['commit'], metric=selected,
+                     cases=doc.get('cases', {}), inputs=data,
+                     evaluator_sha256=_digest([definition, settings, environment, env]))
+    evidence = dict(run=run, subject=subject, content_sha256=product['content_sha256'], fit=fit,
+                    training_runs=ancestors)
+    return benchmark, evidence, doc
+
+
+def _observations(product, evidence, doc, metric, remaining):
+    path = builds.outputs_path(product['outputs'])
+    if not path:
+        _invalid(f'No recorded results output for {product["id"]}.')
+    raw = integrity.verified_files(product['directory'], product['content_sha256'], [path], limit=remaining)[path]
+    name = product['reference'].split('/')[1]
+    parsed, problems = result_rows.check_values(bytes(raw), lambda key: doc if key == name else None)
+    if (problems or parsed is None or parsed.subject != evidence['subject']
+            or (parsed.commit and parsed.commit != product['commit'])):
+        _invalid(f'Results do not match the recorded benchmark, subject or revision for {product["id"]}.')
+    rows = {(row.case, row.pairs): (row.value, row.reason) for row in parsed.values if row.metric == metric}
+    if not rows:
+        _invalid(f'Run {product["id"]} has no observations for {metric}.')
+    return rows, len(raw)
+
+
+def read(project, metric, pairs):
+    """Hold the project lock only for verified capture. Never consult the current summary cache."""
+    if not isinstance(metric, str) or not metric:
+        _invalid('Choose a benchmark metric.')
+    if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= MAX_PAIRS:
+        _invalid(f'Choose 1 to {MAX_PAIRS} baseline and candidate run pairs.')
+    benchmark, panels, resolved = None, {}, []
+    remaining, total = MAX_BYTES, 0
+    for pair in pairs:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            _invalid('Supply baseline and candidate benchmark run IDs for each pair.')
+        ids = tuple(builds.find_run(project, selector) for selector in pair)
+        if ids[0] == ids[1]:
+            _invalid('Choose different benchmark runs for the two sides.')
+        for run in ids:
+            if run in panels:
+                continue
+            try:
+                product = builds.inspection_product(project, run)
+                protocol, evidence, doc = _evidence(project, product, metric)
+                if benchmark is not None and protocol != benchmark:
+                    _invalid('Use one benchmark revision, evaluator, environment and set of evaluation inputs.')
+                benchmark = protocol
+                rows, size = _observations(product, evidence, doc, metric, remaining)
+            except (ValueError, TypeError, KeyError, OSError, RecursionError, StopIteration) as error:
+                raise ProjectError(f'Cannot verify run {run}. Check recorded settings, product identity and '
+                                   'the 64 MiB combined results limit.', 'invalid') from error
+            remaining -= size
+            panels[run] = Panel(evidence, rows)
+        total += sum(len(panels[run].rows) for run in ids)
+        if total > MAX_ROWS:
+            _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows for this metric.')
+        resolved.append(tuple(panels[run] for run in ids))
+    return Study(benchmark, resolved)
