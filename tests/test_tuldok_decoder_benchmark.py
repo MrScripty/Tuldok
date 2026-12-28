@@ -159,6 +159,15 @@ class Diagnostics(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
+    def test_cpu_runner_is_pinned_across_the_shared_gpu_refactor(self):
+        original = study.b1.read(study.REFERENCE)
+        self.assertIn(study.verified_runner(original), (study.SHARED_RUNNER, study.DECODER_GPU_RUNNER))
+        for runner in (original['script'], study.SHARED_RUNNER, study.DECODER_GPU_RUNNER):
+            with patch.object(study.b1, 'file_digest', return_value=runner):
+                self.assertEqual(study.verified_runner(original), runner)
+        with patch.object(study.b1, 'file_digest', return_value='0' * 64), self.assertRaises(ValueError):
+            study.verified_runner(original)
+
     def test_offline_diagnostics_preserve_training_sources(self):
         try:
             if not metadata.version('torch').endswith('+cpu'):
@@ -174,8 +183,20 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            current = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))
+            current = study.b1.read(study.REFERENCE.with_name('g23a-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
+
+    def test_budget_update_keeps_both_l3_checkpoints_and_requires_the_reviewed_runner(self):
+        original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
+        previous = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))
+        current = study.b1.read(study.REFERENCE.with_name('g23a-decoder.json'))
+        self.assertNotEqual(current['sources'], previous['sources'])
+        for mode in ('standard', 'recompute'):
+            self.assertEqual(current[mode], previous[mode])
+        for runner in (None, 'unreviewed'):
+            damaged = dict(current, runner=runner)
+            with patch.object(study.b1, 'read', return_value=damaged), self.assertRaisesRegex(ValueError, 'runner'):
+                study.verified_reference(current['sources'], original, recompute=True)
 
     def test_previous_source_and_checkpoint_pairs_remain_verifiable(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
@@ -202,14 +223,19 @@ class Evidence(unittest.TestCase):
                 study.verified_reference(current['sources'], original)
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
-        for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json'):
+        for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', 'g23a-decoder.json'):
             with self.subTest(name=name):
-                self.check_recomputed_comparison(study.b1.read(study.REFERENCE.with_name(name)))
+                data = study.b1.read(study.REFERENCE.with_name(name))
+                if name == 'g23a-decoder.json':
+                    self.assertEqual(data['runner'], study.SHARED_RUNNER)
+                    self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
+                else:
+                    self.assertEqual(data['harness'], '5919cfae35cd4ce7bef347eef7aea5e6a69b0fa7ea1ec70c24ba1ca5ca45becb')
+                self.check_recomputed_comparison(data)
 
     def check_recomputed_comparison(self, data):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         self.assertEqual(data['summary'], recomputation.summarize(data))
-        self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
         self.assertEqual(data['profile'], study.b1.file_digest(Path(profile_decoder.__file__)))
         self.assertGreater(data['storage']['standard']['bytes'], data['storage']['recompute']['bytes'])
         self.assertEqual(data['storage']['standard']['loss'], data['storage']['recompute']['loss'])
@@ -229,7 +255,7 @@ class Evidence(unittest.TestCase):
 
     def test_refuse_incomplete_pairs_changed_ranking_and_swapped_modes(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
-        data = study.b1.read(study.REFERENCE.with_name('g18-decoder.json'))
+        data = study.b1.read(study.REFERENCE.with_name('g23a-decoder.json'))
         with self.assertRaises(ValueError):
             study.verified_reference(original['sources'], original, recompute=True)
         with self.assertRaises(ValueError):

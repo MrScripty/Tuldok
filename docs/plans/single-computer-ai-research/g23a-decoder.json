@@ -1,0 +1,152 @@
+{
+  "protocol": "L2",
+  "baseline": "a80cc43cae6e6c3bc498fcc161d72ff93e4b0c9fa09a434f10729a0e2f63302f",
+  "settings": {"width": 512, "layers": 16, "heads": 8, "context": 128, "window": 0, "batch": 2, "precision": "fp32", "threads": 1, "seed": 17, "device": "cpu", "steps": 46, "lr": 0.0004, "dropout": 0.1, "save_every": 24},
+  "packages": {"torch": "2.14.0+cpu", "numpy": "2.3.5", "safetensors": "0.8.0", "pillow": "12.3.0"},
+  "core": 4,
+  "harness": "ca3f1b2e9bd41a9ed1eefb62dd3652bfa16be5994adae53735ff5cfe8c6a622b",
+  "runner": "4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93b",
+  "profile": "1030b96a0abf98a02cf51b9303b1c9174a515e82a06ec4ae6d0dbc6f93e54dad",
+  "storage": {
+    "standard": {"bytes": 154609668, "allocations": 264, "loss": 5.447310924530029},
+    "recompute": {"bytes": 9742340, "allocations": 25, "loss": 5.447310924530029}
+  },
+  "trials": [
+    {
+      "pair": 1,
+      "mode": "standard",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63315258}, "io": {"avg10": 0.94, "total": 538234565}},
+      "build": {"task": "first", "seconds": 55.45489610900404, "stages": ["data", "fit", "evaluate"], "revision": "5e63f4651d7f0954665ac44ee08b63dc485aa2b7", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 41.979162290999994, "cpu": 41.93315388}, "serialize": {"count": 1, "seconds": 0.231431005, "cpu": 0.231274471}, "sync": {"count": 1, "seconds": 0.105811057, "cpu": 0.033708652}, "hash": {"count": 0, "seconds": 0.0, "cpu": 0.0}}, "window": {"wall": 42.319367442, "process": 42.200934254, "runtime": 42.201152081, "waiting": 0.046683384, "cpu": 0.061421, "io": 0.557467}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.3373834380035987, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 42.31962000400381, "rate": 278.26336812300974, "peak_rss_kib": 1283960},
+      "fingerprint": "f9cf75e25e5a1d2ad04ff5ed4ca4dbd01ae672d5975d918bdf3194840ff9f8f7",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 1,
+      "mode": "recompute",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63407657}, "io": {"avg10": 0.92, "total": 539028281}},
+      "build": {"task": "first", "seconds": 69.5739203139965, "stages": ["data", "fit", "evaluate"], "revision": "b8698074217f27a7d03ace3c19b4773fd83bf4df", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 56.259907964, "cpu": 56.191350827}, "serialize": {"count": 1, "seconds": 0.229129564, "cpu": 0.229122349}, "sync": {"count": 1, "seconds": 0.094483542, "cpu": 0.032239544}, "hash": {"count": 0, "seconds": 0.0, "cpu": 0.0}}, "window": {"wall": 56.586298166, "process": 56.455323539, "runtime": 56.456105529, "waiting": 0.069198279, "cpu": 0.072122, "io": 1.311565}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.3237650470036897, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 56.58654381999804, "rate": 208.10601257888254, "peak_rss_kib": 1233176},
+      "fingerprint": "9db5f7d0b9ccbf4368e002ef345bdadc00582105e3ae33db5eb5b618c57e5cf4",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 2,
+      "mode": "standard",
+      "engine": "tuldok",
+      "setup_seconds": 0.8357980780056096,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63535761}, "io": {"avg10": 0.98, "total": 541612737}},
+      "build": {"task": "first", "seconds": 55.14741150199552, "stages": ["data", "fit", "evaluate"], "revision": "a2aaa2d5209ac605b99c15cdfcd6985295a3c642", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 40.845019922999995, "cpu": 40.791021157999985}, "serialize": {"count": 1, "seconds": 0.221888929, "cpu": 0.221885143}, "sync": {"count": 5, "seconds": 0.117580783, "cpu": 0.028869963}, "hash": {"count": 1, "seconds": 0.181141424, "cpu": 0.17962321}}, "window": {"wall": 41.371769471, "process": 41.227355522, "runtime": 41.227601647, "waiting": 0.056351328, "cpu": 0.059417, "io": 0.05486}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.5218541970025399, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 41.37207827800012, "rate": 284.6364139812132, "peak_rss_kib": 1277452},
+      "fingerprint": "f9cf75e25e5a1d2ad04ff5ed4ca4dbd01ae672d5975d918bdf3194840ff9f8f7",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 2,
+      "mode": "recompute",
+      "engine": "tuldok",
+      "setup_seconds": 0.7597270170008414,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63611276}, "io": {"avg10": 0.01, "total": 541716390}},
+      "build": {"task": "first", "seconds": 76.20157064500381, "stages": ["data", "fit", "evaluate"], "revision": "d3ccb7f65173d368bf373f43c8e545c7dcb2c59b", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 60.22054952700001, "cpu": 60.13680144800001}, "serialize": {"count": 1, "seconds": 0.236193178, "cpu": 0.236147247}, "sync": {"count": 5, "seconds": 0.115953355, "cpu": 0.036734659}, "hash": {"count": 1, "seconds": 0.185220091, "cpu": 0.184936973}}, "window": {"wall": 60.764402987, "process": 60.60090459, "runtime": 60.600953434, "waiting": 0.08476021, "cpu": 0.061451, "io": 0.053439}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.5388549490016885, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 60.76470684300148, "rate": 193.7967055518888, "peak_rss_kib": 1235444},
+      "fingerprint": "9db5f7d0b9ccbf4368e002ef345bdadc00582105e3ae33db5eb5b618c57e5cf4",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 3,
+      "mode": "recompute",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63699854}, "io": {"avg10": 0.03, "total": 541771709}},
+      "build": {"task": "first", "seconds": 67.12181885600148, "stages": ["data", "fit", "evaluate"], "revision": "024a640fe5e21c3389f5ab2b632dc3d265ededf9", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 53.402972078999994, "cpu": 53.317510919}, "serialize": {"count": 1, "seconds": 0.193252912, "cpu": 0.19324467}, "sync": {"count": 1, "seconds": 0.105280689, "cpu": 0.027131191}, "hash": {"count": 0, "seconds": 0.0, "cpu": 0.0}}, "window": {"wall": 53.704502046, "process": 53.540709692, "runtime": 53.541356892, "waiting": 0.086088692, "cpu": 0.102783, "io": 0.368422}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.2987030589938513, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 53.70477266499802, "rate": 219.27287679731648, "peak_rss_kib": 1239396},
+      "fingerprint": "9db5f7d0b9ccbf4368e002ef345bdadc00582105e3ae33db5eb5b618c57e5cf4",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 3,
+      "mode": "standard",
+      "engine": "direct",
+      "setup_seconds": 0.0,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63814888}, "io": {"avg10": 0.36, "total": 542140889}},
+      "build": {"task": "first", "seconds": 49.737364770997374, "stages": ["data", "fit", "evaluate"], "revision": "fa0374780c438e92f4ccea78de62207105959972", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 37.711325785999996, "cpu": 37.648609712}, "serialize": {"count": 1, "seconds": 0.199021837, "cpu": 0.19902798}, "sync": {"count": 1, "seconds": 0.099589137, "cpu": 0.025774762}, "hash": {"count": 0, "seconds": 0.0, "cpu": 0.0}}, "window": {"wall": 38.012995621, "process": 37.87628313, "runtime": 37.876504928, "waiting": 0.06320404, "cpu": 0.085586, "io": 0.053369}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.2987677839992102, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 38.01325221799925, "rate": 309.7867010290709, "peak_rss_kib": 1275980},
+      "fingerprint": "f9cf75e25e5a1d2ad04ff5ed4ca4dbd01ae672d5975d918bdf3194840ff9f8f7",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 4,
+      "mode": "recompute",
+      "engine": "tuldok",
+      "setup_seconds": 0.7931256350057083,
+      "initial": {"cpu": {"avg10": 0.0, "total": 63983369}, "io": {"avg10": 0.9, "total": 545048177}},
+      "build": {"task": "first", "seconds": 62.92578978600068, "stages": ["data", "fit", "evaluate"], "revision": "0d68e99fcfcad4a7d326552d96bfa53954c700d7", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 51.155696793000025, "cpu": 51.06732251599999}, "serialize": {"count": 1, "seconds": 0.195444202, "cpu": 0.195428063}, "sync": {"count": 5, "seconds": 0.118409559, "cpu": 0.029499986}, "hash": {"count": 1, "seconds": 0.15267818, "cpu": 0.152668735}}, "window": {"wall": 51.627940733, "process": 51.450444893, "runtime": 51.450862234, "waiting": 0.088997419, "cpu": 0.122909, "io": 0.14773}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.4677440849991399, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 51.62821239599725, "rate": 228.09234434994684, "peak_rss_kib": 1233472},
+      "fingerprint": "9db5f7d0b9ccbf4368e002ef345bdadc00582105e3ae33db5eb5b618c57e5cf4",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    },
+    {
+      "pair": 4,
+      "mode": "standard",
+      "engine": "tuldok",
+      "setup_seconds": 0.6826203519958653,
+      "initial": {"cpu": {"avg10": 0.0, "total": 64122811}, "io": {"avg10": 0.41, "total": 545219869}},
+      "build": {"task": "first", "seconds": 47.84824667200155, "stages": ["data", "fit", "evaluate"], "revision": "e762dcfeea1217c9c4ca2b83c67e5cab37d496df", "count": 1},
+      "host": {"phases": {"update": {"count": 46, "seconds": 36.73398364999999, "cpu": 36.67815455800001}, "serialize": {"count": 1, "seconds": 0.195198826, "cpu": 0.195184141}, "sync": {"count": 5, "seconds": 0.131919015, "cpu": 0.028012451}, "hash": {"count": 1, "seconds": 0.153251837, "cpu": 0.153244076}}, "window": {"wall": 37.220318033, "process": 37.060391973, "runtime": 37.061075344, "waiting": 0.054042906, "cpu": 0.077753, "io": 0.066787}, "affinity": [4]},
+      "save": {"step": 24, "seconds": 0.4816113420019974, "size": 606915037},
+      "training": {"parameters": 50563072, "updates": 48, "unit": "tokens", "work": 11776, "seconds": 37.22062171000289, "rate": 316.3837533867751, "peak_rss_kib": 1269668},
+      "fingerprint": "f9cf75e25e5a1d2ad04ff5ed4ca4dbd01ae672d5975d918bdf3194840ff9f8f7",
+      "ranking": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "flags": []
+    }
+  ],
+  "sources": "048debe9a564a67836c22bec5011aa4f0a04fefb61622111e3a195461c1ff815",
+  "standard": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {"model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"},
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "recompute": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {"model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"},
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "33829d1e4070dfca695703f288b81d04cecab826bd658e64740b4dcb82456624",
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "summary": {
+    "saved_fraction": 0.9369875110268007,
+    "direct": {"peak_fraction_saved": 0.03412892489667729, "relative_rate": 0.7267729599835673},
+    "tuldok": {"peak_fraction_saved": 0.03070291152360316, "relative_rate": 0.7019548973695661}
+  }
+}
