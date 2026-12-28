@@ -26,6 +26,8 @@ const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2), labAt = argv.indexOf('--lab-root');
 const decisionOnly = argv.includes('--decision-proposal-only');
 const matrixOnly = argv.includes('--matrix-only');
+const matrixDraft = matrixOnly && (argv.includes('--draft-validation') ? 'validation' :
+  argv.includes('--draft-final') ? 'final' : null);
 const labRoot = labAt >= 0 ? path.resolve(argv[labAt + 1] || '') : null;
 if (matrixOnly) assert.ok(labRoot && process.env.TULDOK_PROJECT_HOME, 'Use tests/browser_project_matrix.py');
 if (labAt >= 0) assert.ok(argv[labAt + 1] && fs.existsSync(path.join(labRoot, 'tuldok.json')), '--lab-root names a project folder (it holds tuldok.json)');
@@ -636,17 +638,17 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
   evaluate = async expression => { const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails)); return result.result.value; };
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable'); await send('Log.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
-  // The page is signed in with a credential that may only inspect: it draws no control that changes the project
-  // (spec-w3.md section 1), so this check sees the page of phase 2. The check's own calls stay the owner's.
-  const issued = await auth.fetch(origin + '/api/access/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'A read-only browser check', scopes: ['inspect'], ttl_seconds: 3600 }) });
+  // Only the dedicated draft journeys may stage definitions in their disposable fixture.
+  const scopes = matrixDraft ? ['inspect', 'edit'] : ['inspect'];
+  const issued = await auth.fetch(origin + '/api/access/credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'A browser check', scopes, ttl_seconds: 3600 }) });
   const inspector = await issued.json(); assert.equal(issued.status, 201, JSON.stringify(inspector));
   assert.notEqual((await send('Network.setCookie', { name: 'tuldok_session', value: inspector.token, url: origin + '/', httpOnly: true, sameSite: 'Strict', path: '/' })).success, false);
 
   if (decisionOnly) { await decisionJourney(proposal, activityBefore, folder, before); return; }
   if (matrixOnly) {
     await require('./matrix_journey.cjs')({ open, settled, send, evaluate, choose, inspect, shot, until, press },
-      path.join(path.dirname(folder), 'study.json'));
-    assert.equal((await api('activity')).total, activityBefore);
+      path.join(path.dirname(folder), 'study.json'), matrixDraft);
+    assert.equal((await api('activity')).total, activityBefore + (matrixDraft ? 1 : 0));
     assert.deepEqual(errors, []);
     assert.deepEqual(failedRequests, []);
     return;

@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 
-module.exports = async function matrixJourney({open, settled, send, evaluate, choose, inspect, shot, until, press}, design) {
+module.exports = async function matrixJourney({open, settled, send, evaluate, choose, inspect, shot, until, press}, design, draft) {
   const box = '.matrix-review';
   async function enter(selector) {
     await evaluate(`document.querySelector('${selector}').focus()`);
@@ -10,16 +10,90 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
       await send('Input.dispatchKeyEvent', { type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13,
         text: type === 'keyDown' ? '\r' : '' });
   }
-  async function selectFile(files) {
+  async function selectFile(files, selector = box) {
     const {root} = await send('DOM.getDocument');
-    const {nodeId} = await send('DOM.querySelector', { nodeId: root.nodeId, selector: box + ' input' });
+    const {nodeId} = await send('DOM.querySelector', { nodeId: root.nodeId, selector: selector + ' input' });
     await send('DOM.setFileInputFiles', { nodeId, files });
+  }
+  if (draft) {
+    const final = draft === 'final';
+    await send('Emulation.setDeviceMetricsOverride', { width: final ? 1440 : 390, height:900, deviceScaleFactor:1, mobile:false });
+    await open(final ? 'light' : 'dark', final ? 'overview' : 'benchmarks');
+    if (final) {
+      // A slow interval calculation must not replace the file picker during review.
+      await evaluate(`(() => {
+        const api = window.TuldokProject, read = api.read;
+        api.read = async (...args) => {
+          if (args[0] !== 'intervals') return read(...args);
+          const result = await read(...args);
+          await new Promise(resolve => { window.releaseIntervals = resolve; });
+          return result;
+        };
+        location.hash = '#benchmarks';
+      })()`);
+      await until(() => evaluate('!!window.releaseIntervals'), 'deferred intervals');
+    }
+    await settled('paired study authoring');
+    const editor = final ? '.matrix-review .matrix-create' : '.matrix-create';
+    if (final) {
+      assert.equal(await evaluate(`document.querySelector('select[data-key="benchmark"]').value`), 'study-validation');
+      await enter(box + ' summary');
+      await selectFile([design]);
+      await evaluate('window.releaseIntervals()');
+      await settled('intervals while reviewing');
+      assert.ok(await evaluate("document.querySelector('.matrix-review').open"));
+      await enter(box + ' button');
+      await until(() => evaluate(`!!document.querySelector('${editor}')`), 'complete validation');
+    }
+    await enter(editor + ' summary');
+    if (final) {
+      await choose(editor + ' select', 'wide');
+      // Simulate a validation rebuild between reading the scores and previewing the finalist.
+      await evaluate(`(() => {
+        const api = window.TuldokProject, call = api.call;
+        api.call = async (...args) => {
+          if (args[0] !== 'preview_matrix') return call(...args);
+          api.call = call;
+          const preview = await call(...args);
+          preview.validation_runs[Object.keys(preview.validation_runs)[0]] = 'different';
+          return preview;
+        };
+      })()`);
+      await enter(editor + ' button');
+      await until(() => evaluate(`document.querySelector('${editor}').innerText.includes('Validation runs changed')`),
+        'stale validation runs refused');
+      assert.equal(await evaluate(`!!document.querySelector('${editor} button.act')`), false);
+    } else await selectFile([design], editor);
+    const review = async () => {
+      await enter(editor + ' button');
+      await until(() => evaluate(`!!document.querySelector('${editor} button.act')`), 'reviewed draft');
+    };
+    await review();
+    const text = await evaluate(`document.querySelector('${editor}').innerText`);
+    for (const part of [final ? '4 final evaluations' : '4 fits · 4800', 'Seeds 2, 5',
+                        'benchmarks/study-' + draft, (final ? '1 new definition' : '5 new definitions')])
+      assert.ok(text.includes(part), text);
+    if (!final) {
+      assert.match(text, /wide · 2 measured updates \+ 2 warmup/);
+      await evaluate(`document.querySelector('${editor} input').dispatchEvent(new Event('change', { bubbles:true }))`);
+      assert.equal(await evaluate(`!!document.querySelector('${editor} button.act')`), false);
+      await review();
+    }
+    await evaluate(`document.querySelector('${editor} h4').scrollIntoView({ block: 'start' })`);
+    await inspect(draft + ' draft');
+    await shot(draft + '-draft');
+    await enter(editor + ' button.act');
+    await until(() => evaluate(`decodeURIComponent(location.hash).includes('edit:benchmarks/study-${draft}')`),
+      'staged benchmark in the editor');
+    await settled('unsaved draft');
+    return;
   }
   for (const [panel, width, theme] of [['validation', 1440, 'light'], ['final', 390, 'dark']]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height:900, deviceScaleFactor:1, mobile:false });
     await open(theme, 'benchmarks');
     await settled('benchmark list');
     await choose('select[data-key="benchmark"]', 'study-' + panel);
+    assert.equal(await evaluate("!!document.querySelector('.matrix-create')"), false);
     await enter(box + ' summary');
     assert.ok(await evaluate("document.querySelector('.matrix-review').open"));
     if (panel === 'final') await choose(box + ' select', 'wide');
