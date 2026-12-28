@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import venv
 
+from scripts import install_research
 from tuldok_project import assessment, doctor, environments, snapshot
 
 
@@ -49,6 +51,54 @@ class Study(unittest.TestCase):
         path = self.project / 'results/routing.csv'
         path.write_text(path.read_text().replace('1855076318cd6f52bc6efa1b116c6c207739a21a', commit))
         return self.commit()
+
+
+class PrivateImports(Study):
+    def test_changed_source_with_same_size_and_timestamp_overrides_private_cache(self):
+        checkout = self.base / 'trusted source'
+        scripts = checkout / 'scripts'
+        scripts.mkdir(parents=True)
+        shutil.copy(INSTALLER.with_name('prepare_research_cache.py'), scripts)
+        for name in ('local_postgres', 'psycopg'):
+            (scripts / f'{name}.py').touch()
+        package = checkout / 'tuldok_project'
+        package.mkdir()
+        for name in ('__init__', '__main__', 'plan'):
+            (package / f'{name}.py').touch()
+        source = package / 'builds.py'
+        source.write_text('value = 10\n')
+        original = source.stat()
+        profile = self.base / 'profile'
+        venv.EnvBuilder(symlinks=True).create(profile / 'runtime')
+        python = profile / 'runtime/bin/python'
+        trap = self.study / 'tuldok_project.py'
+        trap.write_text('raise AssertionError("Imported the working directory")')
+        with patch.object(install_research, 'ROOT', checkout), patch.dict(os.environ, PYTHONPATH=str(self.study)):
+            options = install_research.private_cache(python, profile)
+        cache = profile / 'bytecode'
+        entry, = cache.rglob('builds.*.pyc')
+        self.assertEqual(int.from_bytes(entry.read_bytes()[4:8], 'little'), 3)
+
+        def value():
+            code = 'import sys; sys.path.insert(0, sys.argv[1]); from tuldok_project.builds import value; print(value)'
+            return self.invoke(python, '-I', '-B', *options, '-c', code, checkout).strip()
+
+        self.assertEqual(value(), '10')
+        source.write_text('value = 20\n')
+        os.utime(source, ns=(original.st_atime_ns, original.st_mtime_ns))
+        self.assertEqual(value(), '20')
+        shutil.rmtree(cache)
+        self.assertEqual(value(), '20')
+        self.assertFalse(cache.exists())
+        self.assertFalse(list(checkout.rglob('*.pyc')))
+
+    def test_failed_preparation_discards_partial_cache_and_uses_normal_imports(self):
+        cache = self.base / 'bytecode'
+        cache.mkdir()
+        (cache / 'partial.pyc').touch()
+        with patch.object(subprocess, 'run', side_effect=OSError('disk full')):
+            self.assertEqual(install_research.private_cache(sys.executable, self.base), [])
+        self.assertFalse(cache.exists())
 
 
 class Diagnostics(Study):
@@ -139,6 +189,7 @@ class FreshProfile(Study):
         self.invoke(*command, WHEELS)
         tu = profile / 'bin/tu'
         self.addCleanup(self.stop_if_running, tu)
+        self.assertTrue(list((profile / 'bytecode').rglob('builds.*.pyc')))
         self.assertEqual(profile.stat().st_mode & 0o077, 0)
         self.assertEqual(tu.stat().st_mode & 0o777, 0o700)
         self.assertIn('never replaced', self.invoke(*command, WHEELS, status=1))

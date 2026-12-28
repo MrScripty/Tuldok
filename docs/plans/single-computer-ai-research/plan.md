@@ -5976,6 +5976,131 @@ The previous report required finding both subjects and the case outside
 the report. These are automated interaction checks. User effort remains
 open for the candidate walkthrough.
 
+## B17 · Reduce fresh CLI overhead on evaluator edits
+
+B7–B9 include a fresh command for each edit. A quick CPU plume
+diagnostic on December 28 at `7c3bcce8` on a busy host timed a direct
+edit at 1.89 s and a managed one at 3.80 s. A repeat on logical CPU 4
+under lower pressure took 1.87 s managed, 0.32 s unchanged and 0.34 s
+for a note. One profiled edit spent 0.157 s compiling Python sources.
+Focus on CLI startup. Keep the model process, environment, verification,
+publication, training code and project semantics unchanged.
+
+The research installer owns optional bytecode in the private profile.
+Keep existing installs usable. Never write caches in the checkout or
+study, follow caller import paths or use stale Tuldok source even on
+same-size edits within a timestamp. Test a missing cache, source edits,
+isolated entry, offline install, restart, recovery of saved work and
+installation failure. Document lifetime, cost and limitations.
+
+Compare fresh baseline and candidate profiles with the same offline
+wheels, application source except for launcher changes, separate
+PostgreSQL, matched CPU-only Python and fixed affinity. Use the B1
+quick plume control and two new projects per profile. Alternate order
+for six paired unchanged, note and evaluator requests. Time the complete
+command, excluding commits and result verification. Require no commands
+on unchanged and note builds, evaluation alone for the two, four and
+eight worst cases, and direct PyTorch agreement on all observations,
+rankings, fields, fit tensors, updates and data. Report individual times,
+medians, CPU pressure, cache size and installation overhead. Target at
+least 10% median improvement on both no-work tasks, 5% on evaluator
+edits and less than 32 MiB of private cache. Keep misses. No claim of
+faster training or advantage over direct manual stage selection.
+
+Write set covers the research installer and launcher, profile tests,
+iteration harness, research quickstart, these notes, issues and B17
+evidence. Leave unrelated user profiles and running services alone.
+
+### B17 measurement conditions
+
+The first profile series began under heavy load, reaching over 40%
+CPU pressure. Both CLI processes and all workload children used CPU 4,
+but the baseline database started before affinity was fixed. Preserve
+this exploratory run separately. For the controlled run, start both
+fresh installations, including both databases, on CPU 4. Use the same
+wheel directory, fresh application archives and one math thread.
+Measure a pair of complete installations including private database
+initialization. Use the first comparison run after ten-second CPU and
+I/O pressure fall below 1% on this shared host. Preserve subsequent
+pressure changes during the session. Keep all six pairs whatever the
+outcome and report any limit missed. Avoid tuning on the outcome.
+
+### B17 results on December 28, 2026
+
+The [measurements](b17-profile.json) use the quick plume study. This
+tests the cost of repeating commands on an existing project. The CPU
+launcher and torch interpreter are separate. Each CLI invocation opens
+its own database connection and exits. A direct call names the needed
+stage manually. Use the saved case query from B2 when only the number
+of ranked cases matters. The actual edits in this test change the
+evaluator source, so Tuldok must rerun evaluation.
+
+The old profile recompiles checkout modules on each invocation when
+no valid bytecode is present. A trial that redirected only Tuldok's
+cache took 0.327 s for `home` versus 0.321 s before. The standard
+library then incurred its own cold import cost. At `df15645f` a new
+installation primes the fresh CLI, build and database imports in an
+isolated interpreter and recompiles the resulting private entries with
+checked source hashes. The launcher retains `-I -B`. Missing entries
+and checkout changes use ordinary source loading without repopulating
+the private directory. This leaves code in the study and its selected
+interpreter alone.
+
+The exploratory profile series had 4.49–43.99% host CPU pressure
+at the starts of requests. Median unchanged requests took 810 → 464 ms,
+notes 690 → 503 ms and evaluator edits 3.867 → 4.672 s. All six no-work
+pairs improved for both types. Five of the six evaluator pairs improved
+but one took 79% longer. The ratio of evaluator medians missed the
+target. These results remain separate from the controlled run.
+
+Both controlled installs used logical CPU 4 on the Core Ultra 9 275HX
+with Linux, CPython 3.12.3, PostgreSQL 16 and PyTorch 2.14.0+cpu.
+One installation per revision including service startup took 7.12 s
+before and 9.82 s after. The new profile stored 6,593,863 bytecode
+bytes. Pressure at the start of the comparison was 0.21% CPU and
+0.24% I/O. CPU pressure at request starts ranged from 0.06% to 33.37%.
+Matching affinity did not keep the machine idle.
+
+| Fresh CLI build | Before median | After median | Reduction | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged | 0.851 s | 0.568 s | 33.3% | 6/6 |
+| Note only | 0.920 s | 0.697 s | 24.2% | 5/6 |
+| Edited evaluator | 5.121 s | 4.887 s | 4.6% | 5/6 |
+
+The first two tasks cleared their targets. The third missed 5%.
+Manual direct evaluation took 3.361 s in the median of three edits.
+It has no automatic dependency check. The comparison does not establish
+an evaluator speed advantage, GPU savings or researcher time saved.
+Both sessions exactly matched the direct control's dataset, training
+trace, checkpoint, named tensors, 72 scores, rankings and 48 field
+arrays on every request. The note and unchanged requests ran zero
+commands. All evaluator edits ran only evaluation. No trained study
+was modified. The installer changes apply to new profiles.
+
+All 66 tests below passed in 42.623 s. Checks include an edit preserving
+size and timestamp, a missing cache, failure during preparation, offline
+installation, service restart, replay, extra stages and reordered pairs.
+Ruff and the Git whitespace check passed.
+
+Use CPython 3.12.3 with a disposable home, local PostgreSQL 16,
+the B1 CPU interpreter (CPU), an empty BASE outside Git and the A2
+wheel directory. Extract git archives of `7c3bcce8` and `df15645f`
+under BASE as control and candidate. Run from the checkout containing
+the harness. Keep the private socket paths short. Wait for the B17
+pressure condition before each installation and before the comparison.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+time taskset -c 4 python3 -I -B "$BASE/control/scripts/install_research.py" --directory "$BASE/old" --wheels "$WHEELS"
+time taskset -c 4 python3 -I -B "$BASE/candidate/scripts/install_research.py" --directory "$BASE/new" --wheels "$WHEELS"
+taskset -c 4 "$CPU" -m scripts.benchmark_profile_iteration "$BASE/result" "$BASE/old" "$BASE/new"
+"$BASE/old/bin/tu" profile stop
+"$BASE/new/bin/tu" profile stop
+PYTHONPATH="$PWD:$PWD/tests" TULDOK_TEST_WHEELS="$WHEELS" "$CPU" -m unittest \
+  test_tuldok_research_profile test_tuldok_research_benchmark test_tuldok_project_environments
+```
+
 ## B11 · Inspect only the requested benchmark subjects
 
 Profiling ten repeated Python comparisons of one plume pair found
