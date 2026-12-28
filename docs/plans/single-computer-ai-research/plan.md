@@ -4056,6 +4056,29 @@ directory. Compare the ranked result with raw observations and
 verify unchanged run IDs after the note. Exclude automation, the
 authors and anyone who knows the answers from the human result.
 
+### A7 rehearsal on December 28, 2026
+
+Use the [facilitator instructions](walkthrough.md) and
+[participant tasks](../../research-walkthrough.md) separately. With a
+full local clone of d4b78e72 on Linux Mint, Python 3.12.3 and
+PostgreSQL 16, the private install from local wheels took 3.700
+seconds. The project check recognized two published rows and exited
+1 for missing NumPy. Installing 2.3.5 in the study environment
+resolved the error. With CUDA hidden, the first build took 1.714
+seconds and produced eight successful runs across seven targets.
+These are individual automated command times.
+
+All 12 statistics matched. Enforcing the objective exited 1 for a
+single case outside the limit. A separate read of both values.json
+files confirmed the order, both losses and the signed differences
+on all nine rows. Both prediction traces and recipe producer IDs
+matched the expected case and products. The note-only commit in the
+disposable clone planned zero builds and kept all eight run IDs and
+all eight product producer IDs. The private profile stopped cleanly.
+The independent session, elapsed researcher times and intervention
+record are still outstanding. Do not count this automated rehearsal
+as a participant.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
