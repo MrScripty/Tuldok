@@ -43,6 +43,95 @@ print('one miss')
         with store.open_project(self.folder) as project:
             return builds.runs(project)
 
+    def test_capture_trial_preserves_the_reviewed_command_and_runtime(self):
+        v1.initialize(self.folder, 'first')
+        self.file.write_text("""import json, pathlib, sys
+import jsonschema
+pathlib.Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:]))
+""")
+        command = self.command + ['--seed', '19', '--', 'two words']
+        result = run('capture', '--seconds', '13', '--interpreter', sys.executable, '--output', 'cases=cases.csv',
+                     self.folder, 'base', '--', *command, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        preview = json.loads(result.stdout)
+        path = self.root / 'review.json'
+        path.write_text(result.stdout)
+        trial = run('trial', '--cpu', sys.executable, self.folder, '--from-preview', path, stdin='y\n')
+        self.assertEqual(trial.returncode, 0, trial.stderr)
+        self.assertIn(json.dumps(command), trial.stdout)
+        self.assertIn('13 s', trial.stdout)
+        self.assertIn('jsonschema', trial.stdout)
+        output = next(line[6:] for line in trial.stdout.splitlines() if line.startswith('cases '))
+        self.assertEqual(json.loads(Path(output).read_text()), command[3:])
+        with store.open_project(self.folder) as project:
+            self.assertEqual(project.definition_record('steps/base')['document'], preview['definition'])
+        row, = self.rows()
+        self.assertTrue(row['scratch'])
+        again = run('trial', '--yes', self.folder, '--from-preview', path)
+        self.assertNotEqual(again.returncode, 0)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_capture_trial_declines_and_rejects_overrides(self):
+        v1.initialize(self.folder, 'first')
+        args = [self.folder, '--from-preview', self.root / 'draft']
+        draft = v1.capture_script(self.folder, 'base', self.command, interpreter=sys.executable,
+                                  outputs={'cases': 'cases.csv'}, seconds=15)
+        args[-1].write_text(json.dumps(draft))
+        for override in (['other'], ['--seconds', '3'], ['--output', 'cases=out'], ['--stdlib'],
+                         ['--use', 'jsonschema'], ['--source', 'fit.py'], ['--environment', 'other']):
+            bad = run('trial', '--yes', '--from-preview', args[-1], self.folder, *override, database=False)
+            self.assertEqual(bad.returncode, 2, bad.stderr)
+            self.assertIn('--from-preview', bad.stderr)
+        no = run('trial', '--cpu', sys.executable, *args, stdin='n\n')
+        self.assertEqual(no.returncode, 1, no.stderr)
+        self.assertIn('No run started', no.stderr)
+        self.assertEqual(self.rows(), [])
+        self.assertTrue((self.folder / 'steps/base.json').is_file())
+
+    def test_trial_from_preview_checks_private_file_before_save(self):
+        self.assertTrue(v1.capabilities()['local_trial']['from_preview'])
+        v1.initialize(self.folder, 'first')
+        self.file.write_text('import pathlib,sys\npathlib.Path(sys.argv[1]).write_bytes(pathlib.Path(sys.argv[2]).read_bytes())')
+        data = self.root / 'private input.csv'
+        data.write_bytes(b'one')
+        selection = {'DATA': data.name}
+        preview = v1.preview_script(self.folder, 'base', [*self.command, '{env.DATA}'], packages={},
+                                    outputs={'cases': 'cases.csv'}, local_files=selection, for_save=True)
+        options = dict(local_files=selection, interpreter=sys.executable, confirm=lambda _: True)
+        data.write_bytes(b'two')
+        with self.assertRaisesRegex(v1.Error, 'pin'):
+            v1.trial_from_preview(self.folder, preview, **options)
+        data.write_bytes(b'one')
+        with self.assertRaisesRegex(v1.Error, 'DATA'):
+            v1.trial_from_preview(self.folder, preview, extra_env={'DATA': 'override'}, **options)
+        done = v1.trial_from_preview(self.folder, preview, **options)
+        self.assertEqual(done['state'], 'succeeded', done)
+        self.assertEqual(Path(done['outputs']['cases']).read_bytes(), b'one')
+        self.assertNotIn(data.name, (self.folder / 'steps/base.json').read_text())
+
+    def test_trial_from_preview_checks_receipt_then_current_sources(self):
+        v1.initialize(self.folder, 'first')
+        preview = v1.preview_script(self.folder, 'base', self.command, packages={},
+                                    outputs={'cases': 'cases.csv'}, for_save=True)
+        with self.assertRaisesRegex(v1.Error, 'changed'):
+            v1.trial_from_preview(self.folder, dict(preview, target='steps/unseen'), confirm=self.fail)
+        benchmark = v1.preview_script(self.folder, 'score', ['python', 'fit.py', '{subject.name}', '{output}'],
+                                      packages={}, for_save=True, outputs={'results': 'values.json'},
+                                      study={'subjects': [{'name': 'base'}],
+                                             'metrics': [{'id': 'error', 'title': 'Error', 'better': 'lower'}]})
+        with self.assertRaisesRegex(v1.Error, 'benchmark'):
+            v1.trial_from_preview(self.folder, benchmark, confirm=self.fail)
+        self.assertFalse((self.folder / 'benchmarks/score.json').exists())
+
+        def edit(_):
+            self.file.write_text('raise AssertionError("must never run")')
+            return True
+
+        with self.assertRaises(v1.Error) as refused:
+            v1.trial_from_preview(self.folder, preview, interpreter=sys.executable, confirm=edit)
+        self.assertEqual(refused.exception.code, 'stale')
+        self.assertEqual(self.rows(), [])
+
     def test_first_trial_guide_matches_standalone_and_committed_predictions(self):
         import csv
         import os

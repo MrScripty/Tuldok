@@ -326,7 +326,7 @@ def _parser(only=None):
     capture = commands.add_parser('capture', parents=[ordinary],
                                   help='suggest local sources and installed packages for an existing Python script',
                                   description='Run a trusted Python for package metadata with CUDA hidden. '
-                                              'Review the JSON before saving with script PROJECT --from-preview FILE.')
+                                              'Review the JSON before using script or trial PROJECT --from-preview FILE.')
     capture.add_argument('folder', help='initialized project folder containing tuldok.json')
     capture.add_argument('name', help='new step name')
     capture.add_argument('argv', nargs='+', help='after -- give python, a script or -m module and arguments')
@@ -368,9 +368,14 @@ def _parser(only=None):
                                 help='save and try a local Python step. To change a saved command see vary',
                                 epilog='Example: trial --cpu "$CPU" --use numpy --output cases=cases.csv project '
                                        'control -- python fit.py {output}/cases.csv')
-    trial.add_argument('--output', action='append', required=True, metavar='NAME=PATH')
-    trial.add_argument('name', help='new step name')
-    trial.add_argument('argv', nargs='+', help='after -- give python, script and arguments')
+    trial.add_argument('--output', action='append', metavar='NAME=PATH')
+    trial.add_argument('name', nargs='?', help='new step name (omit with --from-preview)')
+    trial.add_argument('argv', nargs='*', help='after -- give python, script and arguments')
+    trial.add_argument('--from-preview', metavar='FILE',
+                       help='save and try a trusted capture or saveable step preview with its reviewed limits')
+    trial.add_argument('--pin-local-file', action='append', default=[], nargs=2,
+                       metavar=('NAME', 'CODE_ROOT_RELATIVE_FILE'),
+                       help='reselect and use a file pinned in --from-preview relative to the project code root')
     interpreter = trial.add_mutually_exclusive_group()
     interpreter.add_argument('--cpu', help='absolute path of a trusted CPU Python interpreter')
     interpreter.add_argument('--cuda', metavar='PYTHON',
@@ -3740,6 +3745,9 @@ def _trial(arguments, options):
 
     def confirm(review):
         print(f'Exploratory working files. Saved {review["target"]}.')
+        if arguments.command == 'trial' and arguments.from_preview is not None:
+            print('Command', json.dumps(arguments.saved_preview['definition']['run']['command']))
+            print(f'Wall limit {review["seconds"]:g} s')
         if 'variant' in review:
             proposal = review['variant']
             print('Changes from', proposal['parent'], json.dumps(proposal['changes']))
@@ -3759,6 +3767,11 @@ def _trial(arguments, options):
     if arguments.command == 'vary':
         answer = v1.vary(arguments.folder, arguments.parent, arguments.name, review=arguments.review,
                          **execution, **options)
+    elif arguments.from_preview is not None:
+        answer = v1.trial_from_preview(arguments.folder, arguments.saved_preview,
+                                       interpreter=arguments.cpu if arguments.cuda is None else arguments.cuda,
+                                       local_files=_script_local_files(arguments.pin_local_file),
+                                       **execution, **options)
     else:
         answer = v1.trial(arguments.folder, arguments.name, arguments.argv,
                           interpreter=arguments.cpu if arguments.cuda is None else arguments.cuda,
@@ -3885,6 +3898,8 @@ def _script(arguments, dsn):
             device = 'cuda'
         if arguments.cpu is not None and device == 'cuda':
             raise UsageError('Use --cuda PYTHON to select a trusted CUDA interpreter.')
+        if arguments.from_preview is not None:
+            return _trial(arguments, dict(device=device, dsn=dsn))
     options = dict(environment=arguments.environment, device=device, sources=paths + arguments.source,
                    outputs=pairs(arguments.output), inputs=inputs)
     if arguments.command == 'capture':
@@ -3939,16 +3954,20 @@ def _script_local_files(selected):
 
 
 def _script_options(arguments):
+    trial = arguments.command == 'trial'
     if arguments.from_preview is not None:
-        if (arguments.preview or arguments.for_save or arguments.name is not None or arguments.argv
-                or arguments.local_input or arguments.input or arguments.output or arguments.source
-                or arguments.package or arguments.stdlib
-                or any(getattr(arguments, key) is not None for key in (
-                    'environment', 'device', 'seconds', 'title', 'study', 'python', 'sources_from'))):
+        overrides = arguments.use if trial else (
+            arguments.preview or arguments.for_save or arguments.local_input or arguments.package
+            or any(getattr(arguments, key) is not None for key in ('device', 'title', 'study', 'python')))
+        if (overrides or arguments.name is not None or arguments.argv or arguments.input or arguments.output
+                or arguments.source or arguments.stdlib or arguments.environment is not None
+                or arguments.seconds is not None or arguments.sources_from is not None):
             raise UsageError('Use --from-preview without a name, command or declaration overrides.')
         _script_local_files(arguments.pin_local_file)
-    elif arguments.for_save and not arguments.preview:
+    elif not trial and arguments.for_save and not arguments.preview:
         raise UsageError('Use --for-save only with script --preview. Nothing was saved or run.')
+    elif trial and arguments.pin_local_file:
+        raise UsageError('Use --pin-local-file with trial --from-preview, or --env for a new trial.')
     elif arguments.pin_local_file and not arguments.preview:
         raise UsageError('Use --pin-local-file only with script --preview or --from-preview; nothing was saved or run.')
     elif arguments.name is None or not arguments.output or not arguments.argv:
@@ -4275,7 +4294,7 @@ def main(argv=None):
         return 0 if report['ok'] else 1
     if arguments.command == 'decision-proposal':
         return _decision_proposal(arguments)
-    if arguments.command == 'script':
+    if arguments.command in ('script', 'trial'):
         try:
             _script_options(arguments)
             if arguments.from_preview is not None:
