@@ -7098,6 +7098,90 @@ Each model performed better with its trained mask. This observation
 cannot separate useful distant information from disruption of the
 learned attention pattern. Keep the paired training comparison separate.
 
+## A6 · Reproduce an ordinary attention experiment on CUDA
+
+Owner is the script workflow maintainer. The CUDA quickstart at 6b25742b
+assumes a user-supplied training script. The first-trial example rejects
+its device, batch and output flags at argument parsing. Earlier studies
+used prepared recipes. Supply a separate runnable PyTorch example under
+`examples/cuda-trial`, its isolated CPU checks, a link in the CUDA
+quickstart and results here. Keep the existing dependency-free fit intact.
+
+Use one fixed seed and identical data and updates to test whether a
+single attention head can recover a symbol at a requested position.
+Hold out 256 unique permutations containing all 16 symbols. Require
+at least 90% correct with position keys and below 15% without them.
+This is a mechanism check. It cannot estimate between-fit variation.
+Check disjoint sequences, targets, all paired rows and deterministic
+repetition on CPU first. With a private database and separate project
+storage, require byte-identical working and committed predictions and
+scores per device, plus correct regression counts. Also exercise
+import from a saved capture. Record any mismatch or unavailable path.
+
+On the shared 24 GiB host use one reserved slot, three idle checks on
+each side and the G14 monitor. Keep 8,192 MiB free, cap the job at
+6,144 MiB and allow 128 MiB total for existing same-user clients.
+Allow at most eight sequential managed fits of 60 seconds each.
+Stop on monitoring, identity, client or memory violations, new kernel
+errors or display trouble. Review before continuing if the first fit
+exceeds 30 seconds or sampled usage exceeds 4,096 MiB.
+
+### A6 results
+
+December 28, 2026 on Linux Mint 22.2, Python 3.12.3, PostgreSQL 16
+and a 24 GiB GeForce RTX 5090 Laptop GPU. See the
+[commands](../../../examples/cuda-trial/README.md) at script revision
+`8592ceae`. The first CPU design added a learned linear classifier
+after pooling. Its visible-key arm reached only 152/256, below the
+predeclared threshold. The revised script uses the pooled one-hot
+distribution directly and minimizes negative log likelihood. This
+removes a second learning problem. The same validation set informed
+this revision. There was no final test.
+
+Both standalone checks passed with CPU PyTorch 2.14.0. With tests on
+PYTHONPATH and CUDA hidden, all 31 checks passed under
+`python -m unittest test_tuldok_project_cuda_trial test_tuldok_project_check_trials`.
+Ruff passed on the example directory. Direct runs
+and a separate project with `tu trial --cpu "$CPU" --use torch`,
+the same variation and `tu check-trials project steps/aware --control
+steps/blind --build` produced identical CSVs per arm. The short CPU
+trial used the same output and time declarations as capture with
+`--device cpu` on the Python script.
+
+On CUDA PyTorch 2.10.0+cu128 with driver 595.84, use the example's
+capture, script and connect path. A plain build after the commit
+reused exploratory work twice. The comparison correctly returned
+`needs-build`. Both explicit recoveries launched fresh trainers.
+In another disposable project at `560c2eaa` (PR #353), replace script,
+connect and the first scratch build with
+`tu trial --cuda "$CUDA_PYTHON" project --from-preview "$draft"`.
+The script and captured commands were identical. Commit IDs below
+identify disposable project snapshots, not repository revisions.
+
+| Project | Blind trial (s) | Aware trial (s) | Aware rebuild (s) | Blind rebuild (s) |
+| --- | ---: | ---: | ---: | ---: |
+| CPU b402e89e | 3.423 | 3.463 | 3.447 | 3.486 |
+| CUDA fe276781 | 1.972 | 1.937 | 1.910 | 1.905 |
+| CUDA capture trial 6e01f188 | 1.940 | 1.925 | 2.003 | 1.953 |
+
+These are run durations, excluding setup and review. The eight GPU
+reports contained 25 samples. Peak compute was 480 MiB, peak existing
+client use 53.05 MiB and minimum free memory 22,766.75 MiB. The
+preflight and follow-up kernel checks found no matching GPU errors.
+Samples can miss brief spikes.
+
+Each comparison matched validation files and required zero further
+builds. A separate CSV reader reconstructed the 8,448 distinct
+permutations with seed 17, checked each held-out target, case order
+and confidence range and counted 17 and 256 correct. The CLI reported
+239 improvements, 17 both correct, no regressions and no unpaired
+rows. Across all 14 files the SHA-256 digests were
+`fa9de05721a88ce558b49d935589e5dc413da5316454d2dce60f5aae1a58d60d`
+for masked keys and
+`ca7898cd96b841ecf84d6a18106c5ca1ac9cc7f4f34ecc4b4b5f55d85fa9d58b`
+for visible keys. Cross-device equality is an observation on these
+installations. An independent researcher walkthrough remains open.
+
 ## G16 CUDA decoder continuation at study shape
 
 Use the original G15 recovery gate with the shutdown fix at f0cff20a

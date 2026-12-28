@@ -183,6 +183,10 @@ and other processes.
 
 ## Try an ordinary PyTorch script on CUDA
 
+For a complete example, [run a small attention experiment](../examples/cuda-trial/README.md).
+It includes a standalone CPU check, a CUDA trial, a one-argument change
+and a committed rebuild of both results.
+
 Use a [configured local project](research-projects.md) and a trusted CUDA
 Python interpreter. The first trial reads installed package versions,
 saves the step, checks the interpreter and asks before it runs your code.
