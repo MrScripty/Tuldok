@@ -530,8 +530,11 @@ window.LabTraining = (() => {
       if (schedule) {
         if (schedule.unobserved.length) card.appendChild(h('span', 'reason',
           'Extend the pilot to measure ' + schedule.unobserved.join(', ') + '.'));
-        const counts = Object.entries(schedule.counts).map(([name, value]) =>
-          name + ' × ' + ((target ? value.target : value.budget) ?? '?'));
+        const key = target ? 'target' : 'budget';
+        const counts = Object.entries(schedule.counts).map(([name, value]) => {
+          const kept = value[key + '_kept'];
+          return name + ' × ' + (value[key] ?? '?') + (kept == null ? '' : ' (' + kept + ' kept)');
+        });
         card.appendChild(h('span', null, counts.join(' · ')));
         const size = target ? schedule.target_output_bytes : schedule.budget_output_bytes;
         const scheduled = h('span', null, 'Scheduled output ' + storage(size));

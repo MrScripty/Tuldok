@@ -372,7 +372,9 @@ window.LabScreens = (() => {
         Number(report.units_per_second.toPrecision(5)) + ' ' + w.unit + '/s (' + w.timing + ')',
       'Input wait ' + seconds(w.data_wait_ns) + ' · Compute ' + seconds(w.compute_ns) +
         (phases.length ? ' · Other gaps ' : ' · Between steps ') + seconds(other),
-      ...phases.map(([name, p]) => name + ' every ' + plural(p.every, 'step') + ' · ' +
+      ...phases.map(([name, p]) => name + ' every ' + plural(p.every, 'step') +
+        (p.offset ? ' · offset ' + p.offset : '') + (p.skip_last ? ' · skip final step' : '') +
+        (p.keep_last ? ' · keep last ' + p.keep_last : '') + ' · ' +
         (p.count ? p.count + ' observed in ' + seconds(p.elapsed_ns) +
           (p.retained_bytes == null ? ' · Retained size unknown' : ' · Retained ' + p.retained_bytes + ' B')
           : 'Extend the pilot to measure this phase')),
