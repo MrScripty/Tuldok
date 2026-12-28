@@ -129,6 +129,9 @@ model family without modifying Tuldok's core.
 
 ## How to judge leadership and completion
 
+See [the studies and comparison guide](../research/studies.md) for
+the questions, observed results and limits of each comparison.
+
 Before optimizing, establish reproducible baselines using the current Tuldok
 workflow, direct PyTorch and relevant established research tools. Predeclare
 comparison tasks, numerical tolerances, resource ceilings and success thresholds.
@@ -140,7 +143,10 @@ Demonstrate a measurable researcher advantage over the strongest applicable
 baseline in iteration, recovery or diagnosis for each reference project while
 meeting the agreed efficiency, correctness and reproducibility thresholds.
 Document tradeoffs and limit leadership claims to the comparisons supported by
-evidence. Include an independent researcher walkthrough.
+evidence. Run the independent researcher walkthrough once a complete
+Tuldok candidate is ready. Until then, prepare the tasks and test the
+software. Keep human outcomes open. Automated replay and agent studies
+cannot establish researcher usability.
 
 Track each outcome from reproduction through implementation, tests, documentation
 and acceptance. Record commands, revisions, hardware, measured results, remaining

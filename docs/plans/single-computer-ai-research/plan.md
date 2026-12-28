@@ -4588,6 +4588,24 @@ and whitespace checks. The next workflow checks should measure
 first-run effort against established tools on matched studies and
 observe an independent recipient following the instructions.
 
+## B13 · Describe the evidence across the research workflow
+
+The research documentation maintainer owns docs/research/studies.md,
+the link and walkthrough timing in the goal, and this section. Separate
+scientific findings, throughput floors, matched software comparisons
+and human outcomes. Point to runnable projects and evidence. Check
+reported rates against the recorded rounds. Map additional competitors
+to tasks with measurable outcomes. Label unrun comparisons. Defer the
+human walkthrough until a complete candidate is available.
+
+On December 28 the [guide](../../research/studies.md) was checked
+against the project records. All 22 local links resolved. A Python
+readback computed the two medians, ratio of medians and lowest paired
+ratio from each of B6, B7, B8 and the B9 record on the decoder
+iteration branch. All 16 rounded values matched. The guide links
+the separate PRs for B9, B10, B12 and J1 so the evidence remains
+attributable to each branch. No human session was conducted.
+
 ## B7 · Compare full transport iteration on one GPU
 
 From `be3b4d1e`, use a separate `test/transport-gpu-iteration`
