@@ -37,7 +37,7 @@ class CharacterFlow(unittest.TestCase):
         torch.set_num_threads(1)
         paths = [str(EXAMPLE), str(EXAMPLE / 'code'), str(EXAMPLE / 'samplers'), *sys.path]
         with patch.object(sys, 'path', paths), patch.dict(sys.modules):
-            for name in ['prepare', 'data', 'flow', 'train', 'evaluate', 'solver']:
+            for name in ['prepare', 'data', 'flow', 'train', 'evaluate', 'solver', 'verify']:
                 sys.modules.pop(name, None)
             import prepare
             import data
@@ -45,6 +45,8 @@ class CharacterFlow(unittest.TestCase):
             import flow
             import train
             import solver
+            import verify
+            cls.verify = verify
             cls.solver = solver
             cls.prep, cls.data, cls.flow, cls.train, cls.evaluate = prepare, data, flow, train, evaluate
 
@@ -224,6 +226,34 @@ class CharacterFlow(unittest.TestCase):
         for previous, current, ema in zip(old, fit.model.parameters(), fit.ema.parameters(), strict=True):
             self.assertFalse(ema.requires_grad)
             self.torch.testing.assert_close(ema, 0.99 * previous + 0.01 * current, atol=1e-7, rtol=1e-6)
+
+    def test_repeated_steps_match_across_two_interruptions(self):
+        from safetensors.numpy import save_file
+
+        parent, retry, child, direct = [self.root / key for key in ('parent', 'retry', 'child', 'direct')]
+        for directory in (parent, retry, child, direct):
+            directory.mkdir()
+        for directory in (child, direct):
+            for number, name in enumerate(('raw', 'ema')):
+                save_file({'w': self.np.array([number])}, directory / (name + '.safetensors'))
+        rows = [json.dumps(dict(step=i, batch=str(i))).encode() + b'\n' for i in range(1, 7)]
+        (direct / 'trace.jsonl').write_bytes(b''.join(rows))
+        (parent / 'trace.jsonl').write_bytes(b''.join(rows[:5]) + b'{"step":')
+        (retry / 'trace.jsonl').write_bytes(b''.join(rows[2:5]))
+        (child / 'trace.jsonl').write_bytes(b''.join(rows[4:]))
+        segments = [(parent, 2), (retry, 2), (child, 2)]
+        self.assertEqual(self.verify.training(child, segments), self.verify.training(direct))
+        # Both discarded copies of update five must agree with the final attempt.
+        for path, first in [(parent, 0), (retry, 2)]:
+            file = path / 'trace.jsonl'
+            original = file.read_bytes()
+            file.write_bytes(b''.join(rows[first:4]) + b'{"step":5,"batch":"other"}\n')
+            with self.assertRaisesRegex(ValueError, 'Repeated update 5'):
+                self.verify.training(child, segments)
+            file.write_bytes(original)
+        (parent / 'trace.jsonl').write_bytes(b''.join(rows) + b'{"step":7}\n')
+        with self.assertRaisesRegex(ValueError, 'Extra training updates'):
+            self.verify.training(child, segments)
 
     def test_restores_ema_and_replays_draws_after_interruption(self):
         cfg = self.cfg

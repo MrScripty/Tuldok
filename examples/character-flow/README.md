@@ -253,10 +253,15 @@ to the solver on these weights.
 
 ## Recover an interrupted fit
 
-By default the matrix requires uninterrupted fits. If the question
-is about model quality after the same number of effective updates,
-add `"recovery": "effective-updates"` at the top level of `design.json`
-**before** the first matrix preview and commit it with the design.
+By default the matrix requires uninterrupted fits. To compare model
+quality after the same number of retained updates, pass
+`--effective-updates` to `prepare.py`. This sets
+`"recovery": "effective-updates"` in `design.json` before the first
+preview. Commit that design with the project. The optional
+`--fit-seconds` shortens the profile's wall limit for each training
+attempt independently, including a continuation. Allow time to restore,
+write checkpoints and export weights. The trainer must reach a
+checkpoint before an interruption for continuation to be possible.
 
 New copies of this trainer record the measured portion of each attempt
 in the checkpoint after warmup. Use the current runner and trainer
@@ -267,9 +272,12 @@ explain how the matrix checks the entire chain. Review `fits` in
 and any repeated updates. Equal effective updates can cost different
 amounts of GPU time.
 
-For an opted-in study, `verify.py` reads each parent trace only through
-the selected step and checks that the assembled steps are consecutive.
-Keep failed run directories available for this check.
+For an opted-in study, `verify.py` counts each parent only through
+the selected step. It checks that retained steps are consecutive and
+that every complete row beyond the checkpoint repeats exactly, including
+the batch digest, loss, gradient norm and learning rate. A truncated
+last row on an interrupted attempt cannot be checked. Keep every run
+directory available for verification.
 
 Inspect the failed run with `character_project run RUN_ID --json`.
 Use its checkpoint step and identity in a reviewed continuation.

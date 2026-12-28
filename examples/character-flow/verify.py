@@ -110,6 +110,8 @@ def training(path, segments=()):
     require(raw != ema, 'Raw and averaged parameters match unexpectedly.')
     digest = hashlib.sha256()
     updates = 0
+    total = sum(count for _, count in segments)
+    repeated = {}
     for directory, count in segments or [(path, None)]:
         with (directory / 'trace.jsonl').open('rb') as stream:
             end = updates + count if count is not None else None
@@ -118,10 +120,29 @@ def training(path, segments=()):
                 if not line and count is None:
                     break
                 updates += 1
-                require(line.endswith(b'\n') and json.loads(line)['step'] == updates, 'Incomplete training trace.')
+                require(line.endswith(b'\n'), 'Incomplete training trace.')
+                step = json.loads(line)['step']
+                require(type(step) is int and step == updates, 'Incomplete training trace.')
+                if updates in repeated:
+                    require(repeated.pop(updates) == hashlib.sha256(line).digest(),
+                            f'Repeated update {updates} changed.')
                 digest.update(line)
             if directory == path:
                 require(not stream.read(1), 'Extra training updates.')
+                continue
+            # Compare every complete discarded row with the eventual retained
+            # update, even when another interruption intervenes. A killed
+            # writer may leave an incomplete last line.
+            step = updates
+            while line := stream.readline(16384):
+                if not line.endswith(b'\n'):
+                    require(not stream.read(1), 'Oversized training row.')
+                    break
+                step += 1
+                require(step <= total, 'Extra training updates.')
+                checksum = hashlib.sha256(line).digest()
+                require(repeated.setdefault(step, checksum) == checksum, f'Repeated update {step} changed.')
+    require(not repeated, 'Missing repeated training updates.')
     return dict(raw=raw, ema=ema, trace=digest.hexdigest(), updates=updates)
 
 
