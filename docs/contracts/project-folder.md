@@ -5798,6 +5798,10 @@ definition and history remain available. The elapsed time belongs to
 the selected search. A reused trial's final logged step describes earlier
 work. A running score is provisional. Only completed trials compete for
 best and frontier. A skipped step means no exact score was available.
+For a pruned trial with a recorded crossing, the CLI shows any positive
+gap between the step that triggered the comparison and the last logged
+step. The gap is measured in step numbers. Unlogged work is unknown.
+Try the [CPU decoder example](../../examples/work-budget/README.md#inspect-a-learning-rate-sweep).
 
 **`sweeps`** takes nothing and answers `sweeps`, each with `reference`,
 `title`, `recipe`, `strategy` (its kind), `objectives`, `budget`, `state`
