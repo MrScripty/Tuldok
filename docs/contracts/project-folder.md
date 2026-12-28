@@ -5212,8 +5212,10 @@ directories. Allow room for a staged copy of the selected payload and
 for the next save before retention removes older ones. For host memory
 failures, check process limits, RAM and data loader settings. Resolve
 the constraint before selecting a checkpoint. A failed copy during
-staging starts no trainer. Retry from the original run after restoring
-space. A hint never starts a retry or certifies a checkpoint.
+staging starts no trainer. On storage exhaustion, the staging diagnostic
+reports the error number and payload size. Extra space is required for
+metadata. Retry from the original run after restoring space. A hint
+never starts a retry or certifies a checkpoint.
 
 **Reviewed continuation.** Select one checkpoint of an interrupted committed
 recipe. Use the full run ID and the step and identity from the same entry.

@@ -202,16 +202,21 @@ if step == 2:
 
     def test_disk_exhaustion_during_staging_is_retryable(self):
         self.interrupt()
-        with mock.patch.object(checkpoints.shutil, 'copyfileobj', side_effect=OSError(errno.ENOSPC, 'disk full')):
-            failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
-        self.assertEqual(failed['state'], 'failed')
-        self.assertIn('disk full', failed['problem'])
-        with self.opened() as project:
-            evidence = builds.run_details(project, failed['run_id'])['restoration']
-        self.assertEqual(evidence['status'], 'not-staged')
-        self.assertIsNone(evidence['verification_seconds'])
-        self.assertFalse(Path(failed['directory'], 'resume').exists())
-        self.assertEqual(self.payload.read_bytes(), b'\x02')
+        for code in (errno.ENOSPC, errno.EDQUOT):
+            error = OSError(code, os.strerror(code), 'private-payload')
+            with mock.patch.object(checkpoints.shutil, 'copyfileobj', side_effect=error):
+                failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+            self.assertEqual(failed['state'], 'failed')
+            self.assertIn('stage the checkpoint', failed['problem'])
+            self.assertIn(f'[Errno {code}]', failed['problem'])
+            self.assertIn('1-byte payload', failed['problem'])
+            self.assertNotIn('private-payload', failed['problem'])
+            with self.opened() as project:
+                evidence = builds.run_details(project, failed['run_id'])['restoration']
+            self.assertEqual(evidence['status'], 'not-staged')
+            self.assertIsNone(evidence['verification_seconds'])
+            self.assertFalse(Path(failed['directory'], 'resume').exists())
+            self.assertEqual(self.payload.read_bytes(), b'\x02')
         self.assertTrue(builds.execute(self.folder, self.review(), confirm=lambda _: True)['ok'])
 
     def test_runtime_change_is_refused_before_launch(self):
@@ -684,6 +689,9 @@ if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
                 filler.truncate(0)
         self.assertEqual(failed['state'], 'failed')
         self.assertIn('[Errno 28]', failed['problem'])
+        self.assertIn('stage the checkpoint', failed['problem'])
+        self.assertIn('No trainer started', failed['problem'])
+        self.assertIn(f'{self.payload.stat().st_size}-byte payload', failed['problem'])
         self.assertFalse(Path(failed['directory'], 'resume').exists())
         self.assertFalse(Path(failed['directory'], 'stdout.log').exists())
         record = json.loads(self.cli('run', self.folder, failed['run_id'], '--json').stdout)

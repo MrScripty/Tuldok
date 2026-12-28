@@ -1,5 +1,6 @@
 """Bind one explicit checkpoint to a reviewed attempt. Only the trainer interprets state."""
 from contextlib import ExitStack
+import errno
 import math
 import os
 import re
@@ -215,6 +216,12 @@ def stage(prepared):
         prepared['staged_checkpoint'] = staged
         checkpoints.stage_checkpoint(source, staged, item)
         report['status'] = 'unconfirmed'
+    except OSError as exc:
+        if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        raise ProjectError(f'Could not stage the checkpoint [Errno {exc.errno}]. No trainer started. '
+                           f'Check free space and quota for the {item.size}-byte payload plus metadata, '
+                           'then retry from the original run.', 'over-disk') from None
     finally:
         report['staging_seconds'] = time.monotonic() - start
 
