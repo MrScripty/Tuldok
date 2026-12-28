@@ -171,6 +171,35 @@ metric = 'unknown-metric'"""))
         with self.assertRaises(ProjectError):
             v1.uncertainty(self.folder, 'oops', [pair], unit='case')
 
+    def test_repeated_panel_does_not_supply_independent_sources(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['batch']}))
+        score = (self.code / 'score.py').read_text()
+        self.write_code('score.py', score.replace("metric = 'unknown-metric'", """
+values = [dict(row, group={'batch': batch}) for batch in ('a', 'b') for row in values]
+metric = 'unknown-metric'"""))
+        self.commit('Repeat the same six cases in two batches')
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        pair = [r['run_id'] for r in self.products('benchmarks/score')]
+        report = v1.uncertainty(self.folder, 'error', [pair], unit='source', group_by=['batch'])
+        self.assertEqual(report['status'], 'incomplete', report['interval'])
+        self.assertIsNone(report['estimate'])
+        self.assertIsNone(report['interval'])
+        self.assertEqual(report['pairs'][0]['paired'], 12)
+        self.assertEqual(report['pairs'][0]['cases'], 6)
+        self.assertIn('source path', ' '.join(report['issues']))
+        args = ['uncertainty', self.folder, 'error', '--pair', *pair, '--unit', 'source',
+                '--group-by', 'batch', '--require-interval']
+        result = run(*args, '--json')
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        text = run(*args)
+        self.assertEqual(text.returncode, 3, text.stderr)
+        self.assertIn('case-0', text.stdout)
+        self.assertIn('Interval unavailable', text.stdout)
+        self.assertEqual(v1.uncertainty(self.folder, 'error', [pair], unit='case')['units'], 6)
+        sessions = v1.uncertainty(self.folder, 'seconds', [pair], unit='session', group_by=['batch'])
+        self.assertEqual((sessions['status'], sessions['units']), ('estimated', 2))
+
     def test_incomplete_values_remain_visible_and_mixed_execution_is_refused(self):
         score = (self.code / 'score.py').read_text()
         self.write_code('score.py', score.replace("metric = 'unknown-metric'", """
@@ -385,6 +414,25 @@ class Replication(unittest.TestCase):
         self.assertEqual(more['interval'], result['interval'])
         self.assertTrue(more['truncated'])
         self.assertEqual(len(more['examples']), 2)
+
+    def test_only_declared_source_levels_must_be_unique_for_a_case(self):
+        keys = [('c1', (('family', 'A'), ('episode', 'x'))),
+                ('c1', (('family', 'A'), ('episode', 'y'))),
+                ('c2', (('family', 'B'), ('episode', 'x')))]
+        left = {key: (0, None) for key in keys}
+        right = {key: (value, None) for key, value in zip(keys, [2, 4, 9], strict=True)}
+        data = _study([(_panel('a', left), _panel('b', right))], count=2)
+        family = uncertainty.analyse(data, unit='source', group_by=['family'])
+        self.assertEqual(family['estimate']['difference'], 6)
+        nested = uncertainty.analyse(data, unit='source', group_by=['family', 'episode'])
+        self.assertEqual(nested['status'], 'incomplete')
+        self.assertIn('c1', ' '.join(nested['issues']))
+        self.assertIsNone(nested['interval'])
+        del left[keys[1]]
+        missing = uncertainty.analyse(data, unit='source', group_by=['family', 'episode'])
+        self.assertEqual(missing['pairs'][0]['missing_examples'][0]['baseline'], 'absent')
+        self.assertIn('c1', ' '.join(missing['issues']))
+        self.assertIsNone(missing['estimate'])
 
     def test_nested_sources_equal_weight_at_every_level(self):
         left, right = {}, {}

@@ -1,5 +1,6 @@
 """Ranked values, run lineage and optional prediction traces must refer to the same case."""
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -12,7 +13,7 @@ import test_tuldok_project_builds as fixture
 from test_tuldok_project_cli import run
 from scripts import benchmark_case_scope
 from tuldok_project import case_inspection as cases
-from tuldok_project import v1
+from tuldok_project import snapshot, v1
 
 
 class InspectionMeasurements(unittest.TestCase):
@@ -26,7 +27,11 @@ class InspectionMeasurements(unittest.TestCase):
             for key in ['pages', 'runs']:
                 self.assertEqual(first['studies'][name][key], final['studies'][name][key])
 
-    def check_series(self, evidence):
+    def test_recompute_checkout_read_timings(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b18-checkout.json'
+        self.check_series(json.loads(path.read_text()), check_git=True)
+
+    def check_series(self, evidence, *, check_git=False):
         self.assertEqual(evidence['unit'], 'seconds')
         self.assertEqual(set(evidence['studies']), set(benchmark_case_scope.STUDIES))
         for study in evidence['studies'].values():
@@ -36,10 +41,14 @@ class InspectionMeasurements(unittest.TestCase):
             self.assertEqual(len(rounds), 6)
             for i, row in enumerate(rounds):
                 self.assertEqual(row['order'], ['after', 'before'] if i % 2 else ['before', 'after'])
-                for version, count in [('before', 9), ('after', 5)]:
+                for version, count in [('before', 5 if check_git else 9), ('after', 5)]:
                     self.assertEqual(row[version]['checks'], [count, count])
+                    if check_git:
+                        reads = 2 if version == 'before' else 1
+                        self.assertEqual(row[version]['checkout_reads'], [[reads, reads]] * 2)
                     self.assertEqual(len(row[version]['warm']), 12)
-                    self.assertGreater(min(row[version]['first'], *row[version]['warm']), 0)
+                    for seconds in [row[version]['first'], *row[version]['warm']]:
+                        self.assertTrue(math.isfinite(seconds) and seconds > 0)
             self.assertEqual(benchmark_case_scope.summarize(rounds), study['summary'])
 
 
@@ -97,6 +106,69 @@ for i in range(65):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def test_each_comparison_reads_its_own_checkout_once(self):
+        self.build_all()
+        script = self.code / 'score.py'
+        original = script.read_bytes()
+        with v1.Project(self.folder) as project:
+            def compare():
+                with patch.object(snapshot, 'located', wraps=snapshot.located) as revision, \
+                        patch.object(snapshot, '_changed_tracked', wraps=snapshot._changed_tracked) as edits:
+                    page = project.compare('score', 'fit-a', 'zero', 'error', rank='regression')
+                self.assertEqual((revision.call_count, edits.call_count), (1, 1))
+                return page
+
+            first = compare()
+            self.assertEqual(first['total'], 6)
+            script.write_bytes(original + b'\n# evaluator draft\n')
+            dirty = compare()
+            self.assertFalse(dirty['rows'])
+            self.assertIn('score.py', dirty['reason'])
+            self.git('add', 'code/score.py')
+            self.assertFalse(compare()['rows'])
+            self.git('restore', '--staged', 'code/score.py')
+            script.write_bytes(original)
+            self.assertEqual(compare(), first)
+            self.write_code('next.py', '# new experiment\n')
+            self.commit('An unrelated commit after the first comparison')
+            self.assertEqual(compare(), first)
+            script.write_bytes(original + b'\n# revised evaluator\n')
+            self.commit('Change a selected evaluator')
+            self.assertFalse(compare()['rows'])
+
+    def test_edit_during_product_verification_is_seen_by_the_case_reader(self):
+        self.build_all()
+        original = cases.builds.Inspection.product_problem
+
+        def verify(inspection, product):
+            result = original(inspection, product)
+            self.write_code('train.py', '# changed during inspection\n')
+            return result
+
+        with patch.object(cases.builds.Inspection, 'product_problem', verify), self.opened() as project:
+            report = cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero')
+            self.assertFalse(report['rows'])
+
+    def test_comparison_requires_the_producer_revision_and_a_readable_checkout(self):
+        self.build_all()
+        original = self.runs('recipes/fit-a')[0]['commit']
+        self.write_code('next.py', '# unrelated\n')
+        self.commit('Move beyond the producing revision')
+        with self.opened() as project:
+            def compare():
+                return cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero')
+
+            with patch.object(snapshot, 'require_commit',
+                              side_effect=snapshot.SnapshotError('missing', 'unknown-commit')) as check:
+                refused = compare()
+                self.assertFalse(refused['rows'])
+                self.assertIn('unknown-commit', refused['reason'])
+                self.assertEqual(check.call_args.args[1], original)
+            with patch.object(snapshot, 'proposed', side_effect=OSError('unavailable')) as read:
+                self.assertFalse(compare()['rows'])
+                read.assert_called_once()
+            self.assertEqual(compare()['total'], 6)
+
     def test_selected_subjects_verify_only_their_product_chains(self):
         self.edit('benchmarks/score', lambda doc: doc['subjects'].append(
             dict(name='fit-b', title='Fit B', recipe='recipes/fit-b', argument='{recipe}/weights.json')))

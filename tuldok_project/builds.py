@@ -882,6 +882,25 @@ class Inspection:
             self._changes.update(_changes(self.code_root, missing, parent_commit=self.parent_commit))
         return self._changes
 
+    def case_changes(self, commits):
+        """Compare producers to the exact checkout used for this case request's dependency checks."""
+        if not commits:
+            return {}
+        try:
+            code, edits = self.proposal()
+        except (snapshot.SnapshotError, OSError, local.SettingsError) as error:
+            # Never retry a failed read against a second checkout within this comparison.
+            return dict.fromkeys(commits, getattr(error, 'code', 'unavailable'))
+        dirty = edits[1].edits if edits else set()
+        changes = {}
+        for commit in commits:
+            try:
+                changes[commit] = dirty if commit == code.commit else (
+                    snapshot.committed_changes(self.code_root, commit, code.commit) | dirty)
+            except snapshot.SnapshotError as error:
+                changes[commit] = error.code
+        return changes
+
     def exact_settings(self, ref):
         if ref not in self._settings:
             self._settings[ref] = _exact_settings(self.definitions[ref], self.texts[ref])
@@ -1120,11 +1139,15 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
                    ORDER BY reference, queued_at DESC, id''')).fetchall()}
     active = {reference for (reference,) in connection.execute(_q(
         schema, 'SELECT DISTINCT reference FROM {schema}.runs WHERE state = ANY(%s)'), (list(ACTIVE),))}
-    changes = inspection.changes({p['commit'] for p in current.values() if not p['scratch'] and p['commit']})
+    commits = {p['commit'] for p in current.values() if not p['scratch'] and p['commit']}
+    if not case_subjects:
+        changes = inspection.changes(commits)
     # A product whose sizes are already wrong is refused unread, so its files are not read ahead either.
     inspection.ahead = integrity.ReadAhead(product['directory'] for product in current.values()
                                            if product['content_sha256'] and not _shape_problem(product))
     missing = {key: reason for key, product in current.items() if (reason := inspection.product_problem(product))}
+    if case_subjects:
+        changes = inspection.case_changes(commits)
     inspection.products = current
     held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
                                       if not subject and (ref, subject) not in missing
@@ -1572,8 +1595,9 @@ class _Build:
             root = inspection.code_root
             snapshot.verify_route(state['folder'], state['code_root'], root, self.code.commit)
             run = _run_block(document)
-            if self.parent_commit or (accepting and document['kind'] in ('step', 'recipe')
-                                      and run.get('command') and run.get('sources')):
+            declared_command = (document['kind'] in ('step', 'recipe', 'dataset', 'benchmark')
+                                and not run.get('step') and run.get('command') and run.get('sources'))
+            if self.parent_commit or (accepting and declared_command):
                 # Only a reviewed parent commit allows launch independently of the checkout.
                 problem = inspection.dependency_problem(reference, prepared)
             else:

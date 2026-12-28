@@ -45,6 +45,16 @@ invocation. Protect the directory, which contains the database and local
 credentials. Keep research interpreters separate. Use `tu profile desktop`
 with Tk and a graphical session for the browser workflow below.
 
+New installations also prepare a private `$PROFILE/bytecode` directory
+to reduce startup time when you repeat a command. Python checks the
+source content before using cached modules. Editing the checkout still
+takes effect on the next invocation, even if a file's size and date
+stay the same. The launcher reads this cache without updating it.
+Changed modules can take longer to load. If preparation fails, installation
+continues with ordinary imports. The cache holds executable code. Keep
+it private and leave it out of study archives. Existing installations
+keep their current launcher and need no migration.
+
 In another shell repeat the PATH export or call `"$PROFILE/bin/tu"`
 directly. Use `tu profile status` to inspect the service, `tu profile start`
 when stopped and `tu profile stop` after closing workspaces and completing
@@ -312,6 +322,22 @@ there too. You can verify offline with Tuldok and no running database.
 Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
+
+### Compare two saved models offline
+
+For a character-flow copy, see how far the moving average has drifted
+from the raw weights in the same fit. Use the recipe names from your
+own `products.json`.
+
+```bash
+tu compare-saved-weights "$copy" recipes/chars-gate-s17 ema.safetensors \
+  recipes/chars-gate-s17 raw.safetensors
+```
+
+You can also compare two fits. For a baseline from a second copy, add
+`--other-directory "$older_copy"`. The reader checks the two selected
+outputs without loading the model or connecting to a database. Use
+`--json` for the complete [report and provenance](contracts/project-folder.md#compare-saved-weights-offline).
 
 ## Hand off a revision
 

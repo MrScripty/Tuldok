@@ -2098,6 +2098,15 @@ session, case and pass identifiers. Four hundred timed passes from
 one session remain one unit. Distinct sessions must reflect your
 experimental design. The tool cannot establish independence from a label.
 
+For `source` and `fit-source`, each case ID must follow one path through
+the selected groups. If `scene-22` appears under both family A and family B,
+the report names a conflicting case and withholds inference. Check the
+source labels and original records before rebuilding. Use globally unique
+case IDs for distinct records that share a local identifier. Keep the
+same case ID for repeated readings of one record and put the pass number
+in a separate group outside the source path. For `session`, a case may
+be measured again in another session.
+
 The checker pairs the exact combination of case ID and all group labels
 for the chosen metric. It averages readings within each case, cases
 within each innermost group and child groups within each parent. Each
@@ -2211,7 +2220,7 @@ and the warnings before interpreting a replay.
 | --- | --- |
 | `estimated` | At least two units and the requested checks passed. Review warnings, particularly with few units or no observed variation. |
 | `descriptive` | A mean difference is available. See `issues` for why the interval is withheld. |
-| `incomplete` | Null or unmatched rows, differing fit panels, ambiguous nested source paths in `fit-source` or a case-count mismatch. Both estimate and interval are withheld. |
+| `incomplete` | Null or unmatched rows, differing fit panels, ambiguous nested source paths in `source` or `fit-source` or a case-count mismatch. Both estimate and interval are withheld. |
 
 The declared `cases.count`, when present, applies to distinct case IDs
 except in session mode. Data omitted from both sides cannot always be
@@ -2306,6 +2315,14 @@ literals and decimal strings for large integer FLOP counts.
   `{benchmark.name}`. `argument` contains one `{recipe}` placeholder.
   Generated panels replace template subjects. Empty subjects on the
   templates help avoid accidental evaluation during other builds.
+- Before saving, Tuldok checks each panel against the 200,000-row
+  analysis limit per comparison, including when you omit `uncertainty`.
+  Each comparison needs at least twice the case count times the number
+  of seeds. For example, four seeds allow at most 25,000 cases per
+  panel with one reading per case on each side. Repeated measurements
+  also count. The reader checks actual rows and the combined 64 MiB
+  file limit when generating the report. You can still inspect an
+  earlier validation report if only the reserved final panel is too large.
 - Optional `uncertainty` applies to every arm and both panels. Omit it
   to keep the original fixed-panel fit analysis, or specify
   `{"unit":"fit-case"}` for independent cases. For grouped observations
@@ -2675,13 +2692,18 @@ templates and live notes for brevity.
 Each command starts only on the clean, approved revision. If you
 edit or commit while it runs, the next command may need a new plan.
 
-A custom step or recipe with a command and nonempty `run.sources` can
-finish across unrelated edits. For example, you can edit, stage and
-commit an evaluator while training runs. Tuldok checks the original archive,
+A custom dataset, step, recipe or benchmark with a command and nonempty
+`run.sources` can finish across unrelated edits. For example, you can edit,
+stage and commit an evaluator while training runs, or draft a new model
+while a benchmark scores the current one. Tuldok checks the original archive,
 the current dependency evidence and all inputs before accepting the
 output. The result still cites the commit you approved. A changed
 source or helper blocks acceptance. Declare every dependency the
 command needs. [Scope and checks](../decisions/project-finished-commands.md).
+
+Each benchmark subject runs separately. If you change an unrelated
+tracked script during the first subject, its scores can still be saved.
+Review the remaining subjects in a fresh plan before continuing.
 
 If an unrelated draft is invalid at completion, Tuldok can still
 record the running command and close its request. It checks the
@@ -3508,6 +3530,11 @@ Unpaired cases appear last. Use **View paired cases** to see both scores
 and how many pairs were missing. Choosing **Score order** or changing
 the control starts again at the first page.
 
+Each page rechecks the selected products and their inputs. For committed
+runs the comparison uses the same checkout reading to check the producing
+revisions and their dependencies. Editing the evaluator or a shared
+training input can make results unavailable on the next page.
+
 Service clients can request `rank="regression"` with a `baseline` in
 `project.inspect_cases` version 2. The response rows add `difference`
 and `outcome`. Version 1 supports only score order and takes no `rank`
@@ -3802,6 +3829,7 @@ run's build is alive; use `cancel` for that.
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [save a local copy](#saving-current-products). |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
+| `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
 | `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
 
@@ -3879,6 +3907,7 @@ missing digests, damaged files and copy failures exit 1. No files are
 published. Git history, the database, earlier runs, runtime environments
 and files outside the selected output trees require separate backups.
 This copy cannot register a run or resume a checkpoint on its own.
+You can [compare saved weights offline](#compare-saved-weights-offline).
 
 #### Command examples
 
@@ -5342,6 +5371,45 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Compare saved weights offline
+
+Pass a [saved product directory](#saving-current-products) instead of a
+live project. Both paths are relative to their own run output. Each run
+selector accepts a full reference matching one product, a run ID or
+a unique prefix of at least six lowercase hexadecimal characters.
+Use the run ID for benchmarks with multiple subjects.
+
+```bash
+tu compare-saved-weights "$copy" recipes/plume-scatter-s17 model.safetensors \
+  recipes/plume-gather-s17 model.safetensors --json
+```
+
+The baseline defaults to the same inventory. Supply `--other-directory`
+for a separate baseline. In Python use the same arguments in the same order.
+
+```python
+from tuldok_project import v1
+
+scan = v1.compare_saved_weights(new_copy, "recipes/fit", "model.safetensors",
+                                "recipes/fit", "model.safetensors",
+                                other_directory=old_copy)
+print(scan["saved_products"], scan["coverage"], scan["total"])
+```
+
+The [local scan](#scan-large-checkpoints-locally) limits, layer selection,
+engines and exit statuses apply. The JSON report adds `saved_products`.
+Its `candidate` and `baseline` each contain the selected inventory row
+and `project_id`. Inspect `scratch` and `adopted` before citing a commit.
+Neither the original profile nor a training runtime is needed.
+
+Keep trusted copies free of other writers. Tuldok checks each inventory
+and its directory membership, then verifies the complete selected output
+trees before and after the scan. A damaged checkpoint in a selected
+tree blocks the scan even when you choose just one layer. Missing or
+ambiguous selections and failed verification exit 1. Use `verify-products`
+to check the contents of every run. The inventory supplies the expected
+digests and does not authenticate the author or the training process.
 
 ### The fields a run kept
 

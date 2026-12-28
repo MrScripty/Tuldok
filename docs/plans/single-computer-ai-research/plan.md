@@ -160,6 +160,55 @@ Git repositories, disposable PostgreSQL 16 and CUDA hidden. Run with
   `python -m tuldok_project check examples/tiny-project/project` was clean.
   These are CPU regression measurements only.
 
+### R11 · Keep completed evaluations and dataset commands across unrelated edits
+
+Extend R1 to an already launched custom dataset or benchmark command
+with declared sources. Build completion owns the decision in
+`tuldok_project/builds.py`, the completion tests, project contract and
+finished-command decision. Start from `7c3bcce8`. Reproduce loss in an
+isolated worker, then check dirty, staged and committed edits. Require
+the original execution revision, intact results and no redundant rebuild.
+Reject changes to direct and upstream inputs and damaged archives.
+Stop the next launch when its approval is stale. Keep built-ins, scratch,
+estimates and partial recovery unchanged. Run project regression tests
+and a real CPU evaluation against a direct control before acceptance.
+
+#### R11 verification
+
+On December 28, 2026 with Python 3.12, isolated PostgreSQL 16 and CUDA
+hidden, six new worker tests failed before the fix. A tracked edit,
+staging it or committing it each lost a successful dataset command and
+benchmark subject. All 26 tests in
+`python -m unittest test_tuldok_project_completion` with `PYTHONPATH=tests:.`
+passed on `731ba895`. Changed scripts and helpers, an upstream trainer edit,
+archive damage after a new commit and edited human results still prevent
+publication. The first score survives an unrelated edit, the second
+subject stops before launch and a fresh plan runs only that subject.
+
+For an end-to-end check, use the quick profiles in
+[`benchmark_research.py`](../../../scripts/benchmark_research.py).
+Prepare each study once. Add a tracked `code/next_experiment.py` draft
+and a file barrier at the start of the generated evaluator before making
+the two Workflow copies. Run `first` and `evaluator` directly and with
+Tuldok. Hold only the second managed evaluation, commit a revision to
+the draft in its checkout and release the process. Keep the workflow's
+expected revision at the approved commit through the run check. Then
+advance it and request `unchanged`.
+
+Only evaluation reran in each study, the accepted run cited its original
+commit and the last request launched nothing. The data, weights, traces,
+checkpoints, scores, worst two cases and comparable artifacts matched
+the direct control using `verify_fit` and `verify_results`.
+
+| Quick study | Values | SHA-256 of canonical score rows |
+| --- | ---: | --- |
+| Plume | 72 | `c36ee5630ff9281f8fb6e49da6c55be40557423554cb9f50198c92477df1ac97` |
+| Character flow | 70 | `76c23206d7452c5a799a5ed02dab78ca7f7b65e9bbb9d79492b77d3431a202a5` |
+| Byte decoder | 32 | `c6bcc527149f77cad2abe3231527f87507b46fee31737c8e985f4cc9c9acd1a2` |
+
+These checks cover command completion on CPU. A command must still
+declare inputs that cannot be detected automatically.
+
 ### M1 measurement
 
 The original reader reported zero difference with 77 unread BF16 tensors
@@ -5369,6 +5418,72 @@ for the changed Python files and Git whitespace checks passed.
   test_tuldok_project_assessment.Criteria
 ```
 
+## B18 · Reduce repeated diagnosis latency across three studies
+
+At `df779116`, profile repeated B11 comparisons in the committed
+project reader. Scope any optimization to measured redundant work
+inside a request. Keep per-request checks of both evaluations, both
+fits and shared data, fresh status after edits and damage, exact
+rankings and lineage. The case reader owns the affected implementation,
+focused tests, benchmark harness and acceptance record. Stop if a
+shortcut requires trusting a previous request. No project format or
+public API change.
+
+Run the B10 quick validation matrices in disposable storage on CPU.
+Use B11's six alternating pairs of fresh processes per project, both
+seeds and 12 warm requests per process. Compare the median of warm
+process medians with the unmodified checkout on the same projects.
+Target at least 10% less warm time on each, with no more than 10%
+increase in first access on any. Require identical complete response
+digests and run IDs, 5 product checks per comparison, agreement with
+the raw case files and rejection of changed selected products. Record
+misses and host pressure. These are automated latency measurements.
+
+### B18 results on December 28, 2026
+
+Profiling 20 plume comparisons at `df779116` found 40 calls to locate
+the checkout and 40 checks of tracked edits. At `305ef639` the reader
+verifies the selected products first, then reads the checkout once for
+both revision and dependency checks. The next request starts fresh.
+The regression test saw two calls of each kind before the change and
+one afterward. Tests cover unrelated commits, edits during verification,
+staging, missing history and read failure.
+
+Repeat the B11 setup on Linux with CPython 3.12.3, CUDA hidden and
+one thread per math library. Extract both checkouts on the same
+filesystem and use the same private database and projects for both.
+
+```bash
+git archive df779116 | tar -x -C "$BEFORE"
+git archive 305ef639 | tar -x -C "$AFTER"
+taskset --cpu-list 8 "$READER" scripts/benchmark_case_scope.py --check-git "$PROJECTS" "$BEFORE" "$AFTER" > "$REPORT"
+```
+
+The [six alternating pairs per study](b18-checkout.json) record seconds.
+Below are milliseconds per comparison. Initial measures the first
+comparison after opening the client. Warm takes the median of six
+process medians. CPU pressure on the shared host rose from 0.59%
+to 19.86% over the respective ten-second windows at start and end.
+I/O pressure fell from 0.29% to 0.04% (Linux PSI some).
+
+| Study | Initial before | Initial after | Warm before | Warm after | Warm reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Decoder | 86.25 | 89.69 | 40.07 | 29.06 | 27.5% |
+| Character flow | 130.20 | 125.19 | 35.09 | 27.43 | 21.8% |
+| Plume | 173.64 | 153.06 | 41.95 | 35.06 | 16.4% |
+
+All three passed both timing thresholds. Initial decoder access took
+4.0% longer. The 468 timed responses matched their corresponding page
+digests across checkouts. All 27 run IDs stayed fixed. Each of 72
+additional instrumented reads checked five products. Independent
+checks against 108 distinct raw pairs agreed on values, order and
+both producing fits and evaluations. In each disposable project,
+changing one decimal digit in the seed 17 candidate output returned
+zero rows and an integrity warning. Seed 29 still matched and restoring
+the original bytes recovered seed 17. This measures a change within
+Tuldok. Repeat the external comparisons before drawing conclusions
+about relative speed.
+
 ## B10 · Recover the worst regressions from local experiment records
 
 The research benchmarking maintainer owns
@@ -5926,6 +6041,131 @@ the default pair. Changing both seed and group adds two selections.
 The previous report required finding both subjects and the case outside
 the report. These are automated interaction checks. User effort remains
 open for the candidate walkthrough.
+
+## B17 · Reduce fresh CLI overhead on evaluator edits
+
+B7–B9 include a fresh command for each edit. A quick CPU plume
+diagnostic on December 28 at `7c3bcce8` on a busy host timed a direct
+edit at 1.89 s and a managed one at 3.80 s. A repeat on logical CPU 4
+under lower pressure took 1.87 s managed, 0.32 s unchanged and 0.34 s
+for a note. One profiled edit spent 0.157 s compiling Python sources.
+Focus on CLI startup. Keep the model process, environment, verification,
+publication, training code and project semantics unchanged.
+
+The research installer owns optional bytecode in the private profile.
+Keep existing installs usable. Never write caches in the checkout or
+study, follow caller import paths or use stale Tuldok source even on
+same-size edits within a timestamp. Test a missing cache, source edits,
+isolated entry, offline install, restart, recovery of saved work and
+installation failure. Document lifetime, cost and limitations.
+
+Compare fresh baseline and candidate profiles with the same offline
+wheels, application source except for launcher changes, separate
+PostgreSQL, matched CPU-only Python and fixed affinity. Use the B1
+quick plume control and two new projects per profile. Alternate order
+for six paired unchanged, note and evaluator requests. Time the complete
+command, excluding commits and result verification. Require no commands
+on unchanged and note builds, evaluation alone for the two, four and
+eight worst cases, and direct PyTorch agreement on all observations,
+rankings, fields, fit tensors, updates and data. Report individual times,
+medians, CPU pressure, cache size and installation overhead. Target at
+least 10% median improvement on both no-work tasks, 5% on evaluator
+edits and less than 32 MiB of private cache. Keep misses. No claim of
+faster training or advantage over direct manual stage selection.
+
+Write set covers the research installer and launcher, profile tests,
+iteration harness, research quickstart, these notes, issues and B17
+evidence. Leave unrelated user profiles and running services alone.
+
+### B17 measurement conditions
+
+The first profile series began under heavy load, reaching over 40%
+CPU pressure. Both CLI processes and all workload children used CPU 4,
+but the baseline database started before affinity was fixed. Preserve
+this exploratory run separately. For the controlled run, start both
+fresh installations, including both databases, on CPU 4. Use the same
+wheel directory, fresh application archives and one math thread.
+Measure a pair of complete installations including private database
+initialization. Use the first comparison run after ten-second CPU and
+I/O pressure fall below 1% on this shared host. Preserve subsequent
+pressure changes during the session. Keep all six pairs whatever the
+outcome and report any limit missed. Avoid tuning on the outcome.
+
+### B17 results on December 28, 2026
+
+The [measurements](b17-profile.json) use the quick plume study. This
+tests the cost of repeating commands on an existing project. The CPU
+launcher and torch interpreter are separate. Each CLI invocation opens
+its own database connection and exits. A direct call names the needed
+stage manually. Use the saved case query from B2 when only the number
+of ranked cases matters. The actual edits in this test change the
+evaluator source, so Tuldok must rerun evaluation.
+
+The old profile recompiles checkout modules on each invocation when
+no valid bytecode is present. A trial that redirected only Tuldok's
+cache took 0.327 s for `home` versus 0.321 s before. The standard
+library then incurred its own cold import cost. At `df15645f` a new
+installation primes the fresh CLI, build and database imports in an
+isolated interpreter and recompiles the resulting private entries with
+checked source hashes. The launcher retains `-I -B`. Missing entries
+and checkout changes use ordinary source loading without repopulating
+the private directory. This leaves code in the study and its selected
+interpreter alone.
+
+The exploratory profile series had 4.49–43.99% host CPU pressure
+at the starts of requests. Median unchanged requests took 810 → 464 ms,
+notes 690 → 503 ms and evaluator edits 3.867 → 4.672 s. All six no-work
+pairs improved for both types. Five of the six evaluator pairs improved
+but one took 79% longer. The ratio of evaluator medians missed the
+target. These results remain separate from the controlled run.
+
+Both controlled installs used logical CPU 4 on the Core Ultra 9 275HX
+with Linux, CPython 3.12.3, PostgreSQL 16 and PyTorch 2.14.0+cpu.
+One installation per revision including service startup took 7.12 s
+before and 9.82 s after. The new profile stored 6,593,863 bytecode
+bytes. Pressure at the start of the comparison was 0.21% CPU and
+0.24% I/O. CPU pressure at request starts ranged from 0.06% to 33.37%.
+Matching affinity did not keep the machine idle.
+
+| Fresh CLI build | Before median | After median | Reduction | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Unchanged | 0.851 s | 0.568 s | 33.3% | 6/6 |
+| Note only | 0.920 s | 0.697 s | 24.2% | 5/6 |
+| Edited evaluator | 5.121 s | 4.887 s | 4.6% | 5/6 |
+
+The first two tasks cleared their targets. The third missed 5%.
+Manual direct evaluation took 3.361 s in the median of three edits.
+It has no automatic dependency check. The comparison does not establish
+an evaluator speed advantage, GPU savings or researcher time saved.
+Both sessions exactly matched the direct control's dataset, training
+trace, checkpoint, named tensors, 72 scores, rankings and 48 field
+arrays on every request. The note and unchanged requests ran zero
+commands. All evaluator edits ran only evaluation. No trained study
+was modified. The installer changes apply to new profiles.
+
+All 66 tests below passed in 42.623 s. Checks include an edit preserving
+size and timestamp, a missing cache, failure during preparation, offline
+installation, service restart, replay, extra stages and reordered pairs.
+Ruff and the Git whitespace check passed.
+
+Use CPython 3.12.3 with a disposable home, local PostgreSQL 16,
+the B1 CPU interpreter (CPU), an empty BASE outside Git and the A2
+wheel directory. Extract git archives of `7c3bcce8` and `df15645f`
+under BASE as control and candidate. Run from the checkout containing
+the harness. Keep the private socket paths short. Wait for the B17
+pressure condition before each installation and before the comparison.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+time taskset -c 4 python3 -I -B "$BASE/control/scripts/install_research.py" --directory "$BASE/old" --wheels "$WHEELS"
+time taskset -c 4 python3 -I -B "$BASE/candidate/scripts/install_research.py" --directory "$BASE/new" --wheels "$WHEELS"
+taskset -c 4 "$CPU" -m scripts.benchmark_profile_iteration "$BASE/result" "$BASE/old" "$BASE/new"
+"$BASE/old/bin/tu" profile stop
+"$BASE/new/bin/tu" profile stop
+PYTHONPATH="$PWD:$PWD/tests" TULDOK_TEST_WHEELS="$WHEELS" "$CPU" -m unittest \
+  test_tuldok_research_profile test_tuldok_research_benchmark test_tuldok_project_environments
+```
 
 ## B11 · Inspect only the requested benchmark subjects
 
@@ -6554,6 +6794,47 @@ byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
 These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
 and `git diff --check` passed. Physical GPU tests remain outstanding.
 
+## W10 · Check both evaluation panels before spending the fit budget
+
+At `2110f6b4`, check the matrix reader's minimum row budget when
+uncertainty settings are omitted. Matrix design and review own the
+implementation, managed tests, project contract and evidence. Require
+the default and explicit fit paths to refuse impossible validation and
+final panels before writing definitions. Report the panel, lower bound,
+limit and an actionable case count. Count each contrast separately,
+accept equality and preserve inspection of an existing valid validation
+panel. Keep the actual file and row checks at report time. Exercise the
+CLI, Python and study reports with CUDA hidden in a private database.
+
+### W10 verification
+
+On December 28, 2026, a two-seed matrix with 50,001 cases passed
+preview for either panel when `uncertainty` was omitted. Even after
+validation, the final panel could still be approved. A complete report
+would require at least 200,004 rows for one metric. With `d4f29989`
+on `cbe064d2`, the CLI and Python refuse this design before saving
+recipes. The error names the offending panel and the 50,000-case
+ceiling. Valid previous validation, secondary interval and workspace
+reads remained available. A third arm left the per-comparison ceiling
+unchanged. A third seed lowered it to 33,333.
+
+In the managed fixture in `test_tuldok_project_matrix`, set both
+templates to 50,000 cases and `summary.group_by` to `["reading"]`.
+Have SCORE emit those 50,000 cases with reading 1, plus a copy of case
+zero with reading 2 on test only. Build the default matrix with seeds
+2 and 5. The validation report accepted 200,000 actual rows. The means
+were 25,006.5 and 25,010, the expected difference was 3.5 and all
+50,000 cases regressed. Save validation results, then build the wide
+finalist. The four fits were reused. Actual row verification refused
+the 200,004-row final report. The exercise took 39.1 seconds with a
+197.4 MiB peak for the parent process on Linux. The preview cannot
+predict extra readings or file sizes.
+
+All 45 tests passed in 90.3 seconds on Python 3.12 and PostgreSQL 16
+with `PYTHONPATH=tests:.` and
+`python -m unittest test_tuldok_project_matrix test_tuldok_project_comparing`.
+Ruff and whitespace checks passed.
+
 ## W5 · Paired fits across sampled cases or sources
 
 The W3 intervals condition on either a fixed panel or a fixed pair of
@@ -6643,6 +6924,56 @@ With independent cell noise both designs had substantial overcoverage.
 The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
+
+## W9 · Check independent sources on a single evaluation pair
+
+Starting at `2110f6b4`, the uncertainty reader owns this correction
+in `tuldok_project/uncertainty.py`, its managed and arithmetic tests,
+the project contract and evidence here. Reproduce a shared case being
+counted in multiple source clusters on a fixed pair. Apply the same
+one-path requirement as crossed fit and source inference. Verify the
+public CLI and Python reports, repeated readings within a source,
+nested groups and unmatched rows. Allow sessions to remeasure a case
+and preserve fixed-panel estimates. Run the paired study and matrix
+regressions with an isolated database and CUDA hidden.
+
+### W9 verification
+
+December 28, 2026 on Linux with Python 3.12 and PostgreSQL 16.
+At `2110f6b4`, repeating six matched cases in two batches returned
+`estimated` with a 95% interval of [0, 0] when treating the batches as
+independent sources. One case under two episodes of the same family
+also passed when both fields defined a path. On `3f478270` both
+return `incomplete`. The CLI names the conflicting case, preserves all
+12 paired readings and exits 3 with `--require-interval`. Reading
+the timing metric by session still reports two sessions. Selecting
+only the parent family preserves the intended within-family weights.
+
+As a separate arithmetic check, read the retained S1 CPU plume replay
+without changing its files. For each of seeds 17 and 29, pair the 12
+`plume-final` endpoint values by scene, scatter minus gather. Use
+the scene as its own source. Give sorted scenes 1, 2, 3 readings in
+rotation with distinct pass labels and reverse the candidate row order.
+The old and new source reports matched exactly. The differences agreed
+with `statistics.fmean` over the original 12 deltas within 1e-15.
+
+| Seed | Difference | Lower | Upper |
+| ---: | ---: | ---: | ---: |
+| 17 | −0.599271 | −0.644562 | −0.556377 |
+| 29 | −0.586661 | −0.631061 | −0.544424 |
+
+For each scene in turn, add a copy to both sides under the next
+scene's source ID, wrapping around after the last. The previous
+reader returned intervals on all 24 corrupted panels. The new one
+named the conflict and withheld both numbers in all 24. These are
+deliberate perturbations of the analysis inputs. They do not establish
+independence of distinct scene IDs or add experimental replicates.
+
+All 61 tests passed in 179.7 seconds with `PYTHONPATH=tests:.` and
+`python -m unittest test_tuldok_project_uncertainty test_tuldok_project_matrix test_tuldok_project_comparing`.
+This included all eight CPU wave fits. Their mean change of −0.005224
+and paired fit interval [−0.006091, −0.004401] reproduced W3.
+Ruff and whitespace checks passed.
 
 ## W6 Paired fit intervals for a fixed panel
 
@@ -8149,6 +8480,78 @@ PYTHONPATH=tests:. TULDOK_LARGE_WEIGHT_TEST=1 python -m unittest \
   test_tuldok_project_{weights,inside,model_graph,fields,service,http,v1,cli}
 ```
 
+## M7 · Compare transferred models without a database
+
+At `7a116f9d`, a recipient can verify archived run products but
+`compare-weights` only resolves original run history. The saved product
+reader owns offline selection. The CLI and v1 API reuse the bounded
+SafeTensors scanner and preserve provenance for both sides. Cover one
+and two relocated copies, indexed BF16, layer selection, partial results,
+missing and ambiguous IDs, unsafe paths, damage and no dependency on a
+project, database or training runtime. Check inventory structure and
+the selected complete product trees. Keep unrelated bytes out of the
+scan. Document trust, limits and migration in the project contract
+and research guide. No restore, upload, model execution or new run.
+
+Run the existing weight and saved product tests and compare the retained
+image and plume studies with independent PyTorch calculations. Require
+exact coverage, matching identities and L2 norms within 1e-10 relative
+or 1e-12 absolute. Check a moved copy with the database disabled and
+verify the original studies remain unchanged.
+
+### M7 verification
+
+On December 28, 2026, Linux and Python 3.12, the new
+[offline command](../../contracts/project-folder.md#compare-saved-weights-offline)
+in `21b69d09` read relocated copies of the retained CPU replays.
+Each copy had 13 products. Check the saved SHA-256 list before and
+after, move a separate copy of each output directory, unset
+`TULDOK_DATABASE_URL`, run `tu verify-products` and compare matched
+seeds with both engines. All 461 plume and 82 image output files
+including inventories matched their original checksums both times.
+
+For each comparison, open the two files independently with
+`safetensors.torch.load_file`. Check identical names and shapes, compute
+`torch.linalg.vector_norm(a.double() - b.double())` on every tensor and
+combine the squares with `math.fsum`. Both readers covered every
+parameter, agreed on every tensor and total within the declared
+tolerance and returned both full inventory identities. L2 differences
+below are descriptive. Weights alone do not establish accuracy.
+
+| Candidate versus baseline | Tensors | Parameters | Seed 17 | Seed 29 |
+| --- | ---: | ---: | ---: | ---: |
+| Plume scatter versus gather | 6 | 2,981 | 4.054375 | 4.016768 |
+| Character gate versus add, raw | 24 | 1,399,568 | 17.041420 | 17.212690 |
+| Character gate versus add, EMA | 24 | 1,399,568 | 16.950373 | 17.125311 |
+| Gate EMA versus raw | 24 | 1,399,568 | 0.675342 | 0.673849 |
+| Add EMA versus raw | 24 | 1,399,568 | 0.666935 | 0.666853 |
+
+The two documented CLI examples also passed with full recipe names
+in a separate app interpreter without NumPy or PyTorch. The saved
+product tests compared separate exports before and after replacement
+with a live database scan. A missing shard, changed inventory, damaged
+selected checkpoint and ambiguous references blocked comparison.
+An unmatched tensor produced exit 3. Selecting the matching layer
+produced exit 0. An unrelated damaged run still failed full verification.
+
+For a large check, use `scripts.check_weight_comparison.model` with
+75 BF16 tensors of 2,000,000 ones each in eight and nine shards.
+Change value 512 of block 74 in the ninth shard to 2. Save both
+trees as adopted outputs, remove the originals and move the copy.
+Scan both indexes in fresh CLI processes. Each found the one changed
+tensor, matched 150,000,000 values per side and measured L2 difference
+1. GNU time recorded 37.43 s and 53.5 MiB peak RSS for Python, 2.18 s
+and 62.5 MiB for NumPy. These were single checks on a shared host with
+warm files. Neither measurement predicts cold storage performance.
+
+All 94 tests passed in 110.354 seconds on disposable PostgreSQL 16
+with CPU PyTorch, CUDA hidden and one math thread. Ruff and Git
+whitespace checks passed.
+
+```bash
+PYTHONPATH=tests:. python -m unittest -v test_tuldok_project_{saved_products,weights,cli,v1,integrity}
+```
+
 ## M6 · Does a trained decoder use distant attention keys?
 
 Start `feat/decoder-context-probe` at `8c177015` on main. A paired
@@ -9426,7 +9829,10 @@ from the user's local backup. Preserve all original archives.
 On Linux with CPU Python 3.12 and isolated PostgreSQL 16, the product
 index, saved product, integrity, CLI and saved comparison export suites
 passed 49 tests. After adjusting recipe order and folder link labels,
-the first three passed all 19 tests again. The checks cover files with
+the first three passed all 19 tests again. With the saved model
+comparison from main at `389345df`, all 55 tests passed. The shared
+inventory reader supports both selected model verification and the
+full check for the page. The checks cover files with
 unusual names, a same-size edit, links, limits, disk failure, permissions
 and preserving both existing pages and the inventory.
 

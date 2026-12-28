@@ -26,8 +26,8 @@ def inventory(project):
     return lookup
 
 
-def worker(root, checkout):
-    from tuldok_project import builds, v1
+def worker(root, checkout, *, check_git=False):
+    from tuldok_project import builds, snapshot, v1
     require(Path(builds.__file__).resolve().parent == checkout / 'tuldok_project', 'wrong checkout')
     design = json.loads((root / 'design.json').read_text())
     benchmark = f"benchmarks/{design['name']}-validation"
@@ -47,6 +47,7 @@ def worker(root, checkout):
         return elapsed
 
     counts = []
+    reads = []
     pages = {}
     original = builds.Inspection.product_problem
 
@@ -62,13 +63,29 @@ def worker(root, checkout):
         with patch.object(builds.Inspection, 'product_problem', counted):
             for seed in [17, 29]:
                 checked = []
-                read(seed)
+                if check_git:
+                    with patch.object(snapshot, 'located', wraps=snapshot.located) as revision, \
+                            patch.object(snapshot, '_changed_tracked', wraps=snapshot._changed_tracked) as edits:
+                        read(seed)
+                    reads.append([revision.call_count, edits.call_count])
+                else:
+                    read(seed)
                 counts.append(len(checked))
         require(inventory(project) == runs, 'run inventory changed')
-    return dict(first=first, warm=warm, checks=counts, pages=pages, runs=sorted(runs.values()))
+    result = dict(first=first, warm=warm, checks=counts, pages=pages, runs=sorted(runs.values()))
+    if check_git:
+        from scripts import benchmark_local_tracking as tracking
+        tasks, _, answers, identifiers = tracking.snapshot(root)
+        require(identifiers == result['runs'], 'run history differs from raw panel')
+        with v1.Project(root / 'project') as project:
+            for seed in tracking.SEEDS:
+                actual = tracking.query('tuldok', root, dict(tasks=tasks), project, seed)
+                tracking.check_answer(answers[seed], actual)
+        result['checkout_reads'] = reads
+    return result
 
 
-def measure(root, before, after):
+def measure(root, before, after, *, check_git=False):
     observations = []
     identity = None
     for index in range(6):
@@ -76,14 +93,19 @@ def measure(root, before, after):
         round_data = dict(order=order)
         for version in order:
             checkout = before if version == 'before' else after
-            raw = subprocess.check_output([sys.executable, __file__, '--worker', root, checkout],
+            command = '--worker-git' if check_git else '--worker'
+            raw = subprocess.check_output([sys.executable, __file__, command, root, checkout],
                                           env=dict(os.environ, PYTHONPATH=str(checkout)))
             result = json.loads(raw)
             current = {key: result.pop(key) for key in ['runs', 'pages']}
             if identity is None:
                 identity = current
             require(current == identity, 'different responses or producers across workers')
-            require(result['checks'] == ([9, 9] if version == 'before' else [5, 5]), 'unexpected checks')
+            expected = 9 if version == 'before' and not check_git else 5
+            require(result['checks'] == [expected, expected], 'unexpected checks')
+            if check_git:
+                calls = 2 if version == 'before' else 1
+                require(result['checkout_reads'] == [[calls, calls]] * 2, 'unexpected checkout reads')
             round_data[version] = result
         observations.append(round_data)
     return dict(**identity, rounds=observations, summary=summarize(observations))
@@ -100,11 +122,15 @@ def summarize(rounds):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4:
-        raise SystemExit('usage: benchmark_case_scope.py PROJECTS BEFORE_CHECKOUT AFTER_CHECKOUT')
-    if sys.argv[1] == '--worker':
-        print(json.dumps(worker(Path(sys.argv[2]), Path(sys.argv[3]))))
+    args = sys.argv[1:]
+    check_git = args[:1] == ['--check-git']
+    if check_git:
+        args = args[1:]
+    if len(args) != 3:
+        raise SystemExit('usage: benchmark_case_scope.py [--check-git] PROJECTS BEFORE_CHECKOUT AFTER_CHECKOUT')
+    if args[0] in ('--worker', '--worker-git'):
+        print(json.dumps(worker(Path(args[1]), Path(args[2]), check_git=args[0] == '--worker-git')))
     else:
-        projects, before, after = (Path(arg).resolve() for arg in sys.argv[1:])
-        studies = {key: measure(projects / key, before, after) for key in STUDIES}
+        projects, before, after = (Path(arg).resolve() for arg in args)
+        studies = {key: measure(projects / key, before, after, check_git=check_git) for key in STUDIES}
         print(json.dumps(dict(unit='seconds', studies=studies), allow_nan=False))

@@ -650,6 +650,32 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def compare_saved_weights(directory, run, path, other_run, other_path, *, other_directory=None,
+                          select_layers=None, engine='python'):
+    """Compare selected SafeTensors products in trusted saved copies without a database."""
+    from . import inside, inside_weights, saved_products
+
+    def capture():
+        if here == there:
+            return saved_products.selected(here, run, other_run)
+        return saved_products.selected(here, run) + saved_products.selected(there, other_run)
+
+    try:
+        here = Path(directory)
+        there = here if other_directory is None else Path(other_directory)
+        candidate, baseline = capture()
+        left = inside.Product(candidate['run_id'], here / candidate['run_id'])
+        right = inside.Product(baseline['run_id'], there / baseline['run_id'])
+        result = inside_weights.scan_weights(left, path=path, other=right, other_path=other_path,
+                                             select_layers=select_layers, engine=engine)
+        if capture() != [candidate, baseline]:
+            raise ValueError('Saved run metadata changed during the comparison.')
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
+    result['saved_products'] = dict(candidate=candidate, baseline=baseline)
+    return result
+
+
 def contamination(directory, training, benchmark, *, train_split=None, benchmark_split=None,
                   group_by=None, phrase_words=None, image_pixels=True, image_rmse=None, image_review=None,
                   image_offset=0, limit=20, corpus_mib=None, dsn=None):
@@ -777,6 +803,9 @@ def capabilities():
                             'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False},
             'weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
                             'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
+            'saved_weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',
+                                  'cli': 'tu compare-saved-weights', 'requires_database': False,
+                                  'executes_project_code': False},
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
                               'cli': 'tu contamination', 'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',

@@ -35,6 +35,20 @@ def preflight(directory, wheels):
         raise RuntimeError('Choose an existing directory of local wheels.')
 
 
+def private_cache(python, directory):
+    cache = directory / 'bytecode'
+    option = ['-X', f'pycache_prefix={cache}']
+    try:
+        subprocess.run([str(python), '-I', *option, str(ROOT / 'scripts/prepare_research_cache.py')],
+                       cwd=directory, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        print('Could not prepare private bytecode. Continuing with ordinary imports.', file=sys.stderr)
+        if cache.is_dir():
+            shutil.rmtree(cache)
+        return []
+    return option
+
+
 def install(directory, wheels):
     preflight(directory, wheels)
     directory.mkdir(mode=0o700, parents=True)
@@ -58,9 +72,10 @@ def install(directory, wheels):
         raise RuntimeError('Check Python venv support and compatible wheels for requirements.txt, then retry. '
                            'No database was created.') from exc
 
+    cache_options = private_cache(python, directory)
     launcher.parent.mkdir()
     with launcher.open('x') as script:
-        command = shlex.join([str(python), '-I', '-B', str(ROOT / 'scripts/research_profile.py')])
+        command = shlex.join([str(python), '-I', '-B', *cache_options, str(ROOT / 'scripts/research_profile.py')])
         script.write('#!/bin/sh\nexec ' + command + ' "$@"\n')
     launcher.chmod(0o700)
     subprocess.run([str(launcher), 'profile', 'initialize'], cwd=directory, check=True)
