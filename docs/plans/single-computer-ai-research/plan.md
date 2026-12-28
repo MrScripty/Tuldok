@@ -4317,6 +4317,16 @@ and whitespace checks. The next workflow checks should measure
 first-run effort against established tools on matched studies and
 observe an independent recipient following the instructions.
 
+## B13 · Describe the evidence across the research workflow
+
+The research documentation maintainer owns docs/research/studies.md,
+the link and walkthrough timing in the goal, and this section. Separate
+scientific findings, throughput floors, matched software comparisons
+and human outcomes. Point to runnable projects and evidence. Check
+reported rates against the recorded rounds. Map additional competitors
+to tasks with measurable outcomes. Label unrun comparisons. Defer the
+human walkthrough until a complete candidate is available.
+
 ## B7 · Compare full transport iteration on one GPU
 
 From `be3b4d1e`, use a separate `test/transport-gpu-iteration`

@@ -140,7 +140,10 @@ Demonstrate a measurable researcher advantage over the strongest applicable
 baseline in iteration, recovery or diagnosis for each reference project while
 meeting the agreed efficiency, correctness and reproducibility thresholds.
 Document tradeoffs and limit leadership claims to the comparisons supported by
-evidence. Include an independent researcher walkthrough.
+evidence. Run the independent researcher walkthrough once a complete
+Tuldok candidate is ready. Until then, prepare the tasks and test the
+software. Keep human outcomes open. Automated replay and agent studies
+cannot establish researcher usability.
 
 Track each outcome from reproduction through implementation, tests, documentation
 and acceptance. Record commands, revisions, hardware, measured results, remaining
