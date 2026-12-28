@@ -1923,6 +1923,36 @@ and no selection or multiplicity correction. This was one operator on
 one CPU host. The study checks the workflow and gives no evidence of
 leadership, GPU throughput or general model superiority.
 
+## G22 · Run CPU evaluations with CUDA hidden
+
+From `be3b4d1e` use `fix/cpu-evaluation-cuda-runtime`. In a real
+transport project the first evaluator edit planned zero GPU steps
+but failed on the environment's CUDA check with the device hidden.
+The dataset, fit and first evaluation used the same interpreter.
+The second evaluation never launched.
+
+For CPU-only work on a previously verified CUDA binding, check the
+exact Python executable, version and package pins without querying
+the device, waiting for the GPU slot or replacing the last hardware
+record. Refuse drift. Keep explicit environment checks, failed binding
+handling, GPU launch verification and approval checks intact.
+Own tuldok_project/builds.py and environments.py, focused tests in
+tests/test_tuldok_project_cpu_runtime.py, docs/research-projects.md,
+this ledger and issues. Verify refusal before the fix, behavior with
+the slot occupied and the mask empty, unchanged records, stale inputs,
+ordinary CPU and GPU admission regressions and a real evaluator edit
+on the existing fit. Do not train another model for this fix.
+
+After the original transport comparisons end, reuse each of the three
+complete Tuldok projects. Change the report from eight cases to three,
+five and seven in order, committing each edit. Hide CUDA and hold
+the corresponding project GPU lock for the entire build. Require one
+new CPU evaluation at each revision, unchanged dataset and fit IDs,
+an empty worker mask, the original 72 scores, all spatial fields and
+the requested ranking. Confirm zero builds on replanning and compare
+the environment record before and after. Preserve the excluded project's
+refusal before its fourth command as a separate baseline observation.
+
 ## G15 Preparing and recovering a CUDA study
 
 At 7a2eec50 all three study preparations rejected a CUDA 12.8 build.
