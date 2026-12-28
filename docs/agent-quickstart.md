@@ -186,6 +186,8 @@ and other processes.
 For a complete example, [run a small attention experiment](../examples/cuda-trial/README.md).
 It includes a standalone CPU check, a CUDA trial, a one-argument change
 and a committed rebuild of both results.
+For JAX without PyTorch, [train a controlled dynamics model](../examples/jax-trial/).
+Select a separate CUDA environment and pin JAX and its CUDA packages.
 
 Use a [configured local project](research-projects.md) and a trusted CUDA
 Python interpreter. The first trial reads installed package versions,
@@ -241,7 +243,7 @@ This checks bytes. Stochastic training needs a separate evaluation with
 declared tolerances.
 
 In the workspace, add a CUDA environment with an exact `torch==VERSION`
-pin. Choosing it in **New definition** reserves the GPU for the step,
+or `jax==VERSION` pin. Choosing it in **New definition** reserves the GPU for the step,
 recipe or benchmark. Review time and disk limits, save and connect the
 runtime in Train. Plan the step from Overview. Choose the working-file
 checkbox for exploration. After committing, reopen the normal plan and

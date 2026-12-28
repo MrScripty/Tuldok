@@ -106,6 +106,12 @@ pathlib.Path(sys.argv[1]).write_text('id,score\\nfirst,' + sys.argv[2] + '\\n')
             product = builds.inspection_product(project, result['run'])
             self.assertEqual(builds.trial_inputs(builds.Inspection(project), product), [])
 
+    def test_cli_identifies_the_checked_jax_runtime(self):
+        result = run('trial', '--cuda', self.python, '--use', 'jax', '--output', 'cases=cases.csv',
+                     '--yes', self.folder, 'linear', '--', *self.command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('JAX (fixture) on Fixture GPU', result.stdout)
+
     def test_jax_rechecks_the_device_after_approval(self):
         def event(kind, item):
             if kind == 'start':
