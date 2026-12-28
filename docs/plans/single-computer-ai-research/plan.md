@@ -6339,6 +6339,48 @@ The decoder also reproduced the source file digest. Reserializing the
 image state changed the source digest on both writers. The original
 files remained read-only inputs.
 
+During the separate source qualification, the benchmark controller
+exited with status 143 while the fourth fit was running. The child
+continued to 48 updates. In its disposable project at `138ef29a`,
+`tu runs project --json` showed two successes and `tu plan project
+benchmarks/validation --json` requested only the evaluation. Building
+that target reused dataset `02bd7afa` and recipe `004ef5bc`. Evaluation
+`a1617665` cited both IDs. The dataset, trace, checkpoint, weights,
+32 case scores, worst case and validation artifacts matched the
+recomputed control using B1's fit and validation checks. The next plan
+requested no work. This was loss of a caller during an active build.
+It gives no evidence about losing the trainer itself.
+
+The interrupted controller could not record the fourth build time or
+its prelaunch readings. Exclude this extra fit from the eight L2
+measurements. A local continuation script checked the three rows in
+progress.json against the B16 fingerprints, case ranking, order and
+host checks, verified the runner, package and source identities and
+continued from the fourth fit with the same `profile_fit` and L2
+summary functions. The command below reproduces the uninterrupted
+eight-fit protocol. No extra fit counts as an independent seed.
+
+At `1962da08` all [eight decoder fits](b19-decoder.json) matched
+the corresponding B16 fingerprints, including both checkpoint variants
+and the 32 validation scores. When the sixth launch exceeded the
+180-second CPU pressure wait, the first five measurements were preserved
+and verified again. The remaining three used the same prelaunch gate.
+These fits pin one CPU, so they exercise serial publication.
+
+The [two-CPU recovery check](b19-recovery.json) exercised the large
+save path on CPUs 4 and 6. Cancellation after update 26 took 0.597 s
+to exit. Selecting update 24 required a 606,915,037-byte checkpoint.
+Staging took 0.504 s, verification 0.255 s and trainer restore 0.511 s.
+The two repeated updates and full 48-update trace matched the direct
+fit exactly, as did the final tensors, case scores and generated
+artifacts. The next plan requested zero builds. This single observation
+does not change the B12 recovery timing result.
+
+The 145 distinct passing tests covered checkpoints, training,
+continuation, matrices, decoder CPU and GPU benchmark records, research
+benchmarks and restarts. This includes both R8 disk-pressure tests run
+separately on a private 8 MiB volume. No GPU training ran for B19.
+
 To repeat, use the B12 CPU environment. BEFORE is a trusted checkout
 of `df2b1a70`. DECODER and IMAGE are trusted CPU output directories
 containing checkpoints-v1 with the indicated steps. Choose a private
@@ -6352,6 +6394,9 @@ mkdir "$BASE/scratch"
 python -IB scripts/benchmark_publication.py "$BEFORE" "$DECODER" "$IMAGE" "$BASE/scratch" > "$BASE/saves.json"
 taskset -c 4,6 python -m scripts.benchmark_decoder_recompute "$BASE/recompute" --core 4
 taskset -c 4,6 python -m scripts.benchmark_recovery "$BASE/recovery"
+python -m unittest test_tuldok_checkpoints test_tuldok_checkpoint_training test_tuldok_project_continuation \
+  test_tuldok_project_matrix test_tuldok_decoder_benchmark test_tuldok_decoder_gpu_benchmark \
+  test_tuldok_research_benchmark test_tuldok_restarts
 ```
 
 ## B16 · Reduce the cost of preparing a checkpoint for continuation

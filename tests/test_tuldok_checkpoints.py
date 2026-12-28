@@ -274,8 +274,9 @@ class Checkpoints(unittest.TestCase):
                 raise OSError(errno.ENOSPC, 'state sync')
             sync(fd)
 
-        for failure, message in [(patch.object(os, 'fsync', fail), 'state sync'),
-                                 (patch.object(hashlib, 'file_digest', side_effect=OSError('read state')), 'read state')]:
+        failures = [(patch.object(os, 'fsync', fail), 'state sync'),
+                    (patch.object(hashlib, 'file_digest', side_effect=OSError('read state')), 'read state')]
+        for failure, message in failures:
             with failure, self.assertRaisesRegex(OSError, message):
                 writer.save(4, write)
             self.assertEqual(cp.discover(self.output), (self.previous, prior))
