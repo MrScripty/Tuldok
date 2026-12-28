@@ -8036,6 +8036,37 @@ python -m unittest -v test_tuldok_project_sweeps test_tuldok_project_check \
   test_tuldok_project_build_requests test_tuldok_project_v1 test_tuldok_project_cli
 ```
 
+## B14 · Extend a learning-rate search after process exit
+
+At `90f5daf1` G13 measured cancellation against earlier Tuldok.
+Compare an established search library on actual training. The sweep
+maintainer owns scripts/benchmark_halving.py, a score callback in
+examples/work-budget/halving_fit.py, tests/test_tuldok_halving.py,
+this section, issues.md and b14-halving.json. Keep Optuna optional.
+
+Use G12's CPU decoder and rates, seed 1729, fixed train and validation
+streams, one CPU thread and 240 updates per fit. Hide CUDA. Run an
+unpruned direct control for both rates. Use two serial trials so both
+tools keep one of two at each decision. Report validation every 20
+steps with a first comparison at 20 and factor two. Use
+[Optuna successive halving](https://optuna.readthedocs.io/en/stable/reference/generated/optuna.pruners.SuccessiveHalvingPruner.html)
+with SQLite, an enqueued order and in-process decisions. Use Tuldok
+with a private PostgreSQL database, committed rate order and exact
+observations. Time the whole command for one trial. Exit, increase
+the budget and time the command that adds a second trial. Exclude
+environment preparation, definition edits and external verification.
+Measure both rate orders with each engine going first once per order.
+
+Require exact training and validation prefixes, the original fit
+unchanged on extension, a single new fit, the same winner, and the
+same keep or stop decision at each common rung. Report extra updates
+after the first rejection and actual process times. Target at most
+two logged updates past rejection and 10% less median extension
+time than the alternative for an advantage in each order. Report
+misses. These are matched repetitions on one task. They cannot
+establish general search quality or researcher effort. Limit each
+command to 600 seconds with at least 3 GiB free before launch.
+
 ## G13 Reduce work after a stopping decision
 
 Start `perf/research-sweep-cancellation` from #320 at `10190223`.
