@@ -1,0 +1,49 @@
+{
+  "protocol": "B16",
+  "python": "3.12.3",
+  "script": "79fc41d1b55e11f30b942e14dc5d6c224035555763b9b873ad5b30ae6585ca64",
+  "decoder": {
+    "identity": "ed069941100345ee8ab13c1112de4e0c76a669192b994a5b4a276d5d3dbcabd1",
+    "size": 606915037,
+    "sha256": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+    "affinity": [4, 6],
+    "readers": {"before": "3a1792d1a0714f46c88dce108121dcf1f04cacf60d802eb549cf38b46fe8bfe0", "after": "f5a29f541e1f6f2affae4787010e3210cd261d0b3b0ba7046fdc4855fe83bb24"},
+    "trials": [
+      {"engine": "before", "pair": 1, "wall": 0.4665997039992362, "cpu": 0.46381820099999993, "rss_kib": 23664},
+      {"engine": "after", "pair": 1, "wall": 0.3411584369969205, "cpu": 0.47264546100000004, "rss_kib": 24016},
+      {"engine": "after", "pair": 2, "wall": 0.33621362400299404, "cpu": 0.462785774, "rss_kib": 24064},
+      {"engine": "before", "pair": 2, "wall": 0.4294986320019234, "cpu": 0.42908666799999995, "rss_kib": 23612},
+      {"engine": "before", "pair": 3, "wall": 0.42833135399996536, "cpu": 0.42810516, "rss_kib": 23616},
+      {"engine": "after", "pair": 3, "wall": 0.3333086610000464, "cpu": 0.46239919100000004, "rss_kib": 24056},
+      {"engine": "after", "pair": 4, "wall": 0.33248464499774855, "cpu": 0.46167748100000006, "rss_kib": 23968},
+      {"engine": "before", "pair": 4, "wall": 0.4142780039983336, "cpu": 0.414270991, "rss_kib": 23632},
+      {"engine": "before", "pair": 5, "wall": 0.4145234250026988, "cpu": 0.414504847, "rss_kib": 23624},
+      {"engine": "after", "pair": 5, "wall": 0.33398734599904856, "cpu": 0.463105455, "rss_kib": 24188},
+      {"engine": "after", "pair": 6, "wall": 0.343510493003123, "cpu": 0.47164214399999993, "rss_kib": 24016},
+      {"engine": "before", "pair": 6, "wall": 0.41544544799398864, "cpu": 0.41365637899999996, "rss_kib": 23568}
+    ],
+    "summary": {"wall": {"before": 0.421888400996977, "after": 0.3351004850010213, "ratio": 0.7942870299565843}, "cpu": {"before": 0.4213050035, "after": 0.4629456145, "ratio": 1.0988372097508212}, "peak_rss_kib": 24188}
+  },
+  "image": {
+    "identity": "b9e2b60967b3e6493a1c8bf7f03e16c916ecb5680987a41601cf7a0b23151c3b",
+    "size": 22439947,
+    "sha256": "f4fd6ad2903d055fe7a80456b5816ca2a14514b1c324b1522b3b87f55bef79b3",
+    "affinity": [4, 6],
+    "readers": {"before": "3a1792d1a0714f46c88dce108121dcf1f04cacf60d802eb549cf38b46fe8bfe0", "after": "f5a29f541e1f6f2affae4787010e3210cd261d0b3b0ba7046fdc4855fe83bb24"},
+    "trials": [
+      {"engine": "before", "pair": 1, "wall": 0.017607781002880074, "cpu": 0.017610323000000004, "rss_kib": 23600},
+      {"engine": "after", "pair": 1, "wall": 0.016674565995344892, "cpu": 0.016677346000000003, "rss_kib": 23632},
+      {"engine": "after", "pair": 2, "wall": 0.016634748004435096, "cpu": 0.016637508000000002, "rss_kib": 23604},
+      {"engine": "before", "pair": 2, "wall": 0.01720185599697288, "cpu": 0.017187193999999996, "rss_kib": 23640},
+      {"engine": "before", "pair": 3, "wall": 0.016635893000056967, "cpu": 0.016638598999999997, "rss_kib": 23644},
+      {"engine": "after", "pair": 3, "wall": 0.01740633799636271, "cpu": 0.017408914999999997, "rss_kib": 23644},
+      {"engine": "after", "pair": 4, "wall": 0.017493170998932328, "cpu": 0.017491829, "rss_kib": 23556},
+      {"engine": "before", "pair": 4, "wall": 0.02027007500146283, "cpu": 0.020272872999999997, "rss_kib": 23636},
+      {"engine": "before", "pair": 5, "wall": 0.017051777998858597, "cpu": 0.017054581, "rss_kib": 23608},
+      {"engine": "after", "pair": 5, "wall": 0.017359859004500322, "cpu": 0.017362689, "rss_kib": 23660},
+      {"engine": "after", "pair": 6, "wall": 0.016731711002648808, "cpu": 0.016731728, "rss_kib": 23604},
+      {"engine": "before", "pair": 6, "wall": 0.01676210499863373, "cpu": 0.016764842000000002, "rss_kib": 23628}
+    ],
+    "summary": {"wall": {"before": 0.01712681699791574, "after": 0.017045785003574565, "ratio": 0.9952687067100071}, "cpu": {"before": 0.017120887499999998, "after": 0.0170472085, "ratio": 0.9956965431844583}, "peak_rss_kib": 23660}
+  }
+}
