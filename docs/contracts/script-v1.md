@@ -88,8 +88,10 @@ before using the local CUDA path. Pass `device="cuda"` to `preview_script`,
 plus any other required packages. A new script or a preview takes exact
 versions in `packages`, including `torch`. The default environment name
 is the selected device. CUDA previews bind both `environment_request.device`
-and `definition.run.resources.gpu`. The delegated `draft_script` operation
-retains its CPU contract. Review the [local checks and limits](project-folder.md#device-selection-for-ordinary-scripts).
+and `definition.run.resources.gpu`. Version 1 of the delegated
+`draft_script` operation retains its CPU contract. Version 2 adds
+[CUDA declarations and captured previews](#stage-a-capture-with-edit-access).
+Review the [local checks and limits](project-folder.md#device-selection-for-ordinary-scripts).
 
 | Field | Shape and meaning |
 | --- | --- |
@@ -718,6 +720,32 @@ installed packages, reuse, and approval remain unchecked. No files are
 written, interpreter is started, or database opened. Invalid definitions
 raise `v1.Error` (or produce a nonzero CLI exit); the preview is not valid
 input for an approval or build.
+
+## Stage a capture with edit access
+
+Select version 2 of `project.draft_script` or check for `preview`
+in the properties of the local operation's argument schema. Pass
+the original JSON text as the only argument.
+
+```python
+from pathlib import Path
+from tuldok_project import v1
+
+with v1.Project("project", edit=True) as project:
+    draft = project.call("draft_script", preview=Path("capture.json").read_text(encoding="utf-8"))
+    print(draft["target"], draft["environment"], draft["definition"])
+```
+
+The server rechecks the project binding, declaration, required
+entry paths and runtime compatibility before staging. This operation
+cannot reselect private files. See [workspace review](project-folder.md#review-a-captured-script)
+for limits and next steps.
+
+Alternatively, send the existing declaration fields with optional
+`device` set to `cpu` or `cuda`. A new CUDA environment requires
+an explicit torch pin. Existing callers can still send version 1
+declarations unchanged. The result fields and edit permission are
+the same for both versions. Neither version saves or executes.
 
 ## Register an evaluator
 

@@ -205,6 +205,17 @@ test('only a structured event can supply a progress fraction', () => {
   assert.match(progressReading(null).activity,/unavailable/);
 });
 
+test('a capture never falls back to the CPU-only draft contract', async () => {
+  const window = {TuldokAuth: {fetch(url) {
+    assert.ok(url.endsWith('/capabilities'));
+    return {ok: true, json: () => ({
+      operations: [{id: 'project.draft_script', contracts: [{version: 1, sha256: 'sha'}]}]})};
+  }}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/adapter.js'), 'utf8'), {window});
+  await assert.rejects(window.TuldokProject.call('draft_script', {preview: '{}'}), /draft_script version 2/);
+  await assert.rejects(window.TuldokProject.call('draft_script', {device: 'cuda'}), /draft_script version 2/);
+});
+
 test('regression ordering cannot silently fall back to a legacy case page', async () => {
   const window = {TuldokAuth: {fetch(url) {
     assert.ok(url.endsWith('/capabilities'));

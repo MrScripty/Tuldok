@@ -6547,6 +6547,30 @@ Inspection exits successfully for matched or needs-build. With --build
 only matched succeeds. A difference, refusal or failed check exits
 nonzero. Missing or changed files never produce a successful match.
 
+## Review a captured script
+
+In Overview, editors can choose **Import captured script**. Use the
+JSON from [tu capture](../agent-quickstart.md#capture-an-existing-python-environment)
+or a saveable script preview for this project. A file selection or
+paste stays in the tab during review. The browser accepts UTF-8 JSON
+up to 1 MiB. Expand **Capture notes and original JSON** to check
+warnings and all fields. Remove secrets before making a capture.
+
+Check the files on disk. The receipt binds the declaration and
+project manifest. Source bytes can change and a digest alone cannot
+establish who created the receipt. Finish other pending edits first.
+Use **Change capture** to replace a draft or **Keep script** to send
+the original JSON for validation. A mismatch requires a fresh preview.
+For a preview with pinned local inputs, use the owner CLI to reselect
+each file.
+
+Keeping stages a new step or benchmark and its environment as
+unsaved edits. A matching environment can be reused. Keeping
+doesn't run the interpreter, install packages or request work.
+Save after checking all unsaved edits. Commit the reviewed files,
+connect the environment and review a plan before requesting a build.
+For a working-file experiment, see [local trials](#local-trials).
+
 ## Local trials
 
 A trial adds one new Python step through the ordinary script writer.
