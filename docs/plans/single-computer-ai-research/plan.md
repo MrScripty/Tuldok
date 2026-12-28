@@ -1891,6 +1891,31 @@ Report paired energy changes by seed, label failures and sampling costs.
 Two seeds cannot establish a winner. The four-seed 20,000-update study
 and independent recipient comparison remain separate.
 
+### I3 first control and refusal
+
+The profile test passed on the branch. With G14 and G15, 19 CPU tests
+passed against an isolated database and verified KMNIST archives.
+The [additive control](i3-control.json) trained 24,856,336 parameters
+in 23.55 seconds on a 24 GB RTX 5090 Laptop GPU. In 2,046 timed updates
+it processed 523,776 images at 26,149 images/s. Sampled peaks were
+1,060 MiB for training and 53 MiB for background clients.
+
+Replaying all 640 validation endpoints and five trajectory states per
+label on CPU reproduced 70 measurements within 9e-9. Mean energy distance
+fell from 0.33438 for noise to 0.05626. Nearest training bank agreement
+was 50.16% against 10% for noise and 90.31% for real images. Class 5
+failed most often with only 19/64 correct. Sampling took 7.98 seconds.
+The [samples](i3-control-samples.png) and [paths](i3-control-trajectory.png)
+retain noise and similar shapes across labels.
+
+The cancelled fit logged 1,120 updates. Its 397,791,645-byte checkpoint
+matched the control. The child repeated 96 updates and its supervised
+command exited zero. The GPU monitor stopped on `ownership` at shutdown.
+Tuldok recorded failure and published no child product. The series ended
+there. Offline diagnostics matched every recorded update and all 54 raw
+and 54 EMA tensors to the control. This failed run cannot establish
+successful recovery or contribute to a model comparison.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,
