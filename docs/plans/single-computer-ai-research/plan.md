@@ -858,6 +858,27 @@ bounded plan with monitoring, desktop headroom and stop conditions.
 Next use CPU workloads to compare observed throughput, data waits,
 compute time and storage with feasibility forecasts.
 
+## G14 sharing the GPU with small desktop clients
+
+At 7a2eec50 a single 61 MiB compute context blocked even the CUDA
+environment check with over 23,000 MiB free and 4% device utilization.
+Prioritize this refusal over a new status command. Add an opt-in host
+allowance for existing same-user clients in gpu_guard. Require low device
+utilization at admission and pin the processes across the second check
+and run. Reject new clients, unknown identities, missing measurements
+and aggregate growth above the allowance. Keep the desktop reserve,
+run accounting, lock and strict default. Show the allowance in review,
+CLI and workspace evidence without storing process details.
+
+First exercise the guard, simulated probe, approval and supervised
+builds on CPU. Check CUDA trials, serving and sweeps against fixtures.
+Document the policy in the project contract and quickstart. With explicit
+workstation permission, check the baseline using NVML, then try one small
+CUDA calculation with a 30 second command timeout, 8192 MiB reserve,
+1024 MiB run threshold and 128 MiB background allowance. Stop on device
+errors, pressure, unexpected work, lost telemetry or display instability.
+Record admission and observed peaks separately from training evidence.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer
