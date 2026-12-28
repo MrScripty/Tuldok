@@ -4941,6 +4941,32 @@ python -m unittest -v test_tuldok_project_sweeps test_tuldok_project_check \
   test_tuldok_project_build_requests test_tuldok_project_v1 test_tuldok_project_cli
 ```
 
+## G13 Reduce work after a stopping decision
+
+Start `perf/research-sweep-cancellation` from #320 at `10190223`.
+G12 saw 27–135 extra logged updates. A trial can wait twice, first
+for the scheduler's log read (250 ms), then for the supervisor's
+cancel check (500 ms). Use 50 ms for both when a trial has a time
+budget or enough prior scores for pruning. Preserve ordinary polling
+elsewhere, GPU monitoring, process scans, disk sampling, cleanup,
+reservation ownership and the distinction between a decision and
+confirmed cancellation. Keep final reads observational. Own sweep,
+build and launcher internals, focused tests, contract and ledger.
+
+Compare parent A with candidate B in three serial pairs AB, BA, AB.
+Use fresh projects and isolated storage for each with G12's fixed
+seeds, CPU decoder and settings. Run the two-trial fresh search plus
+a second search with the rates reversed so the second trial is
+monitored through all 240 steps. Use the same two full fits as
+controls for every shared training and validation point in each
+project. Require identical decisions across versions, no missed stop,
+no false prune, and identical control losses. Target at least 50%
+lower median logged step gap from the step-20 cutoff and at most 10%
+regression in the median duration of the monitored full second fit.
+Record the raw measurements and report inconclusive or negative
+results. Run the existing extension check and verify actual shutdown
+and child cleanup separately. No GPU loads.
+
 ## Remaining acceptance
 
 All other goal claims are pending. Next milestones must cover the remaining
