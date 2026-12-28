@@ -5306,6 +5306,41 @@ Within the continued build, staging took 1.028 s, the trainer reported
 one cancellation on a shared host. They exclude human review and do
 not establish a speed advantage or predict GPU recovery.
 
+## B12 · Compare recovery in a fresh trainer
+
+At `4908b956` R4a compared a resumed Tuldok decoder to uninterrupted
+PyTorch. It did not measure alternative ways to resume that same
+training state. The recovery maintainer owns scripts/benchmark_restarts.py,
+tests/test_tuldok_restarts.py, this ledger, issues.md and
+`b12-restarts.json`. Keep Accelerate optional and isolated from the
+application. Compare the trainer checkpoint layer. Exclude project
+planning, cancellation, database, evidence review and user time.
+
+Run the example trainers with one CPU thread, CUDA hidden, seed 17
+and unchanged reference or pilot settings. Start with quick rehearsals.
+Use 48 decoder updates with the 50.56M model, 1,600 character-flow
+updates and 1,200 transport updates. Save at the configured midpoint,
+execute two more updates and exit. Start a new interpreter, restore,
+redo those updates and finish. Use one uninterrupted control per
+study. Rotate three engines through all three order positions.
+
+Compare direct PyTorch, [Accelerate state checkpoints](https://huggingface.co/docs/accelerate/usage_guides/checkpoint)
+and the native Tuldok checkpoint writer and trainer restore. Give
+both controls an explicit file inventory, digests, durable writes,
+atomic publication and step and compatibility checks. Exercise
+same-size damage on disposable state. Refuse it before deserialization.
+Measure save, validated restore and new process launch through first
+resumed update. Compare medians to the fastest control for each
+measure. Require a 10% saving for an advantage. Report misses.
+
+Require exact step, batch, learning rate, loss and gradient traces
+including both repeated rows, plus exact final weights, optimizer,
+scheduler, RNG, stream and EMA state where applicable. Require no
+silently skipped restores. Enforce a 600-second limit per process
+and at least 3 GiB free before each launch. Record peak RSS, file
+sizes, versions and source and result identities. Distinguish these
+same-host repetitions from independent research observations.
+
 ## R5 · Choose a checkpoint in the workspace
 
 Interrupted recipe runs should offer explicit review of a run-bound
