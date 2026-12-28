@@ -3665,6 +3665,45 @@ and whitespace checks. The next workflow checks should measure
 first-run effort against established tools on matched studies and
 observe an independent recipient following the instructions.
 
+## B7 · Compare full transport iteration on one GPU
+
+From `be3b4d1e`, use a separate `test/transport-gpu-iteration`
+branch. Own scripts/benchmark_research.py, scripts/benchmark_gpu_iteration.py,
+tests/test_tuldok_gpu_iteration.py, this ledger, issues and b7-transport.json.
+Reuse the B1 stage markers, direct commands, DVC graph and report edit.
+Keep previous CPU benchmarks and the production runner unchanged.
+
+Test seed 17 gather with the S2 study profile and a fresh repository per
+workflow. Run direct PyTorch, DVC 3.68.0 and Tuldok in that order, rotate
+left one position in round two and again in round three. Each of nine
+trials trains 5,000 updates including two warmups, batch 32, horizon 12,
+width 128 and BF16. Save every 500 updates before the end. Measure the
+trainer's post-warmup time including saves, sampled peak job memory,
+setup, initial build and three cycles of unchanged, committed note and
+evaluator-only requests. Double the number of reported worst cases on
+each evaluation edit. Exclude creating commits, inspection after each
+request and shared preparation from request time. Give direct Python
+only the stages needed and no automatic check time for note or no change.
+
+Require all traces and final tensors to equal S2. Require identical
+sources, data, last checkpoint bytes, validation values, predictions
+and rankings across trials at the same edit. Require the full initial
+build, no later training, zero work on unchanged or note requests
+and exactly one evaluation on an evaluator edit. Reject partial runs.
+Report each round. Require at least 90% of direct median throughput.
+Flag individual misses and report a timing win only for at least 10%
+lower median of trial medians against the fastest applicable control.
+These are automated workflow timings for a single model and seed.
+
+Before GPU work test the CPU workflows, command protection, exact work
+and negative controls in isolation. Use a private database and the
+shared workstation slot. Require three idle readings before and after
+each trial, 8,192 MiB free reserve, 6,144 MiB sampled job limit and
+128 MiB total background allowance. Cap training at 180 seconds and
+2 GB, including the full DVC pipeline in its supervised command.
+Require at least 8 GiB free for products. Stop on monitoring, driver,
+desktop, resource or verification failures. Review before any retry.
+
 ## B1 · Matched CPU iteration baseline before optimization
 
 Earlier L1, I1 and S1 timings used a direct control and separate Tuldok
