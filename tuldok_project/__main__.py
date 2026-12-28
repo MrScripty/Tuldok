@@ -624,6 +624,11 @@ def _parser(only=None):
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
     listing_products = add('products', [reading], 'list the current products')
     listing_products.add_argument('reference', nargs='?', help=listing_help)
+    listing_products.add_argument('--save-to', metavar='DIRECTORY',
+                                  help='copy complete outputs including any private files to a new local directory')
+    verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
+    verify_products.add_argument('directory', help='directory made by products --save-to')
+    verify_products.add_argument('--json', action='store_true', help='print the verified inventory as JSON')
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow named inputs to their original committed producer runs')
@@ -1736,6 +1741,26 @@ def _products(project, arguments):
               *((row['reference'], row['subject'] or '-', row['run_id'], _size(row['bytes']),
                  'scratch' if row['scratch'] else '-',
                  row['directory'] + ('  (adopted)' if row['adopted'] else '')) for row in rows)])
+    return 0
+
+
+def _saved_products(arguments, selection=None):
+    from . import saved_products
+
+    try:
+        if selection is None:
+            path = arguments.directory
+            inventory = saved_products.verify(path)
+        else:
+            path = arguments.save_to
+            inventory = saved_products.save(path, arguments.folder, *selection)
+    except (OSError, ValueError, RecursionError, folder_reader.Unsafe) as exc:
+        print(f'Cannot {"save" if selection else "verify"} products: {exc}', file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(inventory)
+    else:
+        print(f'Verified {len(inventory["products"])} products in {path}. See products.json for run IDs.')
     return 0
 
 
@@ -3740,7 +3765,11 @@ def _run_store(arguments, dsn):
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict,
                        wait=OPEN_WAIT_SECONDS) as project:
         arguments.seconds = time.monotonic() - started
-        return _STORE_COMMANDS[arguments.command](project, arguments)
+        if arguments.command != 'products' or arguments.save_to is None:
+            return _STORE_COMMANDS[arguments.command](project, arguments)
+        selection = builds.products_for_copy(project, arguments.reference)
+    # A large copy must not keep the project locked.
+    return _saved_products(arguments, selection)
 
 
 def _trial(arguments, options):
@@ -4287,6 +4316,8 @@ def _decision_proposal(arguments):
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
     usage.note(name=arguments.command)
+    if arguments.command == 'verify-products':
+        return _saved_products(arguments)
     if arguments.command == 'gpu-status':
         return _gpu_status(arguments)
     if arguments.command == 'doctor':

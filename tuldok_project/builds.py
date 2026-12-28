@@ -1256,23 +1256,34 @@ def runs(project, reference=None, *, limit=None, summary=False):
 
 def products(project, reference=None):
     """The current products, by reference and subject: run, size (of the declared outputs, or of the whole directory when none is declared), directory, scratch, adopted."""
+    return _products(project, reference, with_digest=False)
+
+
+def products_for_copy(project, reference):
+    """Capture the run IDs, locations and expected digests together before releasing the project."""
+    return project.project_id, _code_root(project), _products(project, reference, with_digest=True)
+
+
+def _products(project, reference, *, with_digest):
     reap_orphans(project._connection, project.schema)
     selection, parameters = _listing_filter(project, reference, 'p.reference')
     if not selection:
         return []
     query = '''SELECT p.reference, p.subject, p.run_id, p.directory, p.outputs, r.scratch, r.commit, r.finished_at,
-                      r.state, r.bytes
+                      r.state, r.bytes, p.content_sha256
                FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id
                WHERE p.current AND ''' + selection
     query += ' ORDER BY p.reference, p.subject'
     found = []
-    for reference_, subject, run_id, directory, outputs, scratch, commit, finished, state, run_bytes in project._execute(
-            query, parameters).fetchall():
+    for (reference_, subject, run_id, directory, outputs, scratch, commit, finished, state,
+         run_bytes, digest) in project._execute(query, parameters).fetchall():
         # A product with no declared outputs is its directory as a whole: its size is what the run recorded.
         size = sum(item.get('bytes') or 0 for item in outputs.values()) if outputs else (run_bytes or 0)
         found.append({'reference': reference_, 'subject': subject, 'run_id': run_id, 'directory': directory,
                       'outputs': outputs, 'bytes': size,
                       'scratch': scratch, 'commit': commit, 'finished_at': finished, 'adopted': state == ADOPTED})
+        if with_digest:
+            found[-1]['content_sha256'] = digest
     return found
 
 
