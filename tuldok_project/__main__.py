@@ -379,7 +379,7 @@ def _parser(only=None):
     interpreter = trial.add_mutually_exclusive_group()
     interpreter.add_argument('--cpu', help='absolute path of a trusted CPU Python interpreter')
     interpreter.add_argument('--cuda', metavar='PYTHON',
-                             help='select CUDA with an absolute interpreter path. Include --use torch on first use')
+                             help='select CUDA with an absolute interpreter path. Include --use torch or --use jax on first use')
     installed = trial.add_mutually_exclusive_group()
     installed.add_argument('--stdlib', action='store_true', help='declare Python with no third-party package requirements')
     installed.add_argument('--use', action='append', default=[], metavar='PACKAGE',

@@ -51,9 +51,10 @@ def require_portable_command(command):
 def require_device(device, packages=None):
     if device not in ('cpu', 'cuda'):
         raise ProjectError('Choose cpu or cuda for the device.', 'invalid')
-    if device == 'cuda' and packages is not None and (not isinstance(packages, dict) or 'torch' not in packages):
-        raise ProjectError('CUDA requires a pinned torch package. Use --use torch for a first trial or '
-                           '--package torch=VERSION for a script.', 'invalid')
+    if device == 'cuda' and packages is not None and (not isinstance(packages, dict)
+                                                       or not ('torch' in packages or 'jax' in packages)):
+        raise ProjectError('CUDA requires torch or jax. Use --use torch or --use jax for a first trial or '
+                           'pin the selected package with --package NAME=VERSION for a script.', 'invalid')
 
 
 def declare(name, command, *, outputs, sources=(), inputs=None, environment=None, device='cpu', seconds=None,
@@ -138,7 +139,7 @@ def _environment(project, runtime, packages, python, *, device, reviewed_preview
         if exc.code != 'not-found':
             raise
         if device == 'cuda' and packages is None:
-            raise ProjectError('Supply package versions including torch for a new CUDA environment.', 'invalid')
+            raise ProjectError('Supply package versions including torch or jax for a new CUDA environment.', 'invalid')
         require_packages(packages)
         return {runtime: _new_environment(runtime, packages, python, device)}
     if existing['device'] != device or (packages is not None and packages != existing['packages']):
@@ -275,7 +276,7 @@ def preview(directory, target, definition, *, packages=None, python=None, local_
     device = 'cuda' if definition['run']['resources'].get('gpu') else 'cpu'
     require_device(device, packages)
     if device == 'cuda' and packages is None:
-        raise ProjectError('Include --package torch=VERSION to preview the CUDA environment offline.', 'invalid')
+        raise ProjectError('Include --package torch=VERSION or --package jax=VERSION to preview CUDA offline.', 'invalid')
     if packages is not None or for_save:
         require_packages(packages)
     if python is not None and (not isinstance(python, str) or not python):

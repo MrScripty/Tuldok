@@ -7,8 +7,8 @@ and the result of its last check; the state an environment shows (ready,
 failing, not-set-up) is read from that stored result, so opening a project
 never runs anything. A check runs the recorded interpreter once as an
 isolated child process with PROBE, which reports versions through
-importlib.metadata without importing packages (torch alone, for a cuda
-definition that lists it); compare() judges that report against the
+importlib.metadata without importing packages (except the selected
+CUDA backend for a GPU check); compare() judges that report against the
 definition as a pure function. A failed check is a stored result with
 problems, never an exception: only a check that cannot be attempted at all
 raises ProjectError. set_up installs with uv into the project's local home
@@ -50,8 +50,20 @@ TABLES = (
 _COLUMNS = ('name', 'interpreter', 'origin', 'recorded_at', 'checked_at', 'ok', 'found', 'problems')
 _SELECT = 'SELECT ' + ', '.join(_COLUMNS) + ' FROM {schema}.environments'
 
+JAX_CUDA_ENV = {'JAX_PLATFORMS': 'cuda', 'XLA_PYTHON_CLIENT_PREALLOCATE': 'false'}
+
+
+def cuda_backend(packages):
+    """Existing torch environments keep their check, including mixed environments."""
+    if 'torch' in packages:
+        return 'torch'
+    if 'jax' in packages:
+        return 'jax'
+    return None
+
+
 # Runs inside the environment's own interpreter, Python 3.10 to 3.14, with -I.
-# Anything a package prints while torch is imported goes to stderr, so stdout
+# Anything a package prints while the backend is imported goes to stderr, so stdout
 # carries exactly one JSON object.
 PROBE = r'''
 import json, os, sys
@@ -66,15 +78,26 @@ for name in packages:
         report["packages"][name] = metadata.version(name)
     except metadata.PackageNotFoundError:
         report["packages"][name] = None
-if request.get("device") == "cuda" and "torch" in packages:
+backend = request.get("backend")
+if request.get("device") == "cuda" and backend:
     cuda = {"available": False, "version": None, "device": None, "driver": None, "error": None}
     try:
-        import torch
-        available = bool(torch.cuda.is_available())
-        cuda["version"] = torch.version.cuda
-        if available:
-            cuda["device"] = torch.cuda.get_device_name(0)
+        if backend == "jax":
+            cuda["backend"] = backend
+            import jax
+            devices = jax.local_devices(backend="cuda")
+            if not devices or devices[0].platform != "gpu" or not devices[0].device_kind:
+                raise RuntimeError("JAX did not report a local CUDA GPU")
+            cuda["device"] = devices[0].device_kind
+            cuda["version"] = devices[0].client.platform_version
             cuda["available"] = True
+        else:
+            import torch
+            available = bool(torch.cuda.is_available())
+            cuda["version"] = torch.version.cuda
+            if available:
+                cuda["device"] = torch.cuda.get_device_name(0)
+                cuda["available"] = True
     except BaseException as exc:
         cuda["error"] = ("%s: %s" % (type(exc).__name__, exc))[:400]
     try:
@@ -122,8 +145,8 @@ def compare(definition, found):
     Pure: definition is the decoded environment document, found the probe's
     report. What must hold (spec-m5.md section 3): the Python version's
     major.minor equals the definition's python; every package's installed
-    version equals the definition's exactly; for device cuda, torch is among
-    the packages and reports CUDA as available.
+    version equals the definition's exactly. For device cuda, the selected
+    backend must report CUDA as available.
     """
     problems = []
     asked_python = definition['python']
@@ -138,13 +161,15 @@ def compare(definition, found):
         elif installed != version:
             problems.append(f'{name} is {installed}; the definition asks for {version}.')
     if definition['device'] == 'cuda':
-        if 'torch' not in definition['packages']:
-            problems.append('The device is cuda but torch is not among the packages, so the check cannot see the GPU.')
+        backend = cuda_backend(definition['packages'])
+        if not backend:
+            problems.append('Pin torch or jax to check the CUDA device.')
         else:
             cuda = found.get('cuda') if isinstance(found.get('cuda'), dict) else {}
-            if cuda.get('available') is not True or cuda.get('error'):
+            if (cuda.get('backend', 'torch') != backend or cuda.get('available') is not True
+                    or cuda.get('error') or (backend == 'jax' and not cuda.get('device'))):
                 cause = f' ({cuda["error"]})' if cuda.get('error') else ''
-                problems.append(f'CUDA is not available to torch{cause}.')
+                problems.append(f'CUDA is not available to {backend}{cause}.')
     return not problems, problems
 
 
@@ -158,7 +183,7 @@ def _is_report(found, definition):
         return False
     if not all(value is None or isinstance(value, str) for value in found['packages'].values()):
         return False
-    if definition['device'] == 'cuda' and 'torch' in definition['packages']:
+    if definition['device'] == 'cuda' and cuda_backend(definition['packages']):
         return isinstance(found.get('cuda'), dict)
     return True
 
@@ -181,11 +206,17 @@ def probe(interpreter, definition, *, device_env=None):
     and the same CUDA visibility as the intended device. It has no input and
     a time limit of CHECK_SECONDS. Output is captured, never shown.
     """
-    request = json.dumps({'device': definition['device'], 'packages': definition['packages']})
+    backend = cuda_backend(definition['packages']) if definition['device'] == 'cuda' else None
+    fields = {'device': definition['device'], 'packages': definition['packages']}
+    if backend:
+        fields['backend'] = backend
+    request = json.dumps(fields)
     if device_env is None:
         device_env = os.environ
     with tempfile.TemporaryDirectory(prefix='tuldok-check-') as scratch:
         environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'HOME': scratch}
+        if backend == 'jax':
+            environment.update(JAX_CUDA_ENV)
         if definition['device'] != 'cuda':
             environment['CUDA_VISIBLE_DEVICES'] = ''
         elif 'CUDA_VISIBLE_DEVICES' in device_env:

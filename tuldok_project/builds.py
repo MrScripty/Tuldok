@@ -1820,6 +1820,13 @@ class _Build:
             for key, value in (run.get('env') or {}).items():
                 env[key] = _fill(value, values, missing, f'The value of env {key}')
             env.update(self.extra_env)
+            if gpu and environment_record and environments.cuda_backend(shown['packages']) == 'jax':
+                for key, value in environments.JAX_CUDA_ENV.items():
+                    if env.setdefault(key, value) != value:
+                        raise StepProblem(f'JAX CUDA requires {key}={value}. Remove the override.')
+                for key in ('JAX_PLATFORM_NAME', 'JAX_CUDA_VISIBLE_DEVICES', 'JAX_DEFAULT_DEVICE'):
+                    if key in env:
+                        raise StepProblem(f'Remove {key} and select CUDA_VISIBLE_DEVICES before starting Tuldok.')
             for key in (work_budget.VARIABLE, work_budget.MEMORY_VARIABLE):
                 if key in env:
                     raise StepProblem(f'{key} is reserved for private work measurements.')
@@ -2575,8 +2582,12 @@ def trial_inputs(inspection, product):
     if not inspection.same_execution(ref, product['id'], recorded, settings):
         raise store.ProjectError(f'The execution definition of {ref} changed since the selected run. '
                                  'Restore it or review the new method as a separate trial.', 'stale')
-    declared = inspection.definitions[ref]['run'].get('env') or {}
-    return sorted(set(names).difference(PASSED_VARIABLES, declared, PYTHON_DEFAULTS, (GPU_VARIABLE, COMMIT_VARIABLE)))
+    run = inspection.definitions[ref]['run']
+    runtime = inspection.definitions.get(run.get('environment'), {})
+    extra = set(names).difference(PASSED_VARIABLES, run.get('env') or {}, PYTHON_DEFAULTS, (GPU_VARIABLE, COMMIT_VARIABLE))
+    if run.get('resources', {}).get('gpu') and environments.cuda_backend(runtime.get('packages', {})) == 'jax':
+        extra.difference_update(environments.JAX_CUDA_ENV)
+    return sorted(extra)
 
 
 def run_details(project, text):

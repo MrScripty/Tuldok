@@ -26,7 +26,7 @@ module.exports = async function study(phase, {
       const name='new:'+kind+':'+field;
       if(Array.isArray(value))await choose(name,value[0]); else await replace(byKey(name),value);
     }
-    if (phase === 'cuda-author' && kind === 'step') {
+    if (phase === 'cuda-author' && kind === 'step' && name === 'fit') {
       const status = () => evaluate("document.querySelector('#aside .author-fields [role=status]')?.innerText || ''");
       await until(async () => (await status()).includes('Reserves the shared GPU'), 'selected CUDA environment');
       await choose('new:step:environment','environments/cpu');
@@ -62,11 +62,16 @@ module.exports = async function study(phase, {
       command:'python\nfit.py\n{output}', sources:'fit.py', output:'metrics.json'});
     await create('recipe','train','CUDA training',{environment:['environments/cuda'],
       command:'python\nfit.py\n{output}', sources:'fit.py', output:'weights.safetensors'});
+    await create('environment','jax','JAX CUDA',{device:['cuda'], packages:'jax==0.12.2\njaxlib==0.12.2'});
+    await create('step','jax-fit','JAX fit',{environment:['environments/jax'],
+      command:'python\nfit.py\n{output}', sources:'fit.py', output:'metrics.json'});
     await press(byKey('save:save'));
     await until(async()=>!(await api('status')).unsaved.length,'Save CUDA definitions');
     const read = ref => JSON.parse(fs.readFileSync(path.join(folder, ref + '.json'), 'utf8'));
     assert.deepEqual(read('steps/fit').run.resources, {gpu:true, wall_hours:45/3600, disk_gb:2});
     assert.deepEqual(read('recipes/train').run.resources, {gpu:true, wall_hours:60/3600});
+    assert.deepEqual(read('environments/jax').packages, {jax:'0.12.2', jaxlib:'0.12.2'});
+    assert.deepEqual(read('steps/jax-fit').run.resources, {gpu:true, wall_hours:60/3600});
     assert.equal((await api('runs')).runs.length,0);
     done('Saved GPU scheduling and explicit and default limits without starting work');
     return;

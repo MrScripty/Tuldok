@@ -265,7 +265,7 @@ class SupervisorCase(unittest.TestCase):
                 self.assertFalse(_alive(session.pid), f'the process of session {session.id} is left')
                 self.assertEqual(launcher.strays('serve-' + session.id), [])
 
-    def launch(self, weights=None, idle_minutes=30, most=2, actor=OWNER, awaiting=False, **serve):
+    def launch(self, weights=None, idle_minutes=30, most=2, actor=OWNER, awaiting=False, cuda_backend=None, **serve):
         product = self.root / ('product-' + str(len(list(self.root.glob('product-*')))))
         product.mkdir()
         (product / 'weights.json').write_text(json.dumps(weights or {'constant': 2.0}), encoding='utf-8')
@@ -274,7 +274,7 @@ class SupervisorCase(unittest.TestCase):
                                                idle_minutes=idle_minutes, most=most, awaiting=awaiting)
         made = serving.Launch(model='recipes/fit-a', serve=declared, product=str(product), product_run='r' * 32,
                               environment='environments/py', interpreter=sys.executable,
-                              code_root=str(self.root / 'code'), commit='c' * 40, scratch=False)
+                              code_root=str(self.root / 'code'), commit='c' * 40, scratch=False, cuda_backend=cuda_backend)
         if awaiting:
             return session, made
         return self.supervisor.launch(session['id'], made)
@@ -322,6 +322,16 @@ class Supervisor(SupervisorCase):
                     self.assertFalse(session.runtime['thread'].is_alive())
                     with Path(local.projects_home(), 'gpu.lock').open('a') as slot:
                         fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_jax_serving_matches_the_checked_backend_only_for_gpu(self):
+        script = self.root / 'code' / 'serve.py'
+        script.write_text(STAND_IN + """
+print('JAX settings', os.getenv('JAX_PLATFORMS'), os.getenv('XLA_PYTHON_CLIENT_PREALLOCATE'), flush=True)
+""")
+        for gpu, expected in [(True, 'cuda false'), (False, 'None None')]:
+            session = self.launch(gpu=gpu, cuda_backend='jax')
+            self.wait(session['id'], 'ready', output='JAX settings ' + expected)
+            self.supervisor.stop(session['id'], OWNER)
 
     def test_busy_gpu_refuses_serving_before_start_and_allows_cpu(self):
         slot = Path(local.projects_home(), 'gpu.lock')

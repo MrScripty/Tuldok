@@ -1645,6 +1645,7 @@ class Service:
                                      'and restart the model.', 'stale')
         review = dependencies.fingerprint([product['run_id'], serve, proof, shown['interpreter']])
         return serving.Launch(model=reference, serve=dict(serve), product=product['directory'],
+                              cuda_backend=environments.cuda_backend(shown['packages']),
                               product_run=product['run_id'], environment=environment,
                               interpreter=shown['interpreter'], code_root=code.code_root, commit=code.commit,
                               scratch=scratch, dependencies=review)

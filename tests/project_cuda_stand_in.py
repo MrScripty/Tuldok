@@ -23,6 +23,10 @@ if sys.argv[1] == '-I':
         ready = not (root / 'unavailable').exists()
         model = 'Replacement GPU' if (root / 'changed').exists() else 'Fixture GPU'
         report['cuda'] = dict(available=ready, device=model, version='fixture', driver=None, error=None)
+        if 'jax' in report['packages'] and 'torch' not in report['packages']:
+            assert os.environ['JAX_PLATFORMS'] == 'cuda'
+            assert os.environ['XLA_PYTHON_CLIENT_PREALLOCATE'] == 'false'
+            report['cuda']['backend'] = 'jax'
     print(json.dumps(report))
 else:
     assert os.environ['CUDA_VISIBLE_DEVICES'] == 'fixture-only'

@@ -114,8 +114,8 @@ window.LabAuthor = (() => {
       return pair;
     });
     if (new Set(packages.map(([name]) => name)).size !== packages.length) throw Error('Use each package once.');
-    if (device === 'cuda' && !packages.some(([name]) => name === 'torch')) {
-      throw Error('CUDA needs a torch pin. Include torch==VERSION in the required packages.');
+    if (device === 'cuda' && !packages.some(([name]) => name === 'torch' || name === 'jax')) {
+      throw Error('Include torch==VERSION or jax==VERSION in the required packages for CUDA.');
     }
     return Object.fromEntries(packages);
   }
@@ -124,7 +124,7 @@ window.LabAuthor = (() => {
     if (!['cpu', 'cuda'].includes(runtime?.device)) throw Error('Choose a runtime and wait for its device to load.');
     const resources = {};
     if (runtime.device === 'cuda') {
-      if (!runtime.packages?.torch) throw Error('Pin torch in this CUDA runtime before using it.');
+      if (!runtime.packages?.torch && !runtime.packages?.jax) throw Error('Pin torch or jax in this CUDA runtime before using it.');
       resources.gpu = true;
       if (!seconds.trim()) seconds = '60';
     }
@@ -179,7 +179,7 @@ window.LabAuthor = (() => {
     if (kind === 'environment') {
       field('python', 'Python version', '3.12', 'Major and minor version');
       field('device', 'Device', 'cpu', '', [['cpu', 'CPU'], ['cuda', 'CUDA']]);
-      field('packages', 'Required packages', '', 'One name==version per line, including torch for CUDA. Enter stdlib for Python alone on CPU.', null, 3);
+      field('packages', 'Required packages', '', 'One name==version per line, including torch or jax for CUDA. Enter stdlib for Python alone on CPU.', null, 3);
       return () => ({ python: v.python.trim(), device: v.device, packages: packagePins(v.packages, v.device) });
     }
     if (kind === 'model') {
