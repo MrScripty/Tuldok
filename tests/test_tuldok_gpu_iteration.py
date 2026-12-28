@@ -57,6 +57,18 @@ class Comparisons(unittest.TestCase):
         self.assertEqual({key: first[key] for key in expected}, expected)
         self.assertEqual(first['observations'], 72)
 
+    def test_published_image_results_recompute_and_retain_paired_order(self):
+        result = gpu.b1.read(gpu.REFERENCE.with_name('b8-images.json'))
+        self.assertEqual(gpu.summary(result['trials'], gpu.IMAGES), result['summary'])
+        self.assertEqual(result['controllers'], edits.REVISIONS)
+        identity = result['trials'][0]['identity']
+        for key in ('checkpoint', 'recipe', 'data', 'scores', 'artifacts', 'rankings', 'sources'):
+            self.assertRegex(identity[key], r'^[0-9a-f]{64}$')
+        requests = [(row['project'], row['labels'], row['controller']) for row in result['edits']]
+        self.assertEqual(requests, [(project, *pair) for project in (3, 5, 7) for pair in edits.schedule(project)])
+        for row in result['edits']:
+            self.assertTrue(0 < row['command'] < row['wall'] < 600)
+
     def test_medians_across_trials_and_individual_misses(self):
         self.rows[2]['fit']['seconds'] = 60
         result = gpu.summary(self.rows)
