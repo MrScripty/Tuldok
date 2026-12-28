@@ -5565,6 +5565,19 @@ choose a seed and inspect both recorded runs from the report.
   and narrow layouts. Check no builds or writes occur during inspection.
   Record scope, limits and the change in manual selection steps.
 
+### B15 image study gate
+
+Repeat the character-flow CPU pilot in new persistent storage. Keep
+the original additive control, gate candidate, two seeds, 1,600 updates
+per fit and frozen finalist. Compare against the direct seed-17 fit and
+I1 numerical evidence. For each displayed regression in both panels,
+check every seed and group using the exact case reader against the two
+raw result files. Require matching values, producer IDs and count of runs
+before and after. Keep the project, generated samples, checkpoints and
+data attribution locally. No GPU or new dependencies. Stop on a data
+checksum mismatch, direct disagreement, run failure or less than 3 GiB
+available. This is an automated inspection exercise, not a user study.
+
 ## B11 · Inspect only the requested benchmark subjects
 
 Profiling ten repeated Python comparisons of one plume pair found
