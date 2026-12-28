@@ -90,7 +90,7 @@ window.LabTraining = (() => {
     await Promise.all(ids.map(x => seriesOf(x, picked)));
     const r = runOf(id); r.sampleName = sampleName(r.over, r.sampleName);
     await samplesOf(id, r.sampleName);
-    return { id, settings };
+    return { id, settings, recovery: r.over.recovery };
   }
 
   // ---- The block -------------------------------------------------------------------------------------------------
@@ -108,7 +108,9 @@ window.LabTraining = (() => {
     el.textContent = '';
     el.appendChild(h('h3', null, 'Training'));
     if (!o || !o.present || (!o.lines && !o.histogram_lines && !o.sample_lines)) {
-      const p = h('p', 'note trn-none', o && o.run.active ? 'Nothing logged yet. A script logs its training into training/ of its output (tuldok_log, or by hand); it is drawn here as it arrives.' : 'This run logged no training. A script logs into training/ of its output, with tuldok_log or by hand.');
+      const message = o?.run.active ? 'Waiting for metrics, histograms or samples.' :
+        'No metrics, histograms or samples to display.';
+      const p = h('p', 'note trn-none', message + ' Use tuldok_log.Logger or write the files under training/ in the output directory.');
       el.appendChild(p); v.charts = new Map(); return;
     }
     const ids = idsOf(v);
@@ -472,5 +474,231 @@ window.LabTraining = (() => {
   /** Whether a run in the block on screen is read live (app.js keeps reading every two seconds while one is). */
   const live = () => !!(view && view.el.isConnected && [view.id].concat(view.settings.with).some(id => { const o = runOf(id).over; return o && o.run.active; }));
 
-  return { read, block, tick, live, ACTIVE };
+  // A forecast always comes from the saved work windows. No chart samples enter the calculation.
+  const shape = w => 'Batch ' + (w.batch_size ?? '?') + ' · Context ' + (w.context_length ?? '?') +
+    ' · ' + (w.precision || 'precision unknown');
+  function duration(n) {
+    if (n == null) return 'unavailable';
+    if (n >= 90) return seconds(n);
+    if (n > 0 && n < 0.001) return Number((n * 1e6).toPrecision(3)) + ' µs';
+    if (n > 0 && n < 1) return Number((n * 1000).toPrecision(3)) + ' ms';
+    return Number(n.toPrecision(4)) + ' s';
+  }
+  const storage = n => n == null ? 'unknown' : window.LabScreens.parts.bytes(n);
+
+  function budgetResult(forecast) {
+    const box = h('div', 'budget-results'), {unit, hours, actual, target_units, target_flops} = forecast;
+    const target = target_units != null || !!target_flops;
+    const heading = target_flops ? target_flops + ' FLOPs per run · ' + forecast.convention :
+      target ? target_units.toLocaleString('en-US') + ' ' + unit : 'Estimated capacity';
+    box.appendChild(h('h4', null, heading + ' · ' + hours + ' h'));
+    if (forecast.repeats) {
+      const r = forecast.repeats;
+      box.append(h('strong', null, 'Median ' + duration(r.median_seconds) + ' · Range ' +
+        duration(r.min_seconds) + ' to ' + duration(r.max_seconds)),
+        h('span', null, r.within_time + ' of ' + forecast.runs.length + ' estimates within time.'),
+        h('span', 'small', 'The range describes these pilots only. A future run can fall outside it.'));
+    } else if (target && !actual && !target_flops) {
+      box.appendChild(h('span', 'small', 'Each estimate uses one pilot. Repeat the same command to check variability.'));
+    }
+    if (forecast.differences?.length) box.appendChild(h('p', 'reason',
+      'Controls differ across pilots. Check ' + forecast.differences.join(', ') + ' before comparing rates.'));
+    const maximum = Math.max(...forecast.runs.map(r => r.budget_units ?? 0));
+    for (const item of forecast.runs) {
+      const card = h('div', 'budget-card'), w = item.window, schedule = item.schedule;
+      card.dataset.pilot = item.run;
+      card.append(h('strong', null, shape(w)), h('span', 'small', item.device + ' · ' + item.reference),
+        h('span', 'mono small', item.run + (item.scratch ? ' · working files' : '')));
+      const capacity = item.budget_units == null ? 'Capacity unavailable' : item.budget_units.toLocaleString('en-US') + ' ' + unit;
+      const rate = Number(item.units_per_second.toPrecision(5)) + ' ' + unit + '/s';
+      card.appendChild(h('span', null, capacity + ' in ' + hours + ' h · ' + rate));
+      if (forecast.runs.length > 1 && maximum && item.budget_units != null) {
+        const bar = h('meter');
+        bar.setAttribute('aria-label', 'Estimated ' + unit + ' relative to the largest capacity');
+        bar.max = maximum; bar.value = item.budget_units;
+        card.appendChild(bar);
+      }
+      if (target) {
+        const fit = item.target_fits == null ? 'Time fit unknown' : item.target_fits ? 'Within time' : 'Over time';
+        const planned = item.planned_units ?? (schedule && schedule.target_steps * schedule.units_per_step);
+        const rounding = planned != null && planned !== target_units ? ' · ' + planned.toLocaleString('en-US') + ' ' + unit : '';
+        card.appendChild(h('strong', null, fit + ' · ' + duration(item.target_seconds) + rounding));
+      }
+      if (target_flops) card.appendChild(h('span', null, item.planned_steps + ' timed updates · ' +
+        item.total_steps + ' including warmup · ' + forecast.unused_flops +
+        (forecast.unused_flops === '1' ? ' FLOP unused' : ' FLOPs unused')));
+      if (schedule) {
+        if (schedule.unobserved.length) card.appendChild(h('span', 'reason',
+          'Extend the pilot to measure ' + schedule.unobserved.join(', ') + '.'));
+        const counts = Object.entries(schedule.counts).map(([name, value]) =>
+          name + ' × ' + ((target ? value.target : value.budget) ?? '?'));
+        card.appendChild(h('span', null, counts.join(' · ')));
+        const size = target ? schedule.target_output_bytes : schedule.budget_output_bytes;
+        const scheduled = h('span', null, 'Scheduled output ' + storage(size));
+        if (size != null) scheduled.title = size + ' bytes';
+        card.appendChild(scheduled);
+      }
+      card.appendChild(h('span', 'small', 'Output if fixed ' + storage(item.fixed_output_bytes) +
+        ' · Linear growth ' + storage(target ? item.linear_output_bytes : item.budget_linear_output_bytes)));
+      card.appendChild(h('span', 'small', 'Measured over ' + w.units.toLocaleString('en-US') + ' ' + unit + ' · Input wait ' +
+        duration(w.data_wait_ns / 1e9) + ' · Compute ' + duration(w.compute_ns / 1e9)));
+      if (item.device === 'gpu') card.appendChild(h('span', 'small', 'Sampled peak GPU compute memory ' +
+        storage(item.peak_compute_bytes) + '. Device fit still needs checking.'));
+      box.appendChild(card);
+    }
+    if (actual) {
+      const error = actual.time_error_seconds;
+      const difference = error === 0 ? 'Matched the forecast' :
+        (forecast.repeats ? 'Median forecast was ' : 'Forecast was ') + duration(Math.abs(error)) +
+        (error < 0 ? ' too short' : ' too long');
+      box.append(h('strong', null, 'Observed ' + duration(actual.seconds) + ' · ' + storage(actual.output_bytes)),
+        h('span', 'small mono', actual.run), h('span', null, difference + '.'));
+      const delta = n => n == null ? 'unknown' : (n > 0 ? '+' : '') + n + ' B';
+      box.appendChild(h('span', 'small', 'Predicted minus observed output · Fixed ' + delta(actual.fixed_output_error_bytes) +
+        ' · Linear ' + delta(actual.linear_output_error_bytes) + ('scheduled_output_error_bytes' in actual ?
+          ' · Scheduled ' + delta(actual.scheduled_output_error_bytes) : '')));
+    }
+    box.appendChild(h('p', 'note', 'Each estimate includes the measured overhead once. Queue time, temporary disk space and model quality are outside this forecast.'));
+    return box;
+  }
+
+  function budget(run, canInspect) {
+    const panel = h('details', 'training-budget'), open = h('summary', null, 'Compare training budgets');
+    const form = h('form'), fields = h('div', 'budget-fields'), selected = h('div', 'actions');
+    const status = h('p', 'note'), result = h('div'), actor = window.TuldokAuth?.identity();
+    const live = () => panel.isConnected && panel.open && canInspect() && actor === window.TuldokAuth?.identity();
+    const unit = run.work_report.window.unit, pilots = new Set([run.id]);
+    let serial = 0, choices = null;
+    open.dataset.key = 'budget-open';
+    status.setAttribute('role', 'status');
+    function field(name, label, tag = 'input') {
+      const wrap = h('label', null, label), control = h(tag);
+      control.dataset.key = 'budget-' + name;
+      wrap.appendChild(control);
+      fields.appendChild(wrap);
+      return control;
+    }
+    const mode = field('mode', 'Estimate', 'select');
+    for (const [key, text] of [['time','Work in a time budget'], ['units','Time for a work target'],
+      ['flops','Match estimated FLOPs'], ['actual','Check against a run']]) mode.add(new Option(text, key));
+    const hours = field('hours', 'Hours available');
+    hours.type = 'number'; hours.step = 'any'; hours.value = '8';
+    const units = field('units', 'Target in ' + unit), flops = field('flops', 'FLOP ceiling per run');
+    units.inputMode = flops.inputMode = 'numeric';
+    const repeat = field('repeats', 'Use the median of 3 to 16 matching pilots');
+    repeat.type = 'checkbox';
+    repeat.parentNode.className = 'budget-repeat';
+    repeat.parentNode.prepend(repeat);
+    const repeated = () => ['units', 'actual'].includes(mode.value) && repeat.checked;
+    const chooser = field('candidate', 'Other runs with the same workload and unit', 'select');
+    const manual = field('id', 'Full run ID');
+    const actions = h('div', 'actions'), calculate = h('button', 'btn sm primary', 'Update estimate');
+    const hint = h('span', 'small');
+    calculate.type = 'submit'; calculate.dataset.key = 'budget-calculate';
+    const add = button('btn sm', 'Add pilot', () => {
+      const id = chosen();
+      if (!id || pilots.has(id)) { status.textContent = 'Choose another measured run.'; return; }
+      pilots.add(id);
+      chooser.value = manual.value = '';
+      refresh();
+    });
+    add.dataset.key = 'budget-add';
+    actions.append(add, calculate);
+    function chosen() {
+      const value = chooser.value === 'manual' ? manual.value.trim() : chooser.value;
+      return /^[0-9a-f]{32}$/.test(value) && value !== run.id ? value : '';
+    }
+    function invalidate() {
+      serial++;
+      result.replaceChildren();
+      status.textContent = 'Update the estimate to apply your changes.';
+    }
+    function refresh() {
+      invalidate();
+      const checking = mode.value === 'actual';
+      units.parentNode.hidden = mode.value !== 'units';
+      flops.parentNode.hidden = mode.value !== 'flops';
+      repeat.parentNode.hidden = !['units','actual'].includes(mode.value);
+      manual.parentNode.hidden = chooser.value !== 'manual';
+      selected.hidden = add.hidden = checking && !repeated();
+      hint.textContent = checking ? (repeated() ?
+        'Add matching pilots first. Then select a separate observation and update the estimate.' :
+        'Select an observation to check against the open run only.') :
+        'Add each selected pilot before updating the estimate.';
+      add.disabled = pilots.size >= 16;
+      selected.replaceChildren();
+      for (const id of pilots) {
+        if (id === run.id) continue;
+        const remove = button('btn sm ghost', 'Remove ' + id.slice(0, 12), () => { pilots.delete(id); refresh(); });
+        remove.title = id;
+        selected.appendChild(remove);
+      }
+    }
+    function options() {
+      const args = {runs:[...pilots], hours:Number(hours.value)};
+      if (repeated()) {
+        if (pilots.size < 3) throw Error('Add at least two matching pilots to the open run.');
+        args.repeats = true;
+      }
+      if (!(args.hours >= 1/3600 && args.hours <= 8760)) throw Error('Enter a duration from one second to 8760 hours.');
+      if (mode.value === 'units') {
+        args.units = Number(units.value);
+        if (!/^[1-9][0-9]*$/.test(units.value) || !Number.isSafeInteger(args.units)) throw Error('Enter a whole target from 1 to 9007199254740991.');
+      } else if (mode.value === 'flops') {
+        if (!/^[1-9][0-9]{0,39}$/.test(flops.value)) throw Error('Enter a positive FLOP ceiling of up to 40 digits.');
+        args.flops = flops.value;
+      } else if (mode.value === 'actual') {
+        if (!args.repeats) args.runs = [run.id];
+        args.actual = chosen();
+        if (!args.actual) throw Error('Select the observed run to check against this pilot.');
+        if (args.runs.includes(args.actual)) throw Error('Select an observation separate from the pilots.');
+      }
+      if (mode.value !== 'actual' && chooser.value) throw Error('Add the selected pilot or clear the selection.');
+      return args;
+    }
+    function populate(reply) {
+      choices = reply.candidates;
+      chooser.add(new Option('Choose a run', ''));
+      for (const candidate of choices) chooser.add(new Option(candidate.reference + ' · ' + candidate.run.slice(0, 12) +
+        ' · ' + shape(candidate) + ' · ' + candidate.units + ' ' + unit + ' · ' + candidate.device, candidate.run));
+      chooser.add(new Option('Enter a full run ID', 'manual'));
+      if (reply.truncated) fields.after(h('span', 'small', 'Showing the latest ' + choices.length + ' other pilots. Enter an older run ID to include it.'));
+    }
+    async function estimate() {
+      if (!live()) return;
+      const ticket = ++serial;
+      result.replaceChildren();
+      status.textContent = 'Reading measured work…';
+      try {
+        const args = options();
+        const reply = await P.call('training_budget', args);
+        if (!live() || ticket !== serial) return;
+        if (!choices) populate(reply);
+        status.textContent = mode.value === 'actual' ? 'Compared with the selected observation.' :
+          'Estimate for ' + pilots.size + (pilots.size === 1 ? ' pilot.' : ' pilots.');
+        const save = button('btn sm', 'Download forecast JSON', () => {
+          if (!live() || ticket !== serial) return;
+          const link = h('a');
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(reply.forecast, null, 2) + '\n'], {type:'application/json'}));
+          link.download = 'forecast-' + run.id + '.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        });
+        save.dataset.key = 'budget-save';
+        result.append(budgetResult(reply.forecast), save);
+      } catch (error) {
+        if (live() && ticket === serial) status.textContent = error.message;
+      }
+    }
+    form.addEventListener('input', invalidate);
+    form.addEventListener('change', refresh);
+    form.addEventListener('submit', event => { event.preventDefault(); estimate(); });
+    form.append(fields, hint, selected, actions, status, result);
+    panel.append(open, h('p', 'note', 'Use this run as the pilot. Compare up to 16 saved measurements without starting a job.'), form);
+    refresh();
+    panel.addEventListener('toggle', () => { if (panel.open) estimate(); else invalidate(); });
+    return panel;
+  }
+
+  return { read, block, tick, live, ACTIVE, budget };
 })();

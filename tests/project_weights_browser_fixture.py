@@ -144,14 +144,39 @@ def change(here, there):
     return {'relative': relative, 'marks': marks, 'only_there': [n for n in there if n not in here]}
 
 
+def sharded(folder, name, tensors):
+    stem = name.removesuffix('.npz')
+    parts = [f'{stem}-{i}.safetensors' for i in (1, 2)]
+    mapping = {key: parts[i % len(parts)] for i, key in enumerate(tensors)}
+    for part in parts:
+        header, payload = {}, bytearray()
+        for key, (shape, values) in tensors.items():
+            if mapping[key] != part:
+                continue
+            start = len(payload)
+            payload.extend(struct.pack(f'<{len(values)}f', *values))
+            header[key] = dict(shape=shape, dtype='F32', data_offsets=[start, len(payload)])
+        encoded = json.dumps(header).encode()
+        encoded += b' ' * (-len(encoded) % 8)
+        with open(os.path.join(folder, part), 'wb') as handle:
+            handle.write(struct.pack('<Q', len(encoded)) + encoded + payload)
+    with open(os.path.join(folder, stem + '.safetensors.index.json'), 'w') as handle:
+        json.dump({'weight_map': mapping}, handle)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', required=True)
-    out = parser.parse_args().out
+    parser.add_argument('--sharded', action='store_true')
+    args = parser.parse_args()
+    out = args.out
     parent, child, initial = build()
     for folder, name, tensors in [('parent', 'weights.npz', parent), ('child', 'weights.npz', child),
                                   ('child', 'initial-weights.npz', initial)]:
         os.makedirs(os.path.join(out, folder), exist_ok=True)
+        if args.sharded:
+            sharded(os.path.join(out, folder), name, tensors)
+            continue
         with open(os.path.join(out, folder, name), 'wb') as handle:
             handle.write(npz(tensors))
     os.makedirs(os.path.join(out, 'pickle'), exist_ok=True)

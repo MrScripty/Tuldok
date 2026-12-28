@@ -136,7 +136,8 @@
     for (const b of cmp.benchmarks) {
       const showIntervals = b.models.some(c => c && b.metrics.some(m => hasInterval(c.values[m.id])));
       group(b.title, cmp.statistic + ' · ' + (showIntervals
-        ? '95 % interval from ' + cmp.resamples.toLocaleString('en-GB') + ' resamples of the per-case values held here'
+        ? '95 % interval from ' + cmp.resamples.toLocaleString('en-GB') + ' resamples of local case values. '
+          + 'This assumes independent cases. A single fit cannot show variation across training runs.'
         : 'No intervals available from local per-case values'));
       for (const metric of b.metrics) {
         const values = b.models.map(c => c && c.values[metric.id] && c.values[metric.id].value != null ? c.values[metric.id].value : null).filter(v => v != null);

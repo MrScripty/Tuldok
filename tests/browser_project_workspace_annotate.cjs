@@ -488,6 +488,46 @@ let folder;
   assert.match(checked, /^0 errors/m, checked);
   check('6. Import and Freeze kept datasets/notes-only and datasets/specimens-v1, written by Save exactly as expected; `check` reports ' + checked.trim().split('\n').pop().replace(/ in .*/, '') + '; the freeze was planned from its drawer (1 step to build: tuldok freeze)');
 
+  const field = name => byKey('newfreeze:field:' + name);
+  const visible = name => evaluate(`!!document.querySelector(${JSON.stringify(field(name))})?.offsetParent`);
+  for (const mode of ['future', 'windows']) {
+    await hash('data');
+    await press(byKey('data:new:freeze'));
+    await until(() => visible('splitMode'), 'split controls');
+    await type(field('title'), 'Holdout ' + mode);
+    await type(field('name'), 'holdout-' + mode);
+    await choose(field('dataset'), REF);
+    await choose(field('splitMode'), mode);
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field('imagePixels'))}).checked`), true);
+    if (mode === 'windows') await press(field('imagePixels'));
+    assert.equal(await visible('shares'), mode === 'windows');
+    assert.equal(await visible('windowSource'), mode === 'windows');
+    assert.equal(await visible('testFrom'), mode === 'future');
+    for (const [name, value] of [['windowStart', 'meta.first'], ['windowEnd', 'meta.stop'], ['windowUnit', 'frame'],
+                                 ['windowGap', '2'], ['groupBy', 'meta.family, meta.speaker']]) await type(field(name), value);
+    const temporal = { start: 'meta.first', end: 'meta.stop', unit: 'frame', gap: 2 };
+    if (mode === 'future') {
+      await type(field('validationFrom'), '10');
+      await type(field('testFrom'), '9007199254740993');
+      await press(byKey('newfreeze:keep')); await kept('refused rounded clock');
+      assert.match(await evaluate("document.getElementById('aside').innerText"), /Test start needs a whole number/);
+      await type(field('testFrom'), '20');
+      Object.assign(temporal, { validation_from: 10, test_from: 20 });
+    } else {
+      await type(field('shares'), 'train 2, test 1');
+      await type(field('windowSource'), 'meta.clip');
+      temporal.source = 'meta.clip';
+    }
+    await press(byKey('newfreeze:keep')); await kept('temporal freeze');
+    await until(() => evaluate(`location.hash === '#data/' + encodeURIComponent('datasets/holdout-${mode}')`), mode);
+    await hash('data'); await press(byKey('save:save')); await kept('saved temporal settings');
+    const saved = JSON.parse(fs.readFileSync(path.join(folder, 'datasets', 'holdout-' + mode + '.json'))).run.settings;
+    assert.deepEqual(saved.temporal, temporal);
+    assert.equal(saved.image_pixels, mode === 'windows' ? false : undefined);
+    assert.deepEqual(saved.group_by, ['meta.family', 'meta.speaker']);
+    assert.deepEqual(saved.shares, mode === 'future' ? undefined : { train: 2, test: 1 });
+  }
+  check('6b. Saved both temporal policies, source fields and the explicit RGB opt-out. Refused unsafe clock rounding.');
   // ---- 7. Screenshots in both themes at two sizes; nothing overflows sideways --------------------------------------
   const seen = [];
   const over = async label => { const o = await evaluate(`(() => { const m = document.getElementById('main'), a = document.getElementById('drawer'); return { page: document.documentElement.scrollWidth - innerWidth, main: m.scrollWidth - m.clientWidth, drawer: a.scrollWidth - a.clientWidth }; })()`); assert.ok(o.page <= 0 && o.main <= 1 && o.drawer <= 1, label + ': sideways overflow ' + JSON.stringify(o)); };
@@ -507,7 +547,13 @@ let folder;
     await hash('data'); await press(byKey('data:new:import')); await until(() => evaluate(`!!document.querySelector('#aside [data-key="newimport:field:title"]')`), 'the Import form'); await settled('import');
     await over(tag + ' import'); await shot(tag + '-import');
     await press(byKey('data:new:freeze')); await until(() => evaluate(`!!document.querySelector('#aside [data-key="newfreeze:field:title"]')`), 'the Freeze form'); await settled('freeze');
+    assert.equal(await evaluate(`document.querySelector('[data-key="newfreeze:field:dataset"]').value`), REF);
     await over(tag + ' freeze'); await shot(tag + '-freeze');
+    await evaluate(`document.querySelector(${JSON.stringify(field('imagePixels'))}).scrollIntoView({block:'center'})`);
+    await over(tag + ' image checks'); await shot(tag + '-image-checks');
+    await choose(field('splitMode'), 'future');
+    await type(field('testFrom'), '100');
+    await over(tag + ' chronological freeze'); await shot(tag + '-future');
   }
   await size(1440, 900);
   check('7. Nothing overflows sideways in light and dark at 1440 × 900 and 1000 × 800 (' + seen.length + ' views of the forms, and New task, Import and Freeze)' + (shots ? '; screenshots in ' + shots : ''));

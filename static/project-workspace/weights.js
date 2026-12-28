@@ -92,12 +92,67 @@ window.LabWeights = (() => {
     watch(ctx, root);
   }
 
+  function comparisonScope(ctx, root, file, choice) {
+    const { st } = ctx, scope = {};
+    function picker(title, field, options) {
+      const label = h('label', 'iv-field wts-pick', title), select = h('select');
+      select.dataset.key = 'wts-' + field;
+      for (const [value, text] of options) select.add(new Option(text, value));
+      select.value = st[field] || '';
+      select.addEventListener('change', () => { st[field] = select.value; again(ctx); });
+      label.appendChild(select); root.appendChild(label);
+    }
+    picker('Compare layers', 'scope', [['', 'All layers'], ...file.layers.map(l => [l.name, l.name])]);
+    if (st.scope) scope.select_layers = [st.scope];
+    const direct = path => !path.includes('!') && /\.safetensors(?:\.index\.json)?$/i.test(path);
+    if (direct(file.path) && direct(choice.path)) {
+      picker('Values per tensor', 'cap', [['', 'All values'], ['1024', 'Sample up to 1,024'],
+        ['16384', 'Sample up to 16,384'], ['262144', 'Sample up to 262,144']]);
+      if (st.cap) scope.sample_per_tensor = Number(st.cap);
+    }
+    return scope;
+  }
+
+  function comparisonReport(root, cmp) {
+    const c = cmp.coverage, t = cmp.total;
+    const note = h('p', 'small wts-coverage');
+    note.setAttribute('role', 'status'); note.setAttribute('aria-label', 'Comparison coverage');
+    const parts = [];
+    if (!c) parts.push('Comparison coverage unavailable.');
+    else {
+      if (c.sampled_tensors) parts.push('Sampled comparison. Changes outside the sample can be missed.');
+      else if (c.complete) parts.push('All parameters compared.');
+      else if (c.select_layers && c.selection_complete) parts.push('All parameters in the selected layer compared.');
+      else parts.push('Incomplete comparison.');
+      parts.push('Compared ' + num(t.parameters) + ' of ' + plural(c.here_parameters, 'parameter') + ' here and ' + num(c.other_parameters) + ' in the other model.');
+      if (cmp.unread.length) parts.push(plural(cmp.unread.length, 'unread tensor') + '.');
+      if (t.nonfinite) parts.push(plural(t.nonfinite, 'non-finite value') + '.');
+    }
+    note.textContent = parts.join(' ');
+    if (!c || !c.complete || t.nonfinite) note.classList.add('warnline');
+    root.appendChild(note);
+    if (t.parameters) root.appendChild(h('p', 'small muted wts-total', 'Relative change ' +
+      (t.relative_change == null ? (t.other_norm === 0 ? 'from zero' : '—') : fmt(t.relative_change)) +
+      ', cosine ' + fmt(t.cosine) + ', largest change ' + fmt(t.largest_change) + '.'));
+    if (cmp.source && c) {
+      const save = button('linkish', 'Download comparison JSON', () => {
+        const link = h('a');
+        link.href = URL.createObjectURL(new Blob([JSON.stringify(cmp, null, 2)], { type: 'application/json' }));
+        link.download = 'weights-' + cmp.source.run.slice(0, 8) + '-vs-' + cmp.source.other_run.slice(0, 8) + '.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      });
+      save.dataset.key = 'wts-export';
+      root.appendChild(save);
+    }
+  }
+
   /** The block's content, read in full; null when the model has no weights file. */
   async function build(ctx) {
     const { m, g, st } = ctx;
     const files = await filesOf(m.id);
     if (!files.length) return null;
-    const f = files.find(x => x.key === st.file) || files.find(x => x.readable) || files[0]; st.file = f.key;
+    const f = files.find(x => x.key === st.file) || files.find(x => /\.safetensors\.index\.json$/i.test(x.path)) || files.find(x => x.readable) || files[0]; st.file = f.key;
     const root = h('div', 'wts');
     root.appendChild(h('h3', null, 'Weights'));
     // The head: the file, its size and parameters.
@@ -105,10 +160,10 @@ window.LabWeights = (() => {
     if (files.length > 1) {
       const s = h('select'); s.setAttribute('aria-label', 'Weights file'); s.dataset.key = 'wts-file';
       for (const x of files) { const o = h('option', null, x.path + (x.subject ? ' · ' + x.subject : '') + (x.readable ? '' : ' (not read)')); o.value = x.key; o.selected = x === f; s.appendChild(o); }
-      s.addEventListener('change', () => { Object.assign(st, { file: s.value, compare: '', layer: null, tensor: null, mode: 'this' }); again(ctx); });
+      s.addEventListener('change', () => { Object.assign(st, { file: s.value, scope: '', cap: '', compare: '', layer: null, tensor: null, mode: 'this' }); again(ctx); });
       const l = h('label', 'iv-field wts-pick'); l.appendChild(document.createTextNode('File')); l.appendChild(s); head.appendChild(l);
     } else head.appendChild(h('p', 'mono wts-path', f.path));
-    head.appendChild(h('p', 'small muted wts-size', [bytes(f.bytes), f.readable ? plural(f.parameters, 'parameter') : null, f.readable ? plural(f.layers.length, 'layer') + ', ' + plural(f.tensors, 'tensor') : null].filter(Boolean).join(' · ')));
+    head.appendChild(h('p', 'small muted wts-size', [bytes(f.bytes), f.shards ? plural(f.shards, 'shard') : null, f.readable ? plural(f.parameters, 'parameter') : null, f.readable ? plural(f.layers.length, 'layer') + ', ' + plural(f.tensors, 'tensor') : null].filter(Boolean).join(' · ')));
     root.appendChild(head);
     if (!f.readable) { root.appendChild(h('p', 'empty wts-reason', f.reason)); return root; }
     if (f.layers.length && f.tensors > f.layers.reduce((n, l) => n + l.tensors.length, 0)) root.appendChild(h('p', 'note', 'The first ' + num(f.layers.reduce((n, l) => n + l.tensors.length, 0)) + ' tensors are listed.'));
@@ -117,7 +172,6 @@ window.LabWeights = (() => {
     if (!choices.some(c => c.key === st.compare)) st.compare = '';
     const choice = choices.find(c => c.key === st.compare) || null;
     let cmp = null, cmpError = null;
-    if (choice) try { cmp = await R.compare(f.run, f.path, choice.run, choice.path); } catch (error) { cmpError = error; }
     if (choices.length) {
       const s = h('select'); s.setAttribute('aria-label', 'Compare with'); s.dataset.key = 'wts-compare';
       const none = h('option', null, 'Nothing'); none.value = ''; s.appendChild(none);
@@ -125,11 +179,14 @@ window.LabWeights = (() => {
       s.addEventListener('change', () => { st.compare = s.value; if (!s.value && st.sort === 'change') st.sort = 'file'; if (!s.value) st.mode = 'this'; again(ctx); });
       const l = h('label', 'iv-field wts-pick'); l.appendChild(document.createTextNode('Compare with')); l.appendChild(s); root.appendChild(l);
     }
+    if (choice) {
+      const scope = comparisonScope(ctx, root, f, choice);
+      try { cmp = await R.compare(f.run, f.path, choice.run, choice.path, scope); } catch (error) { cmpError = error; }
+    }
     if (cmpError) root.appendChild(refusal(cmpError));
     const cmpd = cmp ? compared(cmp) : null;
     if (cmp) {
-      const t = cmp.total;
-      root.appendChild(h('p', 'small muted wts-total', 'All compared: ' + plural(t.parameters, 'parameter') + ', relative change ' + (t.relative_change == null ? (t.other_norm === 0 ? 'from zero' : '—') : fmt(t.relative_change)) + ', cosine ' + fmt(t.cosine) + ', largest change ' + fmt(t.largest_change) + '.'));
+      comparisonReport(root, cmp);
       if (cmp.only_there.length) root.appendChild(h('p', 'small muted wts-there', 'Only in the other: ' + cmp.only_there.join(', ') + '.'));
     }
     // Sorting.
@@ -148,7 +205,7 @@ window.LabWeights = (() => {
     const table = h('table', 'tv wts-table' + (cmp ? ' comparing' : ''));
     const cols = h('colgroup'); for (const c of ['name', 'n', 'dist'].concat(cmp ? ['chg'] : [])) cols.appendChild(h('col', 'wc-' + c)); table.appendChild(cols);
     const th = h('thead'), hr = h('tr');
-    for (const [label, cls] of [['Layer', ''], ['Parameters', 'n'], ['Values', '']].concat(cmp ? [['Change', '']] : [])) hr.appendChild(h('th', cls, label));
+    for (const [label, cls] of [['Layer', ''], ['Parameters', 'n'], ['Values', '']].concat(cmp ? [[cmp.coverage?.sampled_tensors ? 'Sample Δ' : 'Change', '']] : [])) hr.appendChild(h('th', cls, label));
     th.appendChild(hr); table.appendChild(th);
     const tb = h('tbody');
     for (const r of rows) {
@@ -260,6 +317,7 @@ window.LabWeights = (() => {
     const row = cmpd ? cmpd.rows.get(t.array) : null, mark = cmpd ? cmpd.marks.get(t.array) : null;
     if (!row) st.mode = 'this';
     if (cmpd) {
+      if (row?.ranges) panel.appendChild(h('p', 'small warnline', 'Change statistics use ' + num(row.parameters) + ' sampled values of ' + num(row.full_parameters) + '.'));
       if (row) panel.appendChild(h('p', 'small wts-row-cmp', 'Against ' + choice.detail + ': relative change ' + (row.relative_change == null ? (row.other_norm === 0 ? 'from zero' : '—') : fmt(row.relative_change)) + ', cosine ' + fmt(row.cosine) + ', largest change ' + fmt(row.largest_change) + '.'));
       else panel.appendChild(h('p', 'small warnline', mark ? mark.title + ': it is not compared.' : 'Not compared.'));
       if (row) {

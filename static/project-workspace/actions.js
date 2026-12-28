@@ -316,6 +316,37 @@ window.LabActions = (() => {
     return ref;
   }
 
+  function continuationPlan(reference, choice) {
+    if (!choice || typeof reference !== 'string' || !/^recipes\/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])/.test(reference) ||
+        typeof choice.run !== 'string' || !/^[a-f0-9]{32}(?![\s\S])/.test(choice.run) ||
+        typeof choice.identity !== 'string' || !/^[a-f0-9]{64}(?![\s\S])/.test(choice.identity) ||
+        !Number.isSafeInteger(choice.step) || choice.step < 0) return null;
+    const parts = ['plan', 'continue', choice.run, choice.step, choice.identity, reference];
+    if (Object.hasOwn(choice, 'parent_commit')) {
+      if (typeof choice.parent_commit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?(?![\s\S])/.test(choice.parent_commit)) return null;
+      parts.push(choice.parent_commit);
+    }
+    return parts.join(':');
+  }
+
+  function checkpointScope(sel) {
+    const [,, run, step, identity, reference, commit] = sel.split(':');
+    const continuation = {run, step:Number(step), identity};
+    if (commit !== undefined) continuation.parent_commit = commit;
+    return continuationPlan(reference, continuation) === sel ? {targets:[reference], every:false, continuation} : null;
+  }
+
+  function checkpointSummary(choice) {
+    const summary = h('div');
+    const step = Number.isSafeInteger(choice.step) ? choice.step : 'outside the browser’s exact range';
+    summary.append(h('h3', null, 'Continue from step ' + step),
+      h('pre', 'evtext', 'Parent run ' + choice.run + '\nCheckpoint ' + choice.identity),
+      h('p', 'note', 'The trainer must support restoration. Tuldok verifies the checkpoint before launching a new attempt.'));
+    if (choice.parent_commit) summary.append(h('pre', 'evtext', 'Original trainer commit ' + choice.parent_commit),
+      h('p', 'note', 'Any current product stays selected. Open the new run to inspect its result.'));
+    return summary;
+  }
+
   function planView(aside, sel, go, back, fromCancelledRequest = false) {
     if (aside._for === sel && !aside._again) return;
     const S = window.LabScreens, same = aside._for === sel && !!aside.firstChild, mine = S.parts.turn(aside), live = () => aside._turn === mine && aside._for === sel;
@@ -324,15 +355,27 @@ window.LabActions = (() => {
     const every = sel === 'plan:*', eligible = sel === 'plan:eligible';
     const recover = sel.startsWith('plan:recover:');
     const targets = sel.slice(recover ? 'plan:recover:'.length : 'plan:'.length);
-    const scope = {targets: every || eligible ? [] : targets.split(',').filter(Boolean), every};
+    const scope = sel.startsWith('plan:continue:') ? checkpointScope(sel) :
+      {targets: every || eligible ? [] : targets.split(',').filter(Boolean), every};
+    if (!scope) {
+      aside.replaceChildren(h('p', 'reason', 'Invalid checkpoint selection. Choose a step from the interrupted run.'));
+      return;
+    }
     const key = 'request:' + sel;
     if (recover) scope.recover = true;
-    else if (slot(key).text.scratch) scope.scratch = true;
+    else if (!scope.continuation && slot(key).text.scratch) scope.scratch = true;
     if (eligible) scope.eligible = true;
     if (!same) { aside.textContent = ''; aside.appendChild(h('p', 'note', 'Reading…')); }
     P.call('plan', scope).then(plan => {
       if (!live()) return;
       const ins = h('div', 'inspector');
+      if (scope.continuation && (plan.scratch || plan.recover || plan.every || plan.targets?.length !== 1 ||
+          continuationPlan(plan.targets[0], plan.continuation) !== sel)) {
+        ins.appendChild(h('p', 'reason', 'The plan does not match the selected checkpoint. Select it again from the run.'));
+        planBack(ins, back);
+        S.parts.putDrawer(aside, ins);
+        return;
+      }
       fillPlan(ins, plan, {
         scope, key, go, back, backLabel: fromCancelledRequest ? 'Back to request' : undefined,
         refreshPlan: () => {
@@ -356,7 +399,7 @@ window.LabActions = (() => {
     }, error => {
       if (!live()) return;
       const problem = refusal(error);
-      if (fromCancelledRequest) planBack(problem, back, 'Back to request');
+      if (fromCancelledRequest || scope.continuation) planBack(problem, back, fromCancelledRequest ? 'Back to request' : 'Back to run');
       if (scope.scratch) {
         const reset = btn('btn sm', 'Review committed plan', key + ':committed');
         reset.addEventListener('click', () => {
@@ -395,6 +438,7 @@ window.LabActions = (() => {
     meta.appendChild(window.LabScreens.stateEl(tone, status));
     hd.appendChild(meta); ins.appendChild(hd);
     planBack(ins, back, backLabel);
+    if (scope.continuation) ins.appendChild(checkpointSummary(scope.continuation));
     const parts = [plural(c.build, 'step', 'steps') + ' to build', c['set-up'] + ' to set up', c.blocked + ' blocked'];
     if (c.ready) parts.push(plural(c.ready, 'environment', 'environments') + ' ready');
     if (c.built) parts.push(c.built + ' built already');
@@ -414,7 +458,7 @@ window.LabActions = (() => {
     appendPlanDetails(ins, plan, { go, eligible });
     if (may('request')) {
       const s = slot(key);
-      if (!recover) {
+      if (!recover && !scope.continuation) {
         const f = h('div', 'form');
         const lab = h('label', 'check'); const box = h('input'); box.type = 'checkbox'; box.checked = !!plan.scratch; box.dataset.key = key + ':scratch';
         box.addEventListener('change', () => {
@@ -583,5 +627,6 @@ window.LabActions = (() => {
     main.appendChild(sec);
   }
 
-  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, localInputWords, planView, fillPlan, pendingReview, conflictPanel, declineItem, checkItem, focusKey };
+  return { may, isAgent, connect, group, slot, escape, refusal, stripSave, needControls, localInputWords, planView, fillPlan,
+    continuationPlan, checkpointScope, checkpointSummary, pendingReview, conflictPanel, declineItem, checkItem, focusKey };
 })();

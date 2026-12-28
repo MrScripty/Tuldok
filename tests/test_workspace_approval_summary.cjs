@@ -72,6 +72,10 @@ assert.deepEqual(routes,[['train','request:'+a.id],['train','request:'+b.id]]);
 const fourPlus = render([{...a,targets:[...a.targets,'steps/another']}])[0];
 assert.deepEqual(labels(fourPlus),['Review all 5 requested targets on Train']);
 const short = {...a, targets:common};
+const [continued] = render([{...short,targets:['recipes/fit'],
+  continuation:{run:'c'.repeat(32),step:4,identity:'d'.repeat(64)}}]);
+assert.deepEqual(labels(continued),['Review request on Train']);
+assert.match(continued.text,/checkpoint/i);
 for (const full of [short,{...short,targets:common.slice(0,1)}]) {
   const [row] = render([full]);
   assert.deepEqual(labels(row),['Approve','Decline','Open on Train']);
@@ -749,6 +753,30 @@ async function cancelledPlanReturn() {
   await render();
   assert.match(aside.text,/There is no definition/);
   assert.equal(button('Back to request'),undefined,'A direct or revisited plan cannot recover an unrelated receipt');
+  const choice = {run:'e'.repeat(32),step:8,identity:'a'.repeat(64)};
+  const pending = cancelled(a);
+  pending.targets = ['recipes/decoder'];
+  pending.covers.steps[0].reference = pending.targets[0];
+  pending.covers.continuation = choice;
+  const priorRead = P.read;
+  P.read = async (name,args) => name === 'build_request' ? pending : priorRead(name,args);
+  P.call = async (name,args) => {
+    assert.equal(name,'plan');
+    plans.push(JSON.parse(JSON.stringify(args)));
+    throw failure;
+  };
+  location.hash=hash(requestKey(a));
+  await render();
+  assert.ok(aside.text.includes(choice.identity));
+  button('Review a fresh plan').listeners.click();
+  await render();
+  assert.deepEqual(plans.at(-1),{targets:pending.targets,every:false,continuation:choice});
+  button('Back to request').listeners.click();
+  assert.equal(location.hash,hash(requestKey(a)));
+  pending.covers.continuation = {...choice,step:2**53};
+  await render();
+  assert.equal(button('Review a fresh plan'),undefined);
+  assert.match(aside.text,/Cannot represent this selection exactly/);
   console.log('Cancelled requests can return from a refused or ordinary plan to their exact receipt without asking for work.');
 }
 async function runtimePlanRetirement() {
@@ -1092,6 +1120,30 @@ async function savedStepPlan() {
   assert.deepEqual(labels(fill(ready,editor)),[]);
   console.log('Saved ordinary step opens its exact existing plan; private input still blocks any browser request.');
 }
+async function olderCheckpointServer() {
+  const names = ['plan','request_build'], requests = [];
+  let version = 1;
+  const server = {TuldokAuth:{fetch:async url => {
+    requests.push(url);
+    return {ok:true,json:async () => ({operations:names.map(name => ({
+      id:'project.'+name, contracts:[{version,sha256:'c'.repeat(64)}]
+    }))})};
+  }}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/project-workspace/adapter.js'),'utf8'), {window:server});
+  for (const name of names) {
+    await assert.rejects(server.TuldokProject.call(name,{continuation:{run:'a'.repeat(32),identity:'b'.repeat(64),step:4}}),
+      /needs version 2/);
+  }
+  assert.deepEqual(requests,['/api/agent/capabilities','/api/agent/capabilities']);
+  requests.length = 0;
+  version = 2;
+  for (const name of names) {
+    const continuation = {run:'a'.repeat(32),identity:'b'.repeat(64),step:4,parent_commit:'c'.repeat(40)};
+    await assert.rejects(server.TuldokProject.call(name,{continuation}),/needs version 3/);
+  }
+  assert.deepEqual(requests,['/api/agent/capabilities','/api/agent/capabilities']);
+  console.log('A legacy plan or build operation cannot receive a checkpoint selection.');
+}
 async function exploratoryRecoveryPreview() {
   const P=window.TuldokProject, S=window.LabScreens, A=window.LabActions;
   const priorCall = P.call, priorDrawer = S.parts.putDrawer, previous=identity;
@@ -1126,6 +1178,43 @@ async function exploratoryRecoveryPreview() {
   };
   const compare=aside=>aside.buttons.find(button=>button.dataset.key==='plan-compare-recovery');
   try {
+    const recipe = 'recipes/decoder';
+    const choice = {run:'a'.repeat(32), step:24, identity:'b'.repeat(64)};
+    const selection = A.continuationPlan(recipe, choice);
+    assert.deepEqual(JSON.parse(JSON.stringify(A.checkpointScope(selection))), {targets:[recipe], every:false, continuation:choice});
+    for (const size of [40, 64]) {
+      const pinned = {...choice, parent_commit:'c'.repeat(size)};
+      const route = A.continuationPlan(recipe, pinned);
+      assert.deepEqual(JSON.parse(JSON.stringify(A.checkpointScope(route))).continuation, pinned);
+      const refused = await drawer(recipe,{...recovery(recipe),recover:false,continuation:choice},{selection:route,actor:owner});
+      assert.match(refused.text,/does not match the selected checkpoint/);
+      assert.equal(refused.buttons.length,0);
+    }
+    for (const parent_commit of [undefined, null, 1, 'HEAD', 'a'.repeat(12), 'a'.repeat(40)+'\n']) {
+      assert.equal(A.continuationPlan(recipe,{...choice,parent_commit}),null);
+    }
+    for (const step of [null, '24', 24.5, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal(A.continuationPlan(recipe, {...choice,step}), null);
+    }
+    for (const invalid of [selection + ':more', selection.replace(':24:', ':024:'),
+      selection.replace(':24:', ':9007199254740993:'), selection.replace(recipe,'steps/decoder')]) {
+      assert.equal(A.checkpointScope(invalid),null);
+      const before = calls.length;
+      const refused = await drawer(recipe,null,{selection:invalid,actor:owner});
+      assert.equal(before,calls.length);
+      assert.equal(refused.buttons.length,0);
+    }
+    const fit = {...recovery(recipe),recover:false};
+    for (const changed of [{}, {continuation:{...choice,step:25}}, {continuation:choice,scratch:true},
+      {continuation:choice,recover:true},
+      {continuation:choice,targets:['recipes/other']}]) {
+      const refused = await drawer(recipe,{...fit,...changed},{selection,actor:owner});
+      assert.match(refused.text,/does not match the selected checkpoint/);
+      assert.equal(refused.buttons.length,0);
+    }
+    const exact = await drawer(recipe,{...fit,continuation:choice},{selection,actor:inspector});
+    assert.ok(exact.text.includes(choice.identity));
+    assert.equal(exact.buttons.length,0);
     for (const ref of refs) {
       const shown = await drawer(ref);
       const action=compare(shown);
@@ -2236,6 +2325,7 @@ async function modelComparisonIntervals() {
   }
   const full = await render([point(2,2),point(2,2)],true);
   assert.match(full.heading,/95 % interval from 2,000 resamples/);
+  assert.match(full.heading,/assumes independent cases/);
   assert.deepEqual(full.cells.map(cell=>[cell.dataset.value,cell.dataset.low,cell.dataset.high]),
     [['2','2','2'],['2','2','2']]);
   assert.ok(full.cells.every(cell=>!cell.text.includes('Interval unavailable')));
@@ -2328,13 +2418,15 @@ async function frontierRingExplanation() {
     const frontier = {chart:reference,pairs:[{subjects:subjectPair,...pair}]};
     if (!legacy) Object.assign(frontier,{metric:data.metric,metric_x:data.metric_x,statistic:data.statistic,grouped:false},scope);
     P.peek = op => op==='chart' ? {data} : op==='intervals' ? {
-      resamples:2000,seed:20261119,intervals:[{subject:'b',metric:'ms',median:[1.98,2.02]}],frontiers:[frontier],
+      resamples:2000,seed:20261119,intervals:[{subject:'b',metric:'ms',median:[1.98,2.02]},
+        {subject:'a',metric:'err',count:5},{subject:'b',metric:'err',count:4}],frontiers:[frontier],
     } : undefined;
     S.benchmarks(main,new Node('aside'),{sel:{},ui:{},cmp:[],benchmark},{},{map:{byId:new Map()}});
     await new Promise(resolve=>setImmediate(resolve));
     const nodes=flatPlot(main);
     const footer=only(nodes,node=>node.className?.includes('bench-iv'));
     assert.match(footer.text,/95% percentile bootstrap intervals use 2,000 resamples/);
+    assert.match(footer.text,/assumes independent cases/);
     assert.match(footer.text,/A dashed ring means the comparison did not establish a difference from a neighbor on both metrics\./);
     assert.doesNotMatch(footer.text,/indistinguishable|equivalent/);
     assert.equal(nodes.filter(node=>node.getAttribute('class')==='nsig').length,rings);
@@ -2358,6 +2450,9 @@ async function frontierRingExplanation() {
           assert.ok(tip.text.includes('Resampling can use a different set of measurements for each metric.'));
           assert.ok(tip.text.includes('Resampling vs '+other+': '+context[0]));
           for (const label of context.slice(1)) assert.ok(tip.text.includes(label));
+          const omitted = pair.metric.count === 2 ? '5 unpaired measurements omitted' : '1 unpaired measurement omitted';
+          assert.ok(tip.text.includes(omitted),tip.text);
+          assert.doesNotMatch(tip.text,/Time: paired, 2 shared measurements ·/,'No inferred timing omissions');
           assert.doesNotMatch(tip.text,/not told apart from/);
         } else {
           assert.doesNotMatch(tip.text,/Resampling vs|shared measurements|smaller sample/);
@@ -3139,7 +3234,7 @@ async function proposalStepEditorWiring() {
   console.log('Proposal editor and Decision Review run handoffs use existing navigation and scopes.');
 }
 pendingPreview().then(stopRequested).then(cancelledPlanReturn).then(runtimePlanRetirement).then(coldAssessment).then(savedStepPlan).then(exploratoryRecoveryPreview).then(checkedProducerLinks)
-  .then(objectivePartialMeasurements)
+  .then(olderCheckpointServer).then(objectivePartialMeasurements)
   .then(declinedActivityRoute).then(terminalRequestCoverage).then(terminalPlannedReuse).then(currentBenchmarkRoute).then(truncatedObjectiveRoute)
   .then(pairedProducerProvenance).then(caseReturnContinuity).then(inspectExactPredictionRow).then(modelComparisonIntervals).then(frontierRingExplanation)
   .then(allSubjectsMeasuredHeading).then(verifyCitedBuilds).then(openCheckedHistoricalStudy).then(historicalSelectionReturn).then(historicalControlCaseFocus).then(checkPriorLinkedFollowup).then(sweepHistoricalBudget).then(proposalStepEditorWiring).catch(error => { console.error(error); process.exitCode = 1; });

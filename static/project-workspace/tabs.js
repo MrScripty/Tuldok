@@ -304,8 +304,10 @@
       if (ivs.available) {
         const frontier = view.charts.some(c => c.form === 'tradeoff')
           ? ' A dashed ring means the comparison did not establish a difference from a neighbor on both metrics.' : '';
-        frag.appendChild(h('p', 'small faint bench-desc bench-iv', '95% percentile bootstrap intervals use '
-          + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject’s local case values (seed ' + iv.seed + ').' + frontier));
+        frag.appendChild(h('p', 'small muted bench-desc bench-iv', '95% percentile bootstrap intervals use '
+          + iv.resamples.toLocaleString('en-GB') + ' resamples of each subject’s local case values (seed ' + iv.seed + '). '
+          + 'This assumes independent cases. Repeated measurements of one fit or timing session can understate uncertainty.'
+          + frontier));
       }
       // Parallel coordinates over the metrics and the recipe settings that vary (parallel.js, spec-t3 section 5.2).
       if (!view.problem && window.LabParallel && view.subjects.length >= 2) {
@@ -512,17 +514,25 @@
     const by = new Map(), frontiers = new Map();
     if (iv) { for (const r of iv.intervals) by.set(r.subject + '\u0000' + r.metric, r); for (const f of iv.frontiers) frontiers.set(f.chart, f); }
     const available = iv?.intervals.some(row => STATISTICS.some(stat => row[stat] != null));
-    return { available, frontiers, of: (subject, metric, stat) => { const r = by.get(subject + '\u0000' + metric); return r && r[stat] ? r[stat] : null; } };
+    const entry = (subject, metric) => by.get(subject + '\u0000' + metric);
+    return { available, frontiers, count: (subject, metric) => entry(subject, metric)?.count,
+      of: (subject, metric, stat) => entry(subject, metric)?.[stat] || null };
   }
   const noProducer = 'Some summaries for this subject lack producer evidence.';
-  function frontierPairRows(pair, neighbor, chart) {
-    const population = sample => {
+  function frontierPairRows(pair, neighbor, chart, ivs) {
+    const population = (sample, metric) => {
       if (!(Number.isSafeInteger(sample?.count) && sample.count >= 2)) return null;
-      if (sample.paired === true) return 'paired, ' + plural(sample.count, 'shared measurement');
+      if (sample.paired === true) {
+        const counts = pair.subjects.map(name => ivs.count(name, metric.id));
+        const label = 'paired, ' + plural(sample.count, 'shared measurement');
+        if (!counts.every(n => Number.isSafeInteger(n) && n >= sample.count)) return label;
+        const omitted = counts[0] + counts[1] - 2 * sample.count;
+        return omitted ? label + ' · ' + plural(omitted, 'unpaired measurement') + ' omitted' : label;
+      }
       if (sample.paired === false) return 'unpaired, smaller sample: ' + plural(sample.count, 'measurement');
       return null;
     };
-    const y = population(pair.metric), x = population(pair.metric_x);
+    const y = population(pair.metric, chart.metric), x = population(pair.metric_x, chart.metric_x);
     const outcome = pair.separated == null || !y || !x ? 'comparison unavailable on one or both metrics'
       : pair.separated ? 'difference on both metrics' : 'difference not established on both metrics';
     return [{ l: 'Resampling vs ' + neighbor + ': ' + outcome },
@@ -581,7 +591,7 @@
           const other = q => q.subjects.find(name => name !== p.subject);
           const described = canDescribe && drawn.has(p.subject)
             ? touching.filter(q => [true, false, null].includes(q.separated) && drawn.has(other(q))).slice(0, 2) : [];
-          const details = described.flatMap(q => frontierPairRows(q, drawn.get(other(q)).full, d));
+          const details = described.flatMap(q => frontierPairRows(q, drawn.get(other(q)).full, d, o.ivs));
           const legacyAway = touching.filter(q => q.separated === false && !described.includes(q)).map(other);
           const rows = [{ v: fmt(p.x), l: d.metric_x.title + units(d.metric_x) + ' (plotted)' }];
           if (p.frontier) rows.push({ l: 'on the frontier' + (legacyAway.length ? ', not told apart from ' + legacyAway.join(', ') : '') });
@@ -3600,6 +3610,8 @@
         act.keepUI('fromCancelledPlan', null);
         act.go('train', from.request);
       } : () => {
+        const chosen = A.checkpointScope(sel);
+        if (chosen) return act.select('run:' + chosen.continuation.run);
         const one = sel.replace(/^plan:(recover:)?/, '');
         if (one.startsWith('benchmarks/') && !one.includes(',')) act.openBenchmark(nameOfRef(one));
         else act.select(data.map.byId.has(one) ? one : null);
@@ -3692,6 +3704,98 @@
   };
   /** A run's name in the Training block: its model's short name (or its definition) and the start of its id. */
   const runLabel = (runs, data) => id => { const r = runs.find(x => x.id === id), m = r && graphFor(data.map).byId.get(r.reference); return (m ? Tree.refName(m) : r ? nameOfRef(r.reference) : 'run') + (r && r.subject ? ' · ' + r.subject : '') + ' · ' + id.slice(0, 8); };
+  function memoryPanel(run, act, state) {
+    const report = run.memory_report;
+    if (report.status === 'invalid') return h('p', 'note', 'Tensor storage unavailable. Check the private memory report.');
+    const panel = h('div', 'memory-reading'), view = h('div');
+    view.setAttribute('aria-live', 'polite');
+    const options = report.samples.map((sample, i) => [String(i), (i + 1) + ' · ' + sample.phase]);
+    function show(index) {
+      const sample = report.samples[index];
+      view.replaceChildren();
+      if (sample.skipped_tensors) view.appendChild(h('p', 'note', 'Partial observation · ' +
+        S.parts.plural(sample.skipped_tensors, 'tensor') + ' skipped'));
+      if (!Object.keys(sample.devices).length) view.appendChild(h('p', 'note', 'No measurable tensor storage'));
+      for (const [device, record] of Object.entries(sample.devices)) {
+        const {rows, allocator, total} = S.parts.memoryReading(device, record);
+        const title = device + ' · ' + total + ' observed';
+        view.appendChild(h('strong', null, title));
+        const table = h('table', 'tv'), body = h('tbody');
+        table.setAttribute('aria-label', sample.phase + ' · ' + title);
+        table.appendChild(headRow([['Category'], ['Storage', 'n'], ['Share']]));
+        for (const {name, amount, share} of rows) {
+          const row = h('tr'), cell = h('td');
+          if (share != null) {
+            const meter = h('meter');
+            meter.value = share;
+            meter.setAttribute('aria-label', name + ' share of observed storage');
+            cell.append(meter, h('span', null, (100 * share).toFixed(1) + '%'));
+          }
+          row.append(h('td', null, name), h('td', 'n', amount), cell);
+          body.appendChild(row);
+        }
+        table.appendChild(body);
+        view.appendChild(wrapTable(table));
+        if (allocator) view.appendChild(h('p', 'small pre', allocator));
+      }
+    }
+    const saved = state.ui.memoryPhase;
+    const initial = saved?.run === run.id && report.samples[saved.index] ? saved.index : '0';
+    const change = index => { act.keepUI('memoryPhase', {run:run.id, index}); show(index); };
+    panel.append(select('Training phase', options, initial, change, 'memory-phase'), view,
+      h('p', 'note', 'Shared storage counts once. The trainer selects which activations and temporary buffers to include.'));
+    show(initial);
+    return panel;
+  }
+
+  function checkpointPicker(run, recovery, act) {
+    if (!recovery || recovery.status === 'none' || !run.reference.startsWith('recipes/') || run.subject ||
+        run.scratch || !run.commit || !['failed', 'cancelled', 'timed-out', 'over-disk', 'unknown'].includes(run.state) ||
+        (run.restoration && run.restoration.status !== 'confirmed')) return null;
+    if (recovery.status !== 'listed') {
+      return h('p', 'reason', 'Checkpoint list ' + recovery.status + '. Check the run output before continuing.');
+    }
+    const box = h('div'), actor = window.TuldokAuth?.identity();
+    const choices = recovery.checkpoints.filter(item => !run.continuation || item.step > run.continuation.step);
+    const listed = choices.filter(item => A.continuationPlan(run.reference, {...item, run:run.id}));
+    if (listed.length < choices.length) box.appendChild(h('p', 'note', 'Some entries cannot be selected exactly here. Inspect them with tu run --json.'));
+    if (!listed.length) {
+      if (!choices.length) box.appendChild(h('p', 'note', 'No listed checkpoint is later than the restored step.'));
+      return box;
+    }
+    box.appendChild(h('p', 'note', 'Checkpoints are listed by their manifests. Contents are verified after approval.'));
+    if (recovery.count > recovery.checkpoints.length) box.appendChild(h('p', 'note',
+      'Showing the most recent ' + recovery.checkpoints.length + ' of ' + recovery.count + ' checkpoints.'));
+    const options = [['', 'Choose a checkpoint'], ...listed.map(c => [c.identity, 'Step ' + c.step + ' · ' + bytes(c.bytes)])];
+    const detail = h('pre', 'evtext');
+    detail.hidden = true;
+    const pick = select('Checkpoint to review', options, '', value => {
+      const item = listed.find(c => c.identity === value);
+      detail.hidden = review.disabled = original.disabled = !item;
+      detail.textContent = item ? 'Checkpoint ' + item.identity + ' · ' + item.bytes + ' bytes' : '';
+    }, 'continuation-step');
+    function reviewButton(label, source) {
+      const control = button('btn sm', label, () => {
+        if (!control.isConnected || !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;
+        const item = listed.find(c => c.identity === pick.value);
+        const selection = item && A.continuationPlan(run.reference, {step:item.step, identity:item.identity, run:run.id, ...source});
+        if (selection) act.select(selection);
+      });
+      control.disabled = true;
+      return control;
+    }
+    const review = reviewButton('Review continuation', {});
+    const original = reviewButton('Review with original code', {parent_commit:run.commit});
+    const controls = h('div', 'actions');
+    controls.append(pick, review);
+    if (A.continuationPlan(run.reference, {...listed[0], run:run.id, parent_commit:run.commit})) {
+      controls.append(original);
+      box.appendChild(h('p', 'note', 'Review continuation checks the current checkout. If the trainer changed, use the original code from ' + run.commit.slice(0, 12) + '.'));
+    }
+    box.append(controls, detail);
+    return box;
+  }
+
   function runDrawer(aside, key, act, data, state) {
     const id = key.slice(4), T = window.LabTraining;
     drawer(aside, key, () => Promise.all([P.read('run', { run: id }), P.call('progress', { run: id }),
@@ -3742,9 +3846,32 @@
       su.put('Inputs', inputs.length ? inputs.map(([k, v]) => k + ' ← ' + (v.reference || '?') + (v.output ? ' (' + v.output + ')' : '') + (v.run_id ? ' · run ' + v.run_id.slice(0, 8) : '')).join('\n') : 'none', 'mono pre');
       if (r.settings != null) su.put('Settings', json(r.settings), 'mono');
       if (r.env_names && r.env_names.length) su.put('Variables', r.env_names.join(', ') + ' (values not shown)', 'mono');
-      if (r.product) su.put('Product', r.product.directory + '\n' + Object.entries(r.product.outputs || {}).map(([k, v]) => k + ': ' + v.path + ' · ' + bytes(v.bytes)).join('\n') + (r.product.current ? '' : '\n(no longer current)') + (r.product.adopted ? '\n(adopted)' : ''), 'mono pre');
+      if (r.product) {
+        const inactive = r.continuation?.parent_commit ? 'In run history' : '(no longer current)';
+        const outputs = Object.entries(r.product.outputs || {}).map(([k, v]) => k + ': ' + v.path + ' · ' + bytes(v.bytes));
+        su.put('Product', r.product.directory + '\n' + outputs.join('\n') +
+          (r.product.current ? '' : '\n' + inactive) + (r.product.adopted ? '\n(adopted)' : ''), 'mono pre');
+      }
       else su.put('Product', 'none');
       if (r.bytes != null) su.put('Size', bytes(r.bytes));
+      if (r.continuation) {
+        const source = h('div');
+        source.append(h('pre', 'evtext', S.parts.restorationReading(r.continuation, r.restoration)),
+          button('btn sm', 'Inspect parent run', () => act.select('run:' + r.continuation.run)));
+        ins.appendChild(block('Checkpoint continuation', source));
+      }
+      const picker = checkpointPicker(r, tr?.recovery, act);
+      if (picker) ins.appendChild(block('Continue training', picker));
+      if (r.gpu_report || r.work_report) {
+        const measurements = setup();
+        if (r.gpu_report) measurements.put('GPU readings', S.parts.gpuReading(r.gpu_report), 'pre');
+        if (r.work_report) measurements.put('Training speed', S.parts.workReading(r.work_report), 'pre');
+        ins.appendChild(measurements.dl);
+        if (r.state === 'succeeded' && r.work_report?.status === 'measured' && T?.budget) {
+          ins.appendChild(T.budget(r, () => A.may('inspect')));
+        }
+      }
+      if (r.memory_report) ins.appendChild(block('Tensor storage', memoryPanel(r, act, state)));
       if (r.problem) su.put('Problem', r.problem);
       // The latest progress: a hairline and its line, kept current while the run is read live.
       const prog = h('div', 'progress-line');
@@ -3835,6 +3962,12 @@
       const hd = h('header'); hd.appendChild(h('span', 'kicker', 'build request ' + r.id)); hd.appendChild(h('h2', null, 'A build of ' + covering(r)));
       const meta = h('div', 'ins-meta'); meta.appendChild(requestState(r)); hd.appendChild(meta); ins.appendChild(hd);
       const waiting = r.state === 'awaiting-approval', cancellable = waiting || P.active(r.state);
+      const choice = r.covers?.continuation;
+      const continued = choice && r.targets.length === 1 && A.continuationPlan(r.targets[0], choice);
+      if (choice) {
+        ins.appendChild(A.checkpointSummary(choice));
+        if (!continued) ins.appendChild(h('p', 'reason', 'Cannot represent this selection exactly. Review it with the CLI.'));
+      }
       if (opened?.request === key && !cancellable) {
         ins.appendChild(button('btn primary', 'Return to case and check evidence', () => recheckCase(opened, act)));
       }
@@ -3848,7 +3981,7 @@
       if (waiting) A.pendingReview(ins, r.id);
       // Approve and Decline while it awaits approval; Cancel while it awaits approval, is queued or runs.
       ins.appendChild(A.group('request:' + r.id, [
-        { id: 'approve', label: 'Approve', cls: 'btn primary', who: 'owner', op: 'approve_build', args: () => ({ request: r.id }), busy: 'Approving…', hidden: !waiting },
+        { id: 'approve', label: 'Approve', cls: 'btn primary', who: 'owner', op: 'approve_build', args: () => ({ request: r.id }), busy: 'Approving…', hidden: !waiting || (!!choice && !continued) },
         Object.assign(A.declineItem(r.id), { cls: 'btn', hidden: !waiting }),
         { id: 'cancel', label: 'Cancel', cls: 'btn ghost', who: 'cancel', op: 'cancel_build', args: () => ({ request: r.id }), busy: 'Cancelling…', hidden: !cancellable,
           confirm: r.state === 'running' ? 'Cancel this build: its running step is asked to stop and nothing after it runs.' : 'Cancel this build request; nothing of it runs.' }
@@ -3863,9 +3996,9 @@
           inspect.dataset.key = 'inspect:' + r.id;
           actions.appendChild(inspect);
         }
-        if (r.every || r.targets.length) {
+        if (continued || (!choice && (r.every || r.targets.length))) {
           const recovery = !!r.covers?.recover;
-          const plan = (recovery ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','));
+          const plan = continued || (recovery ? 'plan:recover:' : 'plan:') + (r.every ? '*' : r.targets.join(','));
           const actor = window.TuldokAuth?.identity();
           const retry = button('btn sm', 'Review a fresh plan', () => {
             if (!retry.isConnected || aside._for !== key || !A.may('inspect') || actor !== window.TuldokAuth?.identity()) return;

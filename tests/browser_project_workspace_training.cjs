@@ -5,7 +5,8 @@
 // definitions beside it, in a Git repository of its own, and three recipes that run a stand-in training script
 // (tests/project_training_stand_in.py: a linear model fitted in plain Python, logged through tuldok_log, which the
 // recipe puts on PYTHONPATH): trainer-a and trainer-b are built before Tuldok starts (sixty steps, finished in a
-// moment), trainer-live is asked for while the page watches and runs about ten seconds.
+// moment), trainer-live waits on a file lock before running for about ten seconds.
+// The latter declares GPU use just to test scheduling. All three scripts run on CPU.
 //   1. trainer-a's drawer shows Training: the loss drawn, with trainer-b overlaid from "Compare with" (two lines,
 //      a legend of two); the address keeps it, and a reload draws the same.
 //   2. Smoothing, log scale and By time draw the chart again (another image), the block the same element; another
@@ -18,6 +19,7 @@
 //   5. With the finished run open, a return to the window touches nothing in the drawer.
 //   6. Light and dark at 1440 and 390 wide: no blank chart, nothing overflowing sideways; no script error and no
 //      failed request.
+//   7. Choose the older of two checkpoints, reload the plan, defer, approve and check the exact parent and restoration.
 //   node tests/browser_project_workspace_training.cjs [--shots <dir>]
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process'), { once } = require('node:events');
@@ -114,18 +116,79 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
   for (const name of fs.readdirSync(path.join(buildable, 'code'))) fs.cpSync(path.join(buildable, 'code', name), path.join(code, name), { recursive: true });
   fs.copyFileSync(path.join(root, 'tests', 'project_training_stand_in.py'), path.join(code, 'logged_train.py'));
   const recipe = (name, title, short, args) => fs.writeFileSync(path.join(folder, 'recipes', name + '.json'), JSON.stringify({ format: 'tuldok_definition_v1', kind: 'recipe', title, labels: { short }, change: 'training-policy', derived_from: 'recipes/fit-a',
-    run: { command: ['python', 'logged_train.py', '--out', '{output}', ...args], environment: 'environments/test-python', env: { PYTHONPATH: root }, outputs: { weights: { path: 'weights.json', role: 'weights' } }, sources: ['logged_train.py'] } }, null, 2) + '\n');
+    run: { command: ['python', 'logged_train.py', '--out', '{output}', ...args], environment: 'environments/test-python', resources: {gpu: name === 'trainer-live'}, env: { PYTHONPATH: root }, outputs: { weights: { path: 'weights.json', role: 'weights' } }, sources: ['logged_train.py'] } }, null, 2) + '\n');
   recipe('trainer-a', 'Stand-in trainer, rate 0.05', 'TRA', ['--steps', String(STEPS), '--lr', '0.05', '--seed', '1']);
   recipe('trainer-b', 'Stand-in trainer, rate 0.02', 'TRB', ['--steps', String(STEPS), '--lr', '0.02', '--seed', '1']);
   recipe('trainer-live', 'Stand-in trainer, slowed', 'TRL', ['--steps', String(LIVE_STEPS), '--lr', '0.05', '--seed', '2', '--sleep', String(LIVE_SLEEP)]);
+  fs.writeFileSync(path.join(code, 'pilot.py'), `import sys, time
+from pathlib import Path
+from tuldok_log import Logger, TrainingCost, WorkMeter
+out = Path(sys.argv[1])
+batch, steps = map(int, sys.argv[2:])
+meter = WorkMeter('training-browser', 'tokens', batch_size=batch, context_length=4, precision='fp32',
+                  schedule={'save': 2}, training=TrainingCost('test-v1', 'tiny', batch * 9007199254740993, 1))
+with Logger(out) as log:
+    for i in range(1, steps + 1):
+        with meter.step() as step:
+            step.compute(batch * 4)
+            time.sleep(0.002)
+        log.log(i, loss=1 / i)
+        if meter.due('save'):
+            with meter.phase('save') as saved:
+                (out / f'{i}.bin').write_bytes(b'm' * 100)
+                saved.retain(100)
+meter.publish()
+(out / 'weights.json').write_text('1')
+`);
+  const pilots = [['pilot', 1, 4], ['larger', 3, 4], ['observed', 1, 10], ['repeat-a', 1, 4],
+    ['repeat-b', 1, 4], ['incomplete', 1, 1]];
+  for (const [name, batch, steps] of pilots) {
+    fs.writeFileSync(path.join(folder, 'recipes', name + '.json'), JSON.stringify({
+      format:'tuldok_definition_v1', kind:'recipe', title:'Measured ' + name,
+      run:{command:['python', 'pilot.py', '{output}', String(batch), String(steps)], environment:'environments/test-python',
+        env:{PYTHONPATH:root}, outputs:{weights:{path:'weights.json', role:'weights'}}, sources:['pilot.py']}
+    }));
+  }
+  fs.writeFileSync(path.join(code, 'restore.py'), `import json, sys
+from pathlib import Path
+from tuldok_log import Logger, checkpoints
+
+out = Path(sys.argv[1])
+with Logger(out) as log:
+    if '--resume-from' not in sys.argv:
+        checkpoints.publish(out, 4, lambda f: f.write(b'4'), compatibility='drawer')
+        checkpoints.publish(out, 5, lambda f: f.write(b'5'), compatibility='drawer')
+        log.log(6, loss=0.25)
+        sys.exit(9)
+    source = sys.argv[sys.argv.index('--resume-from') + 1]
+    item = checkpoints.inspect_checkpoint(source, 4)
+    with checkpoints.open_checkpoint(source, 4, identity=item.identity, compatibility='drawer') as stream:
+        restored = int(stream.read())
+    receipt = dict(parent_run=item.run_id, restored_step=restored, parent_checkpoint=item.identity, restore_seconds=0.015)
+    (out / 'continuation.json').write_text(json.dumps(receipt))
+    log.log(restored + 1, loss=0.2)
+    (out / 'weights.json').write_text('5')
+`);
+  fs.writeFileSync(path.join(folder, 'recipes', 'restore.json'), JSON.stringify({
+    format:'tuldok_definition_v1', kind:'recipe', title:'Continue a checkpoint',
+    run:{command:['python', 'restore.py', '{output}'], environment:'environments/test-python', env:{PYTHONPATH:root},
+      outputs:{weights:{path:'weights.json', role:'weights'}}, sources:['restore.py']}
+  }));
   const git = ['-c', 'user.name=Tuldok Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', '-C', path.join(temporary, 'fixture')];
   execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
-  const env = { ...process.env, TULDOK_PROJECT_HOME: home, TULDOK_SETTINGS: path.join(temporary, 'settings.json') };
+  const env = { ...process.env, CUDA_VISIBLE_DEVICES: '', TULDOK_PROJECT_HOME: home, TULDOK_SETTINGS: path.join(temporary, 'settings.json') };
   owned = [folder, catalog]; dropOwned(folder, catalog);
   const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
   cli('connect', folder, 'test-python', python);
+  cli('build', folder, ...pilots.map(([name]) => 'recipes/' + name), '--yes');
   cli('build', folder, 'recipes/trainer-a', '--yes'); cli('build', folder, 'recipes/trainer-b', '--yes');
+  assert.throws(() => cli('build', folder, 'recipes/restore', '--yes'));
+  const parent = JSON.parse(cli('runs', folder, '--json')).find(r => r.reference === 'recipes/restore');
+  assert.equal(parent.state, 'failed');
+  const [checkpoint, later] = JSON.parse(cli('run', folder, parent.id, '--json')).recovery.checkpoints;
+  assert.equal(checkpoint.step, 4);
+  assert.equal(later.step, 5);
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
@@ -224,12 +287,25 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
 
   // ---- 4. A run drawn live -----------------------------------------------------------------------------------------------------------
   await load('light', runA, '');   // no settings: the loss alone, by step
+  const holder = launch(python, ['-c', `import fcntl, sys
+with open("gpu.lock", "a") as slot:
+    fcntl.flock(slot, fcntl.LOCK_EX)
+    print("locked", flush=True)
+    sys.stdin.read()`], {cwd: home, env});
+  await until(() => holder.stdout.read()?.toString().trim() === 'locked', 'the fixture holds the GPU lock');
   const asking = await api('request_build', { targets: ['recipes/trainer-live'] });
   const liveRun = await until(async () => { const r = (await api('runs')).runs.find(x => x.reference === 'recipes/trainer-live' && x.state === 'running'); return r ? r.id : null; }, 'the live run running', 300);
   // The page learns of a build asked for elsewhere on its next reading (at most fifteen seconds while idle, spec-w4 R1);
   // a return to the window makes that reading now, and from then on it reads every two seconds while the run runs.
   await evaluate(`window.dispatchEvent(new Event('focus')); true`);
   await evaluate(`location.hash = '#train/' + encodeURIComponent('run:${liveRun}'); true`);
+  const waiting = () => evaluate(`document.querySelector('#aside .progress-line')?.innerText.includes('Waiting for the GPU')`);
+  await until(waiting, 'the run drawer explains the GPU wait');
+  assert.equal((await api('progress', {run: liveRun})).event, null);
+  holder.stdin.end();
+  await until(() => holder.exitCode === 0, 'the fixture releases the GPU lock');
+  await until(async () => (await waiting()) === false, 'the run drawer clears the GPU wait');
+  check('GPU wait was visible without a trainer event and cleared on release');
   // From its tenth step it has logged every name it will (val/loss, the samples): from then on a reading adds nothing but points and samples.
   await until(async () => { const b = await block(); return b && b.samples.length && (await evaluate(`!!document.querySelector('#aside [data-series="val/loss"]')`)); }, 'the live run\'s names', 300);
   // From its tenth step it has logged every name it will (val/loss, the samples): from then on a reading adds nothing but points and samples.
@@ -283,6 +359,163 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
   }
   await size(1440, 900);
   check('6. Two charts of two runs drawn and nothing overflowing sideways: ' + seen6.join(', ') + (shots ? '; screenshots in ' + shots : ''));
+
+  const control = text => `[...document.querySelectorAll('#aside button')].find(b => b.textContent === ${JSON.stringify(text)})`;
+  const readAside = () => evaluate("document.querySelector('#aside').innerText");
+  const fits = async () => assert.ok(await evaluate("document.querySelector('#aside').scrollWidth <= document.querySelector('#aside').clientWidth + 1"));
+  const [pilot, larger, observed, repeatA, repeatB, incomplete] =
+    pilots.map(([name]) => runs.find(r => r.reference === 'recipes/' + name).id);
+  const cliForecast = JSON.parse(cli('budget', folder, pilot, larger, '--hours', '2', '--units', '65', '--json'));
+  const initialRuns = (await api('runs')).runs.map(r => r.id);
+  const cards = () => evaluate("Array.from(document.querySelectorAll('.budget-card'), e => e.dataset.pilot)");
+  const showForecast = count => until(async () => (await cards()).length === count, 'budget comparison', 120);
+  const update = async count => { await click(byKey('budget-calculate')); await showForecast(count); };
+  for (const width of [390, 1440]) {
+    await size(width, 900);
+    await load(width === 390 ? 'dark' : 'light', pilot);
+    await click(byKey('budget-open')); await showForecast(1);
+    assert.deepEqual(await cards(), [pilot]);
+    await choose(byKey('budget-mode'), 'units');
+    await slide(byKey('budget-hours'), 2);
+    await slide(byKey('budget-units'), 65);
+    await choose(byKey('budget-candidate'), larger);
+    await click(byKey('budget-add'));
+    assert.deepEqual(await cards(), []);
+    await update(2);
+    assert.deepEqual(await cards(), [pilot, larger]);
+    const projected = await readAside();
+    assert.match(projected, /65 tokens · 2 h/);
+    assert.match(projected, /68 tokens/);
+    assert.match(projected, /72 tokens/);
+    assert.ok(projected.includes('save × 8') && projected.includes('save × 3'));
+    for (const item of cliForecast.runs) {
+      const bytes = item.schedule.target_output_bytes;
+      assert.ok(await evaluate(`!!document.querySelector('.budget-card[data-pilot="${item.run}"] [title="${bytes} bytes"]')`));
+    }
+    const downloadPath = path.join(temporary, 'forecasts-' + width);
+    fs.mkdirSync(downloadPath);
+    await send('Browser.setDownloadBehavior', {behavior:'allow', downloadPath});
+    await click(byKey('budget-save'));
+    const file = path.join(downloadPath, 'forecast-' + pilot + '.json');
+    await until(() => fs.existsSync(file), 'the saved forecast');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), cliForecast);
+    await fits();
+    await intoView('.budget-results');
+    await shot('budget-' + width);
+    await choose(byKey('budget-mode'), 'flops');
+    const common = 9007199254740993n * 12n;
+    await slide(byKey('budget-flops'), String(common + 1n));
+    await update(2);
+    assert.ok((await readAside()).includes(String(common) + ' FLOPs per run'));
+    assert.ok((await readAside()).includes('1 FLOP unused'));
+    await fits();
+    await choose(byKey('budget-mode'), 'actual');
+    await choose(byKey('budget-candidate'), 'manual');
+    await slide(byKey('budget-id'), observed);
+    await update(1);
+    assert.ok((await readAside()).includes('Observed ') && (await readAside()).includes(observed));
+    await fits();
+    await evaluate(`(() => {
+      const p = window.TuldokProject, call = p.call;
+      p.call = (name, args) => {
+        if (name !== 'training_budget') return call(name, args);
+        p.call = call;
+        const response = call(name, args);
+        return new Promise(resolve => { window.finishBudget = async () => resolve(await response); });
+      };
+      return true;
+    })()`);
+    await click(byKey('budget-calculate'));
+    await slide(byKey('budget-hours'), 0);
+    await evaluate('window.finishBudget().then(() => true)');
+    await frames();
+    assert.deepEqual(await cards(), [], 'A late response cannot restore a stale estimate.');
+    assert.ok(!await evaluate('!!document.querySelector(\'[data-key="budget-save"]\')'));
+    await click(byKey('budget-calculate'));
+    assert.deepEqual(await cards(), []);
+    assert.match(await readAside(), /one second to 8760 hours/);
+  }
+  await load('light', pilot);
+  await click(byKey('budget-open')); await showForecast(1);
+  await choose(byKey('budget-mode'), 'units');
+  await click(byKey('budget-repeats'));
+  await slide(byKey('budget-units'), 40);
+  await click(byKey('budget-calculate'));
+  assert.match(await readAside(), /at least two matching pilots/);
+  for (const id of [repeatA, repeatB]) {
+    await choose(byKey('budget-candidate'), id);
+    await click(byKey('budget-add'));
+  }
+  await update(3);
+  assert.match(await readAside(), /Median .* · Range .* to /);
+  assert.match(await readAside(), /3 of 3 estimates within time/);
+  await choose(byKey('budget-mode'), 'actual');
+  await choose(byKey('budget-candidate'), observed);
+  await update(3);
+  assert.match(await readAside(), /Predicted minus observed output/);
+  await load('light', incomplete);
+  await click(byKey('budget-open')); await showForecast(1);
+  await choose(byKey('budget-mode'), 'units');
+  await slide(byKey('budget-units'), 40);
+  await update(1);
+  assert.match(await readAside(), /Time fit unknown/);
+  assert.match(await readAside(), /Extend the pilot to measure save/);
+  assert.deepEqual((await api('runs')).runs.map(r => r.id), initialRuns);
+  check('Compared scheduled pilots, exact FLOPs and an observed run at both widths without starting a job');
+  const planReady = () => until(() => evaluate('!!' + control('Save for approval')), 'a committed continuation plan', 100);
+  await size(390, 844); await load('light', parent.id);
+  const picker = byKey('continuation-step');
+  assert.equal(await evaluate(`document.querySelector('${picker}')?.value`), '');
+  assert.ok(await evaluate(control('Review continuation') + '.disabled'));
+  assert.ok(await evaluate(control('Review with original code') + '.disabled'));
+  await choose(picker, checkpoint.identity);
+  assert.ok((await readAside()).includes(checkpoint.identity));
+  await fits();
+  await evaluate(control('Review continuation') + '.click(); true');
+  await planReady();
+  assert.ok(!(await readAside()).includes('Original trainer commit'));
+  fs.writeFileSync(path.join(code, 'restore.py'), 'raise Exception("another experiment")\n');
+  execFileSync('git', [...git, 'add', 'code/restore.py']);
+  await load('light', parent.id);
+  await choose(picker, checkpoint.identity);
+  await evaluate(control('Review with original code') + '.click(); true');
+  await planReady();
+  await send('Page.reload', {ignoreCache:true});
+  await until(() => evaluate("document.readyState === 'complete' && !!document.getElementById('needs-btn') && !document.getElementById('needs-btn').disabled"), 'the reloaded plan');
+  await planReady();
+  const review = await readAside();
+  assert.ok(review.includes('Continue from step 4') && review.includes(parent.id) && review.includes(checkpoint.identity));
+  assert.ok(review.includes('Original trainer commit ' + parent.commit));
+  assert.ok(!review.includes(later.identity) && !review.includes('Run from the code as it is on disk'));
+  await fits();
+  assert.deepEqual((await api('build_requests')).requests.map(r => r.id), [asking.id]);
+  await evaluate(control('Save for approval') + '.click(); true');
+  await until(() => evaluate('!!' + control('Approve')), 'a pending request', 100);
+  const [pending] = (await api('build_requests', {state:'awaiting-approval'})).requests;
+  assert.equal(pending.state, 'awaiting-approval');
+  assert.deepEqual(pending.continuation, {run:parent.id,step:4,identity:checkpoint.identity,parent_commit:parent.commit});
+  assert.ok((await readAside()).includes(parent.commit));
+  assert.ok((await readAside()).includes(checkpoint.identity));
+  assert.equal((await api('runs')).runs.filter(r => r.reference === 'recipes/restore').length, 1);
+  await fits();
+  await evaluate(control('Approve') + '.click(); true');
+  const restored = await until(async () => (await api('runs')).runs.find(r =>
+    r.reference === 'recipes/restore' && r.state === 'succeeded'), 'a continued recipe', 100);
+  assert.equal(fs.readFileSync(path.join(code, 'restore.py'), 'utf8'), 'raise Exception("another experiment")\n');
+  check('7. Reviewed the older save with original code, reloaded, deferred and approved with a staged edit intact');
+  for (const width of [1440, 390]) {
+    await size(width, 900); await load('light', restored.id);
+    const reading = await evaluate(`document.querySelector('#aside').innerText`);
+    assert.ok(reading.includes(parent.id) && reading.includes(checkpoint.identity));
+    assert.ok(reading.includes('Original trainer commit ' + parent.commit));
+    assert.match(reading, /Trainer confirmed restoration/);
+    assert.match(reading, /Logged step gap 2/);
+    assert.match(reading, /Trainer-reported restore 0.015 s/);
+    assert.ok(await evaluate(`document.querySelector('#aside').scrollWidth <= document.querySelector('#aside').clientWidth + 1`));
+    await evaluate(`[...document.querySelectorAll('#aside button')].find(b => b.textContent === 'Inspect parent run').click(); true`);
+    await until(() => evaluate(`document.querySelector('#aside .kicker')?.textContent.includes('${parent.id}')`), 'the interrupted parent run');
+  }
+  check('8. Confirmed restoration and its exact parent opened at desktop and phone widths');
 
   assert.deepEqual(errors, [], 'Script errors');
   assert.deepEqual(failures, [], 'Failed requests');
