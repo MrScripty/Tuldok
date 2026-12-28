@@ -53,6 +53,20 @@ class ByteDecoder(unittest.TestCase):
         self.root = Path(tmp.name)
         self.cfg = self.prep.settings('quick')
 
+    def test_cuda_study_uses_the_build_and_pins_the_distribution_version(self):
+        destination = self.root / 'gpu'
+        version = metadata.version
+        with patch.object(metadata, 'version', lambda name: '2.10.0' if name == 'torch' else version(name)), \
+                patch.object(self.torch.version, 'cuda', '12.8'), \
+                patch.object(self.torch.cuda, 'is_available', side_effect=AssertionError):
+            self.prep.prepare(destination, 'study')
+        environment = json.loads((destination / 'project/environments/python.json').read_bytes())
+        self.assertEqual(environment['packages']['torch'], '2.10.0')
+        self.assertEqual(environment['device'], 'cuda')
+        with patch.object(metadata, 'version', return_value='2.10.0+cu128'), self.assertRaisesRegex(ValueError, 'CUDA'):
+            self.prep.prepare(self.root / 'invalid-build', 'study')
+        self.assertFalse((self.root / 'invalid-build').exists())
+
     def test_checkpoint_case_and_query_are_paired_with_stable_ties(self):
         t = self.torch
         baseline = t.tensor([[8., 9.], [1., 1.], [1., 1.]])
