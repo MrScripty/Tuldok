@@ -4317,6 +4317,34 @@ and invalid requests. Check the existing uncertainty and matrix suites.
 On the four-seed image products check both secondary intervals against
 an independent calculation from per-class values.
 
+### W7 verification
+
+At `67101245` the paired interface rejected the new arguments.
+At `64b444e7`, on Linux Mint 22.2 with Python 3.12.3, PostgreSQL 16,
+CPU PyTorch 2.14 and a private project home, all 42 tests passed in
+92.60 s. With the repository and tests on PYTHONPATH and one math
+thread, run `python -m unittest -v test_tuldok_project_matrix test_tuldok_project_uncertainty`.
+Ruff and Git whitespace checks passed. The two-interruption fixture
+retained all three attempts. Bare pairs still exited 3 with
+`--require-interval`. A changed ancestor revision blocked the secondary
+analysis. CLI and Python agreed on the final panel. The primary
+validation report was unchanged and rebuilding the final target
+scheduled zero steps.
+
+On an existing 24.86M character flow study with one resumed fit,
+the [matrix commands](../../contracts/project-folder.md) for energy
+returned the same observations and estimates as the original reports.
+Four paired seeds gave secondary 95% t intervals of
+[−0.00045131, −0.00022128] on validation and [−0.00051219, +0.00024272]
+on test. Individual run pairs correctly withheld both. For each seed
+average ten class energies per arm and subtract additive from gated.
+Use the mean of those differences plus or minus half their sample
+standard deviation times the t quantile. Independently solve
+`0.5 + (atan(z) + z/(1+z²))/π = 0.975` with `z = t/√3` by 64 bisections
+on [0, 10]. The largest endpoint difference was below 1.6e-18.
+This verifies the calculation. Normality remains uncertain with four
+pairs. The held-out interval still includes zero.
+
 ## D6 · Preserve held-out records in default freezes
 
 Reproduced on the working tree based on da1b94b2 with ordinary
