@@ -4908,6 +4908,58 @@ counts and `complete` always refer to the entire pair of inputs. **Download
 comparison JSON** saves the result, including `source` with both full run
 IDs and product paths. Retain the original products to reproduce the read.
 
+#### Scan large checkpoints locally
+
+For a full scan of two finished products, run the following command with
+candidate first and baseline second. Use an unambiguous run ID prefix
+or the full ID. Paths are relative to each product. You may compare
+two files in the same run.
+
+```sh
+tu compare-weights PROJECT CANDIDATE model.safetensors.index.json \
+  BASELINE model.safetensors.index.json --engine numpy --json > comparison.json
+```
+
+The default `python` engine works without NumPy. The optional `numpy`
+engine requires NumPy in the interpreter running Tuldok, even if the
+training interpreter already has it. A missing package returns
+`not-ready`. Neither engine starts training or uses the GPU. The
+database closes before streaming the two files. Both engines read
+pieces of up to 262,144 values per side, compute in float64 and use
+`math.fsum` across pieces. Reduction order within a piece can change
+low-order bits. Relative change uses the baseline norm.
+
+Only direct `.safetensors` files and `.safetensors.index.json` indexes
+are accepted. The local scan reads every matched value up to one
+billion parameters per side. For a larger pair, repeat `--layer NAME`
+to restrict the comparison to specific layers. The 10,000-tensor limit
+still applies to each model. Use the interactive operation above for
+sampling or NPZ. Its limits are unchanged.
+
+The text view lists up to 20 tensors, undefined differences first,
+then largest L2 differences. Use `--json` to retain every row and the
+full identities. The Python equivalent returns the same dictionary.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_weights(folder, candidate, "model.safetensors",
+                            baseline, "model.safetensors",
+                            select_layers=["blocks.2.attn"], engine="numpy")
+print(report["coverage"], report["total"])
+```
+
+The report has the `weights_compare` fields described above plus
+`format` set to `tuldok_weight_scan_v1` and `engine`. Check
+`coverage.selection_complete`, `total.nonfinite` and
+`total.difference_norm` before interpreting a change. A missing,
+reshaped or unreadable tensor in the selection, no compared values,
+nonfinite inputs or an unavailable difference norm yields a report
+with CLI exit status 3. Status 0 applies to the selected scope.
+Require `coverage.complete` as well for a whole-model conclusion.
+Damage, file replacement detected during a read or an exceeded limit
+refuses the comparison. Discard output from an interrupted scan.
+
 ### The fields a run kept
 
 `fields` and `field_compare` read a product as the operations above do: the

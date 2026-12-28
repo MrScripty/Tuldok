@@ -645,6 +645,14 @@ def _parser(only=None):
                         help='benchmark group field, repeat from outermost source or session to innermost subgroup')
     paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
+    scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
+    scan.add_argument('run', help='candidate run ID or unique prefix')
+    scan.add_argument('path', help='candidate product path to a SafeTensors file or index')
+    scan.add_argument('other_run', help='baseline run ID or unique prefix')
+    scan.add_argument('other_path', help='baseline product path to a SafeTensors file or index')
+    scan.add_argument('--layer', action='append', help='exact layer name, repeat to select more')
+    scan.add_argument('--engine', choices=('python', 'numpy'), default='python',
+                      help='use numpy for faster scans if installed in this interpreter')
     audit = add('contamination', [reading], 'check two data runs for training and benchmark overlap')
     audit.add_argument('training', help='training data run ID or prefix, all records by default')
     audit.add_argument('benchmark', help='benchmark data run ID or prefix, all records by default')
@@ -2112,6 +2120,46 @@ def _uncertainty(arguments, dsn):
         for message in result['issues'] + result['warnings']:
             print(message)
     return 3 if arguments.require_interval and interval is None else 0
+
+
+def _compare_weights(arguments, dsn):
+    from . import v1
+
+    result = v1.compare_weights(arguments.folder, arguments.run, arguments.path,
+                                arguments.other_run, arguments.other_path, select_layers=arguments.layer,
+                                engine=arguments.engine, dsn=dsn, rebind=arguments.rebind,
+                                on_conflict=arguments.on_conflict)
+    coverage, total = result['coverage'], result['total']
+    complete = coverage['selection_complete']
+    valid = complete and not total['nonfinite'] and total['difference_norm'] is not None
+    if arguments.json:
+        _json(result)
+    else:
+        source = result['source']
+        print(f"Candidate {source['run']} against baseline {source['other_run']} ({result['engine']})")
+        print(f"Compared {total['parameters']} of {coverage['here_parameters']} candidate parameters "
+              f"and {total['parameters']} of {coverage['other_parameters']} baseline parameters")
+        if arguments.layer:
+            print('Selected layers only')
+        if not complete:
+            print(f"Incomplete selection · candidate only {len(result['only_here'])} · "
+                  f"baseline only {len(result['only_there'])} · reshaped {len(result['reshaped'])} · "
+                  f"unread {len(result['unread'])}")
+        print(f"Matched L2 difference {_number(total['difference_norm'])} · "
+              f"relative change {_number(total['relative_change'])} · nonfinite values {total['nonfinite']}")
+        # Put undefined results first. Bound both dimensions before padding the table.
+        ranked = sorted(result['tensors'], key=lambda row: (row['difference_norm'] is not None,
+                                                            -(row['difference_norm'] or 0)))
+        if len(ranked) > 20:
+            print('Showing 20 tensors by L2 difference, undefined first. Use --json for all rows.')
+        rows = [('tensor', 'parameters', 'L2 difference', 'largest change', 'nonfinite')]
+        for row in ranked[:20]:
+            name = row['array']
+            label = repr(name) if len(name) <= 100 else repr(name[:97] + '…')
+            rows.append((label, row['parameters'], _number(row['difference_norm']),
+                         _number(row['largest_change']), row['nonfinite']))
+        _columns(rows)
+    return 0 if valid else 3
 
 
 def _contamination(arguments, dsn):
@@ -3980,6 +4028,8 @@ def _database_command(arguments):
             return _matrix(arguments, dsn)
         if arguments.command == 'uncertainty':
             return _uncertainty(arguments, dsn)
+        if arguments.command == 'compare-weights':
+            return _compare_weights(arguments, dsn)
         if arguments.command == 'contamination':
             return _contamination(arguments, dsn)
         if arguments.command == 'budget':

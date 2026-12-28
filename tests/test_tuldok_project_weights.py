@@ -821,6 +821,70 @@ class WeightsProducts(builds_base.BuildCase):
 @unittest.skipUnless(builds_base.DATABASE, 'TULDOK_DATABASE_URL is not set; database tests need a disposable cluster.')
 class Operations(WeightsProducts):
 
+    def test_cli_does_not_report_a_clean_scan_for_nonfinite_values(self):
+        from test_tuldok_project_cli import run
+
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors'
+        for folder in (before, after):
+            weights = [(f'layer.{i}.weight', 'F32', [1], packed('F32', [i if folder == after else 0]))
+                       for i in range(25)]
+            value = float('nan') if folder == after else 0
+            weights.append(('last', 'F32', [1], packed('F32', [value])))
+            (folder / path).write_bytes(safetensors(weights))
+        args = ['compare-weights', self.folder, second, path, first, path]
+        shown = run(*args)
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertIn('nonfinite values 1', shown.stdout)
+        self.assertIn('Showing 20 tensors', shown.stdout)
+        self.assertLess(shown.stdout.index("'last'"), shown.stdout.index("'layer.24.weight'"))
+        self.assertNotIn("'layer.0.weight'", shown.stdout)
+        export = run(*args, '--json')
+        self.assertEqual(export.returncode, 3)
+        report = json.loads(export.stdout)
+        self.assertTrue(report['coverage']['complete'])
+        self.assertIsNone(report['total']['difference_norm'])
+        self.assertEqual(len(report['tensors']), 26)
+
+    def test_local_weight_scan_resolves_historical_runs_and_keeps_partial_coverage_visible(self):
+        from test_tuldok_project_cli import run
+        from tuldok_project import v1
+
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors.index.json'
+        for root, tensor in [(before, 'old'), (after, 'new')]:
+            (root / path).write_text(json.dumps({'weight_map': {tensor: 'part.safetensors',
+                                                               'body.weight': 'part.safetensors'}}))
+            (root / 'part.safetensors').write_bytes(safetensors([
+                ('body.weight', 'F32', [1], packed('F32', [1 if root == before else 3])),
+                (tensor, 'I8', [1], packed('I8', [1]))]))
+        args = [self.folder, second[:10], path, first, path]
+        result = v1.compare_weights(*args)
+        self.assertEqual(result['source'], dict(run=second, path=path, other_run=first, other_path=path))
+        self.assertEqual(result['only_here'], ['new'])
+        self.assertEqual(result['only_there'], ['old'])
+        self.assertEqual(result['total']['difference_norm'], 2)
+        self.assertFalse(result['coverage']['complete'])
+        shown = run('compare-weights', *args, '--json')
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout), result)
+        shown = run('compare-weights', *args)
+        self.assertEqual(shown.returncode, 3)
+        self.assertIn('Incomplete selection', shown.stdout)
+        self.assertIn('body.weight', shown.stdout)
+        shown = run('compare-weights', *args, '--layer', 'body')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Selected layers only', shown.stdout)
+        self.assertIn('1 of 2', shown.stdout)
+        self.assertEqual(v1.capabilities()['weight_scan']['format'], result['format'])
+        with self.assertRaises(store.ProjectError):
+            v1.compare_weights(self.folder, second, '../outside.safetensors', first, path)
+        if importlib.util.find_spec('numpy'):
+            shown = run('compare-weights', *args, '--engine', 'numpy', '--layer', 'body', '--json')
+            self.assertEqual(shown.returncode, 0, shown.stderr)
+            self.assertEqual(json.loads(shown.stdout), dict(v1.compare_weights(*args, select_layers=['body']),
+                                                            engine='numpy'))
+
     def test_indexed_sampling_with_the_negotiated_contract(self):
         (first, before), (second, after) = self.runs_made
         path = 'model.safetensors.index.json'

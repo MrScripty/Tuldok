@@ -571,6 +571,21 @@ def uncertainty(directory, metric, pairs, *, unit, group_by=None, limit=20, dsn=
     return analysis.analyse(study, unit=unit, group_by=group_by, limit=limit)
 
 
+def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',
+                    dsn=None, rebind=False, on_conflict=None):
+    """Scan all matched SafeTensors values in two local products. Check coverage and nonfinite counts."""
+    from . import builds, inside, inside_weights
+
+    def product(project, selector):
+        record = builds.inspection_product(project, selector)
+        return inside.Product(record['id'], record['directory'])
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        here, there = product(project, run), product(project, other_run)
+    return inside_weights.scan_weights(here, path=path, other=there, other_path=other_path,
+                                       select_layers=select_layers, engine=engine)
+
+
 def contamination(directory, training, benchmark, *, train_split=None, benchmark_split=None,
                   group_by=None, phrase_words=None, image_pixels=True, image_rmse=None, image_review=None,
                   image_offset=0, limit=20, dsn=None):
@@ -688,6 +703,8 @@ def capabilities():
                        'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False},
             'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',
                             'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False},
+            'weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
+                            'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
                               'cli': 'tu contamination', 'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
