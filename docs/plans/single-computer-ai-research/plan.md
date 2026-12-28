@@ -6329,6 +6329,27 @@ review. [Usage and remaining limits](../../contracts/project-folder.md#resolve-i
 Ruff on the touched Python files, Node syntax and `git diff --check`
 passed. The disposable cluster had no project schemas left.
 
+## R10 · Plan continuation by run and step
+
+At `4908b956` a CLI user must transfer the recipe, 32-character
+attempt ID and 64-character manifest identity alongside the step.
+The normal run view shows only the latest step. Expose a shorter
+planning path, retaining the exact selection and explicit review.
+The CLI maintainer owns tuldok_project/__main__.py, continuation.py,
+tests/test_tuldok_project_continuation.py, the project folder
+contract, docs/research-projects.md, this ledger and issues.md.
+
+Require a named run or unique prefix and an explicit whole step.
+Resolve only an interrupted committed recipe. Show recent steps and
+an actionable preview. Never automatically choose the newest, infer
+a parent revision, deserialize state, approve or launch during
+planning. Use the same existing plan and saved review as the full
+identity command. No new build option or public JSON fields.
+Use a private cluster on CPU to compare both selectors, exercise
+multiple saves and an earlier choice, refuse bad input and changed
+checkpoints, continue through a saved review, and retain explicit
+original-commit recovery. Check ordinary build and run commands.
+
 ## R7 Continue training after moving to another experiment
 
 Offer the interrupted run's exact commit as an explicit choice in
