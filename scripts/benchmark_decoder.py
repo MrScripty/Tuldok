@@ -16,11 +16,13 @@ REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
 RECOMPUTATION_RECORDS = ('g23a-decoder.json', 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 # d00e7a78 extracted the GPU instrumentation while keeping the CPU defaults.
 SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93b'
+# af1d57b5 adds an opt-in GPU stage wrapper. CPU prepare still uses the original markers.
+DECODER_GPU_RUNNER = '7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217'
 
 
 def verified_runner(original):
     runner = b1.file_digest(Path(b1.__file__))
-    b1.require(runner in (original['script'], SHARED_RUNNER), 'The B1 runner changed.')
+    b1.require(runner in (original['script'], SHARED_RUNNER, DECODER_GPU_RUNNER), 'The B1 runner changed.')
     return runner
 
 

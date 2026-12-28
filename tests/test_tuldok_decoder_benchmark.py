@@ -161,9 +161,10 @@ class Diagnostics(unittest.TestCase):
 class Evidence(unittest.TestCase):
     def test_cpu_runner_is_pinned_across_the_shared_gpu_refactor(self):
         original = study.b1.read(study.REFERENCE)
-        self.assertEqual(study.verified_runner(original), study.SHARED_RUNNER)
-        with patch.object(study.b1, 'file_digest', return_value=original['script']):
-            self.assertEqual(study.verified_runner(original), original['script'])
+        self.assertIn(study.verified_runner(original), (study.SHARED_RUNNER, study.DECODER_GPU_RUNNER))
+        for runner in (original['script'], study.SHARED_RUNNER, study.DECODER_GPU_RUNNER):
+            with patch.object(study.b1, 'file_digest', return_value=runner):
+                self.assertEqual(study.verified_runner(original), runner)
         with patch.object(study.b1, 'file_digest', return_value='0' * 64), self.assertRaises(ValueError):
             study.verified_runner(original)
 
