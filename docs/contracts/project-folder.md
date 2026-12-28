@@ -3166,8 +3166,12 @@ the monitor through model loading and prediction.
 
 Some desktop apps hold a small compute context even when idle. To share
 with them, set a background allowance such as 128 MiB. If clients are
-present, admission requires a device utilization reading at or below 10%
-and readable same-user process identities. Clients must fit the allowance
+present, admission requires readable same-user identities and low device
+utilization. Up to 10% passes immediately. For an initial reading above
+10% and at most 20%, the monitor takes two more readings half a second
+apart. Both the average of all three readings and the last reading must
+be at most 10%. A missing reading or any value above 20% blocks admission.
+Memory and identity checks apply throughout. Clients must fit the allowance
 **in total**. Their allocations already reduce free memory. The check
 never adds their bytes back to the available budget. Each monitor tracks
 process IDs and start times locally from its first sample. An absent

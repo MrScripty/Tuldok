@@ -969,6 +969,31 @@ deadline, immediate pressure and outsider stops and refusal of a live
 untagged process. All 107 CPU tests across supervision of GPU builds,
 CUDA trials, serving and sweeps passed. Ruff and whitespace checks passed.
 
+### G14 distinguish transient desktop utilization from sustained activity
+
+The second S2 capacity command stopped before launch. During a separate
+12-second observation, free memory stayed at 23,252 MiB and one client
+held 53 MiB. Three of 24 device readings reached 12%. Device readings
+cannot attribute that activity to an app.
+
+In `tuldok_project/gpu_guard.py`, keep immediate admission at up to 10%
+and refuse above 20% or when utilization is unavailable. For a first
+reading between those thresholds check twice more at half-second
+intervals, before starting any work. Require a mean and final reading
+at or below 10%. Enforce identity, memory and capacity on every sample.
+Exercise boundaries, changing clients, telemetry loss and supervised
+launch in `tests/test_tuldok_project_gpu_guard.py`. Check serving, CUDA
+trials and sweeps on CPU and document the rule in the project contract.
+Verify the recorded sequence with CPU fixtures before a new S2 series.
+
+Before the change, both settling cases failed, including the observed
+12%, 6%, 7% sequence. All 109 CPU tests across the guard, CUDA trials,
+serving and sweeps now pass. A supervised build launched once after the
+extra readings and kept the client allocation separate. Tests reject
+a busy last sample, sustained usage, any reading above 20%, missing
+telemetry, pressure, growth and a returning client. Ruff and whitespace
+checks passed.
+
 ## G4 measured work and overnight forecasts
 
 Verified on CPU. Preserve byte comparisons by recording bounded optional trainer

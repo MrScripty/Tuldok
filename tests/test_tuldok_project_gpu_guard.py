@@ -83,6 +83,37 @@ class Desktop(unittest.TestCase):
                 self.observe([self.client], busy, free)
             self.assertEqual(stop.exception.code, code)
 
+    def desktop_reading(self, busy, free=12000, clients=None):
+        return gpu_guard.checked(reading(free, compute=clients if clients is not None else [self.client],
+                                         utilization=busy))
+
+    def test_brief_device_spike_settles_before_launch(self):
+        for values in [(12, 6, 7), (20, 0, 10), (10,)]:
+            with self.subTest(values=values), mock.patch.object(gpu_guard.time, 'sleep') as sleep:
+                probe = mock.Mock()
+                probe.read.side_effect = [self.desktop_reading(value) for value in values]
+                self.monitor.sample(probe, running=False)
+                self.assertEqual(probe.read.call_count, len(values))
+                self.assertEqual(sleep.call_args_list, [mock.call(0.5)] * (len(values) - 1))
+                self.assertEqual(self.monitor.report['samples'], 0)
+
+    def test_admission_window_checks_every_reading(self):
+        row = self.desktop_reading
+        for sequence, reason in [
+            ([row(21)], 'idle'), ([row(12), row(21)], 'idle'), ([row(12), row(None)], 'idle'),
+            ([row(12), row(9), row(10)], 'idle'), ([row(12), row(0), row(11)], 'idle'),
+            ([row(12), row(4, free=9200)], 'capacity'),
+            ([row(12), row(4, clients=[[os.getpid(), 129 * gpu_guard.MIB]])], 'background'),
+            ([row(12), row(4, clients=[]), row(4)], 'external'),
+        ]:
+            with self.subTest(reason=reason), mock.patch.object(gpu_guard.time, 'sleep'):
+                probe = mock.Mock()
+                probe.read.side_effect = sequence
+                with self.assertRaises(gpu_guard.Stop) as stop:
+                    gpu_guard.Monitor(self.budget, 'trial').sample(probe, running=False)
+                self.assertEqual(stop.exception.code, reason)
+                self.assertEqual(probe.read.call_count, len(sequence))
+
     def test_aggregate_limit_and_growth(self):
         pair = [self.client, [os.getppid(), 64 * gpu_guard.MIB]]
         self.observe(pair, busy=10, free=9216)
@@ -392,7 +423,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
         os.environ['TULDOK_GPU_BACKGROUND_MIB'] = '128'
         self.command('time.sleep(1.5)')
         desktop = dict(compute=[[os.getpid(), 61 * gpu_guard.MIB]], utilization=4)
-        self.readings(reading(**desktop), reading(**desktop), reading(**desktop, own=6000 * gpu_guard.MIB))
+        self.readings(reading(**dict(desktop, utilization=12)), reading(**desktop), reading(**desktop),
+                      reading(**desktop), reading(**desktop, own=6000 * gpu_guard.MIB))
         self.assertTrue(self.build(self.target)['ok'])
         record = self.detail()
         report = record['gpu_report']

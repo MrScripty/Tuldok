@@ -17,6 +17,7 @@ RESERVE = 'TULDOK_GPU_RESERVE_MIB'
 LIMIT = 'TULDOK_GPU_LIMIT_MIB'
 BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
 IDLE_PCT = 10
+TRANSIENT_PCT = 20
 EXIT_WAIT_SECONDS = 0.2
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
@@ -31,7 +32,8 @@ ERRORS = {
                  f'For small desktop clients, review {BACKGROUND} before starting a new run.'),
     'ownership': 'A previously observed job process lost its run identity without a confirmed exit.',
     'background': 'Existing GPU clients exceeded the combined background memory allowance.',
-    'idle': f'Sharing requires a GPU utilization reading of {IDLE_PCT}% or less before launch.',
+    'idle': (f'Sharing requires GPU utilization to settle at {IDLE_PCT}% or less before launch. '
+             f'Missing readings or spikes above {TRANSIENT_PCT}% block sharing.'),
     'capacity': 'The requested GPU memory budget and desktop reserve do not fit in free VRAM.',
     'reserve': 'Free VRAM fell below the desktop reserve.',
     'limit': 'Sampled compute memory exceeded the run budget.',
@@ -63,7 +65,9 @@ def advice(budget):
     sharing = 'Other compute jobs or missing memory readings block launch.'
     if allowance := budget.get('background_mib'):
         sharing = (f'Allow existing clients of this user up to {allowance} MiB combined at '
-                   f'{IDLE_PCT}% GPU utilization or less before launch. New outside clients stop the run.')
+                   f'{IDLE_PCT}% GPU utilization or less before launch. For spikes up to {TRANSIENT_PCT}%, '
+                   f'require a three-sample mean and final reading at or below {IDLE_PCT}%. '
+                   'New outside clients stop the run.')
     return (f"Stop if free GPU memory falls below the desktop reserve of {budget['reserve_mib']} MiB{cap}. "
             f"{sharing} Short spikes can go undetected between samples.")
 
@@ -192,7 +196,7 @@ class Monitor:
         if budget.get('background_mib'):
             self.report['peak_background_bytes'] = None
 
-    def _job_memory(self, compute, utilization, running):
+    def _job_memory(self, compute, running):
         """Pin small clients on first admission. Never enroll a process after launch."""
         allowance = self.report['policy'].get('background_mib')
         clients = {}
@@ -235,12 +239,30 @@ class Monitor:
             self.report['peak_background_bytes'] = max(peak, background_bytes)
             if background_bytes > allowance * MIB:
                 raise Stop('background')
-            if clients and not running and (utilization is None or utilization > IDLE_PCT):
-                raise Stop('idle')
             self.background = clients
         return job_bytes, pending
 
     def sample(self, probe, *, running):
+        utilization = self._sample(probe, running)
+        if running or not self.background:
+            return
+        # Device-wide utilization also includes desktop redraws. Only extend
+        # admission for a modest spike, with all safety checks still active.
+        if utilization is None or utilization > TRANSIENT_PCT:
+            raise Stop('idle')
+        if utilization <= IDLE_PCT:
+            return
+        total = utilization
+        for _ in range(2):
+            time.sleep(0.5)
+            utilization = self._sample(probe, running=False)
+            if utilization is None or utilization > TRANSIENT_PCT:
+                raise Stop('idle')
+            total += utilization
+        if total > 3 * IDLE_PCT or utilization > IDLE_PCT:
+            raise Stop('idle')
+
+    def _sample(self, probe, running):
         total, free, utilization, compute = probe.read()
         report = self.report
         if report['total_bytes'] is None:
@@ -248,7 +270,7 @@ class Monitor:
         if total != report['total_bytes']:
             raise Stop('invalid')
         report['min_free_bytes'] = min(report['min_free_bytes'], free)
-        job_bytes, pending = self._job_memory(compute, utilization, running)
+        job_bytes, pending = self._job_memory(compute, running)
         if running:
             report['samples'] += 1
             if job_bytes is not None:
@@ -268,6 +290,7 @@ class Monitor:
             for pid, start in pending:
                 if not _confirmed_exit(pid, start, deadline):
                     raise Stop('ownership')
+        return utilization
 
     def run(self, probe, arguments):
         def tick(_elapsed):
