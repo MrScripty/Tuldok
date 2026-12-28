@@ -4299,6 +4299,24 @@ the eight raw sets of 400 errors with SciPy's `ttest_rel` agreed within
 7.81e-18. The CLI and Python reports matched. Requesting paired t for
 `fit-case` exited 2. Both reports reused the existing runs.
 
+## W7 · Check interval sensitivity after verified recovery
+
+Start `feat/matrix-uncertainty` directly from `main` at `67101245`.
+In a four-seed image comparison, explicit benchmark pairs correctly
+withheld the secondary fit interval after checkpoint recovery. Only a
+matrix report can currently verify the missing attempts. Allow CLI and
+Python uncertainty calls to name an existing matrix and arm. Recheck
+the entire report, reuse its observations and verified lineage and keep
+the primary analysis unchanged. Label the secondary result, preserve
+selection and cost warnings and refuse mixed inputs or changed panels.
+
+Own matrix, CLI and Python entry points, managed matrix tests, project
+folder contract and this ledger. Verify two recoveries, refusal on bare
+pairs and corrupt evidence, both panels, unchanged products, CLI parity
+and invalid requests. Check the existing uncertainty and matrix suites.
+On the four-seed image products check both secondary intervals against
+an independent calculation from per-class values.
+
 ## D6 · Preserve held-out records in default freezes
 
 Reproduced on the working tree based on da1b94b2 with ordinary
