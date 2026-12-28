@@ -3672,6 +3672,39 @@ user scripts. Verify missing modules and usable environments with
 CUDA hidden. Exercise preparation for all three families before and
 after the change and rerun their focused tests.
 
+### A3 verification
+
+At `02e0f828` injecting an absent adapter during preparation still
+created a decoder and a world model. The image study looked for the
+archives first. At `f964c234` all three failed with installation
+guidance before reading data or creating a directory. A second
+check disabled only `packaging.version` with SafeTensors 0.7.0
+installed. All three refused preparation with the missing module
+named. The first harness tried to reload a PyO3 extension between
+examples. Loading SafeTensors once before hiding the dependency
+isolated the intended error.
+
+With CUDA hidden on Linux and CPython 3.12.3, run each study's
+`prepare.py` in a fresh directory with the image archives verified
+as in I4. Check `project/environments/python.json`. All three
+`--profile study` preparations pinned packaging 26.0, SafeTensors
+0.7.0, NumPy 1.26.4 and torch 2.10.0 (CUDA 12.8 build). With
+`--profile quick`, torch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors
+0.8.0, all three prepared with no packaging distribution installed.
+Both image projects pinned Pillow 12.3.0.
+
+Use `PYTHONPATH=tests:.` and run `python -m unittest -v
+test_tuldok_study_runtime` in both environments. Both tests passed
+with the CUDA build and the device hidden. The CPU build passed the
+missing writer test and skipped optional marker parsing without
+packaging. Six additional CPU tests passed, covering all three
+`test_cuda_study_uses_the_build_and_pins_the_distribution_version`
+cases, transport capacity, the CUDA image pilot and image study
+recovery settings. Ruff and whitespace checks passed. No training
+code or existing project was modified. This check covers the
+reference adapter at preparation time. User scripts can still
+depend on other modules loaded later.
+
 ## A2 · Fresh research installation and recipient diagnostics
 
 After A1 a new Python 3.12 venv with all of requirements.txt installed
