@@ -496,7 +496,7 @@ window.LabTraining = (() => {
       const r = forecast.repeats;
       box.append(h('strong', null, 'Median ' + duration(r.median_seconds) + ' · Range ' +
         duration(r.min_seconds) + ' to ' + duration(r.max_seconds)),
-        h('span', null, r.within_time + ' of ' + forecast.runs.length + ' estimates within time.'),
+        h('span', null, r.within_time + ' of ' + forecast.runs.length + ' estimates within requested hours.'),
         h('span', 'small', 'The range describes these pilots only. A future run can fall outside it.'));
     } else if (target && !actual && !target_flops) {
       box.appendChild(h('span', 'small', 'Each estimate uses one pilot. Repeat the same command to check variability.'));
@@ -519,10 +519,26 @@ window.LabTraining = (() => {
         card.appendChild(bar);
       }
       if (target) {
-        const fit = item.target_fits == null ? 'Time fit unknown' : item.target_fits ? 'Within time' : 'Over time';
+        const fit = item.target_fits == null ? 'Time fit unknown' :
+          item.target_fits ? 'Within requested hours' : 'Over requested hours';
         const planned = item.planned_units ?? (schedule && schedule.target_steps * schedule.units_per_step);
         const rounding = planned != null && planned !== target_units ? ' · ' + planned.toLocaleString('en-US') + ' ' + unit : '';
         card.appendChild(h('strong', null, fit + ' · ' + duration(item.target_seconds) + rounding));
+      }
+      const limits = item.pilot_limits;
+      if (limits) {
+        const work = limits.wall_units == null ? 'work unknown' :
+          'about ' + limits.wall_units.toLocaleString('en-US') + ' ' + unit;
+        card.appendChild(h('span', 'small', 'Pilot wall limit ' + duration(limits.wall_seconds) + ' · ' + work));
+        if (limits.target_fits_wall === false) {
+          card.appendChild(h('span', 'reason', 'Target exceeds the pilot wall limit. Reduce the target or review wall_hours before launching.'));
+        } else if (hours * 3600 > limits.wall_seconds) {
+          card.appendChild(h('span', 'reason', 'Requested time exceeds the pilot wall limit. Review wall_hours before launching.'));
+        }
+        if (limits.scheduled_output_exceeds_disk) {
+          card.appendChild(h('span', 'reason', 'Scheduled output alone exceeds the pilot disk limit of ' +
+            storage(limits.disk_bytes) + '. Review disk_gb and checkpoint retention.'));
+        }
       }
       if (target_flops) card.appendChild(h('span', null, item.planned_steps + ' timed updates · ' +
         item.total_steps + ' including warmup · ' + forecast.unused_flops +

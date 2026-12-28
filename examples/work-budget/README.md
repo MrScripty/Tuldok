@@ -27,6 +27,11 @@ tu trial --cpu "$CPU" --use torch --env "PYTHONPATH=$TULDOK_ROOT" --seconds 60 -
 Review the command and confirm. The reference measures 122,880 tokens.
 Set `PILOT` to the returned run ID. Save the projection before training
 the longer run. Keep this local record outside the code directory.
+Compare the requested eight hours with the trial's 60-second cutoff.
+The JSON gives the projected token count at that cutoff in
+`runs[0].pilot_limits.wall_units`. If `target_fits_wall` is false,
+reduce the number of steps or review the longer trial's `--seconds`
+before running it. Forecasts leave the limit unchanged.
 
 ```bash
 tu run project "$PILOT"

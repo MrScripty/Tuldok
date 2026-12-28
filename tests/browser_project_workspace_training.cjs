@@ -147,6 +147,7 @@ meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
     fs.writeFileSync(path.join(folder, 'recipes', name + '.json'), JSON.stringify({
       format:'tuldok_definition_v1', kind:'recipe', title:'Measured ' + name,
       run:{command:['python', 'pilot.py', '{output}', String(batch), String(steps)], environment:'environments/test-python',
+        resources:{wall_hours:1/60, disk_gb:0.001},
         env:{PYTHONPATH:root}, outputs:{weights:{path:'weights.json', role:'weights'}}, sources:['pilot.py']}
     }));
   }
@@ -376,6 +377,7 @@ with open("gpu.lock", "a") as slot:
     await load(width === 390 ? 'dark' : 'light', pilot);
     await click(byKey('budget-open')); await showForecast(1);
     assert.deepEqual(await cards(), [pilot]);
+    assert.match(await readAside(), /Requested time exceeds the pilot wall limit/);
     await choose(byKey('budget-mode'), 'units');
     await slide(byKey('budget-hours'), 2);
     await slide(byKey('budget-units'), 65);
@@ -402,6 +404,14 @@ with open("gpu.lock", "a") as slot:
     const file = path.join(downloadPath, 'forecast-' + pilot + '.json');
     await until(() => fs.existsSync(file), 'the saved forecast');
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), cliForecast);
+    await fits();
+    await slide(byKey('budget-units'), 1000000);
+    await update(2);
+    const conflict = await readAside();
+    assert.match(conflict, /Within requested hours/);
+    assert.match(conflict, /Pilot wall limit 60 s/);
+    assert.match(conflict, /Target exceeds the pilot wall limit/);
+    assert.match(conflict, /Scheduled output alone exceeds the pilot disk limit/);
     await fits();
     await intoView('.budget-results');
     await shot('budget-' + width);
@@ -472,7 +482,7 @@ with open("gpu.lock", "a") as slot:
   }
   await update(3);
   assert.match(await readAside(), /Median .* · Range .* to /);
-  assert.match(await readAside(), /3 of 3 estimates within time/);
+  assert.match(await readAside(), /3 of 3 estimates within requested hours/);
   await choose(byKey('budget-mode'), 'actual');
   await choose(byKey('budget-candidate'), observed);
   await update(3);

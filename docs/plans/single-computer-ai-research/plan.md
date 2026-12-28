@@ -8085,6 +8085,84 @@ combined checks passed across decoder, restart, local tracking,
 baseline, GPU benchmark, CUDA declaration and by-step planning
 tests. The measured report remains bound to its own runner.
 
+## G25 · Check overnight forecasts against the pilot's stopping limits
+
+At `63aaa6f4` the budget reader projects eight hours of work from
+a trial that defaults to stopping after one minute. The training
+budget maintainer owns the reader, CLI and Train displays, their
+tests and contract. Keep requested hours and historical estimates
+unchanged. Compare them with the limits from the saved run definition,
+using launcher defaults where applicable. Include work achievable
+within both time bounds. Warn when scheduled retained output alone
+exceeds the disk limit. Never imply peak disk or memory fit.
+
+Use an isolated CPU trial, deterministic phase arithmetic, and Train
+at 390 and 1440 pixels. Require exact agreement across CLI JSON,
+service and Python, including after editing the working definition.
+Check equality, a partial next step, unavailable phases, default
+limits, fixed overhead and unchanged run inventory. Exercise the
+observed, repeated and matched compute paths. Keep private settings
+out of the forecast. Do not launch a job or change a limit on read.
+
+For a prospective check run the CPU work-budget decoder for 160
+measured steps with a 10 s pilot limit. Use the example's FP32
+batch of eight, context 96, scheduled validation and snapshots and
+declared compute. Request three times the estimated step capacity
+at the cutoff, capped at 10,000 steps. Save the eight-hour forecast
+before a separate command with a 120 s limit. Require a warning
+if only the original cutoff would prevent completion, the same
+projection after observation and exact retained output prediction.
+Record whether the longer fit actually exceeded the original limit.
+Only this check changes the command duration and allowed wall time.
+
+### G25 results on December 28, 2026
+
+At `63aaa6f4` the one-minute trial fixture projected one million
+tokens within eight hours and supplied no cutoff check. At `55c48087`
+the forecast still reports the requested budget and separately flags
+the original launch limit. Editing the working definition to allow
+12 hours left the pilot limit at 60 seconds. In headless Chromium,
+Train showed both time and disk conflicts at 390 and 1440 pixels.
+Its download matched CLI JSON. The run inventory stayed unchanged.
+
+The [prospective check and observation](g25-limits.json) used Linux,
+CPython 3.12.3, PyTorch 2.14.0+cpu, one thread, hidden CUDA and private
+PostgreSQL 16. Follow the [CPU pilot](../../../examples/work-budget/)
+with names `pilot` and `longer`. Append `--scheduled --count-flops`
+to each training command and use the limits above. Count 768 tokens
+per step. Before the second command, use `tu budget project "$PILOT"
+--hours 8 --units 2011392 --json`. Afterward add `--actual "$LONGER"`.
+The projections matched exactly.
+
+| Quantity | Pilot | Longer fit |
+| --- | ---: | ---: |
+| Timed steps | 160 | 2,619 |
+| Command limit in seconds | 10 | 120 |
+| Observed seconds | 4.212 | 27.680 |
+| Output bytes | 370,850 | 5,006,475 |
+
+Enumerating steps from the pilot's elapsed time less phase costs,
+then adding each validation and snapshot when due, gave 9.99834 s at
+873 steps and 10.00579 s at 874. The forecast reported exactly
+670,464 tokens at the cutoff. It warned that 2,619 steps would exceed
+10 seconds even though the target fit in eight hours. Scheduled
+output matched the final weights plus 26 snapshots exactly. Time was
+12.45% low at 24.234 s. Other CPU tests overlapped. This short trial
+does not measure overnight accuracy, peak disk usage or GPU behavior.
+Restoring an archive to fresh storage and running both commands
+directly reproduced all 29 weight files byte for byte.
+
+Run `python -m unittest` with the repository and tests on PYTHONPATH,
+the private database and the modules below. All 88 tests passed.
+Use `node tests/browser_project_workspace_training.cjs` for the
+workspace checks with headless Chromium.
+
+- `test_tuldok_project_work_budget`
+- `test_tuldok_project_compute`
+- `test_tuldok_budget_calibration`
+- `test_tuldok_project_trial`
+- `test_tuldok_project_http.Contracts.test_training_budget_is_an_inspection_with_exact_flop_strings`
+
 ## G23 · Forecast growing logs and rotating checkpoints together
 
 At `70433074`, scheduled output holds everything outside measured

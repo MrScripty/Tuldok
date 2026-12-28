@@ -2100,6 +2100,21 @@ def _capacity(units, unit):
     return 'unavailable' if units is None else f'{units} {unit}'
 
 
+def _show_pilot_limits(item, hours, unit):
+    limits = item['pilot_limits']
+    wall = limits['wall_seconds']
+    capacity = _capacity(limits['wall_units'], unit)
+    prefix = item['run'][:12]
+    print(prefix, f"Pilot wall limit {wall:g} s · estimated work at cutoff: {capacity}")
+    if limits['target_fits_wall'] is False:
+        print(prefix, 'Target exceeds the pilot wall limit. Reduce the target or review wall_hours before launching.')
+    elif hours * 3600 > wall:
+        print(prefix, 'Requested time exceeds the pilot wall limit. Review wall_hours before launching.')
+    if limits['scheduled_output_exceeds_disk']:
+        print(prefix, f"Scheduled output alone exceeds the pilot disk limit of {limits['disk_bytes']:,} bytes."
+              ' Review disk_gb and checkpoint retention.')
+
+
 def _show_schedule(item, unit, target):
     schedule = item['schedule']
     key = 'target' if target else 'budget'
@@ -2420,7 +2435,7 @@ def _budget(arguments, dsn):
                 print(item['run'][:12], 'rounded to', item['planned_units'], unit)
     else:
         print('Output size scenarios at the estimated work count')
-    sizes = [('run', 'time estimate', 'within time', 'fixed output', 'linear growth') if target
+    sizes = [('run', 'time estimate', 'within requested hours', 'fixed output', 'linear growth') if target
              else ('run', 'fixed output', 'linear growth')]
     for item in result['runs']:
         linear = item['linear_output_bytes'] if target else item['budget_linear_output_bytes']
@@ -2433,6 +2448,7 @@ def _budget(arguments, dsn):
                       _size(linear) if linear is not None else 'unavailable'))
     _columns(sizes)
     for item in result['runs']:
+        _show_pilot_limits(item, result['hours'], unit)
         if 'schedule' in item:
             _show_schedule(item, unit, target)
         if item.get('memory_report'):
@@ -2440,7 +2456,7 @@ def _budget(arguments, dsn):
             _show_memory(item['memory_report'])
     if repeat := result.get('repeats'):
         print(f"Median {repeat['median_seconds']:.5g} s · range {repeat['min_seconds']:.5g} to "
-              f"{repeat['max_seconds']:.5g} s · {repeat['within_time']} of {len(result['runs'])} estimates within time.")
+              f"{repeat['max_seconds']:.5g} s · {repeat['within_time']} of {len(result['runs'])} estimates within requested hours.")
         print('The range describes these pilots only. Forecast errors use the median estimate.')
     if actual := result.get('actual'):
         print(f"Observed {actual['run'][:12]} · {actual['seconds']:.5g} s · {_size(actual['output_bytes'])}")
