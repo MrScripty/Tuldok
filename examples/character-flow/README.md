@@ -22,10 +22,11 @@ before drawing conclusions about the architecture.
 | --- | --- | ---: | ---: | --- | --- |
 | quick | 2 × 96 | 32 | 16 | 17, 29 | CPU FP32 |
 | pilot | 3 × 256 | 64 | 1,600 | 17, 29 | CPU FP32 |
+| [cuda-pilot](#short-cuda-study) | 8 × 768 | 256 | 2,048 | 17, 29 | CUDA BF16 |
 | study | 8 × 768 | 256 | 20,000 | 17, 29, 43, 59 | CUDA BF16, unverified |
 
 Use quick to test the workflow. Use pilot to measure learning. All profiles
-evaluate in CPU FP32 with one thread. The CUDA profile requires separate
+evaluate in CPU FP32 with one thread. CUDA profiles require separate
 capacity testing and approval on a shared desktop. This walkthrough uses
 only CPU profiles.
 
@@ -38,6 +39,42 @@ Use a trusted interpreter with Tuldok's requirements and CPU-only PyTorch.
 The pilot used CPython 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5, Pillow 12.3.0
 and safetensors 0.8.0. Allow 3 GiB of free scratch space for the pilot in
 addition to the environment and database.
+
+## Short CUDA study
+
+The short study uses the full 24.86M parameter model with one checkpoint
+at update 1,024 and a 120 second wall limit per trainer. In the
+[first additive run](../../docs/plans/single-computer-ai-research/i3-control.json),
+training took 23.55 seconds and peaked at 1,060 MiB of sampled job memory.
+The [samples](../../docs/plans/single-computer-ai-research/i3-control-samples.png)
+still look noisy and repeat shapes across labels. These measurements
+describe one GPU and seed. Allow at least 4 GiB for study products.
+
+The [two-seed comparison](../../docs/plans/single-computer-ai-research/plan.md#i3-matched-results)
+favored additive conditioning on energy distance. Gating improved
+nearest-bank label agreement. Inspect the
+[paired test draws and trajectories](../../docs/plans/single-computer-ai-research/i3-paired.png)
+before interpreting either score. Two seeds cannot establish a winner.
+
+To adapt the CPU instructions below, use a fresh project and a CUDA
+PyTorch interpreter with BF16 support. Install `nvidia-ml-py` in the
+Tuldok environment for monitoring. Replace the empty device mask with
+the selected GPU and set the guard before connecting Python. For
+example, on the single 24 GB reference GPU we used
+
+```bash
+export CUDA_VISIBLE_DEVICES=0
+export TULDOK_GPU_RESERVE_MIB=8192 TULDOK_GPU_LIMIT_MIB=6144
+# On versions supporting small background clients
+export TULDOK_GPU_BACKGROUND_MIB=128
+```
+
+Use `--profile cuda-pilot`. Skip the CPU-only `direct.py` command and
+omit `--direct` from verification. After saving the matrix, plan and
+build just `recipes/chars-add-s17`. Inspect the run and available
+memory before committing to the other three fits. A sampled limit
+cannot prevent spikes between readings. Stop on monitor errors and
+investigate the run before launching further work.
 
 ## Prepare local inputs
 
@@ -184,3 +221,12 @@ PyTorch version. It restores raw and EMA weights, AdamW, scheduler,
 step and random streams. The child trace starts after the selected
 step. Keep the parent trace only through that step when reconstructing
 the sequence. Uncheckpointed updates are repeated.
+
+Keep recovery experiments in their own project. In `cuda-pilot`, the
+restored command times 1,024 updates. A full fit times 2,046 after two
+warmup updates. The matrix refuses the partial window even when the
+restored weights and validation outputs exactly match a full fit. Use
+four uninterrupted fits for the cost comparison. The
+[recovery measurements](../../docs/plans/single-computer-ai-research/i3-recovery.json)
+include the repeated work and the time spent verifying and restoring
+the checkpoint.

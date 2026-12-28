@@ -1929,6 +1929,129 @@ the native library honored them. CPU `python -m unittest -v` passed
 overlapping L1 checks. Rechecked the updated L1 matrix on both
 panels. Ruff and `git diff --check` passed.
 
+## I3 · CUDA image generation and recovery
+
+On a fresh branch from dff96641 add a `cuda-pilot` profile to
+`examples/character-flow/prepare.py`. Use the study architecture,
+precision and batch with 2,048 total updates and one checkpoint at
+1,024. Pair additive and gated conditioning at seeds 17 and 29 with
+identical dense compute. Keep the existing profiles intact. Own the
+example guide, character flow tests, this ledger, issue entry and
+aggregate results and generated grids in this directory.
+
+First use CPU tests, including the G14 guard at f0cff20a and a
+disposable database. For hardware use that guard, the G15 build check
+at 9ec78212 and verified publisher archives. Reserve the shared GPU
+slot and 8192 MiB desktop headroom. Limit each training command to
+120 seconds and 6144 MiB sampled job memory with 128 MiB combined
+background allowance. Check the kernel log and three idle samples
+around each run. Stop on driver or monitor failure, pressure,
+unexpected compute, timeout or desktop trouble. No automatic retries.
+
+Run an uninterrupted additive seed 17 control. In a separate matrix
+request cancellation after 1,040 updates and resume from 1,024 by
+receipt. Require identical training data, checkpoint payload, batch
+digests and logged metrics including repeated updates, all named raw
+and EMA tensors, generated observations, validation values and images.
+Retain the original learning checks and verify all 70 metrics per fit
+and split within 0.000001. Keep the gated candidate for final evaluation
+regardless of validation rank. Require no new fits for final evaluation.
+Report paired energy changes by seed, label failures and sampling costs.
+Two seeds cannot establish a winner. The four-seed 20,000-update study
+and independent recipient comparison remain separate.
+
+### I3 first control and refusal
+
+The profile test passed on the branch. With G14 and G15, 19 CPU tests
+passed against an isolated database and verified KMNIST archives.
+The [additive control](i3-control.json) trained 24,856,336 parameters
+in 23.55 seconds on a 24 GB RTX 5090 Laptop GPU. In 2,046 timed updates
+it processed 523,776 images at 26,149 images/s. Sampled peaks were
+1,060 MiB for training and 53 MiB for background clients.
+
+Replaying all 640 validation endpoints and five trajectory states per
+label on CPU reproduced 70 measurements within 9e-9. Mean energy distance
+fell from 0.33438 for noise to 0.05626. Nearest training bank agreement
+was 50.16% against 10% for noise and 90.31% for real images. Class 5
+failed most often with only 19/64 correct. Sampling took 7.98 seconds.
+The [samples](i3-control-samples.png) and [paths](i3-control-trajectory.png)
+retain noise and similar shapes across labels.
+
+The cancelled fit logged 1,120 updates. Its 397,791,645-byte checkpoint
+matched the control. The child repeated 96 updates and its supervised
+command exited zero. The GPU monitor stopped on `ownership` at shutdown.
+Tuldok recorded failure and published no child product. The series ended
+there. Offline diagnostics matched every recorded update and all 54 raw
+and 54 EMA tensors to the control. This failed run cannot establish
+successful recovery or contribute to a model comparison.
+
+### I3 confirmation with the revised guard
+
+After the CPU reproduction and guard tests, start a fresh matrix with
+9374d964. The previous unpublished attempt stays excluded. Reuse only
+the successful uninterrupted control as the reference, verify identical
+source, training inputs and settings and run the original I3 checks.
+Keep the same write set, deadlines, desktop allowance, lock and stop
+conditions. Limit this series to one interrupted parent, one reviewed
+continuation and the other three fits, one at a time. Check the host
+before and after each command. Advance only after a clean prior check.
+Use the existing CPU verifier and recompute the validation comparison
+against the successful control before accepting recovery.
+
+The [new series](i3-recovery.json) passed 21 CPU tests before launch.
+The parent stopped at update 1,134. Cancellation took 0.99 s. The child
+restored the exact checkpoint in 0.29 s after 0.28 s staging and 0.10 s
+verification. It repeated 110 steps. The continuation command took
+15.99 s and published a product. All training rows and tensor bytes
+matched. The eight observation arrays, 70 scores and both validation
+PNGs matched the control. Background usage peaked at 53 MiB and trainer
+usage at 1,070 MiB. No guard stop or matching kernel errors occurred.
+
+The matrix correctly refused the recovered fit. Its work window includes
+only the last 1,024 updates. A successful continuation cannot establish
+the cost of the complete run. Keep all four fits out of the comparison.
+
+### I3 independent cost comparison
+
+Use a new isolated project with the same 9374d964 runner and unchanged
+design, data and source. Keep the original I3 scope, admission, stop
+rules and thresholds. Run four uninterrupted fits exactly once each.
+Require the same validation observations and 70 values as the recovery
+series for each arm and seed. Require matrix cost verification before
+the predeclared final evaluation. Keep the control, recovery and these
+four new fits distinct. Verify all eight panels independently in FP32.
+
+### I3 matched results
+
+The [fresh matrix](i3-panel.json) trained four fits in 20.56–22.27 s
+each, with 77,441,481,572,352 estimated dense FLOPs per fit including
+warmup. Each 2,046-step timed window covered 523,776 images. Peak job
+memory was 1,070 MiB, background 53 MiB and minimum free 22,163 MiB.
+No guard stop or matching kernel errors occurred. The source trees
+and design matched the recovery series. All four validation panels
+matched its observations, values and both PNGs exactly.
+
+After saving validation we selected the predeclared gated candidate.
+The final build used the same four training run IDs and launched only
+four CPU evaluations. The example verifier replayed 5,120 endpoints,
+five saved points per label per panel, and 560 measurements. The worst
+absolute measurement discrepancy was 1.55e-8 or less. Each panel took
+7.91–9.90 seconds to sample. Both learning checks passed on all eight.
+
+| Gated minus additive energy distance | Seed 17 | Seed 29 | Mean |
+| --- | ---: | ---: | ---: |
+| Validation | +0.001868 | +0.002378 | +0.002123 |
+| Test | +0.000898 | +0.001969 | +0.001434 |
+
+Lower energy favors additive here. Gated test label agreement was
+53.44% for both seeds against additive 50.31% and 49.38%. Real images
+scored 78.44% and noise 10%. Class 5 gave only 23/64 correct on the
+first additive test fit. The [paired draws](i3-paired.png) still show
+noisy strokes and similar shapes across classes. Neither the nearest
+bank proxy nor two seed pairs establish model quality or superiority.
+The longer study, matched workflow comparison and independent user
+replay remain open.
+
 ## I1 · Conditional image generation
 
 Own examples/character-flow/, tests/test_tuldok_character_flow.py,

@@ -132,6 +132,28 @@ class CharacterFlow(unittest.TestCase):
         np.savez(path, images=x, labels=np.arange(100) % 10)
         return path
 
+    def test_cuda_pilot_uses_study_shape_and_bounds_each_fit(self):
+        version = metadata.version
+        with patch.object(metadata, 'version', lambda name: '2.10.0+cu128' if name == 'torch' else version(name)), \
+                patch.object(self.torch.version, 'cuda', '12.8'), patch.object(self.prep, 'FILES', ()), \
+                patch.object(self.torch.cuda, 'is_available', side_effect=AssertionError):
+            for profile in ('cuda-pilot', 'study'):
+                self.prep.prepare(self.root / profile, self.root, profile)
+        for profile, updates, saves, seeds in [('cuda-pilot', 2048, 1024, [17, 29]),
+                                              ('study', 20000, 1000, [17, 29, 43, 59])]:
+            root = self.root / profile
+            job = json.loads((root / 'project/recipes/flow.json').read_bytes())['run']
+            expected = dict(self.prep.settings('study'), steps=updates - 2, save_every=saves)
+            self.assertEqual(job['settings'], expected)
+            self.assertEqual((expected['width'], expected['depth'], expected['batch']), (768, 8, 256))
+            self.assertTrue(job['resources']['gpu'])
+            self.assertEqual(job['resources']['wall_hours'] * 3600, 120 if profile == 'cuda-pilot' else 28800)
+            self.assertEqual(job['env']['CUBLAS_WORKSPACE_CONFIG'], ':4096:8')
+            design = json.loads((root / 'design.json').read_bytes())
+            self.assertEqual(design['seeds'], seeds)
+            self.assertEqual(int(design['ceiling_flops']), updates * self.flow.cost(expected))
+            self.assertEqual([int(a['flops_per_step']) for a in design['arms']], [self.flow.cost(expected)] * 2)
+
     def test_ema_uses_updated_weights(self):
         fit = self.train.Fit(self.data_file(), self.cfg)
         old = [p.clone() for p in fit.ema.parameters()]
