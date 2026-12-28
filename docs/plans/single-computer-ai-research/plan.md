@@ -4495,9 +4495,10 @@ preserve the design's number tokens, show the unit of replication,
 uncertainty, direction, warnings and worst changes. A report must not
 save definitions, launch jobs or turn a descriptive result into inference.
 
-Own the operations and service modules, the Benchmarks tab and related
+Own the operations, service and matrix modules, the Benchmarks tab and related
 workspace styling and script registration, service, HTTP and matrix tests,
-workspace browser checks, project contract, research guide and ledger.
+workspace browser checks and their tests.yml invocation, project contract,
+research guide and ledger.
 Keep all previous wire contracts. Test permission, bounded input,
 malformed and lossy JSON, changed evidence, mismatched benchmarks and
 missing or incorrect finalist. Compare against Python and CLI results
