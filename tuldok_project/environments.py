@@ -210,6 +210,21 @@ def probe(interpreter, definition, *, device_env=None):
     return found, []
 
 
+def verify_cpu_metadata(runtime):
+    """Check the bound interpreter for CPU work without changing its last CUDA check."""
+    definition = dict(runtime, device='cpu')
+    found, problems = probe(runtime['interpreter'], definition)
+    if found is not None:
+        _, problems = compare(definition, found)
+    if problems:
+        raise store.ProjectError('CPU environment check failed. ' + ' '.join(problems), 'not-ready',
+                                 references=[runtime['reference']])
+    if found is None or any(found.get(key) != runtime['found'].get(key)
+                            for key in ('python', 'executable', 'packages')):
+        raise store.ProjectError(f"The interpreter for {runtime['reference']} changed. Check the environment "
+                                 "and review a fresh plan.", 'stale', references=[runtime['reference']])
+
+
 def verify_cuda(runtime, device_env):
     """Check the exact launch mask under the GPU lock without holding a project open."""
     if device_env.get('CUDA_VISIBLE_DEVICES') in ('', '-1'):

@@ -1597,11 +1597,14 @@ class _Build:
         if reference in self.interpreters and current['interpreter'] != self.interpreters[reference]:
             raise store.ProjectError(f'The interpreter for {reference} changed after review. Check it again.', 'stale')
         try:
-            # CPU-only commands can share a CUDA-enabled interpreter. Keep their original check.
-            defer = current['device'] == 'cuda' and current['ok'] and all(
-                step['resources'].get('gpu') for step in self.plan['steps']
-                if step.get('environment') == reference and step['action'] == 'build')
-            shown = current if defer else environments.check(project, reference)
+            if current['device'] == 'cuda' and current['ok']:
+                # Only commands scheduled now need a check. A reused GPU fit may feed a CPU evaluator.
+                if any(not step['resources'].get('gpu') for step in self.plan['steps']
+                       if step.get('environment') == reference and step['action'] == 'build'):
+                    environments.verify_cpu_metadata(current)
+                shown = current  # Every GPU command still verifies the device under its reservation.
+            else:
+                shown = environments.check(project, reference)
         except store.ProjectError as exc:
             if current['device'] == 'cuda':
                 self.gpu_problem = str(exc)

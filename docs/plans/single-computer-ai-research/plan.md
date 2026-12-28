@@ -1974,6 +1974,85 @@ and no selection or multiplicity correction. This was one operator on
 one CPU host. The study checks the workflow and gives no evidence of
 leadership, GPU throughput or general model superiority.
 
+## G22 · Run CPU evaluations with CUDA hidden
+
+From `be3b4d1e` use `fix/cpu-evaluation-cuda-runtime`. In a real
+transport project the first evaluator edit planned zero GPU steps
+but failed on the environment's CUDA check with the device hidden.
+The dataset, fit and first evaluation used the same interpreter.
+The second evaluation never launched.
+
+For CPU-only work on a previously verified CUDA binding, check the
+exact Python executable, version and package pins without querying
+the device, waiting for the GPU slot or replacing the last hardware
+record. Refuse drift. Keep explicit environment checks, failed binding
+handling, GPU launch verification and approval checks intact.
+Own tuldok_project/builds.py and environments.py, focused tests in
+tests/test_tuldok_project_cpu_runtime.py, docs/research-projects.md,
+this ledger and issues. Verify refusal before the fix, behavior with
+the slot occupied and the mask empty, unchanged records, stale inputs,
+ordinary CPU and GPU admission regressions and a real evaluator edit
+on the existing fit. Do not train another model for this fix.
+
+After the original transport comparisons end, reuse each of the three
+complete Tuldok projects. Change the report from eight cases to three,
+five and seven in order, committing each edit. Hide CUDA and hold
+the corresponding project GPU lock for the entire build. Require one
+new CPU evaluation at each revision, unchanged dataset and fit IDs,
+an empty worker mask, the original 72 scores, all spatial fields and
+the requested ranking. Confirm zero builds on replanning and compare
+the environment record before and after. Preserve the excluded project's
+refusal before its fourth command as a separate baseline observation.
+
+### G22 verification
+
+With a CPU stand-in for the connected CUDA interpreter, the original
+build failed on the occupied slot. Four metadata failure cases also
+replaced the saved binding status. At `3402b6ca` all six focused tests
+passed. The CPU command runs with the device hidden. Python patch
+version, executable or package drift and missing probe evidence block
+launch. An unverified binding still needs its full check. A mixed plan
+ran the CPU command then refused the simulated replacement GPU under
+reservation. A hidden GPU could not launch GPU work.
+
+Use the [transport example](../../../examples/plume-world/README.md)
+with a ready CUDA environment and existing fit. To reproduce the
+original failure, use the application at `be3b4d1e` in a disposable
+project, commit an evaluator-only edit, then run the build with
+`CUDA_VISIBLE_DEVICES=""`. The plan requested one CPU evaluation.
+The launcher asked for CUDA before starting it and marked the
+binding failing. Recheck that binding explicitly with a visible GPU
+before reuse. The fix preserves an existing successful verification.
+It does not convert a previous failure into success.
+
+On the same Linux workstation, use the three completed seed 17
+transport projects from the iteration benchmark and run the controller
+at `3402b6ca`. With CUDA hidden, open the private project's
+`gpu.lock` through `builds.gpu_slot(True)`. For each committed
+`report_count` change run `tu plan PROJECT benchmarks/validation`,
+then `tu build PROJECT benchmarks/validation --yes`. Review
+`tu products` and `tu run`, verify the full validation panel with
+`scripts.benchmark_research.verify_results` and repeat the plan.
+The initial audit used the run listing for worker masks. The mask
+belongs to run details. Correcting this lookup required no new runs.
+
+| Project in trial order | Three cases | Five cases | Seven cases |
+| --- | ---: | ---: | ---: |
+| 3 | 4.170 s | 4.076 s | 4.139 s |
+| 5 | 4.133 s | 4.032 s | 4.091 s |
+| 7 | 4.037 s | 4.225 s | 4.119 s |
+
+All nine builds produced exactly one new evaluation each with an
+empty CUDA mask, the requested case ranking, identical 72 scores
+and matching field arrays. The dataset, fit, environment check and
+remaining work stayed unchanged. Median build wall time was 4.119 s.
+The report sizes and order differ from the original timing series.
+Use this evidence for CPU availability and reuse only.
+
+With CUDA hidden and private PostgreSQL 16, run `python -m unittest -v test_tuldok_project_{cpu_runtime,environments,builds,gpu_guard,cuda_trial,completion}`
+in Bash with `PYTHONPATH=tests:.`. All 178 tests passed in 119.658 s.
+Ruff passed for the changed Python files.
+
 ## G15 Preparing and recovering a CUDA study
 
 At 7a2eec50 all three study preparations rejected a CUDA 12.8 build.

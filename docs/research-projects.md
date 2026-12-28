@@ -107,6 +107,19 @@ exits with 1 if any check fails and 2 on usage errors. With `--json`
 each check reports a name, `ok`, detail and optional corrective action.
 A skipped runtime has `ok: null` and does not fail the other checks.
 
+## CPU steps in a CUDA environment
+
+After a successful CUDA environment check, you can edit a CPU evaluator
+and reuse a trained GPU model while the GPU is busy or hidden. Check
+`tu plan` first. If the plan shows zero GPU steps, the build can check
+the shared interpreter and package versions with CUDA hidden. It keeps
+the last hardware check and runs the evaluator without reserving the
+GPU. The saved device details describe that earlier check.
+
+If the interpreter changed or the binding failed its last check, verify
+the environment again with the intended device visible. Each GPU command
+still checks its selected device under the GPU reservation before launch.
+
 ## Offline setup
 
 The candidate verification uses Python 3.12 with venv and Tk, Git, a browser
