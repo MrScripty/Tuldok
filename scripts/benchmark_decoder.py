@@ -66,11 +66,13 @@ def summary(rows):
     return dict(median_rate=rates, relative_rate=ratios, below_floor_by_round=rounds, flags=flags)
 
 
-def verified_reference(sources, original):
+def verified_reference(sources, original, *, recompute=False):
     """Bind each instrumented source tree to its independently checked checkpoint."""
-    if sources == original['sources']:
+    if sources == original['sources'] and not recompute:
         return original
     report = b1.read(REFERENCE.with_name('g10-decoder.json'))
+    if sources != report['sources'] or recompute:
+        return recomputation_reference(sources, original, recompute)
     # The checkpoint embeds a compatibility key derived from the trainer source.
     # Every scientific result and the worst-case ranking must still match B1.
     result = dict(original['fingerprint'], checkpoint=report['first']['sha256'])
@@ -80,6 +82,29 @@ def verified_reference(sources, original):
                and report['control'] == report['managed'] == dict(result, cases=ranking),
                'Unknown decoder source or inconsistent reference evidence.')
     return dict(original, sources=sources, fingerprint=result)
+
+
+def recomputation_reference(sources, original, recompute):
+    report = b1.read(REFERENCE.with_name('l2-decoder.json'))
+    b1.require(report['protocol'] == 'L2' and report['baseline'] == b1.file_digest(REFERENCE)
+               and report['sources'] == sources and report['settings'] == original['settings']
+               and 'summary' in report and len(report['trials']) == 8,
+               'Unknown decoder source or inconsistent reference evidence.')
+    ranking = original['workflows']['direct']['requests'][0]['ranking']
+    pairs = [(1, 'direct'), (2, 'tuldok'), (3, 'direct'), (4, 'tuldok')]
+    for mode in ('standard', 'recompute'):
+        fingerprint = report[mode]
+        rows = [r for r in report['trials'] if r['mode'] == mode]
+        b1.require(fingerprint == dict(original['fingerprint'], checkpoint=fingerprint['checkpoint'])
+                   and report['standard']['checkpoint'] != report['recompute']['checkpoint']
+                   and [(r['pair'], r['engine']) for r in rows] == pairs
+                   and all(r['fingerprint'] == b1.digest(fingerprint) and r['ranking'] == ranking for r in rows),
+                   'Missing or inconsistent decoder comparisons.')
+    settings = dict(original['settings'])
+    if recompute:
+        settings['recompute_blocks'] = True
+    fingerprint = report['recompute' if recompute else 'standard']
+    return dict(original, sources=sources, fingerprint=fingerprint, settings=settings)
 
 
 def run_trial(base, engine, options, expected):
