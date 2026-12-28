@@ -6407,6 +6407,44 @@ nested groups and unmatched rows. Allow sessions to remeasure a case
 and preserve fixed-panel estimates. Run the paired study and matrix
 regressions with an isolated database and CUDA hidden.
 
+### W9 verification
+
+December 28, 2026 on Linux with Python 3.12 and PostgreSQL 16.
+At `2110f6b4`, repeating six matched cases in two batches returned
+`estimated` with a 95% interval of [0, 0] when treating the batches as
+independent sources. One case under two episodes of the same family
+also passed when both fields defined a path. On `3f478270` both
+return `incomplete`. The CLI names the conflicting case, preserves all
+12 paired readings and exits 3 with `--require-interval`. Reading
+the timing metric by session still reports two sessions. Selecting
+only the parent family preserves the intended within-family weights.
+
+As a separate arithmetic check, read the retained S1 CPU plume replay
+without changing its files. For each of seeds 17 and 29, pair the 12
+`plume-final` endpoint values by scene, scatter minus gather. Use
+the scene as its own source. Give sorted scenes 1, 2, 3 readings in
+rotation with distinct pass labels and reverse the candidate row order.
+The old and new source reports matched exactly. The differences agreed
+with `statistics.fmean` over the original 12 deltas within 1e-15.
+
+| Seed | Difference | Lower | Upper |
+| ---: | ---: | ---: | ---: |
+| 17 | −0.599271 | −0.644562 | −0.556377 |
+| 29 | −0.586661 | −0.631061 | −0.544424 |
+
+For each scene in turn, add a copy to both sides under the next
+scene's source ID, wrapping around after the last. The previous
+reader returned intervals on all 24 corrupted panels. The new one
+named the conflict and withheld both numbers in all 24. These are
+deliberate perturbations of the analysis inputs. They do not establish
+independence of distinct scene IDs or add experimental replicates.
+
+All 61 tests passed in 179.7 seconds with `PYTHONPATH=tests:.` and
+`python -m unittest test_tuldok_project_uncertainty test_tuldok_project_matrix test_tuldok_project_comparing`.
+This included all eight CPU wave fits. Their mean change of −0.005224
+and paired fit interval [−0.006091, −0.004401] reproduced W3.
+Ruff and whitespace checks passed.
+
 ## W6 Paired fit intervals for a fixed panel
 
 Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.
