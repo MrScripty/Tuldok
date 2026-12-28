@@ -7369,6 +7369,66 @@ This included all eight CPU wave fits. Their mean change of −0.005224
 and paired fit interval [−0.006091, −0.004401] reproduced W3.
 Ruff and whitespace checks passed.
 
+## W11 Cost of a fresh paired study
+
+On top of 681fe5fb, connect uncertainty in a validation pilot to
+the cost of a new two-arm comparison on the same fixed panel.
+Own the precision calculation and matrix reporting path, CLI,
+Python client, workspace view, tests and project contract. Preserve
+primary statistics, review tokens, final reports and saved products.
+Never launch training. Use a fresh fixed sample size and report both
+unchanged pilot spread and a cautious normal scenario.
+
+Check all 2–64 pilot and planned pair counts against independent
+quantiles with relative error below 1e-8. Simulate 100,000 independent
+pilots with four pairs and target half width 1 in population standard
+deviation units. Under normal effects require at most 10% of all
+pilots to schedule a study that misses the cautious target. Disclose
+how many fit, plus a skew stress test. Exercise the real report, invalid
+inputs, row ceiling, exact FLOPs, unavailable estimates and validation
+versus final separation on CPU and in the browser.
+
+### W11 results on December 28, 2026
+
+Linux, Python 3.12, PostgreSQL 16 on a private socket, CUDA hidden.
+With `PYTHONPATH=.:tests` and the CPU interpreter,
+`python -m unittest test_tuldok_project_matrix` passed 38 tests and
+`python -m unittest test_tuldok_project_uncertainty` passed 21 including
+the wave study. The general interpreter skipped that CPU torch test.
+`.venv/bin/python tests/browser_project_matrix.py` passed in headless
+Chromium with GPU disabled. Keyboard entry at 1440 px returned seven
+pairs for margin 2 and cleared stale results at zero. Verified the
+same budget at 390 px and no planner on the final panel. No new runs.
+
+Run `PYTHONPATH=. python docs/plans/single-computer-ai-research/w11_precision.py`
+with NumPy 2.5.5 and SciPy 1.18.1 for the [calibration](w11-precision.json).
+Two runs produced identical JSON. The production lookup uses inversion
+of the regularized gamma integral at 38 decimal digits with 90 bisections
+on [0, 200]. SciPy independently matched both margins for all 3,969
+combinations to within 1.68e-12 relative error. Neither package is
+required by the planner.
+
+Under normal differences, assuming unchanged spread missed the margin
+in 43,011 of 100,000 trials. The cautious estimate scheduled 77,029,
+missing in 1,467 (1.47% of all pilots, 1.90% of scheduled studies).
+For standardized lognormal differences it scheduled 86,504 and missed
+in 9,564 (11.06% of scheduled studies). Check the seed distribution.
+Few fits, arm selection and new panels still limit inference.
+
+Illustrations from the four validation differences and effective
+training costs in L3, I4 and S2, counting each fit mean once.
+These are example precision choices. No additional fits were run.
+
+| Study | Target half width | Pairs at same spread | Cautious pairs |
+| --- | ---: | ---: | ---: |
+| Decoder loss in nats per byte | 0.02 | 26 | Above 64 |
+| Character energy | 0.0001 | 5 | 28 |
+| Plume endpoint relative error | 0.01 | 3 | 9 |
+
+Before committing compute, choose a scientifically meaningful margin
+and predeclare a new design with fresh seeds. Test prospective costs
+and achieved precision separately. A narrow interval can include zero.
+
 ## W6 Paired fit intervals for a fixed panel
 
 Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.

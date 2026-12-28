@@ -611,11 +611,12 @@ def sweep(directory, name, *, run=None, dsn=None):
         return project.call('sweep', sweep=name, **({'run': run} if run is not None else {}))
 
 
-def matrix(directory, design, *, save=None, report=False, finalist=None, dsn=None):
+def matrix(directory, design, *, save=None, report=False, finalist=None, target_half_width=None, dsn=None):
     """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
     from . import builds, matrix as studies
     with builds.opened(directory, dsn) as project:
-        return studies.run(project, design, save=save, report=report, finalist=finalist)
+        return studies.run(project, design, save=save, report=report, finalist=finalist,
+                           target_half_width=target_half_width)
 
 
 def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap',

@@ -142,6 +142,25 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
     const seeds = await evaluate("document.querySelector('.matrix-seeds').innerText");
     assert.ok(seeds.includes('Seed 2 · difference +2 · without this pair +5'), seeds);
     assert.ok(seeds.includes('Seed 5 · difference +5 · without this pair +2'), seeds);
+    if (panel === 'validation') {
+      await enter(box + ' .matrix-followup summary');
+      await evaluate("document.querySelector('.matrix-followup input').focus()");
+      await send('Input.insertText', {text: '2'});
+      const budget = await evaluate("document.querySelector('.matrix-followup').innerText");
+      for (const expected of ['Target half width in error units', '7 fresh pairs · 14 fits · 16800',
+                              'Cautious · above target at the limit of 64 pairs']) assert.ok(budget.includes(expected), budget);
+      await evaluate("document.querySelector('.matrix-followup input').select()");
+      await send('Input.insertText', {text: '0'});
+      const message = await evaluate("document.querySelector('.matrix-followup').innerText");
+      assert.ok(message.includes('Enter a positive margin') && !message.includes('fresh pairs'), message);
+      await evaluate("document.querySelector('.matrix-followup input').select()");
+      await send('Input.insertText', {text: '2'});
+      await send('Emulation.setDeviceMetricsOverride', {width:390, height:900, deviceScaleFactor:1, mobile:false});
+      await evaluate("document.querySelector('.matrix-followup').scrollIntoView({block:'center'})");
+      await inspect('narrow validation budget');
+      await shot('narrow-validation-budget');
+      await send('Emulation.setDeviceMetricsOverride', {width, height:900, deviceScaleFactor:1, mobile:false});
+    } else assert.ok(await evaluate("!document.querySelector('.matrix-followup')"));
     await inspect(theme + ' matrix');
     await shot(theme + '-matrix');
     const first = box + ' article li:first-child';
