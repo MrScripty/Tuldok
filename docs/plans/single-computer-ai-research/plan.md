@@ -5039,6 +5039,40 @@ regression check recomputes the published results from the four
 records. All 47 benchmark and GPU guard tests passed in 21.486 s.
 Ruff passed for both Python files.
 
+## B10 · Recover the worst regressions from local experiment records
+
+The research benchmarking maintainer owns
+`scripts/benchmark_local_tracking.py`, its tests, these notes,
+the issue ledger and `b10-tracking.json`. Expand beyond execution
+benchmarks to the cost and correctness of diagnosis. Keep MLflow
+optional and out of application dependencies.
+
+Use fresh quick CPU validation projects for the decoder, character
+flow and plume. Each trains two architectures at seeds 17 and 29.
+For each seed, ask which cases got worse, in what order, by how
+much and from which two fits and evaluation runs. Use every case
+of the primary metric. Compare Tuldok's Python client, MLflow
+Tracking with local SQLite and artifacts, and a direct Python
+reader with an explicit index. Populate all three from the same
+measurements. Give the latter two producer IDs at registration.
+Require exact agreement with an independent read of the original
+products on every row, identity and rank, including ties. Require
+zero additional Tuldok runs. Test invalid or incomplete pairs,
+unavailable measurements, damaged results and wrong producers.
+
+Freeze sources and results before timing. For each project run all
+three readers in three cyclic orders, one new process per reader per
+round. Use the same interpreter with CUDA hidden and one math thread.
+Time process start through the first answer at seed 17, then six
+additional queries alternating seeds, starting at 29. Read through
+the API on every request. Record registration separately. Compare
+medians across processes after taking each process's median warm
+time. Require at least 10% less time than the fastest alternative
+on that task for a timing win. Include misses. These observations
+measure local program latency, excluding the person's interpretation,
+training and project setup. They cannot establish a general ranking.
+Bound each reader to 90 seconds and use private storage outside Git.
+
 ## B5 Inspect paired regressions in the workspace
 
 Branch `feat/workspace-case-regressions` starts from `7a2eec50`.
@@ -8040,6 +8074,8 @@ conclusions. This CPU check preceded the shared GPU studies.
 The decoder, image generator and world model completed training, recovery,
 held-out evaluation and replay on the same workstation. Measure sustained
 efficiency and researcher time for iteration, recovery and diagnosis
-against matched controls on each project. Run an independent researcher
-walkthrough. Check each remaining issue and supported workflow against
+against matched controls on each project. The independent researcher
+walkthrough is deferred until a complete Tuldok release candidate is
+ready. Until then, continue automated checks and record their limits.
+Check each remaining issue and supported workflow against
 the goal before claiming an advantage or closing acceptance.
