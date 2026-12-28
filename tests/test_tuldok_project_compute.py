@@ -163,6 +163,28 @@ class Comparisons(unittest.TestCase):
         with self.assertRaisesRegex(ProjectError, 'phase'):
             budget.repeat_summary(predictions + [dict(target_seconds=None, target_fits=None)])
 
+    def test_error_components_follow_the_median_total_and_ignore_pilot_order(self):
+        actual = self.rows['actual']
+        actual['seconds'] = 10
+        actual['work_report']['window']['elapsed_ns'] = 8_000_000_000
+        # Both 6-second pilots share the lower middle rank. Average their
+        # outside costs before pairing with the 10-second upper middle rank.
+        pilots = [dict(target_seconds=t, outside_seconds=o)
+                  for t, o in [(6, 1), (6, 5), (10, 7), (16, 1)]]
+        for order in (pilots, pilots[::-1]):
+            errors = budget._timing_errors(order, actual)
+            self.assertEqual(errors['time_error_seconds'], -2)
+            self.assertEqual(errors['time_error_fraction'], -0.2)
+            self.assertEqual(errors['outside_error_seconds'], 3)
+            self.assertEqual(errors['window_error_seconds'], -5)
+        self.assertEqual(budget._timing_errors(pilots[:3], actual)['outside_error_seconds'], 1)
+        actual['seconds'] = 0
+        actual['work_report']['window']['elapsed_ns'] = 300_000
+        rounded = budget._timing_errors(pilots[:1], actual)
+        self.assertIsNone(rounded['time_error_fraction'])
+        self.assertAlmostEqual(rounded['outside_error_seconds'], 1.0003)
+        self.assertAlmostEqual(rounded['window_error_seconds'], 4.9997)
+
     def test_matching_totals_alone_cannot_pass_verification(self):
         actual = deepcopy(self.rows['actual'])
         for change in [dict(environment=None), dict(mask='0'), dict(continuation={'parent': 'old'}),

@@ -38,6 +38,15 @@ compare the JSON with the saved prediction.
 tu budget project "$PILOT" --units 1228800 --actual "$LONGER"
 ```
 
+The percentage uses the observed time as its denominator. A negative
+number means the job took longer than predicted. Read **Measured window**
+for the error in the timed updates, including data waits and any scheduled
+work. Read **Outside window** for the error in the rest of the command,
+including startup, warmup and final output. For instance, a window error
+of −5 s and an outside error of +3 s give an overall underestimate of
+2 s. Extending the window may help when update rates vary. Check startup
+and saving separately when most of the error is outside it.
+
 The fixed output scenario is appropriate here because each run retains
 only one set of weights. The linear scenario shows what the same rate
 of output growth per token would imply. Neither includes temporary files.
@@ -100,6 +109,36 @@ The range shows how far the estimates varied. In our
 [five-pilot CPU check](../../docs/plans/single-computer-ai-research/g8-repeat.json)
 the median underestimated the new run by 40.4%. Try longer measurement
 windows if the spread would change your decision.
+
+## Test whether longer pilots pay off
+
+Use the Tuldok checkout and a disposable project profile. For this
+driver, `CPU` must be a trusted Python with both Tuldok's requirements
+and CPU-only PyTorch installed. The command runs 28 local trials and
+automatically approves each of the fixed CPU commands in
+[`calibrate.py`](calibrate.py). Inspect the script before using `--run`.
+Each command has a 60-second limit. Use a new output directory each time.
+
+```bash
+PYTHONPATH="$PWD" "$CPU" examples/work-budget/calibrate.py ../decoder-calibration --run
+```
+
+Four rounds alternate the starting order of 160-step and 640-step pilots.
+Each round saves `forecast-N.json` before starting a fresh 1,600-step
+command. The first short pilot and the two three-pilot medians predict
+the same observation. `checked-N.json` contains the individual runs,
+predictions, and errors. `calibration.json` combines the four rounds.
+If a trial fails, keep the earlier records and diagnose it before
+starting a new study.
+
+Compare median and worst absolute errors with total pilot seconds for
+each strategy. The two short strategies share observations, so adding
+their costs would double-count the first pilot. `trial_ns` includes
+Tuldok's setup and recording overhead. `host_stall_us` is the change in
+Linux CPU pressure during the whole trial, or null when unavailable.
+This host-wide measure can include unrelated jobs. The experiment uses
+synthetic inputs and short CPU commands. Its thresholds and results
+apply only to this workload.
 
 ## Match training compute
 

@@ -3,7 +3,7 @@ from fractions import Fraction
 import math
 import os
 import stat
-from statistics import median
+from statistics import fmean, median, median_high, median_low
 
 from tuldok_log import memory, work
 
@@ -215,6 +215,22 @@ def _differences(rows):
     return [label for label, read in checks if any(read(row) != read(rows[0]) for row in rows[1:])]
 
 
+def _timing_errors(predictions, actual):
+    """Split the median total using the same middle ranks for both components."""
+    times = [p['target_seconds'] for p in predictions]
+    middle = {median_low(times), median_high(times)}
+    # Tied totals need not have identical overhead. Give each middle rank
+    # equal weight, then distribute its weight across every tied pilot.
+    outside = fmean(fmean(p['outside_seconds'] for p in predictions if p['target_seconds'] == t)
+                    for t in middle)
+    observed = actual['seconds']
+    window = actual['work_report']['window']['elapsed_ns'] / NS
+    error = median(times) - observed
+    outside_error = outside - (observed - window)
+    return dict(time_error_seconds=error, time_error_fraction=error / observed if observed else None,
+                outside_error_seconds=outside_error, window_error_seconds=error - outside_error)
+
+
 def _check_actual(source, actual, prediction):
     report = _measured(actual)
     left, right = prediction['window'], report['window']
@@ -237,7 +253,7 @@ def _check_actual(source, actual, prediction):
         predicted = prediction['schedule']['target_output_bytes']
         extra['scheduled_output_error_bytes'] = None if predicted is None else predicted - size
     return dict(run=actual['id'], seconds=actual['seconds'], output_bytes=size,
-                time_error_seconds=prediction['target_seconds'] - actual['seconds'],
+                **_timing_errors([prediction], actual),
                 fixed_output_error_bytes=prediction['fixed_output_bytes'] - size,
                 linear_output_error_bytes=None if linear is None else linear - size, **extra)
 
@@ -370,9 +386,9 @@ def _repeat_controls(project, rows, observed):
         raise ProjectError('Use the same recorded command and run definition for all repeat pilots.', 'invalid')
 
 
-def _median_actual(rows, predictions, observed, summary):
+def _median_actual(rows, predictions, observed):
     results = [_check_actual(row, observed, prediction) for row, prediction in zip(rows, predictions, strict=True)]
-    result = dict(results[0], time_error_seconds=summary['median_seconds'] - observed['seconds'])
+    result = dict(results[0], **_timing_errors(predictions, observed))
     for key in result:
         if key.endswith('_error_bytes'):
             values = [entry[key] for entry in results]
@@ -427,7 +443,7 @@ def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops
         _repeat_controls(project, rows, observed)
         extra['repeats'] = summary
         if observed:
-            checked = _median_actual(rows, predictions, observed, summary)
+            checked = _median_actual(rows, predictions, observed)
     elif observed:
         checked = _check_actual(rows[0], observed, predictions[0])
     if differences:
