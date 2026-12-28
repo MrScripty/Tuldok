@@ -3806,6 +3806,76 @@ ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
 BROWSER=/path/to/chrome-headless-shell node examples/plume-world/check_viewer.cjs "$base/forecasts.html"
 ```
 
+## S3 · Locate the first conservation failure
+
+Own the plume example's offline comparison, browser checks, example
+guide, plume tests, this plan, the issue row and S3 measurement record.
+Keep existing exports self-contained. Reuse the S1 simulator and paired
+CPU pilot at `77064817`. Retain the Git project, outputs and standalone
+views for seeds 17 and 29. Recheck the direct control and the four fits
+against the original pilot. Preserve selection and leave training alone.
+
+Before changing the viewer, calculate a NumPy reference on the two
+commands, two rules, two seeds and 12 held-out families. For each of
+the 96 rollouts find the first step 1–48 where absolute change in total
+mass from step zero strictly exceeds 1%. Use float64 sums on the stored
+FP32 fields. At each step identify the first row-major cell maximizing
+absolute forecast error. Record the signed error and local x,y command
+from the transition ending at that step. Step zero has no command.
+A maximum error is a location to inspect, not evidence of causality.
+
+Require exact scene, rule, command, crossing step or absence and cell
+coordinates. Require displayed values within half a unit of their last
+decimal place. Check step 0, the fork, final step and every crossing
+in Chromium offline, pause on jump, preserve fixed scales and run IDs,
+check keyboard operation and narrow screens. Exercise equality, gain,
+loss, ties, no crossing and malformed controls. Bound the two-seed
+exports to 32 MiB total. Record timing and distinguish an automated
+task from researcher speed. Use isolated CPU storage with no GPU.
+
+### S3 verification
+
+On December 28, 2026, repeated S1 on the same CPU host and package
+versions with CUDA hidden. Used fresh local PostgreSQL, settings and
+products. The source at `77064817` reproduced all four 1,200-update
+training traces and weights, both panels' fields, curves and cases
+with new run IDs. The direct Gather control matched. The two-stage
+selection reused every fit. The final plan had no pending builds.
+
+The [crossing record](s3-drift.json) lists first steps by scene, with
+Continue above Turn for each rule. Null means the threshold was never
+exceeded. Each `turn33_step9` entry gives x, y, signed error, horizontal
+and vertical command. All 48 Gather rollouts crossed by step 9. None
+of the 48 Scatter rollouts crossed. These observations share 12 held-out
+families and four fits. In the [seed 17 turn](s3-turn.png) the largest
+Gather deficit occurred at (7, 11) even as total mass increased.
+
+The independent NumPy calculation on raw predictions took 29 and
+26 ms for seeds 17 and 29, including array reads with paths already
+known. Generating the entire HTML including discovery, imports, all
+fields and controls took 1.196 and 1.158 seconds at `a8908cd9`.
+Offline Chromium checks took 2.995 and 2.947 seconds, including startup
+and playback. These workloads differ. No timing describes human effort
+or proves a comparative diagnosis advantage. The two exports together
+used 21,959,533 bytes. The original exports remain unchanged.
+
+Follow the [pilot instructions](../../../examples/plume-world/README.md)
+with the pilot profile. Pass the earlier `s1-pilot.json` object's
+`pilot` member as a separate file to `verify.py --replay-of`.
+Repeat the full export and drift check with seeds 17 and 29 in separate
+files. All 96 jump decisions and 4,608 peak coordinates, five-place
+signed errors and velocities agreed. In scene 33 with Turn selected,
+pressing Enter jumped to step 9. Markers aligned at 375, 640, 960
+and 1,440 pixels.
+Both the restored export and all 13 relocated products passed their
+checks. Also ran the following on the disposable database with 55 tests
+passing in 71.307 seconds.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_plume_world test_tuldok_project_fields test_tuldok_project_matrix
+ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
+```
+
 ## S2 · Full CUDA transport study
 
 From 28866785 own the plume example, tests/test_tuldok_plume_world.py,

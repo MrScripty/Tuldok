@@ -34,12 +34,14 @@ class PlumeWorld(unittest.TestCase):
         cls.addClassCleanup(torch.set_rng_state, previous[2])
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
-            for name in ['prepare', 'simulate', 'transport', 'forecast', 'verify', 'train', 'evaluate', 'stress']:
+            for name in ['prepare', 'simulate', 'transport', 'forecast', 'verify', 'train', 'evaluate', 'stress',
+                         'compare']:
                 sys.modules.pop(name, None)
             import prepare
             import simulate
             import forecast
             import verify
+            import compare
             import stress
             import evaluate
             import transport
@@ -47,12 +49,31 @@ class PlumeWorld(unittest.TestCase):
             cls.prep, cls.sim, cls.transport, cls.train, cls.evaluate = prepare, simulate, transport, train, evaluate
             cls.forecast, cls.verify = forecast, verify
             cls.stress = stress
+            cls.compare = compare
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.cfg = self.prep.settings('quick')
+
+    def test_peak_error_uses_row_major_ties_and_the_control_ending_at_that_step(self):
+        frames, actions = self.sim.simulate([33])
+        reference = frames[0]
+        velocities = actions[0]
+        predicted = reference.copy()
+        # Make both errors exact, including after converting stored FP32 to double.
+        reference[:, 9, 1, 7] = reference[:, 9, 2, 3] = 0.5
+        predicted[:, 9, 1, 7] = 0.25
+        predicted[:, 9, 2, 3] = 0.75
+        result = self.compare.scene_data(33, reference, [predicted], velocities)
+        for branch in (0, 1):
+            peak = result['peaks'][0][branch]
+            self.assertEqual(peak[7][:2], [0, 0])
+            self.assertEqual(peak[8], [7, 1, *velocities[branch, 8, 1, 7]])
+        for bad in (velocities[::-1], velocities[:, 1:], velocities[..., ::-1]):
+            with self.assertRaisesRegex(ValueError, 'commands'):
+                self.compare.scene_data(33, reference, [predicted], bad)
 
     def test_cuda_study_uses_the_build_and_pins_the_distribution_version(self):
         destination = self.root / 'gpu'
@@ -315,4 +336,14 @@ class PlumeWorld(unittest.TestCase):
             for row in report[split].values():
                 self.assertEqual(len(row['cases']), 12)
                 self.assertLessEqual(row['maximum_score_error'], 1e-6)
-        command(sys.executable, EXAMPLE / 'compare.py', root, self.root / 'paired.html')
+        export = self.root / 'paired.html'
+        command(sys.executable, EXAMPLE / 'compare.py', root, export)
+        payload, _ = json.JSONDecoder().raw_decode(export.read_text().split('const data = ', 1)[1])
+        scenes = {scene['id']: scene for scene in payload['scenes']}
+        expected = json.loads(command(sys.executable, EXAMPLE / 'check_drift.py', root, '--seed', '17'))
+        self.assertEqual(len(expected), 48)
+        for row in expected:
+            index = ['gather', 'scatter'].index(row['rule'])
+            self.assertEqual(payload['runs'][row['rule']]['evaluation'], report['test'][f"plume-{row['rule']}-s17"]['run'])
+            peaks = scenes[row['scene']]['peaks'][index][row['branch']]
+            self.assertEqual(peaks, [[x, y, u, v] for x, y, _, u, v in row['samples']])
