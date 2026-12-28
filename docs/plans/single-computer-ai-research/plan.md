@@ -13,8 +13,9 @@ The [decoder trial](r7-recovery.json) preserved three later trainer
 versions and matched the direct control through update 48.
 R8 exercises actual CPU allocation failure and a full private volume
 during saving, staging and outcome publication on Linux.
-Dataset safeguards have evidence through D10, including
-[offline image review](d9-review.html) and a [1 GiB corpus check](d10-corpus.json).
+Dataset safeguards have evidence through D11, including
+[offline image review](d9-review.html), a [1 GiB corpus check](d10-corpus.json)
+and [overlap in the decoder's validation cases](d11-decoder.json).
 C1 covers project contract
 compatibility. Indexed inspection has CPU evidence through M3. M4 links
 two decoder checkpoints to validation changes, attention and exact
@@ -5204,6 +5205,82 @@ Require exact agreement with CLI and Python including all counts,
 source IDs and example witnesses. Record even zero or adverse findings.
 Confirm only the audit rebuilds after an audit code change. Exercise
 both quick training modes and reuse with private PostgreSQL, CPU only.
+
+### D11 verification
+
+The [optional dataset](../../../examples/byte-decoder/README.md#check-validation-cases-against-training-text)
+at `f2eb09fd` accepts the two outputs from a single `datasets/python`
+run. It checks both packed columns, boundaries, byte range and each
+training document hash. It checks each scored window against the
+recorded source file, offset and bytes. It refuses incomplete UTF-8.
+The final panel is absent from its declared inputs and records. The
+original dataset, training sources and model selection stay unchanged.
+
+Used Linux Mint 22.2, Intel Core Ultra 9 275HX, CPython 3.12.3, NumPy
+2.3.5, torch 2.14.0+cpu, SafeTensors 0.8.0 and private PostgreSQL 16.15.
+The [measurements](d11-decoder.json) include the run lineage, both
+reports, original case IDs and hashes. Repeat using two fresh quick
+projects on the same installation. Prepare and connect as in the
+example. Run `decoder_project build datasets/python` in the parent
+project at `b6012ae8`. Its run ID for both sides of the check below
+gave exit 1 and empty stdout. Add the two audit files to a second
+project before its first build, then to the existing parent project.
+Build `datasets/validation-audit` in each and use the audit run ID.
+
+```bash
+for width in 5 3; do
+  /usr/bin/time -v python -m tuldok_project contamination "$root/project" "$audit" "$audit" \
+    --train-split train --benchmark-split validation --group-by meta.source \
+    --phrase-words "$width" --limit 32 --json > "$base/overlap-$width.json"
+done
+```
+
+The packed train and validation files matched byte for byte across
+projects. The existing project built one additional CPU step. It
+produced the same audit digest and checks as the new project, apart
+from the run ID. All 153 training documents (4,560,761 bytes) and 32
+validation cases (129 bytes each) contributed phrases at both widths.
+Timings include CLI startup in the new project. One run per setting.
+
+| Words | Training windows | Validation windows | Cases matched | Seconds | Peak RSS (KiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 479,604 | 318 | 2 | 0.62 | 70,856 |
+| 3 | 479,910 | 382 | 16 | 0.66 | 70,820 |
+
+The five-word hits were prose about queue size in `asyncio/queues.py@521`
+and `queue.py`, and common wording in `email/_encoded_words.py@1372` and
+`profile.py`. No exact document or shared source path matched. The
+three-word sensitivity check shows how much the chosen width matters.
+Overlap means a phrase was available to the trainer. It says nothing
+about whether a particular update used it or whether a fit memorized it.
+The full panel remains in the study. Independence remains unknown.
+
+The [independent check](../../../tests/decoder_audit_check.py) at
+`0fdab211` reconstructs training text from target columns split on EOS.
+It compares each document and each validation row with the audit, then
+uses literal word tuples for a second search. Both checks agreed with
+the CLI and Python on counts and all displayed witnesses. After a
+change to the audit alone, both quick modes rebuilt one audit step,
+kept the corpus run and scheduled zero validation builds. Both managed
+studies still matched the direct control and completed final scoring.
+
+The combined run passed 76 tests in 181.153 s. The expanded six-test
+audit suite passed separately in 0.140 s, including two additional
+tests of substitutions and ambiguous sources. Rechecked both measured
+reports with the expanded coverage assertions. Repeat with the
+disposable database environment active and a private product home.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD:$PWD/tests"
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m unittest -v test_tuldok_decoder_audit test_tuldok_byte_decoder \
+  test_tuldok_decoder_{benchmark,diagnostics} \
+  test_tuldok_project_{contamination,matrix,benchmark_evidence}
+```
+
+Next measure how the result changes across the declared phrase widths
+without replacing the original scores. Larger evaluation indexes,
+other installations and physical GPU runs remain open.
 
 ## Remaining acceptance
 
