@@ -6756,6 +6756,32 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W10 · Check how much one paired seed changes a result
+
+At `63aaa6f4` a matrix reports the full paired estimate and a few
+poorly performing cases. It takes a separate calculation to see
+whether omitting one seed reverses the overall comparison. The matrix
+reader owns an inspection-only summary in Python, CLI, service and
+Benchmarks, focused tests, the contract, study guide and evidence.
+Keep every seed in the primary analysis. Preserve existing intervals,
+estimands, review fingerprints and selection. Add no training work.
+
+For each estimated contrast report the number of lower, equal and
+higher candidate scores across fit pairs. Average the remaining
+paired differences once per omitted seed with the original panel
+weighting. Distinguish a reversal from reaching or breaking a tie.
+Preserve seed identity and direction, including metrics without a
+preferred direction. Withhold the check on incomplete or descriptive
+contrasts. The omission range is descriptive and has no coverage claim.
+
+Verify both panels, missing observations, two and 64 seeds, exact ties,
+mixed signs, cancellation, reordered seeds and grouped panels. Check
+an authenticated desktop and narrow browser with no builds. Reanalyse
+the validation and test seed differences from L3, I4 and S2 without
+adding trials. Compare all 24 omitted means with decimal arithmetic
+to absolute tolerance 1e-12. Distinguish a stable sign from evidence
+for generalization. Record the limits of the four-seed examples.
+
 ## W8 · Review multi-seed results from Benchmarks
 
 Start `feat/workspace-matrix-report` on main at `6f3f6885`. A researcher
