@@ -1930,6 +1930,11 @@ def _show_run(row, event, folder):
                                  ('verification_seconds', 'post-run verification')]:
                 duration = report[field]
                 rows.append((label, 'unknown' if duration is None else f'{duration:.4g} s'))
+            for field, label in [('first_after_checkpoint', 'checkpoint'), ('first_after_parent', 'parent')]:
+                if field in report:
+                    point = report[field]
+                    value = f"step {point['step']} at {point['seconds']:.4g} s from staging" if point else 'unknown'
+                    rows.append((f'first log seen past {label}', value))
             if report['status'] != 'confirmed':
                 rows.append(('recovery', 'Use an earlier verified attempt.'))
         else:

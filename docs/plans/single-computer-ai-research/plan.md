@@ -8032,6 +8032,70 @@ review. [Usage and remaining limits](../../contracts/project-folder.md#resolve-i
 Ruff on the touched Python files, Node syntax and `git diff --check`
 passed. The disposable cluster had no project schemas left.
 
+## R12 · Measure when a continued run makes progress
+
+The recovery maintainer owns continuation.py, builds.py, GPU guard
+callback composition, CLI and workspace run details, the folder contract,
+focused tests, this record, issues.md and r12-progress.json. Starting
+at b3cacd76, the trainer restore time excludes startup and repeated
+updates. Observe the first logged step seen beyond the checkpoint and
+the first beyond the parent's last logged step. Start the clock before
+staging. Keep the two thresholds distinct. Sample on launcher ticks and
+at exit. Preserve GPU stops, cancellation and all verification checks.
+Only a confirmed restoration can carry these observations.
+
+Check sparse and damaged logs, missed ticks, unconfirmed attempts,
+unknown parent progress and desktop and phone layouts. Repeat the
+50.56M decoder CPU recovery with CUDA hidden, one math thread, two
+allowed CPUs and at least 6 GiB free. Require the uninterrupted trace,
+two or more repeated updates, identical weights, evaluation and reuse.
+Check observed steps against the saved log and both times against the
+enclosing continuation command. No timing advantage is assumed.
+
+### R12 results on December 28, 2026
+
+The sparse trainer test at b3cacd76 reproduced the missing observation.
+The builder now samples a bounded tail of the continued run's metrics
+at each launcher tick and on return, stopping after both applicable
+observations. It checks the device first. The two optional fields in
+the [run details](../../contracts/project-folder.md#continuing-training-from-a-checkpoint) reach the CLI,
+service and browser only after verification and trainer confirmation.
+
+The [R10 protocol repeated with progress readings](r12-progress.json)
+used the B16 decoder sources, Linux, CPython 3.12.3, CPU PyTorch
+2.14.0 and disposable PostgreSQL 16. The control and managed commands
+ran on CPUs 4 and 6 while other tests ran on the same machine.
+Staging 606,915,037 bytes took 0.688 s. The trainer reported 0.916 s
+for restore. From the start of staging, the builder first saw step 25
+at 6.743 s and step 27 at 10.247 s. The latter passed the interrupted
+run's last logged step of 26. Both steps occurred in the child log,
+1.835 and 5.356 s after logger creation. Both observations fell inside
+the 52.267 s continuation command. Polling can miss intermediate steps.
+One run cannot measure a speedup or predict GPU latency.
+
+The first 26 and last 24 updates matched the 48-update control exactly,
+including the two repeated rows. Final weights, all 32 validation
+scores, case ordering and generated artifacts matched. Committed,
+staged and working edits survived continuation from the original
+commit. The final plan requested no work.
+
+Repeat with the B16 CPU environment, a new directory and a disposable
+database. Run the two private volume tests separately under the R8
+8 MiB tmpfs procedure. The 134 continuation, guard and launcher tests
+passed across these runs, along with 22 decoder and 19 Node tests.
+The browser confirmed step 5 past checkpoint 4 with no observation
+past parent step 6 at widths 1440 and 390. Ruff and whitespace passed.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests"
+taskset -c 4,6 python -m scripts.benchmark_recovery "$BASE/recovery" --parallel-edits --by-step
+python -m unittest -q test_tuldok_project_continuation test_tuldok_project_gpu_guard \
+  test_tuldok_project_launcher test_tuldok_decoder_benchmark
+node --test tests/test_project_author.cjs
+node tests/browser_project_workspace_training.cjs
+```
+
 ## R10 · Plan continuation by run and step
 
 At `4908b956` a CLI user must transfer the recipe, 32-character

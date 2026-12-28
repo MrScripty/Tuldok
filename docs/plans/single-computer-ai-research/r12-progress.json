@@ -1,0 +1,152 @@
+{
+  "protocol": "R10",
+  "prefix": "698569855075",
+  "step": 24,
+  "identical_reviews": true,
+  "edits": {
+    "before": {
+      "head": "b18d9cb44d1be8d2ec7d12d8279084d3194c9dca",
+      "committed": "de4ecad6b4fba098e1d24d0e14b1dd32abe7c568",
+      "staged": "f77b9bdc992b2998c5e5bc888a55cdbe37f8d092",
+      "draft": "4db3cdc885cf7e953e33df710809b29e06abf353"
+    },
+    "after": {
+      "head": "b18d9cb44d1be8d2ec7d12d8279084d3194c9dca",
+      "committed": "de4ecad6b4fba098e1d24d0e14b1dd32abe7c568",
+      "staged": "f77b9bdc992b2998c5e5bc888a55cdbe37f8d092",
+      "draft": "4db3cdc885cf7e953e33df710809b29e06abf353"
+    },
+    "ordinary_state": "out-of-date",
+    "evaluation_commit": "bb6111ed69b8f33bce4344aa0d8a1480ab395d0e"
+  },
+  "reference": "a80cc43cae6e6c3bc498fcc161d72ff93e4b0c9fa09a434f10729a0e2f63302f",
+  "sources": "6e0f990cb249fd6bb0a9262b7fcd677c7ef9906f0b03fc8eab4c0a4597a9520f",
+  "script": "9da635135d46d7fab0770b51db7984bf0486f923c1e805b644fe6c2971b208cf",
+  "torch": "2.14.0+cpu",
+  "parameters": 50563072,
+  "settings": {
+    "width": 512,
+    "layers": 16,
+    "heads": 8,
+    "context": 128,
+    "window": 0,
+    "batch": 2,
+    "precision": "fp32",
+    "threads": 1,
+    "seed": 17,
+    "device": "cpu",
+    "steps": 46,
+    "lr": 0.0004,
+    "dropout": 0.1,
+    "save_every": 24
+  },
+  "control": {
+    "task": "first",
+    "seconds": 101.9306655810069,
+    "stages": [
+      "data",
+      "fit",
+      "evaluate"
+    ],
+    "revision": "8031ff5acdfbb11c8bf3c95f150061a8413dd40f",
+    "count": 1
+  },
+  "revision": "e54af04a22f1e62b0467dabac7b2e565dea67bb2",
+  "selection": {
+    "run": "69856985507545d7b98997b1d548ab6d",
+    "step": 24,
+    "identity": "1e822efc30b999324aa8a84469ce2e0439763c2b94476f3a687f83130f4b8c78",
+    "parent_commit": "e54af04a22f1e62b0467dabac7b2e565dea67bb2"
+  },
+  "run": "e96134ea57bb448a9cccd5afa32000f0",
+  "seconds": {
+    "before_cancel": 52.43303158400522,
+    "cancel_to_exit": 1.6742618339922046,
+    "explicit_review": 0.6159973290050402,
+    "review": 0.6074509710015263,
+    "continuation": 52.266912596998736,
+    "evaluation": 16.516464102998725
+  },
+  "restoration": {
+    "status": "confirmed",
+    "checkpoint_work": {
+      "run": "69856985507545d7b98997b1d548ab6d",
+      "step": 24,
+      "window": {
+        "unit": "tokens",
+        "steps": 22,
+        "units": 5632,
+        "format": "tuldok_work_v4",
+        "phases": {
+          "checkpoint": {
+            "count": 0,
+            "every": 24,
+            "offset": 2,
+            "keep_last": 1,
+            "skip_last": true,
+            "elapsed_ns": 0,
+            "retained_bytes": null
+          }
+        },
+        "timing": "host",
+        "training": {
+          "variant": "full",
+          "convention": "dense-decoder-v1",
+          "total_flops": "1937604870144",
+          "warmup_steps": 2,
+          "flops_per_step": "80733536256"
+        },
+        "workload": "python-bytes",
+        "precision": "fp32",
+        "batch_size": 2,
+        "compute_ns": 38793439837,
+        "elapsed_ns": 38801275464,
+        "data_wait_ns": 4844219,
+        "context_length": 128
+      },
+      "identity": "1e822efc30b999324aa8a84469ce2e0439763c2b94476f3a687f83130f4b8c78"
+    },
+    "logged_step_gap": 2,
+    "restore_seconds": 0.9161992660083342,
+    "staging_seconds": 0.6877572209923528,
+    "checkpoint_bytes": 606915037,
+    "last_logged_step": 26,
+    "first_after_parent": {
+      "step": 27,
+      "seconds": 10.24691162900126
+    },
+    "verification_seconds": 0.3832308120036032,
+    "first_after_checkpoint": {
+      "step": 25,
+      "seconds": 6.742593493996537
+    }
+  },
+  "updates": {
+    "interrupted": 26,
+    "repeated": 2,
+    "continued": 24,
+    "prefix": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2",
+    "overlap": "4fd7c7cf74f810a503e178669f2120ecce25ed65e96c058c8524b647fd427d53",
+    "suffix": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08",
+    "combined": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b"
+  },
+  "fingerprint": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "checkpoint": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "final_plan": {
+    "build": 0,
+    "set-up": 0,
+    "blocked": 0,
+    "ready": 1,
+    "built": 3
+  }
+}

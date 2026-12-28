@@ -217,7 +217,31 @@ def _last_logged_step(output):
     return None
 
 
-def stage(prepared):
+class Progress:
+    """Sample the log tail from the launcher. A single tick can cross both thresholds."""
+
+    def __init__(self, output, started, checkpoint, parent):
+        self.output = output
+        self.started = started
+        self.checkpoint = checkpoint
+        self.parent = parent
+        self.first_after_checkpoint = None
+        self.first_after_parent = None
+
+    def observe(self, _elapsed=None):
+        if self.first_after_checkpoint and (self.parent is None or self.first_after_parent):
+            return
+        step = _last_logged_step(self.output)
+        if step is None or step <= self.checkpoint:
+            return
+        observation = dict(step=step, seconds=time.monotonic() - self.started)
+        if self.first_after_checkpoint is None:
+            self.first_after_checkpoint = observation
+        if self.parent is not None and step > self.parent:
+            self.first_after_parent = observation
+
+
+def stage(prepared, output):
     source, staged, item = prepared['checkpoint']
     last = _last_logged_step(source)
     gap = last - item.step if last is not None and last >= item.step else None
@@ -233,6 +257,7 @@ def stage(prepared):
         os.mkdir(staged, 0o700)
         prepared['staged_checkpoint'] = staged
         checkpoints.stage_checkpoint(source, staged, item)
+        prepared['progress'] = Progress(output, start, item.step, last if gap is not None else None)
         report['status'] = 'unconfirmed'
     except OSError as exc:
         if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
@@ -271,6 +296,9 @@ def record_confirmation(prepared, output):
     report = prepared['restoration']
     report['restore_seconds'] = confirm(output, prepared['continuation'])
     report['status'] = 'confirmed'
+    progress = prepared['progress']
+    report.update(first_after_checkpoint=progress.first_after_checkpoint,
+                  first_after_parent=progress.first_after_parent)
     _, _, item = prepared['checkpoint']
     if (window := item.window) is not None:
         report['checkpoint_work'] = dict(run=item.run_id, step=item.step, identity=item.identity, window=window)
