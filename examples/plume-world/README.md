@@ -1,0 +1,202 @@
+# Can a learned world model conserve a moving plume?
+
+Predict the next 48 density fields from an initial state and a sequence
+of commanded velocities. Both learned rules see the same local inputs.
+They differ in how they move material. **Gather** lets each destination
+take a weighted average of its neighbors. **Scatter** lets each source
+send fractions of its mass to its neighbors. A softmax keeps fractions
+nonnegative and summing to one. Only the outgoing rule guarantees that
+every source accounts for its mass.
+
+[Open the offline comparison](../../docs/plans/single-computer-ai-research/s1-scene-33.html)
+by saving the HTML file and opening it locally. Move the slider through
+step 8 and switch between **Turn** and **Continue**. This is scene 33,
+the hardest held-out family for all four pilot models, at training seed
+17. The two possible futures share the same first eight transitions.
+
+![Scene 33 after the turn, with a synchronized view of the simulator, both forecasts and signed errors](../../docs/plans/single-computer-ai-research/s1-scene-33.png)
+
+In the [CPU pilot](../../docs/plans/single-computer-ai-research/s1-pilot.json),
+mean relative error at step 48 was 67.4% for gather and 8.1% for scatter.
+A separate numerical baseline with knowledge of the transport equation
+achieved 2.8%. This synthetic experiment tests mechanics of controlled
+rollouts. It gives little evidence about learning physics from noisy,
+partially observed video.
+
+## Run the study locally
+
+Use Linux, Bash, a Git commit identity, a trusted checkout and a
+[local project database](../../docs/research-projects.md). Use a Python
+environment containing the Tuldok requirements, NumPy, SafeTensors
+and CPU PyTorch. The pilot used Python 3.12.3, NumPy 2.3.5,
+safetensors 0.8.0 and torch 2.14.0+cpu. Allow 3 GiB of scratch space
+plus the installation and database. No download or external dataset
+is needed. The generator is ordinary [NumPy code](code/simulate.py).
+
+| Profile | Hidden width | Unroll | Batch | Updates | Seeds | Device |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| quick | 16 | 2 | 4 | 16 | 17, 29 | CPU FP32 |
+| pilot | 48 | 4 | 6 | 1,200 | 17, 29 | CPU FP32 |
+| study | 128 | 12 | 32 | 5,000 | 17, 29, 43, 59 | CUDA BF16, unverified |
+
+Quick tests the workflow. Change the profile to pilot before preparation
+for the main experiment. Keep the CUDA profile separate until approved
+capacity and reliability tests have passed. The following commands use
+the CPU only. Run them from the Tuldok repository.
+
+```bash
+export CUDA_VISIBLE_DEVICES="" PYTHONPATH="$PWD"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+base="$(mktemp -d)"
+root="$base/study"
+example="$PWD/examples/plume-world"
+python "$example/prepare.py" "$root" --profile quick
+git -C "$root" init
+git -C "$root" add code project design.json
+git -C "$root" commit -m 'Pin the simulator and transport comparison'
+function plume_project() { python -m tuldok_project "$1" "$root/project" "${@:2}"; }
+function plume_matrix() { plume_project matrix "$root/design.json" "$@"; }
+plume_project check
+plume_project connect python "$(python -c 'import sys; print(sys.executable)')"
+plume_matrix
+```
+
+Inspect the generated settings. Substitute the displayed review ID below.
+The direct control executes the first gather fit in PyTorch and evaluates
+it on validation without the project runner. Confirm the managed plan
+only after checking that it requests one dataset, four fits, four
+evaluations and zero GPU steps.
+
+```bash
+plume_matrix --save REVIEW_ID
+git -C "$root" add project
+git -C "$root" diff --cached --stat
+git -C "$root" commit -m 'Pair transport rules by seed'
+python "$example/direct.py" "$root" "$base/direct"
+plume_project plan benchmarks/plume-validation
+plume_project build benchmarks/plume-validation
+plume_matrix --report
+plume_project status
+```
+
+Keep the scatter candidate regardless of performance. Record validation,
+then review the separate test panel with its own review ID. The test
+build reuses the simulator output and all four fits.
+
+```bash
+plume_project save
+git -C "$root" add project/results
+git -C "$root" commit -m 'Retain validation results'
+plume_matrix --finalist scatter
+plume_matrix --finalist scatter --save NEW_REVIEW_ID
+git -C "$root" add project
+git -C "$root" commit -m 'Freeze the held-out pair'
+plume_project plan benchmarks/plume-final
+plume_project build benchmarks/plume-final
+plume_matrix --finalist scatter --report
+python "$example/verify.py" "$root" --direct "$base/direct/fit" > "$base/check.json"
+python "$example/compare.py" "$root" "$base/forecasts.html" --seed 17
+plume_project products --json
+```
+
+Open the exported file in a local browser. The field and signed error
+scales are fixed across the two forecasts, all time steps and both
+commands within a scene. The error plot marks the divergence point.
+Choose another seed when exporting or add `--scene 33` for a smaller
+file. The export includes full floating-point fields and run IDs.
+The project also exposes the aligned fields via `fields` and
+`field_compare` on each benchmark run. Axis 2 is time, with slice 0
+representing step 1. The HTML viewer includes the initial field at 0.
+
+## Understand the forecast
+
+The world is a periodic 24×24 grid with four initial density peaks.
+A spatially varying compressible velocity field and density-dependent
+diffusion move material between a cell and its four cardinal neighbors.
+For density ρ, the diffusion fraction per neighbor is
+`0.015 + 0.030 ρ / (1 + ρ)`. At each step the outgoing fraction
+in a direction adds the positive part of velocity in that direction.
+The source keeps the remainder. The commanded velocities are known
+during prediction. Future states are withheld.
+
+Each initial field defines a family. The simulator generates two
+branches that share the same state through step 8. The second branch
+then reverses the applied steering component. A fixed permutation assigns
+96 whole families to training, 12 to validation and 12 to test. The
+generator refuses repeated family IDs or byte-identical initial fields.
+Overlapping windows within a training trajectory are allowed. Branches,
+pixels and time steps within a family are correlated observations.
+
+[The neural rule](code/transport.py) uses density, the two local velocity
+components and the corresponding components of neighboring velocities.
+Two hidden layers produce five logits at every location. The current
+prediction becomes the next input. Training backpropagates through all
+steps of a sampled window, using mean squared error and AdamW. The two
+warmup updates count toward the training budget. FLOPs include dense
+forward and backward matrix products, excluding indexing, shifts,
+activation functions, optimizer work and evaluation.
+
+- **Endpoint** is relative L2 error at step 48. Divide the L2 norm of
+  the difference by the reference norm. Average the two branch errors
+  inside a family, then average over families and paired fit seeds.
+- **Average** summarizes open-loop error over all 48 steps.
+  **Teacher** uses the true preceding state at every step. The gap
+  reveals error accumulation.
+- **Response** compares the predicted and actual difference between
+  the two final states. A model predicting no reaction scores one.
+  **Persistence** holds the initial state fixed.
+- **Mass** is the largest absolute fractional mass change across the
+  two branches and all steps of a family. Verify the worst case over
+  the entire panel as well as the mean of family maxima. Check minimum
+  density and every horizon in `curves.npz`.
+
+The pilot gate requires the conservative rule to beat persistence and
+zero response, with finite nonnegative predictions and peak drift
+at most 1e-5. Even short fits may pass this weak threshold. Always
+inspect the actual error magnitudes. With only two independent fit
+pairs, bootstrap intervals are exploratory and conditional on these
+scenes.
+
+## Forecast under new commands
+
+Use the products listing to locate a recipe's `model.safetensors`.
+The stress check supplies twelve new scenes and 192 commands apiece.
+It compares against untrained rules, persistence and a simple numerical
+solver that knows the upwind law but assumes constant diffusion 0.030.
+This is an additional analysis after the primary test.
+
+```bash
+python "$example/stress.py" "$root" --example "$base/new.npz" > "$base/stress.json"
+python "$example/forecast.py" /path/to/model.safetensors "$base/new.npz" "$base/prediction.npy"
+```
+
+For your own command sequence, supply a NumPy archive with only
+`initial` of shape (24, 24) and `commands` of shape (T, 24, 24, 2).
+Axis order is time, row, column, then horizontal and vertical velocity
+in cells per step. Use 1–512 steps, absolute components at most 0.341
+and nonnegative initial density. The output contains steps 1 through T.
+
+## Interrupt and reproduce
+
+The quick checkpoint is at step 8 and the pilot checkpoint at 600.
+Inspect the failed run and replace the recipe, run ID, step and checkpoint
+identity with those of your attempt. Review the continuation before
+building. The trainer restores optimizer, scheduler, model, RNG streams
+and step. Child metrics begin immediately after the chosen checkpoint.
+Discard the parent's later rows when joining traces.
+
+```bash
+plume_project run RUN_ID --json
+plume_project plan recipes/plume-gather-s17 --continue-from RUN_ID 600 IDENTITY --save-review "$base/review.json"
+plume_project build --review "$base/review.json"
+```
+
+For a clean replay, clone the study in a fresh installation with separate
+database, settings and product storage. Connect Python, then build
+validation and final in that order. Run `verify.py` with the new root
+and `--replay-of /path/to/check.json`. It checks fresh run identities,
+exact traces, weights, forecasts, spatial fields and scores. Exact
+agreement assumes matching libraries, CPU and thread settings. The
+verifier also checks simulator trajectories against a second calculation,
+recomputes every horizon and reads the worst case through Tuldok's field
+API. All numerical checks use absolute tolerance 1e-6 or stricter.

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Plume transport · Forecast comparison</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#142e39;background:#f0f3f2;font:15px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1100px;margin:auto;padding:24px}
+header,nav,.line,.scale{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:clamp(24px,3vw,34px);letter-spacing:-1.2px;margin:4px 0}
+p{margin:0;color:#475f69}
+small{color:#27665d;text-transform:uppercase;letter-spacing:1.6px;font-weight:720}
+nav{margin:18px 0;background:white;padding:12px 16px;border-radius:10px;box-shadow:0 1px 3px #1231}
+button,select,input{font:inherit;cursor:pointer;accent-color:#15675d}
+button,select{color:inherit;border:1px solid #b5c7cb;border-radius:6px;padding:6px 10px;background:white}
+button{width:84px;border-color:#115348;background:#115348;color:white;font-weight:600}
+input{min-width:100px;flex:1}
+output{min-width:106px;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+article{background:white;padding:14px;border:1px solid #d5dedd;border-radius:12px}
+h2,h3{margin:0;font-size:18px;letter-spacing:-.3px}
+h3{font-size:15px}
+canvas{display:block;width:100%;background:#102335;image-rendering:pixelated;aspect-ratio:1;border-radius:4px;margin:10px 0}
+label,article p,.scale,.line span,footer,details{font-size:14px}
+.scale{gap:7px;margin-top:10px}
+.scale i{flex:1;height:9px;border-radius:2px;background:linear-gradient(to right,#101e36,#135476,#27a99b,#ffe384)}
+.scale i.signed{background:linear-gradient(to right,#2353a2,#f5f3eb,#b02c41)}
+.gather,.scatter{font-weight:700}
+.gather{color:#a14d19}
+.scatter{color:#006e67}
+svg{width:100%;display:block;margin:14px 0}
+footer{display:grid;gap:8px;padding-top:14px;color:#475f69}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+summary{cursor:pointer}
+@media(min-width:800px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}canvas{max-width:280px;margin:10px auto}}
+@media(max-width:760px){main{padding:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}article{padding:9px}nav{position:sticky;top:0;z-index:1}input{order:5;flex-basis:100%}h2{font-size:16px}label,article p,.scale,.line span{font-size:12px}}
+@media(max-width:440px){.grid{grid-template-columns:1fr}nav{gap:6px}article{padding:14px}canvas{max-width:240px;margin:10px auto}}
+</style>
+<main>
+<header>
+<div><small>Tuldok &nbsp; / &nbsp; World model &nbsp; / &nbsp; Test panel</small>
+<h1>How far does the plume drift?</h1></div>
+<p id="context"></p>
+</header>
+<p>Both models start from the same field. The two command sequences diverge after step 8.</p>
+<nav aria-label="Synchronized rollout">
+<label>Scene <select id="scene"></select></label>
+<label>Command <select id="branch"><option>Continue</option><option>Turn</option></select></label>
+<button id="play">Play</button>
+<input aria-label="Forecast step" id="step" type="range" min="0" max="48" value="48">
+<output for="step" id="position"></output>
+</nav>
+<div class="grid">
+<article>
+<div class="line"><h2>Simulator</h2><span>Density</span></div>
+<canvas id="truth" aria-label="Reference density"></canvas>
+<div class="scale">0<i></i><span id="high"></span></div>
+<p>One scale across fields, times and turns</p>
+</article>
+<article>
+<div class="line"><h2 class="gather">Gather</h2><span>Incoming mixture</span></div>
+<canvas id="gather" aria-label="Gather density"></canvas>
+<p id="gScore"></p><p id="gMass"></p>
+</article>
+<article>
+<div class="line"><h2 class="scatter">Scatter</h2><span>Outgoing fractions</span></div>
+<canvas id="scatter" aria-label="Scatter density"></canvas>
+<p id="sScore"></p><p id="sMass"></p>
+</article>
+<article>
+<h2>Error over time</h2>
+<p>Relative L2 per forecast step</p>
+<svg viewBox="0 0 310 192" role="img" aria-label="Relative error by time for both forecasts">
+<path d="M42 16H296M42 89H296M42 162H296" stroke="#c9d6db" fill="none"/>
+<g font-size="12" fill="#475f69" text-anchor="end"><text x="37" y="20" id="top"></text><text x="37" y="93" id="mid"></text><text x="37" y="166">0%</text></g>
+<g font-size="12" fill="#475f69" text-anchor="middle"><text x="42" y="182">0</text><text x="84.333" y="182">8</text><text x="169" y="182">24</text><text x="296" y="182">48</text></g>
+<path d="M84.333 16V162" stroke="#648790" stroke-dasharray="4,4"/>
+<g fill="none" stroke-width="3"><path id="gCurve" stroke="#a14d19"/><path id="sCurve" stroke="#006e67"/></g>
+<path id="marker" stroke="#102335" stroke-width="1.5"/>
+</svg>
+<div class="line"><span class="gather">Gather</span><span class="scatter">Scatter</span></div>
+<p>Signed error = forecast − simulator</p>
+<div class="scale"><span id="low"></span><i class="signed"></i><span id="limit"></span></div>
+</article>
+<article><h3>Gather · signed error</h3><canvas id="gDiff" aria-label="Gather signed error"></canvas></article>
+<article><h3>Scatter · signed error</h3><canvas id="sDiff" aria-label="Scatter signed error"></canvas></article>
+</div>
+<footer>Blue indicates too little density. Red indicates too much. Mass change is relative to the initial field.
+<details><summary>Study and run identifiers</summary><pre id="runs"></pre></details></footer>
+</main>
+<script>
+'use strict';
+const data = __PLUME_DATA__;
+const el = id => document.getElementById(id);
+const cells = 576, last = 48;
+const colors = [[16,30,54],[19,84,118],[39,169,155],[255,227,132]];
+const errorColors = [[35,83,162],[245,243,235],[176,44,65]];
+const difference = (a,b) => a.map((v,i) => v-b[i]);
+const sum = a => a.reduce((s,x) => s+x,0);
+const norm = a => Math.sqrt(a.reduce((s,x) => s+x*x,0));
+const percent = x => (x*100).toFixed(2)+'%';
+const changes = x => Math.abs(x)<0.000001 ? '< 0.0001% absolute' : percent(x);
+const position = i => 42+i*254/last;
+function decode(raw) {
+  const bytes=Uint8Array.from(atob(raw), c=>c.charCodeAt(0));
+  const view=new DataView(bytes.buffer);
+  return Float32Array.from({length:bytes.length/4},(_,i)=>view.getFloat32(i*4,true));
+}
+function draw(id, field, maximum, signed=false) {
+  const canvas=el(id), palette=signed ? errorColors : colors;
+  canvas.width=canvas.height=24;
+  const ctx=canvas.getContext('2d'), image=ctx.createImageData(24,24);
+  field.forEach((v,i)=>{
+    const u=signed ? (v/maximum+1)/2 : v/maximum;
+    const f=Math.min(1,Math.max(0,u))*(palette.length-1), j=Math.min(palette.length-2,Math.floor(f));
+    for(let k=0;k<3;k++) image.data[4*i+k]=palette[j][k]+(palette[j+1][k]-palette[j][k])*(f-j);
+    image.data[4*i+3]=255;
+  });
+  ctx.putImageData(image,0,0);
+}
+let states, high, limit, errors, initial, timer;
+function frame(k,branch=el('branch').selectedIndex) {
+  const start=(branch*(last+1)+k)*cells;
+  return states.map(a=>a.subarray(start,start+cells));
+}
+function render() {
+  const k=Number(el('step').value), [r,g,s]=frame(k);
+  el('position').value='Step '+k+' / '+last;
+  draw('truth',r,high);
+  draw('gather',g,high);
+  draw('scatter',s,high);
+  draw('gDiff',difference(g,r),limit,true);
+  draw('sDiff',difference(s,r),limit,true);
+  el('marker').setAttribute('d','M'+position(k)+' 16V162');
+  for(const [i,key,p] of [[0,'g',g],[1,'s',s]]) {
+    el(key+'Score').textContent='Relative error  '+percent(errors[i][k]);
+    el(key+'Mass').textContent='Mass change  '+changes(sum(p)/initial-1);
+  }
+}
+function pause() {
+  clearInterval(timer);
+  timer=null;
+  el('play').textContent='Play';
+}
+function select() {
+  pause();
+  states=data.scenes[el('scene').selectedIndex].arrays.map(decode);
+  high=0;limit=1e-12;
+  for(let i=0;i<states[0].length;i++) {
+    const r=states[0][i],g=states[1][i],s=states[2][i];
+    high=Math.max(high,r,g,s);
+    limit=Math.max(limit,Math.abs(g-r),Math.abs(s-r));
+  }
+  el('low').textContent='−'+limit.toFixed(2);
+  el('limit').textContent='+'+limit.toFixed(2);
+  el('high').textContent=high.toFixed(2);
+  initial=sum(frame(0)[0]);
+  const series=[0,1].map(branch=>{
+    const values=[[],[]];
+    for(let k=0;k<=last;k++) {
+      const [r,g,s]=frame(k,branch);
+      [g,s].forEach((p,i)=>values[i].push(norm(difference(p,r))/norm(r)));
+    }
+    return values;
+  });
+  errors=series[el('branch').selectedIndex];
+  const max=Math.ceil(Math.max(...series.flat(2))*10)/10 || 0.1;
+  el('top').textContent=Math.round(max*100)+'%';
+  el('mid').textContent=Math.round(max*50)+'%';
+  ['gCurve','sCurve'].forEach((key,i)=>el(key).setAttribute('d',errors[i].map((e,k)=>
+    (k?'L':'M')+position(k)+' '+(162-146*e/max)).join(' ')));
+  render();
+}
+el('play').onclick=()=>{
+  if(timer) return pause();
+  if(Number(el('step').value)===last) el('step').value=0;
+  render();
+  el('play').textContent='Pause';
+  timer=setInterval(()=>{
+    el('step').value=Number(el('step').value)+1;
+    render();
+    if(Number(el('step').value)===last) pause();
+  },140);
+};
+el('step').oninput=()=>{pause();render();};
+el('context').textContent='Fit seed '+data.seed+'   /   24 × 24 periodic grid';
+el('runs').textContent=JSON.stringify({matrix:data.matrix,...data.runs},null,2);
+for(const s of data.scenes) el('scene').add(new Option(String(s.id),String(s.id)));
+el('scene').onchange=el('branch').onchange=select;
+select();
+</script>
+</html>

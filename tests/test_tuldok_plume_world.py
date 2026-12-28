@@ -1,0 +1,242 @@
+"""Independent CPU oracles for the controlled transport study."""
+from importlib import metadata
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tuldok_log import checkpoints
+from tuldok_project import store, v1
+
+EXAMPLE = Path(__file__).resolve().parents[1] / 'examples/plume-world'
+
+
+class PlumeWorld(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                raise unittest.SkipTest('Choose CPU-only torch.')
+            metadata.version('safetensors')
+        except metadata.PackageNotFoundError as exc:
+            raise unittest.SkipTest('Install torch+cpu and safetensors.') from exc
+        import numpy as np
+        import torch
+        cls.torch, cls.np = torch, np
+        previous = torch.get_num_threads(), torch.are_deterministic_algorithms_enabled(), torch.get_rng_state()
+        cls.addClassCleanup(torch.set_num_threads, previous[0])
+        cls.addClassCleanup(torch.use_deterministic_algorithms, previous[1])
+        cls.addClassCleanup(torch.set_rng_state, previous[2])
+        torch.set_num_threads(1)
+        with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
+            for name in ['prepare', 'simulate', 'transport', 'forecast', 'verify', 'train', 'evaluate', 'stress']:
+                sys.modules.pop(name, None)
+            import prepare
+            import simulate
+            import forecast
+            import verify
+            import stress
+            import evaluate
+            import transport
+            import train
+            cls.prep, cls.sim, cls.transport, cls.train, cls.evaluate = prepare, simulate, transport, train, evaluate
+            cls.forecast, cls.verify = forecast, verify
+            cls.stress = stress
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cfg = self.prep.settings('quick')
+
+    def test_family_boundaries_and_fork(self):
+        np = self.np
+        ids = np.array([2, 5])
+        frames, actions = self.sim.simulate(ids)
+        seen = {}
+        self.sim.check(ids, frames, actions, seen)
+        self.assertEqual(set(seen), {2, 5})
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            self.sim.check(ids+10, frames, actions, seen)
+        frames[1, 1, 8, 0, 0] += 1
+        with self.assertRaisesRegex(ValueError, 'branching'):
+            self.sim.check(ids, frames, actions, {})
+
+    def test_periodic_single_cell_transport(self):
+        np = self.np
+        x = np.zeros((24, 24))
+        x[0, -1] = 1
+        a = np.zeros((24, 24, 2))
+        a[0, -1] = [0.3, -0.2]
+        expected = np.zeros_like(x)
+        expected[0, -1] = 1-0.5-4*0.03
+        expected[0, 0], expected[-1, -1] = 0.33, 0.23
+        expected[1, -1] = expected[0, -2] = 0.03
+        np.testing.assert_allclose(self.sim.step(x, a), expected, atol=1e-14, rtol=0)
+        result = self.stress.upwind(x[None], a[None, None])
+        np.testing.assert_allclose(result[0, 0], expected, atol=1e-14, rtol=0)
+
+    def test_conservation_convexity_and_causal_commands(self):
+        torch = self.torch
+        torch.manual_seed(53)
+        state = torch.rand(3, 24, 24)
+        actions = torch.rand(3, 8, 24, 24, 2)*0.6-0.3
+        other = actions.clone()
+        other[:, 5:] *= -1
+        for scatter in [False, True]:
+            model = self.transport.Transport(16, scatter)
+            y = model.rollout(state, actions)
+            z = model.rollout(state, other)
+            self.assertTrue(torch.equal(y[:, :5], z[:, :5]))
+            self.assertFalse(torch.equal(y[:, 5:], z[:, 5:]))
+            self.assertTrue((y >= 0).all())
+            if scatter:
+                mass = state.double().sum((1, 2))[:, None].expand(-1, 8)
+                torch.testing.assert_close(y.double().sum((2, 3)), mass, atol=0, rtol=1e-6)
+            else:
+                self.assertLessEqual(y.max(), state.max())
+                self.assertGreaterEqual(y.min(), state.min())
+
+    def test_dense_flops_for_unrolled_updates(self):
+        torch = self.torch
+        from torch.utils.flop_counter import FlopCounterMode
+        for profile in ['quick', 'pilot']:
+            cfg = self.prep.settings(profile)
+            b, h = cfg['batch'], cfg['horizon']
+            for scatter in [True, False]:
+                model = self.transport.Transport(cfg['width'], scatter)
+                with FlopCounterMode(display=False) as mode:
+                    model.rollout(torch.rand(b, 24, 24), torch.rand(b, h, 24, 24, 2)).sum().backward()
+                ops = mode.get_flop_counts()['Global']
+                self.assertEqual(ops[torch.ops.aten.mm] + ops[torch.ops.aten.addmm], self.transport.cost(cfg))
+
+    def test_known_error_and_undefined_response(self):
+        np = self.np
+        truth = np.ones((1, 2, 3, 2, 2))
+        truth[0, 1, -1] *= 2
+        actual = np.ones_like(truth[:, :, 1:])
+        scores, curves = self.evaluate.measure(truth, actual, truth[:, :, 1:])
+        self.assertEqual(scores['response'][0], 1)
+        self.assertEqual(scores['endpoint'][0], 0.25)
+        self.assertEqual(scores['average'][0], 0.125)
+        self.assertEqual(curves['one_step'].max(), 0)
+        self.assertEqual(curves['mass'].max(), 0)
+        with self.assertRaisesRegex(ValueError, 'zero reference'):
+            self.evaluate.measure(np.ones_like(truth), actual, actual)
+
+    def test_replay_rejects_reuse_and_mutated_evidence(self):
+        def report(prefix):
+            stages = {key: {'a': dict(run=prefix + key, identity='abc', cases={'case': 1})}
+                      for key in ['training', 'validation', 'test']}
+            return dict(matrix='test', **stages)
+
+        a, b = report('a'), report('b')
+        self.verify.replay(a, b)
+        with self.assertRaisesRegex(ValueError, 'fresh'):
+            self.verify.replay(a, a)
+        b['test']['a']['cases']['case'] = 2
+        with self.assertRaisesRegex(ValueError, 'changed cases'):
+            self.verify.replay(a, b)
+
+    def test_recovery_and_novel_command_inference(self):
+        cfg = dict(self.cfg, scatter=True)
+        frames, actions = self.sim.simulate([1, 2])
+        data = self.root / 'data.npz'
+        self.np.savez(data, frames=frames, actions=actions)
+        parent, resumed, control = [self.root / d for d in ('parent', 'resumed', 'control')]
+        update = self.train.Fit.update
+
+        def interrupted(fit, measurement):
+            if fit.step == 10:
+                raise RuntimeError('injected interruption')
+            return update(fit, measurement)
+
+        with patch.object(self.train.Fit, 'update', interrupted), self.assertRaisesRegex(RuntimeError, 'injected'):
+            self.train.train(data, cfg, parent)
+        item = checkpoints.inspect_checkpoint(parent, 8)
+        selection = parent, 8, item.identity
+        with self.assertRaisesRegex(checkpoints.CheckpointError, 'Incompatible'):
+            self.train.train(data, dict(cfg, scatter=False), self.root / 'changed', resume=selection)
+        self.train.train(data, cfg, resumed, resume=selection)
+        self.train.train(data, cfg, control)
+        self.assertEqual(json.loads((resumed / 'continuation.json').read_bytes())['parent_checkpoint'], item.identity)
+        expected = (control / 'trace.jsonl').read_bytes().splitlines()
+        self.assertEqual(len(expected), 16)
+        self.assertEqual((parent / 'trace.jsonl').read_bytes().splitlines(), expected[:10])
+        child = (resumed / 'trace.jsonl').read_bytes().splitlines()
+        self.assertEqual(child, expected[8:])
+        self.assertEqual((parent / 'trace.jsonl').read_bytes().splitlines()[:8] + child, expected)
+        self.assertEqual(self.verify.fit_identity(control)['weights'], self.verify.fit_identity(resumed)['weights'])
+        initial = frames[0, 0, 0]
+        commands = actions[0, 0, ::-1].copy()
+        weights = resumed / 'model.safetensors'
+        y = self.forecast.forecast(weights, initial, commands)
+        self.assertEqual(y.shape, (48, 24, 24))
+        self.np.testing.assert_allclose(y.sum((1, 2)), initial.sum(), rtol=1e-6)
+        with self.assertRaisesRegex(ValueError, 'velocity'):
+            self.forecast.forecast(weights, initial, commands+2)
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Use a disposable PostgreSQL cluster.')
+    def test_managed_quick_matches_direct_and_reuses_all_fits(self):
+        from paired_case_check import check_paired_cases
+        from test_tuldok_project_builds import GIT, _writable
+
+        root, project = self.root / 'study', self.root / 'study/project'
+        home = self.root / 'products'
+        self.addCleanup(_writable, home)
+        environment = dict(TULDOK_PROJECT_HOME=str(home), TULDOK_SETTINGS=str(self.root / 'settings.json'),
+                           CUDA_VISIBLE_DEVICES='', PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=str(EXAMPLE.parents[1]))
+        variables = patch.dict(os.environ, environment)
+        variables.start()
+        self.addCleanup(variables.stop)
+
+        def command(*argv):
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=180)
+            self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])
+            return result.stdout
+
+        def commit(subject):
+            command(*GIT, '-C', root, 'add', 'project', 'design.json', 'code')
+            command(*GIT, '-C', root, 'commit', '-qm', subject)
+
+        def cli(action, *args):
+            return command(sys.executable, '-m', 'tuldok_project', action, project, *args)
+
+        command(sys.executable, EXAMPLE / 'prepare.py', root)
+        self.addCleanup(store.drop_project, json.loads((project / 'tuldok.json').read_bytes())['id'])
+        command(*GIT, '-C', root, 'init', '-q')
+        commit('Pin study.')
+        cli('connect', 'python', sys.executable)
+        design = json.loads((root / 'design.json').read_bytes())
+        preview = v1.matrix(project, design)
+        v1.matrix(project, design, save=preview['review'])
+        commit('Pair the seeds.')
+        direct = self.root / 'direct'
+        command(sys.executable, EXAMPLE / 'direct.py', root, direct)
+        for stage, builds in [('validation', 6), ('final', 1)]:
+            if stage == 'final':
+                cli('save')
+                commit('Record validation.')
+                choice = v1.matrix(project, design, finalist='scatter')
+                v1.matrix(project, design, finalist='scatter', save=choice['review'])
+                commit('Freeze the test pair.')
+            target = 'benchmarks/plume-' + stage
+            plan = json.loads(cli('plan', target, '--json'))
+            self.assertEqual((plan['counts']['build'], plan['gpu_steps']), (builds, 0))
+            cli('build', target, '--yes')
+            self.assertEqual(json.loads(cli('plan', target, '--json'))['counts']['build'], 0)
+            check_paired_cases(self, cli, design, target)
+        raw = command(sys.executable, EXAMPLE / 'verify.py', root, '--direct', direct / 'fit')
+        report = json.loads(raw)
+
+        self.assertEqual(report['matched_direct'], 'plume-gather-s17')
+        for split in ('validation', 'test'):
+            self.assertEqual(len(report[split]), 4)
+            for row in report[split].values():
+                self.assertEqual(len(row['cases']), 12)
+                self.assertLessEqual(row['maximum_score_error'], 1e-6)
+        command(sys.executable, EXAMPLE / 'compare.py', root, self.root / 'paired.html')
