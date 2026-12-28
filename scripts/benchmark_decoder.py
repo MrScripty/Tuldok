@@ -86,31 +86,36 @@ def run_trial(base, engine, options, expected):
     template, jobs, design, bench = b1.prepare(base, 'byte-decoder', 'reference', None)
     sources = budget.sources(template)
     expected = verified_reference(sources, expected)
+    b1.require(jobs['fit']['settings'] == expected['settings'], 'Study settings differ from B1.')
+    row, verified = profile_fit(template, jobs, design, bench, engine, options.core, options.dvc)
+    b1.require(verified == expected['fingerprint']
+               and row['ranking'] == expected['workflows']['direct']['requests'][0]['ranking'],
+               'Results differ from the verified decoder reference.')
+    return dict(row, sources=sources)
+
+
+def profile_fit(template, jobs, design, bench, engine, core, dvc=None):
     recipe = template / 'project/recipes/decoder.json'
     doc = b1.read(recipe)
     job = jobs['fit']
-    b1.require(job['settings'] == expected['settings'], 'Study settings differ from B1.')
     shutil.copyfile(profile_decoder.__file__, template / 'code/profile_decoder.py')
     job['sources'].append('profile_decoder.py')
-    job['command'][1:2] = ['profile_decoder.py', str(options.core)]
+    job['command'][1:2] = ['profile_decoder.py', str(core)]
     doc['run'] = job
     b1.write(recipe, doc)
-    flow = b1.Workflow(template, engine, jobs, design, options.dvc)
+    flow = b1.Workflow(template, engine, jobs, design, dvc)
     initial = quiet_start()
-    b1.require(shutil.disk_usage(base).free >= 6 << 30, 'Need at least 6 GiB free before a build.')
+    b1.require(shutil.disk_usage(template).free >= 6 << 30, 'Need at least 6 GiB free before a build.')
     dirs, row = flow.request('first')
     verified, fit = b1.verify_fit(dirs, jobs, 'tokens')
     panel = b1.verify_results(dirs['evaluate'], bench, design['metric'], 1)
     ranking = panel.pop('cases')
     verified.update(panel)
-    b1.require(verified == expected['fingerprint']
-               and ranking == expected['workflows']['direct']['requests'][0]['ranking'],
-               'Results differ from the verified decoder reference.')
     host = b1.read(dirs['fit'] / 'host.json')
     save, = b1.read(dirs['fit'] / 'fit.json')['snapshots']
-    return dict(engine=engine, sources=sources, setup_seconds=flow.setup, initial=initial, build=row, host=host,
+    return dict(engine=engine, setup_seconds=flow.setup, initial=initial, build=row, host=host,
                 save=save, training=fit, fingerprint=b1.digest(verified), ranking=ranking,
-                flags=assess(host, fit, engine, options.core))
+                flags=assess(host, fit, engine, core)), verified
 
 
 def main():
