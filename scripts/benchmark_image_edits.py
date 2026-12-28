@@ -11,6 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import benchmark_gpu_iteration as gpu, benchmark_research as b  # noqa: E402
 from scripts.benchmark_research import require  # noqa: E402
 
+REVISIONS = {'original': 'de7ed06e066b3b5f5c0f5e36f08f8754168be5bb',
+             'fixed': '3402b6caac60affc24dd8b28099bba65157e1b4e'}
+
 
 def schedule(project):
     for index, count in enumerate((2, 4, 8)):
@@ -28,6 +31,11 @@ def plan_check(plan, expected):
 
 
 def measure(base, project, controllers):
+    for name, revision in REVISIONS.items():
+        tree = controllers[name]
+        require(b.invoke(tree, 'git', 'rev-parse', 'HEAD').strip() == revision
+                and (tree / 'tuldok_project').is_dir() and not b.invoke(tree, 'git', 'status', '--porcelain'),
+                f'Use a clean {name} checkout at {revision}.')
     series = b.read(base / 'results.json')
     require(series['summary'] == gpu.summary(series['trials'], gpu.IMAGES), 'Complete B8 first.')
     require(gpu.guard.policy() == gpu.POLICY and os.environ.get('CUDA_VISIBLE_DEVICES') == '0',
@@ -74,7 +82,7 @@ def measure(base, project, controllers):
             run = query('run', current[b.TARGET])
             ids = {r['id'] for r in query('runs')}
             require(ids == history | {run['id']} and run['id'] not in history
-                    and current == dict(previous, **{b.TARGET: run['id']})
+                    and current == previous | {b.TARGET: run['id']}
                     and run['commit'] == commit and run['state'] == 'succeeded'
                     and run['env']['CUDA_VISIBLE_DEVICES'] == '', 'Unexpected runs or device.')
             panel = b.verify_results(Path(run['directory']) / 'output', bench, 'energy', count)
@@ -92,7 +100,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('project', type=int, choices=(3, 5, 7))
-    for controller in ('original', 'fixed'):
+    for controller in REVISIONS:
         parser.add_argument(controller, type=Path, help='Trusted controller checkout')
     args = parser.parse_args()
     measure(args.root.resolve(), args.project, dict(original=args.original.resolve(), fixed=args.fixed.resolve()))
