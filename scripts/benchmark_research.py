@@ -86,7 +86,7 @@ def prepare(base, name, profile, kmnist):
     return instrument(template, 'cpu')
 
 
-def instrument(template, device):
+def instrument(template, device, *, preserve_training=False):
     """Record executed stages and rank cases in a generated, disposable baseline project."""
     project = template / 'project'
     design = read(template / 'design.json')
@@ -103,6 +103,19 @@ def instrument(template, device):
     jobs = dict(zip(STAGES, [data, recipe, bench['run']], strict=True))
     for stage, job in jobs.items():
         script = template / 'code' / job['command'][1]
+        if preserve_training and stage != 'evaluate':
+            # The decoder hashes both trainer and packer into each checkpoint.
+            # Print the marker in a fresh launcher and leave their bytes intact.
+            wrapper = script.with_name(f'mark_{stage}.py')
+            with wrapper.open('x') as stream:
+                stream.write("import os, sys\n"
+                             f"print('{MARK}{stage}', flush=True)\n"
+                             "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n")
+            job['command'].insert(1, wrapper.name)
+            job['sources'].append(wrapper.name)
+            definition = project / ((data_ref if stage == 'data' else design['recipe']) + '.json')
+            write(definition, dict(read(definition), run=job))
+            continue
         text = script.read_text()
         require(text.count(START) == 1, f'Cannot instrument {script.name}')
         text = text.replace(START, START + f"\n    print('{MARK}{stage}', flush=True)")

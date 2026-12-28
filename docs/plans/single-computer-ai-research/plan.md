@@ -78,9 +78,14 @@ shared-host trials. B2 verifies CLI case inspection on those products.
 B3 reached 93.2% of direct median throughput with fixed CPU affinity.
 One round still missed 90%. B4 verifies the ranking of paired
 regressions in six quick study panels. B5 brings that ranking to the
-workspace and Python client. All three studies have same-machine GPU
-evidence. Independent users and matched performance comparisons with
-direct PyTorch and established research tools remain outstanding.
+workspace and Python client. B6 measured decoder throughput on the GPU.
+B7 through B9 compare nine full trials per study with direct PyTorch
+and DVC. Median sustained rates relative to direct training were
+[97.2% on transport](b7-transport.json), [100.6% on images](b8-images.json)
+and [99.6% on the decoder](b9-decoder.json). Automatic checks for note
+edits took less time than DVC in each study. First results and
+evaluator changes took longer than direct Python. Independent users
+and measured researcher time remain outstanding.
 The repository goal owns
 the remaining outcomes. Expand this plan at the next boundary with concrete
 write sets and gates before starting those changes.
@@ -5122,6 +5127,167 @@ reject both. The unchanged raw comparison passed again. An additional
 regression check recomputes the published results from the four
 records. All 47 benchmark and GPU guard tests passed in 21.486 s.
 Ruff passed for both Python files.
+
+## B9 · Measure decoder iteration against direct PyTorch and DVC
+
+The B6 timer excludes project preparation and evaluation. Complete the
+three-engine comparison for the decoder with the same tasks as B7.
+Owner is the research benchmarking maintainer. Changes stay in
+`scripts/benchmark_gpu_iteration.py`, the shared instrumentation in
+`scripts/benchmark_research.py`, the decoder's
+`verify_iteration.py`, iteration tests, these notes, the issues table
+and `b9-decoder.json`. Preserve existing benchmarks and B6 evidence.
+
+On December 28 at 6b25742b, a profiled CPU evaluator edit on the quick
+plume project took 4.20 seconds including 3.70 seconds in the launcher
+and 0.045 seconds checking the environment. The next unchanged build
+took 0.37 seconds. These exploratory cProfile readings include profiling
+costs. Do not extrapolate them to GPU-trained products.
+
+Use the 50,759,680 parameter full-attention decoder with seed 17, BF16,
+batch 8, context 512, two warmups and 4,094 timed updates. Keep seven
+saves, the CPU data packer and held-out validation. Require the B6
+training bytes, trace, schedule, named tensors and last checkpoint.
+Independently score all 32 cases within 1e-5 and check the generated
+32 bytes. Require exact matching observations, samples and rankings
+across workflows. A note or unchanged request must execute zero stages.
+Each evaluator edit requesting two, four or eight worst cases must
+execute only evaluation. Keep manual stage selection explicit.
+
+Run three rounds in cyclic order starting with direct, DVC and Tuldok.
+Keep DVC 3.68.0, the same CUDA interpreter and a fresh project each time.
+Require at least 90% of direct median sustained throughput including
+saves. Report individual misses and first result and warm timings.
+For each task require 10% less time than the fastest applicable measured
+alternative to claim a timing advantage. Aggregate warm observations
+within each project first. Separate setup, commits and verification.
+This measures repeated execution on one seed and cannot establish
+researcher time saved or a general performance advantage.
+
+First test refusal cases and all workflows on CPU. On the 24 GiB
+reference GPU use G14 safeguards, a single shared reservation, one
+trial per invocation and the B6 limit of 480 seconds and 3 GB.
+Require 8 GiB free storage on the project volume before launch.
+Preserve 8 GiB GPU headroom with a 6 GiB job ceiling and 128 MiB for
+existing clients. Check kernel messages and idle readings before and
+after work. Stop on pressure, new clients, display issues, monitoring
+failure, new GPU errors or failed comparisons. Inspect before proceeding.
+
+### B9 preparation
+
+Use the code at `a982a9e7` with Python 3.12.3 and PostgreSQL 16.
+The B1 harness prepends a stage announcement to each Python main.
+Doing that here would change the compatibility key stored in the
+checkpoint because the decoder hashes train.py and corpus.py.
+For all three engines, use a separate Python process image for the
+announcement and replace it with the original command via `os.execv`.
+The timed requests include this work. The evaluator still gets the
+same source edits as B7. Before training, check the entire source tree
+and recipe against B6, then instrument the disposable study.
+
+With CUDA hidden, Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5,
+SafeTensors 0.8.0 and the [B1 pins](b1-dvc.txt), prepare the quick
+decoder. Use `instrument(..., preserve_training=True)` and
+`Workflow.request` in scripts/benchmark_research.py for first,
+unchanged, note and evaluator requests with each engine. Run
+`verify_iteration.verify` with updates 16 and context 128 before
+and after the warm requests. All three trials preserved the original
+training sources, matched all updates, checkpoint bytes, generated
+sample, validation scores and rankings. Each evaluator edit ran
+only validation. Both automated engines skipped all work on the other
+two warm requests. Manual Python used a preselected list of stages.
+
+An initial dry run on the image branch alone lacked the B6 evidence
+and tests. Use the merged main tree at `a5f5cb62` and the B9 changes.
+The isolated checkout for the trials has byte-identical benchmark,
+verification and test files to `a982a9e7`. With the repository and
+tests on PYTHONPATH and CUDA hidden, all 72 tests passed under
+`python -m unittest test_tuldok_gpu_iteration test_tuldok_research_benchmark test_tuldok_decoder_gpu_benchmark test_tuldok_project_gpu_guard`.
+Ruff passed. The first hardware preflight correctly refused a missing
+NVML binding before creating a trial. Installed nvidia-ml-py 13.620.70
+in the controller only and verified its packages.
+
+### Reproduce the B9 decoder comparison
+
+Use the B7 controller and private PostgreSQL setup with the same
+application revision for all trials. Set `CPU` to the controller
+interpreter above, `CUDA` to an absolute path to a study interpreter
+with application requirements, torch 2.10.0+cu128, NumPy 1.26.4,
+SafeTensors 0.7.0 and packaging, and `DVC` to the B1 DVC executable.
+Use a private empty directory outside the checkout for `BASE`.
+Keep the shared project home for the outer GPU reservation.
+
+On the RTX 5090 Laptop GPU with driver 595.84, the controller used
+the following settings. Check the desktop and kernel log first.
+Run one number per invocation from 1 through 9 in order. After each
+trial review result.json and the kernel log and repeat the idle
+check with the GPU hidden before continuing.
+
+```bash
+export TULDOK_GPU_RESERVE_MIB=8192 TULDOK_GPU_LIMIT_MIB=6144
+export TULDOK_GPU_BACKGROUND_MIB=128 CUDA_VISIBLE_DEVICES=""
+"$CPU" -m tuldok_project gpu-status
+CUDA_VISIBLE_DEVICES=0 "$CPU" scripts/benchmark_gpu_iteration.py "$BASE" "$CUDA" "$DVC" 1 --decoder
+```
+
+Each invocation keeps data packing and evaluation on CPU. The GPU
+monitor covers the trainer for direct and Tuldok commands and the
+initial pipeline command for DVC. The first result clock includes
+packing, training and validation. Workflow setup covers connecting
+the interpreter or initializing DVC. Installation, Git edits, extra
+inspection and external checks are outside the request clocks.
+
+### B9 results on December 28, 2026
+
+All [nine decoder trials](b9-decoder.json) matched B6, including
+the step 3,584 checkpoint. Independently scoring each validation
+window at context 512 gave a maximum absolute error of 1.38e-7
+or less. Mean validation loss was 1.106658 nats per byte. All
+generated 32-byte completions agreed. Across 3,835 samples peak
+compute use was 2,498 MiB, peak background use 53.05 MiB and minimum
+free memory 20,735.625 MiB. No guard stopped a run. Sampling may
+miss short peaks.
+
+| Execution order | Direct tokens/s | DVC tokens/s | Tuldok tokens/s | Tuldok / direct |
+| --- | ---: | ---: | ---: | ---: |
+| Direct, DVC, Tuldok | 80,800 | 80,544 | 79,806 | 98.8% |
+| DVC, Tuldok, direct | 81,038 | 81,260 | 80,494 | 99.3% |
+| Tuldok, direct, DVC | 80,218 | 81,483 | 80,864 | 100.8% |
+| Median by engine | 80,800 | 81,260 | 80,494 | 99.6% |
+
+All three rounds passed 90%. Each rate covers 16,769,024 tokens
+after warmup, including seven checkpoint saves. These timings do
+not establish an ordering between the three training rates.
+
+| Median seconds | Direct | DVC | Tuldok |
+| --- | ---: | ---: | ---: |
+| Setup | None | 0.747 | 1.834 |
+| First result | 218.769 | 219.655 | 221.689 |
+| Saves within training | 2.528 | 2.538 | 3.867 |
+| Unchanged | Manual | 0.862 | 0.542 |
+| Note only | Manual | 0.864 | 0.562 |
+| Evaluator only | 8.105 | 9.065 | 8.824 |
+
+Both automated workflows reused all products on unchanged and
+note requests. All 27 evaluator edits launched only evaluation.
+Tuldok saved 0.320 seconds (37.2%) on unchanged requests and
+0.302 seconds (35.0%) on note edits against DVC. Both cleared
+the 10% task threshold. First results took 1.3% longer and evaluator
+edits took 8.9% longer than direct Python. The latter remains the
+fastest option here when the researcher knows what to rerun.
+
+After the series, a separate reader checked all 36,864 training
+rows for order and recomputed the trace digests. It compared every
+retained validation panel against the first direct run and sorted
+each by decreasing loss and then case name. All 18 panels matched
+the sample, 32 scores and expected ranked subset. Tuldok retained
+four panels per trial, direct and DVC one each at the output paths.
+The heaviest loss was 1.646589 on `unittest/__init__.py@2712`.
+Nine timings of the same seed do not increase the scientific sample
+size. Human diagnosis and recovery time remain separate measurements.
+Rerunning the four B9 preparation test modules with the published
+result added passed all 73 tests in 22.353 seconds, including summary
+recalculation. Ruff passed on the four Python files.
 
 ## B5 Inspect paired regressions in the workspace
 
