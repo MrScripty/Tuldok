@@ -69,6 +69,27 @@ empty storage. To keep existing bindings and products use the original
 interpreter and configuration. Avoid mixing a database from one profile
 with storage from another.
 
+### Open a saved research map alongside the project
+
+The workspace shows the active project. To explore branches across a saved
+collection, include the path to its trusted HTML map in your launcher.
+
+```sh
+tu profile desktop --research-map "$HOME/Documents/Tuldok Research/Research map.html"
+```
+
+Choose **Open research map** in the desktop picker. It opens the local page
+in your browser, even before you choose a project. Check the path displayed
+under the button. HTML can run scripts, so use a file you trust and control.
+Use a regular `.html` file, keep its reports beside it and refresh the browser
+after updating the collection. Changes to the active project will appear in
+the saved map only after you update that file.
+
+This shortcut works across project changes in the picker. Include the option
+each time you launch it. The picker keeps the path out of project files,
+profile settings, server responses and exports. Omit the option to hide the
+shortcut.
+
 ### Check a received project before running it
 
 From the full Tuldok Git clone, with compatible local wheels, prepare
