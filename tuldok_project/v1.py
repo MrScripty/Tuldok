@@ -743,11 +743,11 @@ def compare_saved_products(directory, other_directory, *, limit=50, check_weight
         raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
 
 
-def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20):
-    """Rank saved evaluations against their committed benchmark without opening a database."""
+def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20, also=()):
+    """Rank saved evaluations offline. Give additional metric names in also to share verified inputs."""
     from . import saved_cases, snapshot
     try:
-        return saved_cases.compare(project, Path(directory), benchmark, subject, baseline, metric, limit)
+        return saved_cases.compare(project, Path(directory), benchmark, subject, baseline, metric, limit, also=also)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
