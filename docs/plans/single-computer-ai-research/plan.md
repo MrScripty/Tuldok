@@ -7695,6 +7695,68 @@ refitting, an upper bound below −0.01 favors scalar adjustment. Treat
 other results as inconclusive. Check response error separately.
 Recompute from raw predictions and repeat with new storage.
 
+### W14 results
+
+The protocol at 96503794 preceded training. Each run fitted a JEPA
+model with a width of 16 and saved three ways to decode its frozen
+features. The teacher head used the true future embeddings from the
+training split. The affine variant adjusted the teacher output with
+one scale and offset using predicted training embeddings. The full
+variant fitted all 16 weights and an intercept on those predictions.
+Both ridge fits used a 0.01 penalty and an unpenalized intercept.
+At evaluation all three saw the same step 8 density and commands.
+
+| Readout | Mean endpoint error | Mean turn response error |
+| --- | ---: | ---: |
+| Full | 16.37% | 42.20% |
+| Affine | 23.16% | 54.37% |
+| Teacher | 23.71% | 55.47% |
+
+[Per-seed estimates and intervals](w14-affine.json) give an affine
+minus full difference of +6.78 percentage points (95% interval
++3.62 to +9.95). Full refitting cleared the predeclared one-point
+threshold. Its advantage held on each seed. Scalar calibration shaved
+0.55 points off the teacher error, with a secondary interval spanning
+zero. Response compares the predicted change under a turn with the
+simulated change. The exploratory response measurements favor full
+refitting too. Use full readout calibration for further experiments
+on this task. The comparison leaves other tasks and new training
+distributions open. Six seeds give limited assurance about normally
+distributed differences. The interval conditions on the test scenes.
+
+### W14 verification
+
+Two clean CPU projects at 1af31329 used separate PostgreSQL databases
+and local storage. Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5 and
+SafeTensors 0.8.0 ran on the Core Ultra 9 275HX with CUDA hidden.
+Each built one dataset, six fits and 18 evaluations. Replanning after
+saving the results requested zero builds. Every backbone tensor
+matched its earlier checkpoint. Both reference readouts matched the
+previously retained heads. NumPy least squares verified the scalar
+coefficients. All forecast arrays and weights agreed across runs.
+
+The [new unit](../../contracts/project-folder.md#paired-experimental-units)
+kept all six shared training IDs visible. The ordinary fit check
+remained descriptive. The within-fit check used five degrees of
+freedom for 768 endpoint pairs. Each scene contributed two readings.
+Recomputed all paired differences and interval endpoints from arrays
+to 1e-11 absolute or relative tolerance. The second execution provided
+no extra votes. The private jepa-affine-2026-12-28 archive contains
+the Git histories, both 25-product inventories, producer IDs, raw
+fields, heads, reports and independent audit.
+Verified all 277 files after extraction. With a fresh PostgreSQL
+database and a local Git identity, `bash ../repeat.sh /path/to/python`
+from the extracted Tuldok source at e2f160ad trained six fresh models
+and reproduced every tensor and score.
+
+At e155cb53 the following passed 61 tests with a disposable database.
+After relocating a test, 19 checks also passed in a temporary tree
+with the secondary metric implementation at 5719656c.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_project_uncertainty test_tuldok_project_matrix
+```
+
 ## W6 Paired fit intervals for a fixed panel
 
 Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.

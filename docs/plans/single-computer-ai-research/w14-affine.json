@@ -1,0 +1,153 @@
+{
+  "project": "1af3132971d8073794a1e608247c5f1aaeaa7909",
+  "protocol": "96503794",
+  "training_platform": "a6b32336",
+  "analysis_platform": "e155cb53",
+  "archive_sha256": "fba44c5583cd0ad05709e5669290e3409e3f637dabd95b1c2caeca66de92996f",
+  "unit": "within-fit",
+  "interval": "paired t, 95% conditional on fixed cases",
+  "primary": "affine_minus_full_endpoint",
+  "margin": 0.01,
+  "test_scene_range_inclusive": [
+    2000000,
+    2000063
+  ],
+  "rows": [
+    {
+      "seed": 71,
+      "teacher": {
+        "endpoint": 0.19107786210551364,
+        "response": 0.4643173000893541
+      },
+      "full": {
+        "endpoint": 0.1557807963281377,
+        "response": 0.41064091964920363
+      },
+      "affine": {
+        "endpoint": 0.18923356191190016,
+        "response": 0.46218841945302186
+      },
+      "scale": 0.9701081382078117,
+      "offset": 0.004133495296556254
+    },
+    {
+      "seed": 83,
+      "teacher": {
+        "endpoint": 0.29977630462742894,
+        "response": 0.662059522479056
+      },
+      "full": {
+        "endpoint": 0.1848236653612358,
+        "response": 0.4658560831467625
+      },
+      "affine": {
+        "endpoint": 0.28229032085295314,
+        "response": 0.6355027823961006
+      },
+      "scale": 0.898117569023757,
+      "offset": 0.011980216434815295
+    },
+    {
+      "seed": 97,
+      "teacher": {
+        "endpoint": 0.1905542967544419,
+        "response": 0.43624482492028144
+      },
+      "full": {
+        "endpoint": 0.14454226768365186,
+        "response": 0.37941829019654505
+      },
+      "affine": {
+        "endpoint": 0.18977803998830592,
+        "response": 0.43757031025399024
+      },
+      "scale": 1.024499654384252,
+      "offset": -0.0035914764291747757
+    },
+    {
+      "seed": 109,
+      "teacher": {
+        "endpoint": 0.20566986106320168,
+        "response": 0.5082303117874017
+      },
+      "full": {
+        "endpoint": 0.1605342955921918,
+        "response": 0.40958038550747855
+      },
+      "affine": {
+        "endpoint": 0.20526080744894776,
+        "response": 0.5083808744264768
+      },
+      "scale": 1.0016998481488655,
+      "offset": 0.0027204934112364182
+    },
+    {
+      "seed": 127,
+      "teacher": {
+        "endpoint": 0.2845450715626926,
+        "response": 0.6870041489795777
+      },
+      "full": {
+        "endpoint": 0.17369140776173703,
+        "response": 0.4429915132260926
+      },
+      "affine": {
+        "endpoint": 0.2758702005951542,
+        "response": 0.656889556822905
+      },
+      "scale": 0.9303810807679905,
+      "offset": 0.005041165119573819
+    },
+    {
+      "seed": 139,
+      "teacher": {
+        "endpoint": 0.2508639832439492,
+        "response": 0.570506191975608
+      },
+      "full": {
+        "endpoint": 0.16302698944428473,
+        "response": 0.42378103740051115
+      },
+      "affine": {
+        "endpoint": 0.24701667423823745,
+        "response": 0.5618771788378558
+      },
+      "scale": 0.9668456686970557,
+      "offset": 0.009906350451190128
+    }
+  ],
+  "comparisons": {
+    "affine_minus_full_endpoint": {
+      "baseline": 0.1637332370285398,
+      "candidate": 0.2315749341725831,
+      "difference": 0.06784169714404327,
+      "low": 0.03620031617240855,
+      "high": 0.099483078115678,
+      "positive": 6
+    },
+    "affine_minus_full_response": {
+      "baseline": 0.42204470485443224,
+      "candidate": 0.5437348536983917,
+      "difference": 0.12169014884395947,
+      "low": 0.054407811162983,
+      "high": 0.18897248652493592,
+      "positive": 6
+    },
+    "affine_minus_teacher_endpoint": {
+      "baseline": 0.2370812298928713,
+      "candidate": 0.2315749341725831,
+      "difference": -0.005506295720288225,
+      "low": -0.012436868936811788,
+      "high": 0.0014242774962353374,
+      "positive": 0
+    },
+    "affine_minus_teacher_response": {
+      "baseline": 0.5547270500385465,
+      "candidate": 0.5437348536983917,
+      "difference": -0.010992196340154775,
+      "low": -0.02559369253389113,
+      "high": 0.0036092998535815803,
+      "positive": 2
+    }
+  }
+}
