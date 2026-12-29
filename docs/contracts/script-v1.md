@@ -1335,6 +1335,17 @@ distinct checked local producers, including saved studies. Each
 and a list of `consumers`. Match each consumer's `run` to `files[].run`
 for the target and subject. Its `depth` is the shortest number of input
 edges to that upstream run. A direct input has depth one.
+
+A selected result can itself supply another selected result. In that
+case the upstream entry has `selected: true`, even when just one
+other producer consumes it. For example, checking a forecast and
+a diagnostic computed from that forecast returns `state: shared`.
+The forecast appears once as an input and the diagnostic is its
+consumer at depth one. No run is listed as its own consumer.
+This also covers indirect dependencies. Comparisons against cited
+history still compare the two producers' upstream inputs only.
+
+
 `without_inputs` lists producer IDs with no recorded input runs.
 `state` and `description` use the meanings below across all selected
 producers. Any incomplete history clears both lists. A producer absent
@@ -1893,7 +1904,10 @@ Read the receipt as separate checks.
   build is needed the validation files remain unchecked.
 * `producers` counts distinct output runs. Another run can give
   identical results. Read `shared_inputs` and `input_history`
-  before drawing conclusions about independence. Missing or
+  before drawing conclusions about independence. Within
+  `shared_inputs.count`, the optional `selected_sources` counts
+  distinct selected results that supplied another selected result.
+  It appears only when at least one such result exists. Missing or
   unavailable lineage leaves that question open.
 * `count_checks`, `reproduction` and `objectives` count statuses for
   recorded counts, benchmark reproduction and individual objectives.

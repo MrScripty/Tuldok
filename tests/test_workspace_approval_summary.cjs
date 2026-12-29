@@ -402,6 +402,10 @@ async function objectivePartialMeasurements() {
       opened,act,forbidden,null,workspace);
     const actions = node => node.buttons.filter(b=>b.text==='Inspect recorded control run');
     const inputActions = node => node.buttons.filter(b=>b.text==='Inspect recorded input run');
+    const upstream = {reference:otherFile.target,run:otherFile.run,selected:true,consumers:[{run:file.run,depth:1}]};
+    const linked = draw({shared_inputs:{...shared,shared:[upstream]}});
+    assert.match(linked.text,/Selected result used as input/);
+    assert.deepEqual(inputActions(linked),[]);
     identity = inspector;
     const [button] = actions(draw());
     assert.equal(button.getAttribute('aria-label'),'Inspect recorded control run for Beat zero · zero');

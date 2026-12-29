@@ -27,6 +27,35 @@ class PairedHistory(BuildCase):
     def pair(self, first, second):
         return self.client.saved_case(check=self.key, from_plans=first, against_plans=second)
 
+    def test_receipt_shows_one_selected_result_feeding_the_other(self):
+        self.write_code('hold.py', '''import pathlib, sys
+source = pathlib.Path(sys.argv[3]).read_bytes() if len(sys.argv) > 3 else b"original"
+pathlib.Path(sys.argv[2], 'times.json').write_bytes(source)
+''')
+
+        def consume(doc):
+            doc['run']['inputs'] = {'parent': {'from': STEP, 'output': 'times'}}
+            doc['run']['command'].append('{inputs.parent}')
+
+        self.edit(CONTROL, consume)
+        self.commit('Add a diagnostic on the original output.')
+        self.assertTrue(self.build(CONTROL)['ok'])
+        self.save(STEP, CONTROL)
+        before = self.runs()
+        brief = self.client.saved_case(check=self.key, receipt_only=True)['receipt']
+        self.assertEqual(brief['shared_inputs'], dict(state='shared', count=1, selected_sources=1))
+        checked = self.client.saved_case(check=self.key, expected_report_sha256=brief['report_sha256'])
+        comparison = checked['study']['comparison']
+        self.assertEqual(comparison['state'], 'matched')
+        source, = comparison['shared_inputs']['shared']
+        ids = {item['target']: item['run'] for item in comparison['files']}
+        self.assertEqual(source, dict(run=ids[STEP], reference=STEP, selected=True,
+                                      consumers=[dict(run=ids[CONTROL], depth=1)]))
+        text = run('resume', self.folder, self.folder / 'notes/validation-case.md')
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('Selected result used as input · ' + STEP, text.stdout)
+        self.assertEqual(self.runs(), before)
+
     def steps(self):
         self.write_code('hold.py', """import os, pathlib, sys
 pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'original'))

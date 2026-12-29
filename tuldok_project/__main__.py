@@ -3427,7 +3427,8 @@ def _print_comparison(result, arguments, *, trials=False):
         print('Inputs across selected runs ·', inputs['description'])
         files = {f['run']: f for f in result['files']}
         for item in inputs['shared']:
-            print(' ', item['reference'], '· run', item['run'])
+            label = '  Selected result used as input ·' if item.get('selected') else ' '
+            print(label, item['reference'], '· run', item['run'])
             for use in item['consumers']:
                 f = files[use['run']]
                 print('   ', f['target'], f['subject'] or '-', '· run', f['run'], '· input depth', use['depth'])
