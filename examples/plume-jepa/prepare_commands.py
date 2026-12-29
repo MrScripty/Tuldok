@@ -14,6 +14,10 @@ ARMS = ('base', 'paired', 'rotated')
 def generate(root, quick):
     prepare(root, quick)
     project, code = root/'project', root/'code'
+    manifest = project/'tuldok.json'
+    study = json.loads(manifest.read_bytes())
+    study['name'] = 'Does paired JEPA training improve command response?'
+    manifest.write_text(json.dumps(study, indent=2)+'\n')
     for script in ('command_data.py', 'fit_commands.py', 'score_commands.py'):
         shutil.copy2(HERE/script, code/script)
     (code/'score_readouts.py').unlink()
