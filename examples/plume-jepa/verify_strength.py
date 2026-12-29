@@ -81,21 +81,36 @@ def scores(model, w, scene, strength):
     h = model(x, u, True).movedim(1, -1).double().numpy()
     p = (h@w[:-1]+w[-1]).reshape(y.shape)
     delta, actual = [(v[:, 0]-v[:, 1]).reshape(len(y), -1)/2 for v in (p, y)]
+    oracle = None
     if strength:
+        lengths = np.linalg.norm(delta, axis=1)/np.linalg.norm(actual, axis=1)
+        corrected = delta/lengths[:, None]
+        cosine = np.einsum('ij,ij->i', corrected, actual)/(actual**2).sum(1)
+        matched = ((corrected-actual)**2).sum(1)/((y**2).sum((1, 2, 3))/2)
         gain = (delta*actual).sum(1)/(actual**2).sum(1)
         require(np.isfinite(gain).all(), 'Expected a nonzero true response.')
     else:
         require(not np.any(delta) and not np.any(actual), 'Failed the zero command control.')
         gain = np.full(len(y), np.nan)
     response = ((delta-actual)**2).sum(1)/((y**2).sum((1, 2, 3))/2)
-    return np.column_stack([selected, *motion(y, direction), *motion(p, direction),
+    if strength:
+        oracle = np.column_stack([lengths, cosine, response, matched])
+    return oracle, np.column_stack([selected, *motion(y, direction), *motion(p, direction),
                             *motion(np.maximum(0, p), direction), gain, response])
 
 
 @torch.no_grad()
 def verify(six, twelve, output):
-    original = {}
-    path = products(output)['steps/strength', '']/'strength.csv'
+    original, scale = {}, {}
+    saved_products = products(output)
+    if ('steps/scale', '') in saved_products:
+        with (saved_products['steps/scale', '']/'scale.csv').open(newline='') as stream:
+            for row in csv.DictReader(stream):
+                key = row['cohort'], row['arm'], int(row['seed']), float(row['strength']), int(row['family'])
+                require(key not in scale, 'Repeated length observation.')
+                scale[key] = [float(row[k]) for k in ('length', 'cosine', 'original', 'matched')]
+        require(bool(scale), 'Missing length observations.')
+    path = saved_products['steps/strength', '']/'strength.csv'
     with path.open(newline='') as stream:
         for row in csv.DictReader(stream):
             key = row['cohort'], row['arm'], int(row['seed']), float(row['strength']), int(row['family'])
@@ -104,14 +119,14 @@ def verify(six, twelve, output):
             require(all(x is None or np.isfinite(x) for x in values), 'Nonfinite field.')
             original[key] = values
     cases = list(scenes())
-    arrays = {}
+    arrays, contrasts = {}, {}
     for cohort, root, dataset, split, start in [('six', six, 'panel', 'train', 4_000_000),
                                                ('twelve', twelve, 'plumes', 'validation', 7_000_000)]:
         runs = products(root)
         ids = range(start, start+32)
         calibration = panel(runs['datasets/'+dataset, ''], split, ids, 'ordinary')
         for arm in ('direct', 'jepa'):
-            rows = []
+            rows, matched = [], []
             for seed in COHORTS[cohort]:
                 state = load_file(runs[f'recipes/{arm}-s{seed}', '']/'probe.safetensors')
                 np.testing.assert_array_equal(state['calibration'].numpy(), ids)
@@ -122,14 +137,20 @@ def verify(six, twelve, output):
                 close(w[-1], state['density_bias'].item())
                 checked = []
                 for strength, scene in zip(STRENGTHS, cases, strict=True):
-                    expected = scores(model, w, scene, strength)
+                    oracle, expected = scores(model, w, scene, strength)
+                    if strength and ('steps/scale', '') in saved_products:
+                        values = np.array([scale.pop((cohort, arm, seed, strength, i)) for i in FAMILIES])
+                        np.testing.assert_allclose(values, oracle, atol=1e-8, rtol=1e-8, equal_nan=False)
+                        matched.append(values.mean(axis=0))
                     saved = np.array([original.pop((cohort, arm, seed, strength, i)) for i in FAMILIES], dtype=float)
                     np.testing.assert_allclose(saved, expected, atol=1e-8, rtol=1e-8, equal_nan=True)
                     checked.append(saved)
                 rows.append(checked)
             arrays[cohort, arm] = np.array(rows)
-    require(not original, 'Unexpected observation.')
-    return arrays
+            if matched:
+                contrasts[cohort, arm] = np.array(matched).reshape(len(COHORTS[cohort]), 4, 4)
+    require(not original and not scale, 'Unexpected observation.')
+    return arrays, contrasts
 
 
 def contrast(name, values):
@@ -179,6 +200,22 @@ def summarize(arrays, writer):
             print(subset, field, 'passes', all(decisions[c, subset, field] for c in COHORTS))
 
 
+def length_report(contrasts):
+    for cohort in COHORTS:
+        print('Length control', cohort)
+        direct, jepa = (contrasts[cohort, arm] for arm in ('direct', 'jepa'))
+        for arm, data in [('direct', direct), ('jepa', jepa)]:
+            for strength, row in zip(STRENGTHS[1:], data.mean(axis=0), strict=True):
+                print(arm, strength, np.round(row, 6))
+            contrast(arm+' reduction', data[:, -1, 2]-data[:, -1, 3])
+        length, cosine, original, matched = (direct[:, -1]-jepa[:, -1]).T
+        contrast('direct length advantage', length)
+        contrast('direct cosine advantage', cosine)
+        contrast('JEPA original excess', -original)
+        contrast('JEPA remaining excess', -matched)
+        contrast('reduction in excess', matched-original)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('six', 'twelve', 'output', 'means'):
@@ -186,6 +223,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    arrays = verify(args.six, args.twelve, args.output)
+    arrays, contrasts = verify(args.six, args.twelve, args.output)
     with args.means.open('x', newline='') as out:
         summarize(arrays, csv.writer(out, lineterminator='\n'))
+    if contrasts:
+        length_report(contrasts)
