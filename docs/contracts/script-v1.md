@@ -1663,6 +1663,58 @@ A malformed or foreign note gives `invalid`. The same 256 KiB limit
 and project ID checks apply. Discovery reads the working file, which
 may differ from Git. Review the commit separately.
 
+### Check a study with a concise receipt
+
+For a validation study, first read the question, limits and checksum.
+Request only the receipt when you need coverage and outcomes. For
+example, with an open `v1.Project` and a default study note, run
+
+```python
+study = project.saved_case()["study"]
+selection = dict(check=study["checksum"])
+receipt = project.saved_case(**selection, receipt_only=True)["receipt"]
+print(receipt["files_state"], receipt["coverage"], receipt["receipt_check"])
+print(receipt["count_checks"], receipt["reproduction"], receipt["objectives"])
+print(receipt["producers"], receipt.get("shared_inputs"), receipt["input_history"])
+```
+
+For MCP, pass the study checksum as `check` and add
+`"receipt_only": true` to `project_saved_case` version 2.
+Keep the same `note` for a named study. To check one historical
+selection include `from_plans` on every check. For a case note,
+follow-up, CSV view, history listing or comparison of two selections,
+use the ordinary full call.
+
+Read the receipt as separate checks.
+
+* `files_state` can be `matched`, `different` or `needs-build`.
+  Check `different_files` and `comparisons` for the split between
+  byte and observation comparisons. Only matched observations
+  contribute to the reported `matched_observation_rows`. When a
+  build is needed the validation files remain unchecked.
+* `producers` counts distinct output runs. Another run can give
+  identical results. Read `shared_inputs` and `input_history`
+  before drawing conclusions about independence. Missing or
+  unavailable lineage leaves that question open.
+* `count_checks`, `reproduction` and `objectives` count statuses for
+  recorded counts, benchmark reproduction and individual objectives.
+  Empty counts supply no decision. A successful replay can reproduce
+  a missed objective. Check scientific claims separately.
+
+To see the exact report, replace `receipt_only` with the digest.
+
+```python
+full = project.saved_case(**selection, expected_report_sha256=receipt["report_sha256"])
+comparison = full["study"]["comparison"]
+```
+
+Each call checks local evidence again without scheduling a build.
+A changed note or a different report can refuse expansion as stale.
+This includes changes of producer, plan or local path. Review the
+new evidence before continuing. When the full file list or individual
+objectives are needed immediately, pass just the selection. Version 1
+supports that ordinary full check.
+
 ### Record a follow-up
 
 Read `decision["followups"]` before repeating the original proposal.
