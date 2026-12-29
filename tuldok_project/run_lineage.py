@@ -2,7 +2,6 @@
 from graphlib import CycleError, TopologicalSorter
 
 from . import builds, documents
-from .errors import ProjectError
 
 MAX_RUNS = 64
 
@@ -82,6 +81,8 @@ def _read_missing(project, ids):
 
 def export_inputs(project, products):
     """Capture only the selected producers' direct edges while the project is open."""
+    from .errors import ProjectError
+
     result = {row['run_id']: None for row in products}
     committed = {row['run_id']: row for row in products if not (row['scratch'] or row['adopted'])}
     records = dict(_read_missing(project, committed)) if committed else {}
