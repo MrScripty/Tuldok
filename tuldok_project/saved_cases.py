@@ -44,7 +44,7 @@ def benchmark_definition(project, project_id, reference, rows):
     return doc, paths[0], hashlib.sha256(original).hexdigest(), metadata
 
 
-def measurements(root, item, name, benchmark, path, metric, *, remaining=result_rows.VALUES_LIMIT):
+def _read(root, item, name, benchmark, path, remaining):
     captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
                                         limit=remaining)
     source = result_rows.ValuesSource(bytes(captured[path]))
@@ -57,10 +57,15 @@ def measurements(root, item, name, benchmark, path, metric, *, remaining=result_
         raise ValueError('The results commit disagrees with the saved evaluation.')
     if results.producer_changed(benchmark, values.subject, values.producer):
         raise ValueError('The results producer disagrees with the committed benchmark.')
-    selected = [row for row in values.values if row.metric == metric]
+    return values.values, len(captured[path])
+
+
+def measurements(root, item, name, benchmark, path, metric, *, remaining=result_rows.VALUES_LIMIT):
+    values, size = _read(root, item, name, benchmark, path, remaining)
+    selected = [row for row in values if row.metric == metric]
     if not selected:
-        raise ValueError(f'No {metric} measurements for {values.subject}.')
-    return selected, len(captured[path])
+        raise ValueError(f'No {metric} measurements for {item["subject"]}.')
+    return selected, size
 
 
 def _rank(candidate, baseline, better, limit, declared):
@@ -105,29 +110,48 @@ def _rank(candidate, baseline, better, limit, declared):
                 complete=complete, missing_examples=gaps)
 
 
-def compare(project, root, benchmark, subject, baseline, metric, limit):
+def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=()):
     name = documents.bare_name(benchmark, 'benchmarks')
     if not all(documents.is_name(x) for x in (name, subject, baseline)) or subject == baseline:
         raise ValueError('Choose a benchmark and two distinct subject names.')
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose a limit from 1 to 200.')
+    if not isinstance(also, (list, tuple)) or len(also) >= 16:
+        raise ValueError('Choose up to 16 metrics, giving additional metrics as a list or tuple.')
+    metrics = (metric, *also)
+    if any(not isinstance(m, str) for m in metrics) or len(set(metrics)) != len(metrics):
+        raise ValueError('Choose distinct metric names.')
     reference = 'benchmarks/' + name
     selection = root, reference, (subject, baseline)
     project_id, rows = saved_products.evaluation_metadata(*selection)
     doc, path, digest, _ = benchmark_definition(project, project_id, reference, rows)
-    specs = [entry for entry in doc['metrics'] if entry['id'] == metric]
-    if len(specs) != 1 or specs[0].get('better') not in ('higher', 'lower'):
-        raise ValueError('Choose a declared metric with higher or lower as its better direction.')
-    better = specs[0]['better']
+    directions = {}
+    for key in metrics:
+        specs = [entry for entry in doc['metrics'] if entry['id'] == key]
+        if len(specs) != 1 or specs[0].get('better') not in ('higher', 'lower'):
+            raise ValueError(f'Choose a declared metric with higher or lower as its better direction. Check {key!r}.')
+        directions[key] = specs[0]['better']
 
     def scores(item):
-        selected, _ = measurements(root, item, name, doc, path, metric)
-        return {(row.case, row.group): (row.value, row.reason) for row in selected}
+        values, _ = _read(root, item, name, doc, path, result_rows.VALUES_LIMIT)
+        groups = {m: {} for m in metrics}
+        for row in values:
+            if row.metric in groups:
+                groups[row.metric][row.case, row.group] = row.value, row.reason
+        for key, group in groups.items():
+            if not group:
+                raise ValueError(f"No {key} measurements for {item['subject']}.")
+        return groups
 
     left, right = map(scores, rows)
-    report = _rank(left, right, better, limit, doc.get('cases', {}).get('count'))
+    declared = doc.get('cases', {}).get('count')
+    rankings = {m: _rank(left[m], right[m], better, limit, declared) for m, better in directions.items()}
     if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')
-    return dict(format='tuldok_saved_cases_v1', project_id=project_id, benchmark=reference,
-                definition_sha256=digest, results_path=path, metric=metric, better=better,
-                candidate=rows[0], baseline=rows[1], fit_lineage_verified=False, **report)
+    header = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path)
+    evidence = dict(candidate=rows[0], baseline=rows[1], fit_lineage_verified=False)
+    if not also:
+        return dict(format='tuldok_saved_cases_v1', **header, metric=metric, better=directions[metric],
+                    **evidence, **rankings[metric])
+    reports = [dict(metric=m, better=directions[m], **rankings[m]) for m in metrics]
+    return dict(format='tuldok_saved_case_metrics_v1', **header, **evidence, metrics=reports)

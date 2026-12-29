@@ -73,11 +73,12 @@ class SavedCases(unittest.TestCase):
     def record(self):
         (self.root / 'products.json').write_text(json.dumps(self.manifest))
 
-    def save(self, index, values):
+    def save(self, index, values, seconds=()):
         row = self.rows[index]
         folder = self.root / row['run_id']
         observations = [dict(case=k, metric='error', group=dict(view=g), value=v,
                              **(dict(reason='missing') if v is None else {})) for k, g, v in values]
+        observations.extend(dict(case=k, metric='seconds', group=dict(view=g), value=v) for k, g, v in seconds)
         doc = dict(format='tuldok_results_v1', benchmark='score', subject=row['subject'],
                    commit='', produced='2026-12-28', values=observations)
         (folder / 'values.json').write_text(json.dumps(doc))
@@ -116,6 +117,50 @@ class SavedCases(unittest.TestCase):
         self.assertIn('Incomplete', text.stdout)
         self.assertIn('view=r', text.stdout)
         self.assertIn('view=l', text.stdout)
+
+    def test_multiple_metrics_share_only_the_verified_inputs(self):
+        values = [(str(i), 'l', i) for i in range(6)]
+        controls = [(str(i), 'l', 2) for i in range(6)]
+        self.save(0, values, values[:-1])
+        self.save(1, controls, controls)
+        originals = [v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', 'zero', m, limit=1)
+                     for m in ('error', 'seconds')]
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.read(also=['seconds'], limit=1)
+        self.assertEqual(capture.call_count, 2)
+        self.assertEqual(report['format'], 'tuldok_saved_case_metrics_v1')
+        metrics = report['metrics']
+        self.assertEqual([m['complete'] for m in metrics], [True, False])
+        self.assertEqual([m['rows'][0]['case'] for m in metrics], ['0', '4'])
+        shared = {k: v for k, v in report.items() if k not in ('format', 'metrics')}
+        self.assertEqual([dict(format='tuldok_saved_cases_v1', **shared, **m) for m in metrics], originals)
+        args = ('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error',
+                '--also', 'seconds', '--limit', '1')
+        cli = run(*args, '--json', database=False)
+        self.assertEqual(cli.returncode, 3, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), report)
+        text = run(*args, database=False)
+        self.assertEqual(text.returncode, 3)
+        self.assertEqual(text.stdout.count('Candidate fit-a'), 1)
+        self.assertIn('seconds · lower is better', text.stdout)
+        self.assertIn('Incomplete', text.stdout)
+        self.save(0, values, values)
+        self.assertEqual(run(*args, database=False).returncode, 0)
+        (self.root / self.rows[1]['run_id'] / 'extra').touch()
+        with self.assertRaisesRegex(v1.Error, 'identity'):
+            self.read(also=('seconds',))
+
+    def test_no_partial_answer_for_invalid_or_absent_extra_metrics(self):
+        self.assertEqual(self.read(also=[]), self.read())
+        for invalid in (None, 'seconds', ['error'], ['seconds', 'seconds'], [[]], ['missing']):
+            with self.subTest(also=invalid), self.assertRaises(v1.Error):
+                self.read(also=invalid)
+        with self.assertRaisesRegex(v1.Error, '16'):
+            self.read(also=[f'm{i}' for i in range(16)])
+        cli = run('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error',
+                  '--also', 'seconds', '--json', database=False)
+        self.assertEqual((cli.returncode, cli.stdout), (1, ''))
+        self.assertIn('No seconds measurements', cli.stderr)
 
     def test_same_missing_case_on_both_sides_and_stable_order_at_limit(self):
         values = [('one', 'b', 1), ('one', 'a', 1), ('two', 'a', 1)]

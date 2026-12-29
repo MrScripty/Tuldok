@@ -761,7 +761,9 @@ def _parser(only=None):
     cases.add_argument('candidate', help='candidate subject name')
     cases.add_argument('baseline', help='baseline subject name')
     cases.add_argument('metric', help='metric declaring which direction is better')
-    cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs, default 20')
+    cases.add_argument('--also', action='append', metavar='METRIC', default=[],
+                       help='rank another metric on this pair (repeat for up to 16 total)')
+    cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs per metric, default 20')
     cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
     seeds = commands.add_parser('compare-saved-seeds', help='compare matched seeds and case regressions offline')
     seeds.add_argument('project', help='project folder with the evaluation commit in Git')
@@ -2856,40 +2858,49 @@ def _compare_saved_cases(arguments):
     try:
         report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.candidate, arguments.baseline, arguments.metric,
-                                        limit=arguments.limit)
+                                        limit=arguments.limit, also=arguments.also)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
+    metrics = report['metrics'] if arguments.also else [report]
     if arguments.json:
         _json(report)
     else:
-        print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
+        print(report['benchmark'] if arguments.also else
+              f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
         for role in ('candidate', 'baseline'):
             row = report[role]
             print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
         print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
-        cases = report['cases']
-        declared = 'unknown' if cases['declared'] is None else cases['declared']
-        print(f"Distinct cases · {cases['candidate']} candidate · {cases['baseline']} baseline · {declared} declared")
-        counts = report['counts']
-        print(f"{counts['regressed']} worse · {counts['improved']} better · {counts['tied']} tied")
-        if not report['complete']:
-            print(f"Incomplete coverage · {counts['candidate_only']} candidate only · "
-                  f"{counts['baseline_only']} baseline only · {counts['unavailable']} unavailable")
-            for example in report['missing_examples']:
-                label = f"{example['case']!r} · {example['group']!r}" if example['group'] else repr(example['case'])
-                for side in ('candidate', 'baseline'):
-                    if reason := example[side + '_reason']:
-                        print(f"  {label} · {side} unavailable · {reason!r}")
-        if report['rows']:
-            print('Largest declines first · difference is candidate minus baseline')
-        for row in report['rows']:
-            group = f" · {row['group']!r}" if row['group'] else ''
-            print(f"{row['case']!r}{group} · {row['candidate']:.6g} vs {row['baseline']:.6g} "
-                  f"· {row['difference']:+.6g}")
-        if report['omitted']:
-            print(f"{report['omitted']} more measured pairs")
-    return 0 if report['complete'] else 3
+        for result in metrics:
+            if arguments.also:
+                print(f"{result['metric']} · {result['better']} is better")
+            _print_saved_case_ranking(result)
+    return 0 if all(m['complete'] for m in metrics) else 3
+
+
+def _print_saved_case_ranking(report):
+    cases = report['cases']
+    declared = 'unknown' if cases['declared'] is None else cases['declared']
+    print(f"Distinct cases · {cases['candidate']} candidate · {cases['baseline']} baseline · {declared} declared")
+    counts = report['counts']
+    print(f"{counts['regressed']} worse · {counts['improved']} better · {counts['tied']} tied")
+    if not report['complete']:
+        print(f"Incomplete coverage · {counts['candidate_only']} candidate only · "
+              f"{counts['baseline_only']} baseline only · {counts['unavailable']} unavailable")
+        for example in report['missing_examples']:
+            label = f"{example['case']!r} · {example['group']!r}" if example['group'] else repr(example['case'])
+            for side in ('candidate', 'baseline'):
+                if reason := example[side + '_reason']:
+                    print(f"  {label} · {side} unavailable · {reason!r}")
+    if report['rows']:
+        print('Largest declines first · difference is candidate minus baseline')
+    for row in report['rows']:
+        group = f" · {row['group']!r}" if row['group'] else ''
+        print(f"{row['case']!r}{group} · {row['candidate']:.6g} vs {row['baseline']:.6g} "
+              f"· {row['difference']:+.6g}")
+    if report['omitted']:
+        print(f"{report['omitted']} more measured pairs")
 
 
 def _compare_saved_seeds(arguments):
