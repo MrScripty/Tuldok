@@ -207,3 +207,55 @@ class ProbeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.probes.step_effects(snapshot(), neither=snapshot(), first=snapshot(),
                                          second=snapshot(), both=snapshot())
+
+    def test_pair_separates_shared_offset_response_and_direction(self):
+        t = self.torch
+        target = t.tensor([[3., 1.], [1., 1.]], dtype=t.bfloat16)
+        # True half-difference (1, 0). Predicted (2, 2). Common offset (0, 3).
+        predicted = t.tensor([[4., 0.], [6., 2.]], dtype=t.float16, requires_grad=True).T
+        row = self.probes.paired_error(predicted, target)
+        self.assertEqual(row['sites'], 2)
+        for key, value in dict(shared=9/6, response=5/6, total=14/6, gain=2, off_axis=4/6).items():
+            self.assertAlmostEqual(row[key], value)
+        json.dumps(row, allow_nan=False)
+        self.assertTrue(predicted.requires_grad)
+        self.assertEqual(row, self.probes.paired_error(predicted.flip(0), target.flip(0)))
+        for scale in (1e-200, 1e200):
+            scaled = self.probes.paired_error(predicted.double()*scale, target.double()*scale)
+            for k in row:
+                self.assertAlmostEqual(row[k], scaled[k])
+
+    def test_pair_handles_no_change_and_reversed_predictions(self):
+        t = self.torch
+        target = t.ones(2, 2, 3)
+        p = target.clone()
+        p[0] += 1
+        p[1] -= 1
+        self.assertEqual(self.probes.paired_error(p, target),
+                         dict(sites=6, shared=0., response=1., total=1., gain=None, off_axis=None))
+        swapped = self.probes.paired_error(p.flip(0), p)
+        self.assertAlmostEqual(swapped['gain'], -1)
+        self.assertAlmostEqual(swapped['total'], 2)
+        self.assertEqual(self.probes.paired_error(p, p)['total'], 0)
+
+    def test_pair_requires_two_matching_finite_outcomes_with_positive_target_energy(self):
+        t = self.torch
+        x = t.ones(2, 3)
+        for bad in (x[:1], x.T, x.reshape(2, 1, 3), x.long(), x.to('meta'), x*math.inf, x*math.nan):
+            for args in ((x, bad), (bad, x)):
+                with self.assertRaises(ValueError):
+                    self.probes.paired_error(*args)
+        huge = t.ones(1).expand(2, 2_097_153)
+        for args in ((x, x*0), (huge, huge), (x[:, 0], x[:, 0]), (x[:1], x[:1]),
+                     (x.double()*1e300, x)):
+            with self.assertRaises(ValueError):
+                self.probes.paired_error(*args)
+
+    def test_normalization_preserves_a_one_ulp_command_difference(self):
+        t = self.torch
+        x = t.tensor([[3., 1.75], [3., math.nextafter(1.75, 2.)]], dtype=t.float64)
+        self.assertEqual(self.probes.paired_error(x, x)['gain'], 1.)
+        self.assertEqual(self.probes.paired_error(x.flip(0), x)['gain'], -1.)
+        x = t.tensor([[1e300, 0.], [1e300, 1e-300]], dtype=t.float64)
+        with self.assertRaisesRegex(ValueError, 'underflows'):
+            self.probes.paired_error(x, x)
