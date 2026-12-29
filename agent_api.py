@@ -1347,6 +1347,40 @@ def _compile_validator(schema):
     return Draft202012Validator(schema)
 
 
+def _check_study_receipt(arguments, value):
+    """Refuse a different note, report, plan selection or contradictory file status."""
+    def require(condition):
+        if not condition:
+            raise AgentAPIError('Study check differs from the requested evidence.', 'transport', 502)
+
+    if 'expected_report_sha256' in arguments:
+        require(hashlib.sha256(encoded(value)).hexdigest() == arguments['expected_report_sha256'])
+        return
+    if 'receipt_only' not in arguments:
+        require('receipt' not in value)
+        return
+    receipt = value.get('receipt')
+    require(isinstance(receipt, dict) and value['decision'] is None)
+    require(value['path'] == arguments.get('note', 'validation-case.md'))
+    require(receipt.get('checksum') == arguments['check'])
+    require(receipt.get('from_plans') == arguments.get('from_plans', []))
+    digest = receipt.get('report_sha256')
+    require(isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest))
+    state = receipt.get('files_state')
+    require(state in ('matched', 'different', 'needs-build'))
+    require(receipt.get('coverage') == {'validation': 'unchecked' if state == 'needs-build' else state,
+                                        'final': 'undeclared'})
+    check = receipt.get('receipt_check')
+    require(isinstance(check, dict) and check.get('all_files_matched') is (state == 'matched'))
+    require(all(type(receipt.get(k)) is int for k in ('different_files', 'file_count')))
+    require(0 <= receipt['different_files'] <= receipt['file_count'])
+    require((receipt['different_files'] > 0) == (state == 'different'))
+    for key in ('comparisons', 'producers', 'count_checks', 'reproduction', 'objectives', 'input_history'):
+        counts = receipt.get(key)
+        require(isinstance(counts, dict) and all(type(n) is int and n > 0 for n in counts.values()))
+    require(sum(receipt['comparisons'].values()) == receipt['file_count'])
+
+
 def validate_registry(*, checkpoint=None):
     for versions in _CONTRACTS.values():
         for op in versions.values():
@@ -1963,6 +1997,8 @@ class AgentClient:
             if (value['catalog_id'] != self.catalog_id or any(value[key] != arguments[key] for key in identity)
                     or op['operation_id'] == 'graphs.preparation_timings' and value['graph_revision'] != arguments['revision']):
                 raise AgentAPIError('Owner timing observation differs from its requested identity.', 'transport', 502)
+        if op['operation_id'] == 'project.saved_case' and version == 2 and result['status'] < 400:
+            _check_study_receipt(arguments, result['result'])
         if op['operation_id'] == 'runs.publication_status' and result['status'] < 400:
             value = result['result']; source = value['source_ref']; continuation = value['continuation']
             if (value['run_id'] != arguments['run_id'] or source is not None and

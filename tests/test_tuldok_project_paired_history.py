@@ -86,6 +86,21 @@ pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'orig
         self.assertIn(cited, run(*cmd, '--history', '--text').stdout)
         self.assertEqual(before, (self.runs(), self.products()))
 
+    def test_matching_files_from_other_runs_still_change_the_receipt(self):
+        cited, control = self.steps()
+        choice = dict(check=self.key, receipt_only=True)
+        before = self.client.saved_case(**choice)['receipt']
+        second = self.repeat('original')
+        self.assertNotEqual(cited, second)
+        after = self.client.saved_case(**choice)['receipt']
+        self.assertEqual(before['files_state'], 'matched')
+        self.assertEqual(after['files_state'], 'matched')
+        self.assertEqual(after['different_files'], 0)
+        self.assertEqual(after['producers'], {'cited-run': 1, 'different-run': 1})
+        self.assertNotEqual(before['report_sha256'], after['report_sha256'])
+        with self.assertRaisesRegex(v1.Error, 'report changed'):
+            self.client.saved_case(check=self.key, expected_report_sha256=before['report_sha256'])
+
     def test_selection_and_authority_refusals(self):
         first, control = self.steps()
         second = self.repeat('changed')
@@ -138,6 +153,19 @@ pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'orig
             single = self.client.saved_case(check=self.key, from_plans=[plan])['study']['comparison']
             self.assertEqual(pair[key]['assessments'], single['assessments'])
             self.assertEqual(pair[key]['count_checks'], single['count_checks'])
+            args = dict(check=self.key, from_plans=[plan])
+            receipt = self.client.saved_case(**args, receipt_only=True)['receipt']
+            self.assertEqual(receipt['from_plans'], [plan])
+            self.assertEqual(receipt['files_state'], single['state'])
+            self.assertEqual(receipt['count_checks'], {single['count_checks'][0]['state']: 1})
+            self.assertEqual(receipt['shared_inputs']['state'], single['shared_inputs']['state'])
+            if key == 'second':
+                self.assertGreater(receipt['different_files'], 0)
+                self.assertGreater(receipt['objectives']['missed'], 0)
+                self.assertGreater(receipt['producers']['different-run'], 0)
+                self.assertTrue(receipt['input_history'])
+            expanded = self.client.saved_case(**args, expected_report_sha256=receipt['report_sha256'])
+            self.assertEqual(expanded['study']['comparison'], single)
         self.assertEqual(len(pair['first']['assessments']), 1)
         self.assertIn('observations', [f['comparison'] for f in pair['files']])
         self.assertTrue(any(row['state'] == 'shared' for row in pair['inputs']))

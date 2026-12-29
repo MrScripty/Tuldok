@@ -820,6 +820,25 @@ def _with_continuation(name, schema=_CONTINUATION):
     }})
 
 
+def _saved_case():
+    operation = _BY_NAME['saved_case']
+    schema = operation.arguments
+    # Both projections check one study. A CSV view, follow-up or pair needs its own full read.
+    options = {'receipt_only': {'const': True}, 'expected_report_sha256': _REFRESH_KEY}
+    restricted = ('view', 'offset', 'followup', 'history', 'against_plans')
+    return replace(
+        operation,
+        summary=operation.summary + ' For one study with check, add receipt_only=true for file coverage, '
+                'lineage and assessment counts. File matches do not verify author claims. To expand, replace '
+                'receipt_only with expected_report_sha256 set to receipt.report_sha256.',
+        arguments={**schema, 'properties': {**schema['properties'], **options},
+                   'dependentSchemas': {**schema['dependentSchemas'], **{
+                       key: {'required': ['check'],
+                             'properties': dict.fromkeys([*restricted, *sorted(options.keys() - {key})], False)}
+                       for key in options}}},
+    )
+
+
 def _with_results(name, *keys):
     operation = _BY_NAME[name]
     return replace(operation, result=(*operation.result, *keys))
@@ -869,6 +888,7 @@ RESEARCH_V2 = {
     'inspect_cases': _ranked_cases(),
     'plan': _with_continuation('plan'),
     'request_build': _with_continuation('request_build'),
+    'saved_case': _saved_case(),
     'training': _with_results('training', 'recovery'),
     'weights_compare': _with_results('weights_compare', 'coverage'),
     'embedding_leakage': _with_results('embedding_leakage', 'status', 'coverage', 'truncated'),

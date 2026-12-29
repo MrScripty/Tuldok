@@ -1122,9 +1122,10 @@ class Project:
         return self.call('case_link', receipt=markdown, followup=followup, path=path)
 
     def saved_case(self, *, note=None, check=None, followup=None, view=None, offset=None, history=False,
-                   from_plans=None, against_plans=None):
-        """List history, verify from_plans or compare them to against_plans under one study checksum."""
-        options = dict(note=note, check=check, followup=followup, view=view, offset=offset)
+                   from_plans=None, against_plans=None, receipt_only=None, expected_report_sha256=None):
+        """List history, check one study (optionally as a receipt) or compare two plan selections."""
+        options = dict(note=note, check=check, followup=followup, view=view, offset=offset,
+                       receipt_only=receipt_only, expected_report_sha256=expected_report_sha256)
         if history:
             options['history'] = history
         if from_plans is not None:
