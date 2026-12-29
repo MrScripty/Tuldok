@@ -185,15 +185,19 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            current = study.b1.read(study.REFERENCE.with_name('b19-decoder.json'))
+            current = study.b1.read(study.REFERENCE.with_name('b36-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
+            # The R13 audit reader is in the writer module. Changing only that
+            # file back to the B19 writer must recover the entire prior tree.
             timings = study.b1.read(study.REFERENCE.with_name('b19-publication.json'))
-            self.assertEqual(sources['code/tuldok_log/checkpoints.py'], timings['decoder']['writers']['after'])
+            previous = study.b1.read(study.REFERENCE.with_name('b19-decoder.json'))
+            sources['code/tuldok_log/checkpoints.py'] = timings['decoder']['writers']['after']
+            self.assertEqual(study.b1.digest(sources), previous['sources'])
 
     def test_shared_runner_updates_keep_both_l3_checkpoints_and_require_the_reviewed_runner(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         previous = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))
-        for record in ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json'):
+        for record in ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', 'b36-decoder.json'):
             current = study.b1.read(study.REFERENCE.with_name(record))
             self.assertNotEqual(current['sources'], previous['sources'])
             for mode in ('standard', 'recompute'):
@@ -232,14 +236,21 @@ class Evidence(unittest.TestCase):
                 study.verified_reference(current['sources'], original)
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
-        recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json')
+        recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', 'b36-decoder.json')
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):
                 data = study.b1.read(study.REFERENCE.with_name(name))
                 if name in recent:
                     expected = study.SHARED_RUNNER if name == 'g23a-decoder.json' else study.DECODER_GPU_RUNNER
                     self.assertEqual(data['runner'], expected)
-                    self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
+                    if name == 'b36-decoder.json':
+                        self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
+                        self.assertIs(data['verification_only'], True)
+                        self.assertEqual(set(data['summary']), {'saved_fraction'})
+                        previous = study.b1.read(study.REFERENCE.with_name('b19-decoder.json'))
+                        self.assertEqual(data['storage'], previous['storage'])
+                    else:
+                        self.assertEqual(data['harness'], 'ca3f1b2e9bd41a9ed1eefb62dd3652bfa16be5994adae53735ff5cfe8c6a622b')
                 else:
                     self.assertEqual(data['harness'], '5919cfae35cd4ce7bef347eef7aea5e6a69b0fa7ea1ec70c24ba1ca5ca45becb')
                 self.check_recomputed_comparison(data)
