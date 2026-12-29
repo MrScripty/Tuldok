@@ -2047,7 +2047,7 @@ pairing or independence. These intervals do not estimate variation
 between fits from a single fit or correct for selecting winners across
 multiple comparisons.
 
-### Two training settings varied together
+### Two or three training settings varied together
 
 Does changing the teacher help only when the predictor also changes?
 Use a benchmark with all four combinations of two settings for each
@@ -2068,13 +2068,14 @@ print(result['effects']['interaction'])
 ```
 
 Each factor names a top-level recipe setting, its starting level and
-its changed level. Use two different lowercase identifiers other
+its changed level. Use distinct lowercase identifiers other
 than `seed`. Give each setting two distinct values of the same type.
 The CLI reads plain labels or JSON strings, finite numbers or booleans.
 Quote a numeric-looking string as `'"1"'`. Numeric tokens must match
 the recorded spelling. Only the selected levels are reported.
 
-Use 2–32 independent integer seeds. Every subject needs its own
+Use 2–32 independent integer seeds for two factors or 2–16 for three.
+Every subject needs its own
 committed fit. All subjects must have the same remaining design,
 including revision, recipe command, environment, inputs and evaluation
 argument. Continued or shared training histories, missing combinations,
@@ -2093,13 +2094,37 @@ effect does the converse. The interaction subtracts `first_at_before`
 from `first_at_after`. Positive means the first change increased the
 metric more, or decreased it less, after the second change.
 
+To check whether a third setting changes the interaction, include all
+eight combinations per seed. For example, does changing the training
+geometry affect the gap between objectives when the amount of material
+is held fixed?
+
+```sh
+tu factorial project test sharp_change --factor objective direct jepa \
+    --factor geometry wide narrow --factor amount wide narrow
+```
+
+The first four cells use the original amount. The last four repeat the
+same order with the changed amount. The report gives 13 contrasts.
+
+* `first`, `second` and `third` average each change over the other settings.
+* `first_second_at_before` measures the change in the JEPA minus direct
+  gap as geometry goes from wide to narrow at the original amount.
+  `first_second_at_after` repeats this at the changed amount.
+  `first_second` is their average. The `first_third` and `second_third`
+  families use the same rule with the remaining setting held fixed.
+* `interaction` subtracts `first_second_at_before` from
+  `first_second_at_after`. Use this interval to assess a difference
+  between the two effects. Comparing which intervals include zero
+  does not test that difference.
+
 Contrasts use individual matched readings. Average readings within
 each case, then cases equally within each seed. Each seed contributes
-one contrast to each estimate. The five 95% paired t intervals assume
+one contrast to each estimate. The 95% paired t intervals assume
 independent, roughly normal seed contrasts conditional on these cases.
 They are pointwise, without multiple comparison adjustment. A constant
 contrast has a mean and a null interval. Predeclare the primary test.
-Verify that your trainer uses both settings as intended and preserves
+Verify that your trainer uses all settings as intended and preserves
 the planned sample order and compute budget. A matched design cannot
 verify these properties of arbitrary code.
 

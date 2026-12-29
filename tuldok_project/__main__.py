@@ -667,11 +667,11 @@ def _parser(only=None):
     sweep.add_argument('name', nargs='?', help='sweep name or sweeps/NAME (omit to list)')
     sweep.add_argument('--run', help='full sweep run ID (default latest), distinct from a trial run ID')
     sweep.add_argument('--json', action='store_true', help='print the sweeps or sweep operation result')
-    factorial = add('factorial', [reading], 'compare two training settings and their interaction within seed')
-    factorial.add_argument('benchmark', help='current benchmark with four fits per seed')
+    factorial = add('factorial', [reading], 'compare two or three training settings and their interactions within seed')
+    factorial.add_argument('benchmark', help='current benchmark with four or eight fits per seed')
     factorial.add_argument('metric', help='benchmark metric ID')
     factorial.add_argument('--factor', required=True, nargs=3, action='append', metavar=('KEY', 'FROM', 'TO'),
-                           help='repeat twice with a recipe setting and two JSON scalar levels or plain labels')
+                           help='repeat two or three times with a recipe setting and two JSON scalar levels or plain labels')
 
     sensitivity = add('sample-sensitivity', [reading], 'check how calibration samples change model rankings')
     sensitivity.add_argument('metric', help='benchmark metric ID')
@@ -2346,13 +2346,28 @@ def _factorial(arguments, dsn):
         _json(report)
         return 0
     print(f"{report['benchmark']['reference']} · {arguments.metric} · {len(report['seeds'])} seeds "
-          f"× 4 fits · {report['cases']} cases")
-    (a, a0, a1), (b, b0, b1) = factors
-    _columns([(a, b, 'mean'), *((str(x), str(y), f'{value:.6g}') for (x, y), value in
-              zip(((a0, b0), (a1, b0), (a0, b1), (a1, b1)), report['cells'], strict=True))])
+          f"× {len(report['cells'])} fits · {report['cases']} cases")
+    columns = [tuple(key for key, _, _ in factors) + ('mean',)]
+    for cell, value in enumerate(report['cells']):
+        levels = tuple(str(after if cell & (1 << i) else before) for i, (_, before, after) in enumerate(factors))
+        columns.append((*levels, f'{value:.6g}'))
+    _columns(columns)
     print('Changes from the first level to the second, in metric units')
-    for key, label in [('first', a), ('second', b), ('first_at_before', f'{a} at {b}={b0}'),
-                       ('first_at_after', f'{a} at {b}={b1}'), ('interaction', 'Interaction')]:
+    (a, _, _), (b, b0, b1) = factors[:2]
+    labels = [('first', a), ('second', b)]
+    if len(factors) == 2:
+        labels.extend([('first_at_before', f'{a} at {b}={b0}'), ('first_at_after', f'{a} at {b}={b1}'),
+                       ('interaction', 'Interaction')])
+    else:
+        c = factors[2][0]
+        labels.append(('third', c))
+        for key, pair, fixed in [('first_second', (a, b), factors[2]), ('first_third', (a, c), factors[1]),
+                                 ('second_third', (b, c), factors[0])]:
+            name = ' × '.join(pair)
+            labels.extend([(key, name), (key+'_at_before', f'{name} at {fixed[0]}={fixed[1]}'),
+                           (key+'_at_after', f'{name} at {fixed[0]}={fixed[2]}')])
+        labels.append(('interaction', f'{a} × {b} × {c}'))
+    for key, label in labels:
         effect = report['effects'][key]
         print(f"{label} {effect['mean']:+.6g}")
         if effect['interval']:

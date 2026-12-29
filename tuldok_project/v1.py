@@ -618,7 +618,7 @@ def sweep(directory, name, *, run=None, dsn=None):
 
 
 def factorial(directory, benchmark, metric, factors, *, dsn=None, rebind=False, on_conflict=None):
-    """Compare two binary recipe settings within matched blocks of four fits per seed."""
+    """Compare two or three binary recipe settings within matched blocks of four or eight fits per seed."""
     from . import builds, study_runs, uncertainty as analysis
     levels = analysis.factor_options(factors)
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
