@@ -222,6 +222,73 @@ class SDKProcessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ProjectTools({'projects.list':1}, dict(kind='agent',scopes=['inspect']), ['research'])
 
+    def test_startup_can_name_one_permitted_tool_without_loading_its_group(self):
+        import agent_api as api
+        from mcp_project_tools import ProjectTools
+
+        selected = api.negotiate(api.capabilities('b'*32, profile='project_folder'), 'b'*32)
+        identity = dict(kind='agent', scopes=['inspect'])
+        research = ProjectTools(selected, identity, ['research'])
+        choice = 'project_saved_case'
+        profile = ProjectTools(selected, identity, [choice, choice])
+        self.assertEqual(profile.names, research.names | {choice})
+        listed = [t for t in profile.definitions() if t['name'] == choice]
+        self.assertEqual(listed, api.tool_definitions({'project.saved_case': selected['project.saved_case']}))
+        self.assertNotIn('project_resume', profile.names)
+        with self.assertRaises(ValueError):
+            profile.validate({'group': choice})
+        added = profile.add('evidence')
+        self.assertIn('project_resume', added)
+        self.assertNotIn(choice, added)
+        self.assertEqual(profile.definitions(), ProjectTools(selected, identity, ['evidence']).definitions())
+        mixed = ProjectTools(selected, identity, ['statistics', choice])
+        self.assertEqual(mixed.names, ProjectTools(selected, identity, ['statistics']).names | {choice})
+
+        for name in ('project_request_build', 'project_approve_build', 'project_cancel_run',
+                     'project_experiment_notes', 'project.saved_case', 'projects_list', 'tuldok_add_tools',
+                     'project_missing', 'project_'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                ProjectTools(selected, identity, [name])
+        with self.assertRaises(ValueError):
+            ProjectTools({'project.summary': 1}, identity, [choice])
+        old = ProjectTools({'project.summary': 1, 'project.saved_case': 1}, identity, [choice])
+        self.assertIn(api.tool_definitions({'project.saved_case': 1})[0], old.definitions())
+        self.assertEqual(old.add('evidence'), [])
+
+    def test_unavailable_named_preload_stops_startup_before_serving(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+
+        import agent_api as api
+        with patch.object(api.AgentClient, 'from_config') as connect, patch('anyio.run') as start:
+            client = connect.return_value
+            client.bootstrap.return_value = {'identity': {'kind': 'agent', 'scopes': ['inspect']}}
+            client.selected_contracts.return_value = {'project.summary': 1, 'project.request_build': 1}
+            for tool in ('project_request_build', 'project_saved_case'):
+                error = StringIO()
+                with self.subTest(tool=tool), redirect_stderr(error):
+                    result = bridge.main(['--config', 'private.json', '--project-tools', 'research',
+                                          '--project-tools', tool])
+                    self.assertEqual(result, 1)
+                    self.assertIn('available groups or tools', error.getvalue())
+                    self.assertNotIn('private.json', error.getvalue())
+            start.assert_not_called()
+            client.call.assert_not_called()
+
+    def test_named_preload_is_callable_in_a_static_session(self):
+        process = self.start(TULDOK_TEST_PROJECT='project_definition')
+        self.send(process, initialize())
+        self.assertIn('result', self.read(process))
+        self.send(process, {'jsonrpc':'2.0','method':'notifications/initialized'})
+        self.send(process, request('tools/list', 2, {}))
+        names = [t['name'] for t in self.read(process)['result']['tools']]
+        self.assertEqual(names.count('project_definition'), 1)
+        self.assertNotIn('project_request_build', names)
+        self.send(process, request('tools/call', 3, dict(name='project_definition',
+                                                         arguments=dict(reference='recipes/a'))))
+        self.assertFalse(self.read(process)['result']['isError'])
+
     def test_project_session_can_load_only_available_specialists(self):
         import agent_api as api
         process = self.start(TULDOK_TEST_PROJECT='research')

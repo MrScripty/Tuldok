@@ -430,15 +430,21 @@ async def serve(client, input_fd=0, output_fd=1, observer=None, project_tools=No
                     pass
 
 
+def _project_tool(value):
+    if value in GROUPS or (value.startswith('project_') and value.isascii() and value.isidentifier()):
+        return value
+    raise argparse.ArgumentTypeError('Choose a project group or a tool name such as project_saved_case.')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', required=True, help='Private SDK JSON configuration file')
     owner_profile = parser.add_mutually_exclusive_group()
     owner_profile.add_argument('--project-folder-owner', action='store_true',
                                help='Explicit owner of a served project folder; expose only the project folder operations')
-    owner_profile.add_argument('--project-tools', choices=tuple(GROUPS), action='append',
-                               help='Start a project agent with research tools and the named group. '
-                                    'Repeat for more groups or add them during the session.')
+    owner_profile.add_argument('--project-tools', type=_project_tool, metavar='GROUP_OR_TOOL', action='append',
+                               help='Start a project agent with research tools. Repeat to preload a tool such as '
+                                    'project_saved_case or a group from ' + ', '.join(GROUPS) + '.')
     parser.add_argument('--observe-v2-database', help='Explicit operator opt-in to a fresh private v2 interface store')
     parser.add_argument('--observe-database', help='Opt in to operator-only SQLite in an existing private directory')
     parser.add_argument('--observe-max-calls')
@@ -459,7 +465,7 @@ def main(argv=None):
             try:
                 project_tools = ProjectTools(client.selected_contracts(), session['identity'], args.project_tools)
             except ValueError:
-                print('Project tools require a project agent and available groups. '
+                print('Project tools require a project agent and available groups or tools. '
                       'Try --project-tools research on a served project folder.', file=sys.stderr)
                 return 1
         if args.observe_database is not None or args.observe_v2_database is not None:
