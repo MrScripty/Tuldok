@@ -60,3 +60,12 @@ state and the step 32 subset. Treat these comparisons as exploratory.
 A reversal under reset would implicate optimizer history in that
 specific local contrast. It would not identify one buffer or prove
 an effect on held-out accuracy.
+
+At step 32 all six equal-weight reversals already appeared in the
+shared parameter gradients before clipping. As an exploratory location
+check, measure the two loss gradients on either side of the final
+normalization. Compare the stacked per-example parameter gradients
+and the gradient summed across the batch. Reconstruct the original
+feature ratio and the shared gradient ratio. Use all eight equal-weight
+step 32 states. The summed gradient should match the original
+backward pass within 1e-5 absolute or relative tolerance in FP32.
