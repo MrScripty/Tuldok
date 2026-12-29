@@ -6549,6 +6549,36 @@ shared = {k: v for k, v in report.items() if k not in ("format", "metrics")}
 reports = [dict(format="tuldok_saved_cases_v1", **shared, **m) for m in report["metrics"]]
 ```
 
+#### Rank case means over a complete group
+
+A plume family has two futures. To compare the models on whole
+families, average both futures **before** ranking. Keep each readout
+method separate. From the [replication](../../examples/plume-jepa/REPLICATION.md)
+checkout and export run
+
+```sh
+tu compare-saved-cases "$root/project" "$root-outputs" test jepa-s227 direct-s227 sharp \
+  --also ordinary --average-over future continue turn --limit 200 --json
+```
+
+In Python give `average_over=("future", "continue", "turn")` to
+`v1.compare_saved_cases`. Supply one declared group field followed by
+all its expected levels as 2 to 64 distinct text labels. Tuldok checks
+the recorded levels on both sides. It computes each subject's equal-weight
+mean within each case and remaining group, then subtracts and ranks.
+The limit applies to those means. Here each metric has 64 families
+and two methods, so 128 comparisons cover all 256 paired readings.
+
+The `tuldok_saved_case_means_v1` report always has a `metrics` list,
+even for one metric. Read `average_over.field` and `average_over.levels`
+to recover the aggregation. Counts refer to comparisons of means.
+Check `omitted` and join by `case` and remaining `group` before comparing
+outcomes. Rankings can differ. A missing case count, different case
+IDs, uneven groups, unexpected or absent levels or a missing value
+fails the whole request with exit 1. Use the raw ranking to diagnose
+coverage. Tuldok cannot detect a remaining group absent everywhere
+or decide whether the levels deserve equal scientific weight.
+
 #### Compare two saved builds
 
 Use two private, stationary [exports](#saving-current-products) from the

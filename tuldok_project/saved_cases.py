@@ -2,6 +2,7 @@
 import hashlib
 import heapq
 import math
+import statistics
 
 from . import check, documents, folder, integrity, result_rows, results, saved_products, snapshot
 
@@ -110,7 +111,43 @@ def _rank(candidate, baseline, better, limit, declared):
                 complete=complete, missing_examples=gaps)
 
 
-def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=()):
+def _average_spec(option, doc):
+    if (not isinstance(option, (tuple, list)) or not 3 <= len(option) <= 65
+            or any(not isinstance(x, str) or not x or not x.isprintable() for x in option)
+            or len(set(option[1:])) != len(option) - 1):
+        raise ValueError('Give a group field and 2 to 64 distinct levels to average over.')
+    if option[0] not in doc.get('summary', {}).get('group_by', []):
+        raise ValueError('Average over a declared benchmark group field.')
+    if doc.get('cases', {}).get('count') is None:
+        raise ValueError('Averaging requires a declared case count.')
+    return dict(field=option[0], levels=list(option[1:]))
+
+
+def _means(values, metrics, spec, declared):
+    field, levels = spec['field'], spec['levels']
+    cells = {m: {} for m in metrics}
+    for row in values:
+        if row.metric not in cells:
+            continue
+        level = dict(row.pairs).get(field)
+        if level not in levels or row.value is None:
+            raise ValueError(f'Check {row.metric} on {row.case!r}. Expected a numeric score at a requested {field} level.')
+        rest = result_rows.group_key((k, v) for k, v in row.pairs if k != field)
+        cells[row.metric].setdefault((row.case, rest), {})[level] = row.value
+
+    for metric, panel in cells.items():
+        cases = {case for case, _ in panel}
+        groups = {group for _, group in panel}
+        if len(cases) != declared or len(panel) != declared * len(groups):
+            raise ValueError(f'Expected all {declared} cases with the same remaining groups for {metric}.')
+        for key, scores in panel.items():
+            if len(scores) != len(levels):
+                raise ValueError(f'Expected every requested {field} level for {metric} at {key!r}.')
+            panel[key] = statistics.mean(scores.values()), None
+    return cells
+
+
+def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=(), average_over=None):
     name = documents.bare_name(benchmark, 'benchmarks')
     if not all(documents.is_name(x) for x in (name, subject, baseline)) or subject == baseline:
         raise ValueError('Choose a benchmark and two distinct subject names.')
@@ -132,8 +169,13 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
             raise ValueError(f'Choose a declared metric with higher or lower as its better direction. Check {key!r}.')
         directions[key] = specs[0]['better']
 
+    spec = _average_spec(average_over, doc) if average_over is not None else None
+    declared = doc.get('cases', {}).get('count')
+
     def scores(item):
         values, _ = _read(root, item, name, doc, path, result_rows.VALUES_LIMIT)
+        if spec:
+            return _means(values, metrics, spec, declared)
         groups = {m: {} for m in metrics}
         for row in values:
             if row.metric in groups:
@@ -144,14 +186,17 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
         return groups
 
     left, right = map(scores, rows)
-    declared = doc.get('cases', {}).get('count')
+    if spec and any(left[m].keys() != right[m].keys() for m in metrics):
+        raise ValueError('The two evaluations must match on case IDs and remaining group labels.')
     rankings = {m: _rank(left[m], right[m], better, limit, declared) for m, better in directions.items()}
     if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')
     header = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path)
     evidence = dict(candidate=rows[0], baseline=rows[1], fit_lineage_verified=False)
-    if not also:
+    if not also and not spec:
         return dict(format='tuldok_saved_cases_v1', **header, metric=metric, better=directions[metric],
                     **evidence, **rankings[metric])
     reports = [dict(metric=m, better=directions[m], **rankings[m]) for m in metrics]
+    if spec:
+        return dict(format='tuldok_saved_case_means_v1', **header, **evidence, average_over=spec, metrics=reports)
     return dict(format='tuldok_saved_case_metrics_v1', **header, **evidence, metrics=reports)
