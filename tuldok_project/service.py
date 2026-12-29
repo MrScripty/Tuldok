@@ -509,7 +509,11 @@ class Service:
 
     def _summary(self, arguments, actor):
         with self._open() as project:
-            return self._summary_of(project, arguments.get('workspace'), arguments.get('known_view'))
+            result = self._summary_of(project, arguments.get('workspace'), arguments.get('known_view'))
+        if 'research' in arguments:
+            from . import receipt_review
+            result['research'] = receipt_review.research_summary(self.folder, self.project_id, **arguments['research'])
+        return result
 
     def _status(self, arguments, actor):
         with self._open() as project:

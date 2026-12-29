@@ -372,6 +372,12 @@ Check declared dependencies before connecting a trusted interpreter
 with `tu doctor project --environment cpu --interpreter "$CPU"`. To
 check the published baseline too, add `--benchmark NAME`. Preserve
 the original Git history for earlier producer evidence.
+If you have an agent connection, start with `project_summary` and
+`{"research":{}}` to read the selected question, outcome, evidence,
+limitations and proposed next step alongside the project counts. The
+author's account is unchecked. [Check the selected outputs](contracts/script-v1.md#open-a-project-with-its-research-question)
+before relying on a finding.
+
 Run `tu experiment-notes project` to see what others have already tried.
 This lists [committed experiment reports](contracts/script-v1.md#find-earlier-experiment-notes).
 Check the evidence separately. Run `tu saved-case project --summary`

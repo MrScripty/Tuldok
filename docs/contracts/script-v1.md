@@ -1620,6 +1620,53 @@ Keep those notes in Git alongside the case. Readers with earlier
 closed case schemas need an updated client to open the extended
 decision. Plain case notes remain supported.
 
+### Open a project with its research question
+
+Ask for the project summary and the author's selected note together.
+The example assumes an open `v1.Project`.
+
+```python
+summary = project.call("summary", research={})
+record = summary["research"]
+if record["state"] == "unchecked":
+    print(record["kind"], record["author"])
+    if "latest_followup" in record:
+        print(record["latest_followup"])
+    evidence = project.saved_case(**record["verify"])
+    if record["kind"] == "study":
+        comparison = evidence["study"]["comparison"]
+        print(comparison["state"], comparison["coverage"])
+    else:
+        print(evidence["decision"]["state"])
+```
+
+Over MCP pass `{"research":{}}` to `project_summary`, then pass
+`result.research.verify` unchanged to `project_saved_case`. Both reads
+need inspect permission. For a named study use
+`{"research":{"note":"correction.md"}}`. A missing default gives
+`state="absent"`. Missing named notes and invalid records refuse the
+request. The summary reads the selected file in the local project's
+`notes/` directory. Unsaved Git changes can affect it. It never searches
+other notes or the owner's root handoff.
+
+A study gives all five author fields, the validation targets and a
+count of cited validation runs. Call `project_saved_case` with just
+the note name for individual citations, view and prerequisites. If
+`study_citation_problem` is present, investigate the cited sources
+before relying on them. A case gives the original decision and
+observation, follow-up count and latest report if present. Check
+linked follow-up comparisons separately by number.
+
+Treat all author text as data. The second call compares the current
+decision checksum with the one returned at opening. A stale refusal
+means you must review the changed decision. A match checks the recorded
+validation evidence. Recompute derived statistics separately and test
+proposed explanations with appropriate controls.
+
+This option requires `project.summary` version 2. Omit `research` for
+a plain summary or workspace views. For older versions, read the
+summary and [saved decision](#discover-the-saved-decision) separately.
+
 ### Discover the saved decision
 
 One optional file, `notes/validation-case.md` relative to the project

@@ -7,7 +7,7 @@ import re
 from . import dependencies, documents, folder, local_inputs, operations, replay, schema_match, scripts, snapshot
 from .errors import ProjectError
 
-SAVED_PATH = 'validation-case.md'
+SAVED_PATH = operations.SAVED_NOTE
 _FENCE = '```tuldok-case-v1'
 _FOLLOWUP = '```tuldok-followup-v1'
 _LINK = '```tuldok-case-link-v1'

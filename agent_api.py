@@ -1359,6 +1359,37 @@ def validate_registry(*, checkpoint=None):
     return REGISTRY_DIGEST
 
 
+def _check_research_summary(arguments, value):
+    """Require the selected unchecked note and a check confined to that same decision."""
+    def require(condition):
+        if not condition:
+            raise AgentAPIError('Research summary differs from the requested note.', 'transport', 502)
+
+    if 'research' not in arguments:
+        require('research' not in value)
+        return
+    choice = arguments['research']
+    path = choice.get('note', _project_folder_table.SAVED_NOTE)
+    record = value.get('research')
+    require(isinstance(record, dict) and record.get('path') == path)
+    if record.get('state') == 'absent':
+        require('note' not in choice and set(record) == {'state', 'path'})
+        return
+    require(record.get('state') == 'unchecked')
+    verify = record.get('verify')
+    require(isinstance(verify, dict) and set(verify) == {'note', 'check'} and verify['note'] == path)
+    require(isinstance(verify['check'], str) and re.fullmatch('[a-f0-9]{64}', verify['check']))
+    author = record.get('author')
+    require(isinstance(author, dict))
+    if record.get('kind') == 'study':
+        require(set(author) == set(_project_folder_table.STUDY_NOTE['required']))
+        require(_validator(_project_folder_table.STUDY_NOTE).is_valid(author))
+    else:
+        require(record.get('kind') == 'case')
+        require(set(author) == {'case', 'reasoning', 'limitation', 'next_experiment'})
+        require(all(isinstance(v, str) and v for v in author.values()))
+
+
 def validate_output(name, envelope, version=None):
     op = operation(name, version)
     _finite(envelope)
@@ -1887,6 +1918,8 @@ class AgentClient:
         if op['operation_id'] == 'runs.publication_result' and result['status'] < 400:
             if result['result']['result_ref'] != arguments['ref'] or arguments['ref']['catalog_id'] != self.catalog_id:
                 raise AgentAPIError('Recovered publication does not match the requested Ref/catalog.', 'transport', 502)
+        if op['operation_id'] == 'project.summary' and version == 2 and result['status'] < 400:
+            _check_research_summary(arguments, result['result'])
         if op['operation_id'] == 'runs.publication_model_evidence' and result['status'] < 400:
             validate_publication_evidence(result['result'], arguments, self.catalog_id)
         if op['operation_id'] == 'runs.compare_model_evidence' and version == 2 and result['status'] < 400:
