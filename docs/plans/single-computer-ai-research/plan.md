@@ -7979,6 +7979,36 @@ the eight raw sets of 400 errors with SciPy's `ttest_rel` agreed within
 7.81e-18. The CLI and Python reports matched. Requesting paired t for
 `fit-case` exited 2. Both reports reused the existing runs.
 
+## W15 · Compare changes under two paired conditions
+
+From `37c98349` own paired condition analysis in uncertainty, v1,
+CLI, tests and documentation. For each side subtract the first
+condition from the second on exactly matched cases and other labels.
+Compare the two changes with the existing unit and lineage checks.
+Detect incomplete pairs even for gaps shared by both models.
+Exercise invalid fields, ordering, missing values, repeated measures,
+hierarchical grouping and hand-computed intervals.
+
+Before evaluating, freeze six paired CPU fits (71, 83, 97, 109,
+127, 139) from the JEPA objective study. Reproduce the original
+687 and 698 updates and verify every trained tensor. Fit gradient
+magnitude readouts on both futures of the first four and all 32
+ordinary training families 4000000–4000031. Keep the unpenalized
+intercept, ridge 0.01 and step 8 to 16 forecast from the transfer
+study. Test on new families 4000032–4000095. Within each family
+halve all four initial Gaussian widths for the sharp condition,
+holding centers, amplitudes before normalization, commands and solver
+fixed. Use both futures, equal weight per family and per seed.
+
+Primary question with four calibration families is whether the JEPA
+minus direct relative L2 gap changes from ordinary to sharp plumes.
+Require an absolute change above one percentage point and a paired
+95% t interval across fits excluding zero. Report individual errors,
+the 32-family comparison and the known gradient of direct density
+as descriptive checks. No model selection or retuning. One CPU thread
+per trainer with CUDA hidden. Independently recompute predictions and
+intervals, repeat from a fresh database and keep both projects.
+
 ## W7 · Check interval sensitivity after verified recovery
 
 Start `feat/matrix-uncertainty` directly from `main` at `67101245`.
