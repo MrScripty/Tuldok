@@ -6531,6 +6531,7 @@ report = v1.compare_saved_conditions(
     change=("method", "magnitude", "density"), split=("future", "continue", "turn"),
 )
 print(report["pooled"]["change"]["mean"], report["interaction"]["mean"])
+print(report["pooled"]["reversals"]["candidate_to_baseline"])
 ```
 
 The first triple selects two string values of a top-level recipe
@@ -6561,6 +6562,21 @@ weight. `interaction` subtracts the first level's change from the second's.
 Every contrast pairs within a case and seed before averaging cases
 and seeds equally. A positive change favors the baseline for a lower
 is better metric. Check the two original gaps to see who led.
+
+`pooled.reversals` counts cases where the winner changes from before
+to after, using the declared metric direction. For example,
+`candidate_to_baseline` requires JEPA to win on magnitude and direct
+to win on the density route. `baseline_to_candidate` checks the reverse.
+First average the paired gaps over the two split labels within each
+case and seed. Both wins must be strict. Ties stay in the denominator.
+
+* `case_mean` counts cases where the gaps averaged across seeds
+  show that reversal.
+* `strict_majority` counts cases where more than half of all paired
+  seeds individually show both wins. `unanimous` requires every seed.
+* `both` counts cases passing the mean and strict majority checks.
+* `by_seed` counts cases with both wins for each seed in `pairs` order.
+  A zero mean count can coexist with individual reversals.
 
 Add `--json` for `tuldok_saved_conditions_v1`. The `pairs` list gives
 both inventory rows in ascending seed order. Each summary gives

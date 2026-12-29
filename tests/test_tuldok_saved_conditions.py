@@ -116,7 +116,38 @@ class Conditions(unittest.TestCase):
         result = self.cli('--json')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), json.loads(json.dumps(report)))
-        self.assertIn('Fit lineage', self.cli().stdout)
+        text = self.cli().stdout
+        self.assertIn('Fit lineage', text)
+        self.assertIn('y to x', text)
+        self.assertIn('2 both', text)
+        self.assertEqual(report['pooled']['reversals']['candidate_to_baseline'],
+                         dict(case_mean=2, strict_majority=2, both=2, unanimous=2, by_seed=[2, 2]))
+
+    def test_joint_reversal_needs_the_same_case_and_seed(self):
+        # Case 1 reverses in the means but neither seed changes winner.
+        # Case 2 reverses for seed 2 alone. Seed 9 ties on the second read.
+        for index, gaps in [(3, [(-9, -1), (-2, 4)]), (0, [(1, 9), (1, 0)])]:
+            for row in self.files[index]['values']:
+                case = int(row['case'])
+                before, after = gaps[case-1]
+                row['value'] = 100*case + (before if row['group']['read'] == 'a' else after)
+        self.save()
+        expected = dict(case_mean=2, strict_majority=0, both=0, unanimous=0, by_seed=[1, 0])
+        zero = dict(case_mean=0, strict_majority=0, both=0, unanimous=0, by_seed=[0, 0])
+        with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
+            result = self.read()['pooled']['reversals']
+        self.assertEqual(reads.call_count, 4)
+        self.assertEqual(result, dict(candidate_to_baseline=expected, baseline_to_candidate=zero))
+        self.assertIn('0–1 cases per seed', self.cli().stdout)
+        reverse = dict(candidate_to_baseline=zero, baseline_to_candidate=expected)
+        self.assertEqual(self.read(change=('read', 'b', 'a'))['pooled']['reversals'], reverse)
+        self.assertEqual(self.read(arms=('arm', 'y', 'x'))['pooled']['reversals'], reverse)
+        doc = json.loads(self.definition.read_bytes())
+        next(m for m in doc['metrics'] if m['id'] == 'error')['better'] = 'higher'
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+        self.assertEqual(self.read()['pooled']['reversals'], reverse)
 
     def test_absent_subject_or_complete_pair_and_inconsistent_metadata(self):
         all_rows = self.rows
