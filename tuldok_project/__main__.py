@@ -509,6 +509,7 @@ def _parser(only=None):
     planning.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     planning.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help='with --scratch, preview working-file overrides. For committed work supply --env at build time')
+    planning.add_argument('--impact', action='store_true', help='summarize reuse, blockers and pending launch limits')
     planning.add_argument('--save-review', metavar='FILE', help='save the selection privately for build --review')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
     planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
@@ -1812,6 +1813,8 @@ def _plan_options(project, arguments):
 def _plan(project, arguments):
     from . import plan
 
+    if arguments.impact and arguments.save_review is not None:
+        raise UsageError('Read the full plan without --impact to save a build review.')
     if arguments.scratch and arguments.save_review is not None:
         raise UsageError('Save a committed plan or use build --scratch to review the working files in place.')
     if arguments.env and not arguments.scratch:
@@ -1819,6 +1822,15 @@ def _plan(project, arguments):
                          'Use plan --env only with --scratch for a working-file preview.')
     made = plan.review(project, **_plan_options(project, arguments), working_files=arguments.scratch,
                        extra_env=_extra_env(arguments.env))
+    if arguments.impact:
+        from . import plan_impact
+        view = plan_impact.summarize(made)
+        if arguments.json:
+            _json(view)
+        else:
+            for line in plan_impact.lines(view):
+                print(line)
+        return 0
     if arguments.save_review is not None:
         from . import operations
         if not made['targets']:
