@@ -40,6 +40,9 @@ class Matching(BuildCase):
         history = self.runs(), self.products(), self.status()
         report = self.preview()
         self.assertEqual((report['plan_id'], report['checked'], report['current']), (plan, 2, False))
+        self.assertEqual(self.preview(from_plan=plan), dict(report, checked=1))
+        with self.assertRaises(ProjectError):
+            self.preview(from_plan='a' * 32)
         self.assertEqual((report['run'], report['commit']), (original['run_id'], original['commit']))
         self.assertEqual((report['count'], report['unavailable'], report['better']), (6, 0, 'lower'))
         self.assertEqual(report['rows'], [dict(case=r['case'], value=r['value'], group='', reason=None)
@@ -157,7 +160,9 @@ metric = 'unknown-metric'"""))
                 self.assertIsNone(project._execute("SELECT to_regclass('pg_temp.result_values')").fetchone()[0])
 
     def test_scratch_and_scratch_upstream_cannot_supply_a_match(self):
-        self.assertTrue(self.build(SCORE, scratch=True)['ok'])
+        scratch = self.build(SCORE, scratch=True)
+        self.assertTrue(scratch['ok'])
+        self.assertEqual(self.match('--from-plan', scratch['plan_id']).returncode, 1)
         self.assertIn('No matching', self.match().stderr)
         self.write_code('train.py', (self.code / 'train.py').read_text() + '\n')
         self.commit('Require a fresh fit.')

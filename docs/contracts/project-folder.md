@@ -4574,7 +4574,7 @@ run's build is alive; use `cancel` for that.
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
-| `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
+| `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `verify-products DIRECTORY [--file RUN PATH ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
@@ -4627,6 +4627,8 @@ table unchanged.
 
 Python callers can use
 `project.call("matching_cases", benchmark="validation", subject="baseline", metric="error")`.
+Add `from_plan=plan_id` to inspect only that plan, even outside the
+recent search window. This takes a full local plan ID.
 The operation returns the selection, `better`, `plan_id`, `checked`
 (plans examined), `run`, `commit`, `current`, measured `count`,
 `unavailable`, `mean` and up to five `rows` with `case`, `group`, `value`
@@ -4667,6 +4669,22 @@ current locally. This is an explicit write. The command repeats the
 search under the project lock. Pass `--expect-plan ID` with the full
 plan ID from the lookup to refuse any other match. It does not search
 past a newer match for the requested ID.
+
+To deliberately select an older result, find its full `plan_id` in
+`tu runs PROJECT benchmarks/NAME --json`. Use the same ID at each step.
+
+```sh
+tu products PROJECT benchmarks/NAME --from-plan ID --json
+tu products PROJECT benchmarks/NAME --from-plan ID --save-to NEW_DIRECTORY
+tu restore-evaluation PROJECT benchmarks/NAME --from-plan ID
+```
+
+The first two commands let you inspect or export without changing
+the selection. The third makes that plan current. Each checks just
+the named plan against the same requirements, even beyond the newest
+16 plans. A failed check never falls back to another plan.
+`--from-plan` implies matching for products. Choose either
+`--from-plan` or `--expect-plan` for restoration.
 
 The selection, measurement rows and summaries change together for
 all subjects in the benchmark. The command refuses to overwrite

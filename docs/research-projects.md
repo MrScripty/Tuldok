@@ -480,6 +480,20 @@ It stops if another plan now matches or if you would lose manually
 imported values. The previous runs remain available. This command
 does not publish scores or run the evaluator.
 
+If you already know which evaluation to use, you can reach beyond
+the 16 most recent plans. Find the full `plan_id` in
+`tu runs "$PROJECT" benchmarks/chars-validation --json` and set
+`PLAN` to that ID. Preview it first, then restore it if appropriate.
+
+```bash
+tu products "$PROJECT" benchmarks/chars-validation --from-plan "$PLAN" --json
+tu restore-evaluation "$PROJECT" chars-validation --from-plan "$PLAN"
+```
+
+Both commands check only that plan. Even when a newer match exists,
+you can choose the older result as long as its files are intact and
+its inputs still match. A failed check leaves the selection unchanged.
+
 ### Find regressions in saved evaluations
 
 Keep the Git history alongside the saved outputs. For example, in the

@@ -35,6 +35,68 @@ class RestoreEvaluation(BuildCase):
             observations = [project.result_values('score', name) for name in ('fit-a', 'zero')]
         return self.runs(), self.products(), summaries, observations
 
+    def test_choose_older_plan_even_when_a_newer_match_exists(self):
+        plan, earlier = self.detour()
+        newer = self.build(SCORE)['plan_id']
+        self.assertNotEqual(plan, newer)
+        before = self.snapshot()
+        self.assertIn('differs', self.restore('--expect-plan', plan).stderr)
+        self.assertEqual(self.restore('--expect-plan', newer, '--from-plan', plan).returncode, 2)
+        for option in ('--expect-plan', '--from-plan'):
+            self.assertEqual(self.restore(option, plan, option, newer).returncode, 2)
+
+        preview = run('products', self.folder, SCORE, '--from-plan', plan, '--json')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        panel = json.loads(preview.stdout)
+        self.assertEqual((panel['plan_id'], panel['checked']), (plan, 1))
+        self.assertFalse(any(p['current'] for p in panel['products']))
+        expected = [p['run_id'] for p in earlier]
+        self.assertEqual([p['run_id'] for p in panel['products']], expected)
+        destination = self.temporary / 'first'
+        saved = run('products', self.folder, SCORE, '--matching', '--from-plan', plan, '--save-to', destination)
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        inventory = run('verify-products', destination, '--json')
+        self.assertEqual(inventory.returncode, 0, inventory.stderr)
+        self.assertEqual([p['run_id'] for p in json.loads(inventory.stdout)['products']], expected)
+        self.assertEqual(self.snapshot(), before)
+
+        restored = self.restore('--from-plan', plan, '--json')
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual(json.loads(restored.stdout)['plan_id'], plan)
+        self.assertEqual(self.products(SCORE), earlier)
+        self.assertEqual(self.plan(SCORE)['counts']['build'], 0)
+        self.assertEqual(self.runs(), before[0])
+
+    def test_named_plan_can_be_outside_the_automatic_search_window(self):
+        plan, earlier = self.detour()
+        with self.opened() as project, patch.object(replay, 'RECENT_EVALUATION_LIMIT', 1):
+            with self.assertRaisesRegex(ProjectError, '--from-plan'):
+                replay.matching_evaluations(project, SCORE)
+            with self.assertRaisesRegex(ProjectError, '--from-plan'):
+                replay.restore_evaluation(project, SCORE, expect_plan=plan)
+            with self.assertRaisesRegex(ProjectError, 'either'):
+                replay.restore_evaluation(project, SCORE, expect_plan=plan, from_plan=plan)
+            preview = replay.matching_evaluations(project, SCORE, from_plan=plan)
+            self.assertEqual((preview['plan_id'], preview['checked']), (plan, 1))
+            replay.restore_evaluation(project, SCORE, from_plan=plan)
+        self.assertEqual(self.products(SCORE), earlier)
+
+    def test_named_plan_never_falls_back_to_a_valid_match(self):
+        plan, earlier = self.detour()
+        self.assertTrue(self.build(SCORE)['ok'])
+        before = self.snapshot()
+        (Path(earlier[0]['directory']) / 'values.json').write_text('{}')
+        for invalid in ('', plan[:8], 'a'*32, plan):
+            with self.subTest(invalid=invalid):
+                destination = self.temporary / 'unavailable'
+                copy = run('products', self.folder, SCORE, '--from-plan', invalid, '--save-to', destination)
+                self.assertEqual(copy.returncode, 1, copy.stderr)
+                self.assertFalse(destination.exists())
+                result = self.restore('--from-plan', invalid, '--json')
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertFalse(result.stdout)
+        self.assertEqual(self.snapshot(), before)
+
     def test_restore_reuses_ids_and_measurements_and_is_repeatable(self):
         plan, earlier = self.detour()
         history = self.runs()
@@ -63,7 +125,7 @@ class RestoreEvaluation(BuildCase):
         self.assertEqual(self.snapshot(), state)
 
     def test_wrong_plan_damaged_file_dirty_source_and_retrained_input_refuse(self):
-        _, earlier = self.detour()
+        plan, earlier = self.detour()
         before = self.snapshot()
         self.assertNotEqual(self.restore('--expect-plan', 'a'*32).returncode, 0)
         source = self.code/'score.py'
@@ -83,12 +145,14 @@ class RestoreEvaluation(BuildCase):
             self.commit('Change the training source.')
             self.assertTrue(self.build('recipes/fit-a')['ok'])
         self.assertIn('No matching', self.restore().stderr)
+        self.assertIn('No matching', self.restore('--from-plan', plan).stderr)
 
     def test_manual_values_are_never_discarded(self):
-        _, earlier = self.detour()
+        plan, earlier = self.detour()
         with self.opened() as project:
             project.import_values((Path(earlier[0]['directory'])/'values.json').read_bytes())
         before = self.snapshot()
+        self.assertIn('imported', self.restore('--from-plan', plan).stderr)
         refused = self.restore('--json')
         self.assertEqual(refused.returncode, 1, refused.stderr)
         self.assertIn('imported', refused.stderr)
@@ -100,7 +164,9 @@ class RestoreEvaluation(BuildCase):
         first = self.products(SCORE)
         self.edit(SCORE, lambda doc: doc['subjects'][1].update(argument='constant:1'))
         self.commit('Change only one benchmark subject.')
-        self.assertEqual(len(self.build(SCORE)['steps']), 1)
+        partial = self.build(SCORE)
+        self.assertEqual(len(partial['steps']), 1)
+        self.assertIn('No matching', self.restore('--from-plan', partial['plan_id']).stderr)
         self.assertIn('No matching', self.restore().stderr)
         self.edit(SCORE, lambda doc: doc['subjects'][1].update(argument='constant:0'))
         self.commit('Restore the first subject definition.')

@@ -119,7 +119,9 @@ class Contracts(unittest.TestCase):
         self.assertEqual(published['effects'], 'read')
         args = dict(benchmark='validation', subject='baseline', metric='error')
         agent_api.validate_arguments(key, args, version=1)
-        for change in (dict(path='scores.json'), dict(plan_id='a' * 32), dict(save=True), dict(benchmark='')):
+        agent_api.validate_arguments(key, dict(args, from_plan='a' * 32), version=1)
+        for change in (dict(path='scores.json'), dict(plan_id='a' * 32), dict(save=True), dict(benchmark=''),
+                       dict(from_plan=''), dict(from_plan='a' * 8), dict(from_plan=['a' * 32])):
             with self.subTest(keys=list(change)), self.assertRaises(agent_api.AgentAPIError):
                 agent_api.validate_arguments(key, dict(args, **change), version=1)
 

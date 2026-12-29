@@ -18,6 +18,8 @@ from .errors import ProjectError
 if TYPE_CHECKING:
     from . import builds, plan
 
+RECENT_EVALUATION_LIMIT = 16
+
 
 def _targets(validation, final):
     targets = validation + final
@@ -107,16 +109,16 @@ def _key(ref, subject):
     return ref + '#' + subject if subject else ref
 
 
-def matching_evaluations(project, reference):
+def matching_evaluations(project, reference, *, from_plan=None):
     """Read a complete earlier panel against today's inputs without changing product selection."""
-    with _matching_read(project, reference) as (panel, _):
+    with _matching_read(project, reference, from_plan=from_plan) as (panel, _):
         return panel
 
 
-def matching_cases(project, benchmark, subject, metric):
+def matching_cases(project, benchmark, subject, metric, *, from_plan=None):
     """Inspect one metric inside the same rollback boundary as the verified products."""
     name = documents.bare_name(benchmark, 'benchmarks')
-    with _matching_read(project, 'benchmarks/' + name) as (panel, inspection):
+    with _matching_read(project, 'benchmarks/' + name, from_plan=from_plan) as (panel, inspection):
         doc = project._require_benchmark(name, subject, definitions=inspection.definitions)
         spec = next((item for item in doc['metrics'] if item['id'] == metric), None)
         if spec is None:
@@ -132,16 +134,20 @@ def matching_cases(project, benchmark, subject, metric):
 
 
 @contextmanager
-def _matching_read(project, reference):
-    candidates, limit = _candidates(project, reference)
+def _matching_read(project, reference, *, from_plan=None):
+    candidates, limit = _candidates(project, reference, from_plan)
     with _history_read(project, *([plan_id] for plan_id, in candidates)):
         yield _matching_panel(project, reference, candidates, limit)
 
 
-def _candidates(project, reference):
+def _candidates(project, reference, from_plan):
     if not reference or not reference.startswith('benchmarks/') or not documents.parse_reference(reference):
-        raise ProjectError('Choose one benchmark such as benchmarks/validation with --matching.', 'invalid')
-    limit = 16
+        raise ProjectError('Choose one benchmark such as benchmarks/validation.', 'invalid')
+    if from_plan is not None:
+        # _history_transaction validates the ID. Inspection checks the benchmark,
+        # successful committed runs and their exact input chain.
+        return [(from_plan,)], None
+    limit = RECENT_EVALUATION_LIMIT
     candidates = project._execute(
         """SELECT plan_id FROM {schema}.runs
            WHERE reference = %s AND state = 'succeeded' AND NOT scratch
@@ -150,10 +156,12 @@ def _candidates(project, reference):
     return candidates, limit
 
 
-def restore_evaluation(project, reference, *, expect_plan=None):
+def restore_evaluation(project, reference, *, expect_plan=None, from_plan=None):
     """Make one complete matching benchmark current under the existing project lock."""
     from . import result_rows
-    candidates, limit = _candidates(project, reference)
+    if from_plan is not None and expect_plan is not None:
+        raise ProjectError('Choose either --expect-plan or --from-plan.', 'invalid')
+    candidates, limit = _candidates(project, reference, from_plan)
     with _history_transaction(project, *([p] for p, in candidates), restore=True):
         panel, inspection = _matching_panel(project, reference, candidates, limit)
         if expect_plan is not None and panel['plan_id'] != expect_plan:
@@ -222,8 +230,13 @@ def _matching_panel(project, reference, candidates, limit):
                   'commit', 'scratch', 'adopted', 'current')
         products = [{k: row[k] for k in fields} for row in sorted(rows, key=lambda r: r['subject'])]
         return dict(plan_id=plan_id, checked=checked, products=products), inspection
+    if limit is None:
+        raise ProjectError(f'No matching complete evaluation of {reference} in the selected plan. '
+                           'Check committed inputs and retained products.', 'not-found')
+    hint = (f'For older results, find plan_id in tu runs PROJECT {reference} --json and use --from-plan ID. '
+            if len(candidates) == limit else '')
     raise ProjectError(f'No matching complete evaluation of {reference} in {len(candidates)} recent plans '
-                       f'(limit {limit}). Check committed inputs and review a fresh build with tu plan.', 'not-found')
+                       f'(limit {limit}). {hint}Check committed inputs and review a fresh build with tu plan.', 'not-found')
 
 
 def _expected(definitions, targets):
