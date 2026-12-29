@@ -97,6 +97,7 @@ git -C "$root" init
 git -C "$root" add project code
 git -C "$root" commit -m 'Pair direct and JEPA readouts'
 python -m tuldok_project connect "$root/project" python "$(python -c 'import sys; print(sys.executable)')"
+python -m tuldok_project map "$root/project" --json
 python -m tuldok_project plan "$root/project" benchmarks/test
 python -m tuldok_project build "$root/project" benchmarks/test
 python -m tuldok_project products "$root/project" --save-to "$root-outputs"
@@ -112,6 +113,27 @@ answers a different question. The verifier recomputes predictions
 using a separate NumPy least-squares solution and wrapped gradients.
 It also checks the measured scores and reports the interval across
 seed pairs. Keep the export and the committed project together.
+
+## Trace a change on the map
+
+Open **Map** and choose seed 203 (307 in the quick profile). The
+direct objective is the control. Follow its design branch to JEPA.
+They share the seed and paired sampling protocol. Each trains from
+scratch with its own step budget. Building one does not train the
+other. The comparison describes a planned contrast, not a finding.
+
+For a crossed study, the tree shows one path through the factors.
+For example, in `--crossed-seeds` the design parent of
+`jepa-s227-w233-reverse` is `direct-s227-w233-reverse`. The other
+comparisons let you hold JEPA fixed and restore the original batch
+order or the seed's usual sampling stream. Look at `compared_with`
+in the recipe file for all these controls. A comparison can point
+to a different recipe from the single `derived_from` link.
+
+The first-update labels use s for stream, w for backbone weights,
+m for optimizer moments and h for head. These name donors inside
+the training script. A design parent does not supply those tensors.
+Consult the saved donor states to check what the fit actually used.
 
 ## Verification on December 28, 2026
 

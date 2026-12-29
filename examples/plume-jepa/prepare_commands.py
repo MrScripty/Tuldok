@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import shutil
 
-from prepare_readouts import HERE, SEEDS, WARMUP, prepare, write
+from prepare_readouts import HERE, SEEDS, WARMUP, record_design, templates, write
 
 FULL = (1709, 1721, 1723, 1733, 1741, 1747, 1753, 1759, 1777, 1783, 1787, 1789)
 SHORT = (1801, 1811)
@@ -12,7 +12,7 @@ ARMS = ('base', 'paired', 'rotated')
 
 
 def generate(root, quick):
-    prepare(root, quick)
+    templates(root, quick)
     project, code = root/'project', root/'code'
     manifest = project/'tuldok.json'
     study = json.loads(manifest.read_bytes())
@@ -50,6 +50,7 @@ def generate(root, quick):
             write(project/f'recipes/{name}.json', recipe)
             doc['subjects'].append(dict(name=name, recipe='recipes/'+name, argument='{recipe}/probe.safetensors'))
     bench.write_text(json.dumps(doc, indent=2)+'\n')
+    record_design(project, lambda seed: dict(arm='base'), '{arm}')
 
 
 if __name__ == '__main__':

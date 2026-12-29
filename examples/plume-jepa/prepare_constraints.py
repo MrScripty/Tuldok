@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 
-from prepare_readouts import HERE, SEEDS, prepare, write
+from prepare_readouts import HERE, SEEDS, record_design, templates, write
 from constrained_readout import DOMAINS, METRICS, MODES
 
 FULL = (1601, 1607, 1609, 1613, 1619, 1621, 1627, 1637, 1657, 1663, 1667, 1669)
@@ -13,7 +13,7 @@ SHORT = (1693, 1697)
 
 
 def generate(root, quick):
-    prepare(root, quick)
+    templates(root, quick)
     project, code = root/'project', root/'code'
     for script in ('constraint_data.py', 'fit_constraints.py', 'constrained_readout.py'):
         shutil.copy2(HERE/script, code/script)
@@ -50,6 +50,7 @@ def generate(root, quick):
     test['run']['sources'].extend(['fit_constraints.py', 'constrained_readout.py'])
     test['metrics'] = [dict(id=d+'_'+m, title=f'{d} {m}', better='lower') for d, m in product(DOMAINS, METRICS)]
     bench.write_text(json.dumps(test, indent=2)+'\n')
+    record_design(project, lambda seed: dict(objective='direct'), '{objective}')
 
 
 if __name__ == '__main__':

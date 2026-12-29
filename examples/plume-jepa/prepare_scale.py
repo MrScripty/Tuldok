@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 
-from prepare_readouts import HERE, SEEDS, prepare, write
+from prepare_readouts import HERE, SEEDS, record_design, templates, write
 from scale_probe import MODES
 
 FULL = (1201, 1213, 1217, 1223, 1229, 1231, 1237, 1249, 1259, 1277, 1279, 1283)
@@ -13,7 +13,7 @@ SHORT = (1291, 1297)
 
 
 def generate(root, quick):
-    prepare(root, quick)
+    templates(root, quick)
     project, code = root/'project', root/'code'
     for script in ('scale_data.py', 'scale_score.py', 'scale_probe.py'):
         shutil.copy2(HERE/script, code/script)
@@ -55,6 +55,7 @@ def generate(root, quick):
         key = domain+'_'+target+suffix
         test['metrics'].append(dict(id=key, title=key.replace('_', ' ').title(), better='lower'))
     bench.write_text(json.dumps(test, indent=2)+'\n')
+    record_design(project, lambda seed: dict(objective='direct'), '{objective}')
 
 
 if __name__ == '__main__':
