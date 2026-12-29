@@ -5878,6 +5878,31 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B25 · Restore a complete earlier evaluation locally
+
+From `f1aa8006` own explicit benchmark restoration, measurement
+selection, CLI, tests, documentation and timing evidence. B24
+located the earlier products without changing what a subsequent
+build would use. Add a separate command which rechecks that match
+and restores its run selections and exact measurements together.
+Keep lookup read-only. Preserve history, protected publications,
+non-target results and all Git files. Refuse stale evidence, changed
+fits or sources, incomplete panels and loss of manual values.
+Test rollback during selection, pinned plan mismatch, repeated use
+and subsequent zero-step plans. Exercise real paired JEPA results.
+
+On the three B24 quick CPU projects, use fresh storage and repeat
+the one-case to two-case evaluator edit. Undo it and make the earlier
+result active. Compare Tuldok with DVC 3.68.0 restoration and a direct
+Python control given both saved directories. All three launch a fresh
+process and must leave an active one-case result, identical scores,
+ranking and samples without running a stage. Start each timed return
+at the two-case result. Exclude edits, preparation and resets. Include
+result verification. Rotate tool order over six rounds, one thread per
+trainer, CPUs 0–7, CUDA hidden. Require at least 10% lower median time
+on each project for an advantage over a control. Keep setup, human
+effort, full-size training and cross-machine behavior separate.
+
 ## B24 · Find an earlier evaluation after restoring its source
 
 On 5a6bff42 a one-case report requested after a two-case report
