@@ -128,18 +128,44 @@ def _summary(matrix):
     return dict(mean=_mean(seeds), seed=_direction(seeds), case=_direction(cases), by_seed=seeds)
 
 
-def _summarize(gaps, split):
-    def describe(measure):
-        return _summary([[measure(*cell) for cell in row] for row in gaps])
+def _reversals(before, after, sign):
+    """Count strict wins in opposite directions within each matched case."""
+    by_seed = [0] * len(before)
+    case_mean = strict_majority = both = unanimous = 0
+    for left, right in zip(zip(*before, strict=True), zip(*after, strict=True), strict=True):
+        flipped = sign * _mean(left) > 0 > sign * _mean(right)
+        votes = 0
+        for seed, (a, b) in enumerate(zip(left, right, strict=True)):
+            if sign * a > 0 > sign * b:
+                by_seed[seed] += 1
+                votes += 1
+        majority = 2 * votes > len(before)
+        case_mean += flipped
+        strict_majority += majority
+        both += flipped and majority
+        unanimous += votes == len(before)
+    return dict(case_mean=case_mean, strict_majority=strict_majority, both=both,
+                unanimous=unanimous, by_seed=by_seed)
+
+
+def _summarize(gaps, split, better):
+    def matrix(measure):
+        return [[measure(*cell) for cell in row] for row in gaps]
 
     def contrast(level, before, after):
-        return dict(level=level, before=describe(before), after=describe(after),
-                    change=describe(lambda *cell: after(*cell) - before(*cell)))
+        left, right = matrix(before), matrix(after)
+        change = [[b-a for a, b in zip(x, y, strict=True)] for x, y in zip(left, right, strict=True)]
+        result = dict(level=level, before=_summary(left), after=_summary(right), change=_summary(change))
+        if level is None:
+            sign = 1 if better == 'higher' else -1
+            result['reversals'] = dict(candidate_to_baseline=_reversals(left, right, sign),
+                                       baseline_to_candidate=_reversals(left, right, -sign))
+        return result
 
     first = contrast(split[1], lambda a, b, c, d: a, lambda a, b, c, d: b)
     second = contrast(split[2], lambda a, b, c, d: c, lambda a, b, c, d: d)
     pooled = contrast(None, lambda a, b, c, d: (a+c)/2, lambda a, b, c, d: (b+d)/2)
-    interaction = describe(lambda a, b, c, d: (d-c) - (b-a))
+    interaction = _summary(matrix(lambda a, b, c, d: (d-c) - (b-a)))
     return dict(pooled=pooled, levels=[first, second], interaction=interaction)
 
 
@@ -165,7 +191,7 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split):
             gaps.append([tuple(b-a for a, b in zip(left, right, strict=True))
                          for left, right in zip(*panels, strict=True)])
     return dict(format='tuldok_saved_conditions_v1', **context, change=change, split=split, pairs=pairs,
-                **_summarize(gaps, split))
+                **_summarize(gaps, split, context['better']))
 
 
 @contextmanager

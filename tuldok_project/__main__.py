@@ -2995,6 +2995,14 @@ def _compare_saved_conditions(arguments):
             if all(bounds):
                 print(f"  Omit one {axis} · {before} [{bounds[0][0]:+.5g}, {bounds[0][1]:+.5g}]"
                       f" · {after} [{bounds[1][0]:+.5g}, {bounds[1][1]:+.5g}]")
+    reversals = report['pooled']['reversals']
+    print(f"Pooled winner changes from {before} to {after} · ties excluded from wins")
+    for start, end, counts in ((candidate, baseline, reversals['candidate_to_baseline']),
+                               (baseline, candidate, reversals['baseline_to_candidate'])):
+        per_seed = counts['by_seed']
+        print(f"  {start} to {end} · {counts['case_mean']} cases by mean,"
+              f" {counts['strict_majority']} by strict seed majority, {counts['both']} both"
+              f" · {min(per_seed)}–{max(per_seed)} cases per seed")
     interaction = report['interaction']
     counts = interaction['seed']
     print(f"Change in {second} minus change in {first} · {interaction['mean']:+.6g}"

@@ -531,7 +531,11 @@ tu compare-saved-conditions "$PROJECT" "$copy" test sharp \
 
 For this lower-is-better metric, a negative gap favors JEPA. Read
 `Pooled` first, then compare the two futures. A change in sign between
-readouts means the ranking flipped. If an omission range crosses zero,
+readouts means the average ranking flipped. Check the pooled winner
+changes to see how often it flipped on the same case within a seed.
+For the [twelve sharp pairs](research/jepa-case-overlap.md), 57 of 64
+case means flipped from JEPA to direct. Only 35 also flipped that way
+in a strict majority of paired fits. If an omission range crosses zero,
 the lead depends on which seed or case you leave out.
 The [offline comparison](contracts/project-folder.md#compare-saved-conditions-offline)
 uses the settings recorded in Git. Check training history before making
