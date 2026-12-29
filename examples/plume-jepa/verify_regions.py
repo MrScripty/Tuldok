@@ -128,11 +128,19 @@ def contrasts(direct, jepa):
     energy = direct[:, :, 1]
     fraction = energy/energy.sum(1, keepdims=True)
     rows = dict(gap=total, majority=front-total/2, enrichment=front-fraction[:, 0]*total)
+    # Exploratory after the main decision. Positive values mean scaling shrank the gap.
+    raw = jepa[:, :, 2]-direct[:, :, 2]
+    rows['raw'] = raw.sum(1)
+    rows['raw_enrichment'] = raw[:, 0]-fraction[:, 0]*raw.sum(1)
+    rows['removed'] = raw.sum(1)-total
     for i, name in enumerate(NAMES):
         rows[name] = error[:, i]
         rows[name+'_area'] = direct[:, i, 0]/direct[:, :, 0].sum(1)
         rows[name+'_energy'] = fraction[:, i]
-        rows[name+'_raw'] = jepa[:, i, 2]-direct[:, i, 2]
+        rows[name+'_raw'] = raw[:, i]
+        rows[name+'_removed'] = raw[:, i]-error[:, i]
+        for arm, estimate in [('direct', direct), ('jepa', jepa)]:
+            rows[name+'_gain_'+arm] = estimate[:, i, 2]-estimate[:, i, 3]
         rows[name+'_direct'] = direct[:, i, 3]
         rows[name+'_jepa'] = jepa[:, i, 3]
     return {k: v.mean() for k, v in rows.items()}
