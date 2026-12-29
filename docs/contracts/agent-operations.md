@@ -223,7 +223,10 @@ and request caps are1MiB and response cap16MiB. The16MiB choice preserves an
 existing8MiB artifact segment's11,184,812 base64 characters. Retire the projection
 only through an explicit supported-installation inventory and owned cutover.
 
-MCP lists and validates only the selected contracts via
+The [optional project research profile](project-folder.md#start-with-research-tools)
+narrows the initial list by task and scope. Its local `tuldok_add_tools`
+control can add negotiated tools without dispatching any HTTP operation.
+For calls to the server, MCP lists and validates only the selected contracts via
 `AgentClient.selected_contracts()`/`tool_definitions()`; CLI calls use the same
 client. Neither retries automatically. Receipt reconciliation uses the original
 actor, exact body and request key. Before a future submit version changes meaning,

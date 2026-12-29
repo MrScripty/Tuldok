@@ -1,5 +1,8 @@
 # Start from an ordinary script
 
+Connecting through MCP? [Start with research tools](contracts/project-folder.md#start-with-research-tools)
+to inspect the project and add specialists as needed.
+
 Use the [private launcher](research-projects.md#install-a-private-research-profile)
 to run `tu` from your own research directory. Run `tu doctor` to check
 the installation. With a manually configured source checkout, read

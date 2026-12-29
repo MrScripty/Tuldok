@@ -69,7 +69,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(obs.check_store(self.database)['retained_starts'], 2)
         self.assertEqual(len(self.rows('SELECT * FROM sessions')), 2)
         source = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-                  for name in ('mcp_stdio.py', 'agent_api.py', 'mcp_observer.py')}
+                  for name in ('mcp_stdio.py', 'mcp_project_tools.py', 'agent_api.py', 'mcp_observer.py')}
         self.assertEqual(self.rows('SELECT implementation_digest FROM sessions')[0]['implementation_digest'],
                          hashlib.sha256(json.dumps(source, ensure_ascii=True, sort_keys=True,
                                                    separators=(',', ':')).encode()).hexdigest())
