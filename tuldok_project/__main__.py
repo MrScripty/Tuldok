@@ -2563,6 +2563,7 @@ def _factorial_blocks(report):
     print(report['assumptions'])
     factors = report['factors']
     print('Changes in metric units. ' + ', '.join(f'{name} from {a} to {b}' for name, a, b in factors))
+    print('Each main effect averages over the other factors. Interaction uses all factors.')
     axes = ['first', 'second', 'third'][:len(factors)]
     grouping = ['seed']
     if report['block']:
@@ -2575,7 +2576,7 @@ def _factorial_blocks(report):
             labels = [value for value in (row['seed'], row['level'], group['label']) if value is not None]
             rows.append([*labels, *(f"{group['effects'][key]:+.6g}" for key in [*axes, 'interaction'])])
     _columns(rows)
-    print('Interaction uses all listed factors. Use --json for cells, conditional effects and run evidence.')
+    print('Use --json for cells, conditional effects and run evidence.')
     return 0
 
 

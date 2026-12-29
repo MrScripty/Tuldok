@@ -46,6 +46,27 @@ class FactorialBlocks(unittest.TestCase):
             self.assertEqual(left['effects']['interaction'], change)
             self.assertEqual(right['effects']['interaction'], -change)
 
+    def test_three_factor_main_effect_can_hide_a_conditional_reversal(self):
+        # The head helps at three initial states but hurts at the starting state.
+        panels = []
+        for seed, cell in product((3, 5), range(16)):
+            fit = dict(seed=seed, cell=cell, continued=False, residual_sha256='same')
+            evidence = dict(fit=fit, training_runs=[f'{seed}-{cell}'])
+            stream = 1 if cell < 8 else -1
+            change = (2 if cell % 4 == 0 else -6) * stream if cell & 4 else 0
+            readings = {('x', (('method', label),)): (10 + change * sign, None)
+                        for label, sign in [('left', 1), ('right', -1)]}
+            panels.append(study_runs.Panel(evidence, readings))
+        study = study_runs.Study(dict(cases=dict(count=1)), list(zip(panels[::2], panels[1::2])))
+        report = uncertainty.factorial(study, [*FACTORS, ('head', 3, 5)], block=BLOCK, group_by='method')
+        for block in report['blocks']:
+            scale = 1 if block['level'] == 3 else -1
+            for row in block['groups']:
+                sign = scale if row['label'] == 'left' else -scale
+                self.assertEqual(row['cells'][4] - row['cells'][0], 2*sign)
+                self.assertEqual(row['effects']['third'], -4*sign)
+                self.assertEqual(row['effects']['interaction'], 8*sign)
+
     def test_separate_group_without_extra_setting(self):
         panels = [p for p in self.panels if p.evidence['fit']['cell'] < 4]
         self.study.pairs = list(zip(panels[::2], panels[1::2]))
@@ -121,6 +142,7 @@ class BlockedFits(BuildCase):
         self.assertEqual(json.loads(reply.stdout), report)
         text = run(*args).stdout
         self.assertIn('No pooled estimates or intervals', text)
+        self.assertIn('averages over the other factors', text)
         self.assertIn('stream', text)
         self.assertEqual([line.split()[:2] for line in text.splitlines() if line.startswith(('3 ', '5 '))],
                          [['3', '3'], ['3', '5'], ['5', '3'], ['5', '5']])
