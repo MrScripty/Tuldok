@@ -36,11 +36,12 @@ def _direction(values):
     return scale * norm, scaled / norm
 
 
-def paired_error(prediction, target):
+def paired_error(prediction, target, *, regions=None):
     """Split one pair's relative squared error into midpoint and response contributions.
 
     Outcome order must match on axis zero. All remaining axes form a single field.
     Use one call per case to give cases equal weight regardless of target energy.
+    Optional int64 site labels 0..15 partition contributions to the same field totals.
     """
     x, y = _values(prediction), _values(target)
     if x.ndim < 2 or x.size(0) != 2 or x.shape != y.shape or x.is_meta or x.device != y.device:
@@ -69,6 +70,23 @@ def paired_error(prediction, target):
                       off_axis=((response - along * axis).square().sum() / energy).item())
     if not all(v is None or math.isfinite(v) for v in values.values()):
         raise ValueError('Nonfinite paired prediction or reduction overflow.')
+    if regions is not None:
+        import torch
+        if (not isinstance(regions, torch.Tensor) or regions.layout != torch.strided
+                or regions.dtype != torch.int64 or regions.shape != target.shape[1:]
+                or regions.device != y.device or regions.min().item() < 0 or regions.max().item() >= SELECTIONS):
+            raise ValueError('Use one int64 region label from 0 to 15 per site on the same device.')
+        labels = regions.flatten()
+        # Keep the pair denominator even for sites with zero target energy.
+        terms = torch.stack([((y[0]-y[1])/2).square(), midpoint.square(), response.square()])
+        parts = []
+        for label, count in enumerate(labels.bincount().tolist()):
+            if count:
+                mask = labels == label
+                signal, shared, change = (terms[:, mask].sum(1) / energy).tolist()
+                parts.append(dict(region=label, sites=count, signal=signal, shared=shared,
+                                  response=change, total=shared+change))
+        values['regions'] = parts
     return dict(sites=a.numel(), **values)
 
 
