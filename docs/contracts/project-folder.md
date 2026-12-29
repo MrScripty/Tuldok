@@ -2211,7 +2211,7 @@ subjects and seeds against the planned study. Save `--json` to keep
 the resolved run IDs in numerical seed order. Use explicit pairs for
 historical runs or to repeat that selection after new builds.
 
-**Which seeds improved on both metrics?** Add `--tradeoff` to a fit
+**Which seeds improved on both metrics?** Add `--tradeoff` to a paired
 comparison to see two changes on each matched pair. For example, in
 the plume study we compared density error and the error in front
 strength inferred from one location.
@@ -2231,11 +2231,39 @@ print(report["tradeoff"]["counts"])
 Explicit `--pair` IDs work too. Both metrics must declare a better
 direction and cover identical cases and reading labels in every run.
 The reader checks both outcomes together under the same combined size
-limits. A missing or null reading, shared training history, repeated
-seed or inconsistent design stops the comparison. Use separate
-single-metric reports to inspect missing values. The two-outcome
-option takes fit pairs and supports grouping. Matrix selection,
-secondary matrix outcomes and condition changes remain separate.
+limits. A missing or null reading, repeated seed or inconsistent
+design stops the comparison. Use separate single-metric reports to
+inspect missing values. With `--unit fit`, compare separate fits.
+With `--unit within-fit`, both evaluations in each pair must use the
+same recorded fit. Check the arguments really use the intended weights.
+Training history cannot overlap across pairs. Both options support
+grouping. Matrix selection, secondary matrix outcomes and condition
+changes remain separate.
+
+**Is the gain large enough while protecting another outcome?**
+Specify both margins before examining results. Here both metrics are
+fractional errors. Require more than one percentage point of density
+improvement and less than half a point of front degradation.
+
+```bash
+tu uncertainty project sharp_density --unit within-fit --pair-seeds test raw-jepa- joint-jepa- \
+    --tradeoff sharp_front --interval-method paired-t --require-margins 0.010 0.005
+```
+
+In Python pass `margins=(0.010, 0.005)` to `v1.uncertainty` with the
+same options. Each margin is finite, nonnegative and in that metric's
+units. Tuldok uses each metric's better direction. The lower bound on
+primary improvement must exceed the minimum and the upper bound on
+secondary loss must be below the maximum. Equality fails. These are
+endpoints of separate two-sided 95% paired t intervals across independent
+seeds on a fixed panel. The method assumes normally distributed changes.
+It makes no adjustment for choosing among multiple comparisons.
+
+Read `tradeoff.margins.status` in JSON. The CLI returns success for
+`met` and exits 3 for `not_met` or `unavailable` (either interval is
+missing, for example with zero variance). Invalid inputs remain errors.
+Exact direction counts can reflect tiny rounding differences. Use
+meaningful margins when deciding whether a change matters.
 
 The primary report retains its own status, interval and estimate.
 The optional `tradeoff` object includes the other metric, its estimate,
