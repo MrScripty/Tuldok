@@ -268,6 +268,16 @@ window.LabLibrary = (() => {
       fact('Report in the collection',study.report);
       fact('Project ID',study.project); fact('Indexed revision',study.revision);
       fact('Captured',study.captured);
+      if (Array.isArray(study.inventorySources) && study.inventorySources.length) {
+        add(detail,'p',null,'A listed inventory identifies a source project. It cannot establish which runs were used.');
+        for (const source of study.inventorySources) {
+          fact('Inventory project',source?.project);
+          if (Array.isArray(source?.revisions)) {
+            for (const revision of source.revisions) fact('Recorded revision',revision);
+          }
+          fact('Inventory SHA-256',source?.sha256);
+        }
+      }
       detail.scrollTop = 0;
       for (const panel of [studies,models]) {
         const row = panel.querySelector('[aria-current]');

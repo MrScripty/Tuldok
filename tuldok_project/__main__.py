@@ -674,6 +674,11 @@ def _parser(only=None):
                                   help='check only this benchmark plan from runs --json, even beyond the last 16')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
+    refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
+    refresh.add_argument('map', help='private .json map to create or extend')
+    refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
+    refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
+    refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
     verify_products.add_argument('--json', action='store_true', help='print the inventory or selected hashes as JSON')
@@ -5330,6 +5335,25 @@ def _decision_proposal(arguments):
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
     usage.note(name=arguments.command)
+    if arguments.command == 'refresh-map':
+        from . import folder as project_folder, research_collection, snapshot
+        try:
+            result = research_collection.refresh(arguments.map, arguments.roots, check=arguments.check)
+        except (ValueError, OSError, RecursionError, project_folder.Unsafe, snapshot.SnapshotError) as exc:
+            print(f'Cannot refresh research map. {exc}', file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        else:
+            change = 'missing' if arguments.check else 'added'
+            print(f"Checked {result['projects']} projects in {result['repositories']} repositories. "
+                  f"{len(result['added'])} {change}.")
+            for name in result['added']:
+                print('  ' + name)
+            if result['linked']:
+                print(f"Analysis links to update: {len(result['linked'])}" if arguments.check else
+                      f"Updated links for {len(result['linked'])} analyses.")
+        return 3 if arguments.check and (result['added'] or result['linked']) else 0
     if arguments.command in ('verify-products', 'select-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':
