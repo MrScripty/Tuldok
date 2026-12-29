@@ -6846,6 +6846,48 @@ the training step and checkpoint alongside the numbers. The
 the four branches on a small deterministic CPU model.
 [See its results](../plans/single-computer-ai-research/m9-optimizer-effects.md).
 
+### Separate shared forecast errors from response errors
+
+Use two outcomes for the **same case**, such as the same initial frame
+followed by two different commands. Match the order in predictions and
+targets. The trainer owns the pairing and the choice of physical units.
+
+```python
+from tuldok_log.probes import paired_error
+
+# One pair per call. Both tensors have shape (2, height, width).
+row = paired_error(predicted, truth)
+print(row['shared'], row['response'], row['total'], row['gain'])
+```
+
+Both inputs must have the same shape `(2, *sites)` with at least one
+site axis. Use dense floating tensors on one device, at most 4,194,304
+values per input. The probe detaches and reduces in FP64 on that device.
+It returns ordinary numbers. Run it on selected cases since temporary
+buffers and synchronization can slow training. Average rows across
+cases to weight cases equally. Putting several examples on a site axis
+pools their energies and changes the weighting.
+
+For a pair of fields, the midpoint is their mean and the response is
+half their difference. Divide squared errors by the mean squared norm
+of the two targets. The ratio is dimensionless.
+
+| Result | Meaning |
+| --- | --- |
+| `sites` | Number of elements in one outcome |
+| `shared` | Normalized squared error in the midpoint |
+| `response` | Normalized squared error in the response |
+| `total` | Sum of squared errors divided by sum of target energies. Equals shared plus response up to rounding |
+| `gain` | Predicted response projected onto the true response divided by its squared norm. One reproduces that component |
+| `off_axis` | Part of response error perpendicular to the true response, with the same normalization as total |
+
+When the targets coincide, gain and off-axis error are undefined
+(`None`). The full response error still measures any spurious change.
+Zero total target energy, a target response lost to underflow, nonfinite
+results and incompatible shapes raise `ValueError`. These are squared
+ratios. They differ from averaging relative L2 errors of separate
+forecasts. [See the controlled JEPA experiment](../plans/single-computer-ai-research/m10-paired-errors.md).
+
 ### Trace feature errors through a linear readout
 
 If a model predicts features, check how their errors affect a
