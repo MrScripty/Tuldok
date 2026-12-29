@@ -40,32 +40,38 @@ def predict(x, weights):
     return y
 
 
-@torch.no_grad()
-def rows(directory, decoded):
+def networks(directory, decoded):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     runs = products(directory)
     report = read(decoded/'report.json')
     cohort = report['cohort']
     filename = 'probes.safetensors' if cohort == 'constraints' else 'probe.safetensors'
+    for seed in SEEDS[cohort]:
+        for arm in ARMS:
+            subject = f'{arm}-s{seed}'
+            fit = runs['recipes/'+subject, '']
+            require(fit.name == report['source_runs'][subject], 'Different source run.')
+            model = JEPA(16).eval()
+            state = load_file(fit/filename)
+            model.load_state_dict({k: state[k] for k in model.state_dict()})
+            yield cohort, seed, arm, model
+
+
+@torch.no_grad()
+def rows(directory, decoded):
     observed, actions, truth = panels()['sharp']
     with np.load(decoded/'weights.npz') as weights, np.load(decoded/'scores.npz') as scores:
-        for seed in SEEDS[cohort]:
-            for arm in ARMS:
-                subject = f'{arm}-s{seed}'
-                fit = runs['recipes/'+subject, '']
-                require(fit.name == report['source_runs'][subject], 'Different source run.')
-                model = JEPA(16).eval()
-                state = load_file(fit/filename)
-                model.load_state_dict({k: state[k] for k in model.state_dict()})
-                x = model(observed, actions, True).movedim(1, -1).double().numpy()
-                for method in ('affine', 'quadratic'):
-                    key = f'{subject}/after/{method}'
-                    prediction = predict(x, weights[key])
-                    errors = np.sqrt(((prediction-truth)**2).sum((1, 2))/(truth**2).sum((1, 2)))
-                    np.testing.assert_allclose(errors, scores[key+'/sharp/density'].ravel(), atol=1e-9, rtol=1e-9)
-                    for i, row in enumerate(zip(*response(prediction, truth), strict=True)):
-                        yield [cohort, seed, arm, method, 58_000_000+i, *row]
+        for cohort, seed, arm, model in networks(directory, decoded):
+            subject = f'{arm}-s{seed}'
+            x = model(observed, actions, True).movedim(1, -1).double().numpy()
+            for method in ('affine', 'quadratic'):
+                key = f'{subject}/after/{method}'
+                prediction = predict(x, weights[key])
+                errors = np.sqrt(((prediction-truth)**2).sum((1, 2))/(truth**2).sum((1, 2)))
+                np.testing.assert_allclose(errors, scores[key+'/sharp/density'].ravel(), atol=1e-9, rtol=1e-9)
+                for i, row in enumerate(zip(*response(prediction, truth), strict=True)):
+                    yield [cohort, seed, arm, method, 58_000_000+i, *row]
 
 
 if __name__ == '__main__':

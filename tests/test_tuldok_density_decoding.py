@@ -24,10 +24,12 @@ class DensityDecoding(unittest.TestCase):
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent/'plume-world/code'), *sys.path]), patch.dict(sys.modules):
             for name in ('prepare', 'simulate', 'jepa', 'prepare_readouts', 'readout_data', 'verify',
-                         'verify_readouts', 'spatial_access', 'decode_density', 'command_response'):
+                         'verify_readouts', 'spatial_access', 'decode_density', 'command_response', 'scale_response'):
                 sys.modules.pop(name, None)
             import decode_density
             import command_response
+            import scale_response
+            cls.scale = scale_response
             cls.probe, cls.analysis = decode_density, command_response
 
     def test_unique_cross_terms_and_free_intercept(self):
@@ -71,3 +73,28 @@ class DensityDecoding(unittest.TestCase):
         result = self.probe.contrast(rows, (1, 2, 3))
         self.assertEqual(result['changes'], [0., -1., -2.])
         self.assertAlmostEqual(result['high'], -1+4.3026527297/3**.5)
+
+    def test_calibration_multiplier_preserves_midpoints_and_uses_no_test_label(self):
+        import numpy as np
+        y = np.array([1., 3., 1., 5.]).reshape(2, 2, 1, 1)
+        estimate = self.scale.rescale(y, .5)
+        multiplier = self.scale.factor(estimate, y)
+        self.assertAlmostEqual(multiplier, 2.)
+        self.assertEqual(self.scale.factor(estimate[:, ::-1], y), 0.)
+        with self.assertRaises(ValueError):
+            self.scale.factor(self.scale.rescale(y, 0.), y)
+        np.testing.assert_allclose(self.scale.rescale(estimate, multiplier), y)
+        test = np.array([4., 8.]).reshape(1, 2, 1, 1)
+        np.testing.assert_allclose(self.scale.rescale(test, multiplier).ravel(), [2., 10.])
+
+    def test_orthogonal_mismatch_can_grow_as_gain_improves(self):
+        import numpy as np
+        truth = np.zeros((1, 2, 24, 24))
+        truth[0, :, 0, 0] = [3., 1.]
+        p = self.scale.rescale(truth, .5)
+        p[0, :, 1, 0] = [.25, -.25]
+        before = self.scale.metrics(p, truth)
+        after = self.scale.metrics(self.scale.rescale(p, 2.), truth)
+        self.assertAlmostEqual(after[3].item(), 0.)
+        self.assertAlmostEqual(after[4].item(), 4*before[4].item())
+        self.assertAlmostEqual(after[5].item(), 1.)
