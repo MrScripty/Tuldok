@@ -51,6 +51,8 @@ RESEARCH_V1 = {
     'embedding_leakage': '1d4ad293e17dad51878e2cc5abef953c16147c8942a2a6fdb1e61c389bab31c9',
     'plan': 'f0c6fc11e5b62761d9f29b94f517766ece85fa2b54150b45aab899ea8a76302a',
     'request_build': 'e9a8bf13938f936f873c764d98f533efd89b34c6ad1de95dc93526481c079406',
+    # Captured at b18516ed before concise study checks.
+    'saved_case': '961e8eff50a8abbcd9f22fcc3c1b5dc40271f2d167a568bec32b4ed97ae0479e',
     'training': 'a1c03512c36711c94f0b58ffa01090a662e4816dc6a66c0d0584ce9064919150',
     'weights_compare': '9c0ed713efa508a2035e51378e922c20c5068c674b61964d241b48b4c70200f3',
 }
@@ -250,6 +252,10 @@ class Contracts(unittest.TestCase):
             elif name == 'inspect_cases':
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
                                  {'rank'})
+                self.assertEqual(new['output_schema'], old['output_schema'])
+            elif name == 'saved_case':
+                self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
+                                 {'receipt_only', 'expected_report_sha256'})
                 self.assertEqual(new['output_schema'], old['output_schema'])
             elif name in ('plan', 'request_build'):
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
@@ -963,6 +969,9 @@ class Clients(Served):
         saved = client.call('project.saved_case', {})
         self.assertEqual(saved['status'], 200, saved)
         self.assertEqual(saved['result']['decision']['state'], 'unchecked')
+        refusal = client.call('project.saved_case', dict(check=saved['result']['decision']['checksum'],
+                                                         receipt_only=True))
+        self.assertEqual((refusal['status'], refusal['result']['code']), (400, 'invalid'))
         check = client.call('project.saved_case', dict(check=saved['result']['decision']['checksum']))
         self.assertEqual(check['status'], 200, check)
         self.assertEqual(check['result']['decision'], dict(**checked['result'], receipt=path.read_text()))

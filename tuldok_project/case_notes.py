@@ -162,7 +162,7 @@ def read_saved(directory, note, *, required=False):
 
 
 def saved_record(project_id, *, path, text, project=None, expected=None, followup=None, view=False, offset=0,
-                 history=False, from_plans=None, against_plans=None, summary_hint=False):
+                 history=False, from_plans=None, against_plans=None, summary_hint=False, study_required=False):
     saved, blocks = replay.read_handoff(project_id, text, _FENCE, _FOLLOWUP, _LINK)
     if study := blocks.get(STUDY_FENCE):
         if followup is not None:
@@ -186,6 +186,8 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
             except ProjectError as exc:
                 result['study_citation_problem'] = str(exc)
         return result
+    if study_required:
+        raise ProjectError('Choose a validation study to check a concise receipt.', 'invalid')
     if history or from_plans is not None:
         raise ProjectError('Choose a saved validation study for build history.', 'invalid')
     if view:
@@ -196,6 +198,39 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
     _require_decision(note, expected)
     note, _ = _inspect_case(project, note, saved, followup)
     return dict(path=path, decision=dict(**note, receipt=text))
+
+
+def study_receipt(result, expected_report_sha256):
+    """Project a completed verification. Bind expansion to the complete JSON response."""
+    from collections import Counter
+
+    digest = dependencies.fingerprint(result)
+    if expected_report_sha256 is not None:
+        if digest != expected_report_sha256:
+            raise ProjectError('The validation report changed. Check the study again.', 'stale')
+        return result
+
+    study = result['study']
+    report = study['comparison']
+    files, assessments = report['files'], report['assessments']
+    producers = {row['run']: row['producer'] for row in files}
+    receipt = dict(
+        checksum=study['checksum'], report_sha256=digest, validation=report['validation'],
+        from_plans=report.get('from_plans', []), plan_counts=report['plan']['counts'],
+        files_state=report['state'], coverage=report['coverage'], receipt_check=report['receipt_check'],
+        file_count=len(files), different_files=sum(row['state'] == 'different' for row in files),
+        comparisons=dict(Counter(row['comparison'] for row in files)),
+        producers=dict(Counter(producers.values())),
+        input_history=dict(Counter(row['state'] for row in report.get('input_history', ()))),
+        count_checks=dict(Counter(row['state'] for row in report.get('count_checks', ()))),
+        reproduction=dict(Counter(row['reproduction'] for row in assessments)),
+        objectives=dict(Counter(rule['status'] for row in assessments for rule in row['objectives'])),
+        scope='Validation outputs only. A file match does not establish scientific success or independence. '
+              'Empty assessment counts mean no recorded checks of that kind.',
+    )
+    if shared := report.get('shared_inputs'):
+        receipt['shared_inputs'] = dict(state=shared['state'], count=len(shared['shared']))
+    return dict(path=result['path'], decision=None, receipt=receipt)
 
 
 def _committed_sources(project, args):

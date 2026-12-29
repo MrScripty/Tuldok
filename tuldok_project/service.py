@@ -699,8 +699,15 @@ class Service:
         with self._lock:
             found = case_notes.read_saved(self.folder, arguments.get('note'), required=True)
             with self._open() as project:
-                return case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
-                                               **{k: v for k, v in arguments.items() if k not in ('note', 'check')})
+                compact = arguments.get('receipt_only', False)
+                digest = arguments.get('expected_report_sha256')
+                options = {k: v for k, v in arguments.items()
+                           if k not in ('note', 'check', 'receipt_only', 'expected_report_sha256')}
+                result = case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
+                                                 study_required=compact or digest is not None, **options)
+        if compact or digest is not None:
+            return case_notes.study_receipt(_plain(result), digest)
+        return result
 
     def _open_case_note(self, arguments, actor):
         from . import case_notes
