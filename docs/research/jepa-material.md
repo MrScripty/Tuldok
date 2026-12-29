@@ -42,3 +42,22 @@ forecasts and scores with a separate ridge solve to 1e-9 and check
 the contrasts against the raw observations. Keep every result and
 identify workflow gaps. The project uses separate example scripts
 and study evidence. No changes to the original studies are needed.
+
+## Exploratory check on the original pairs
+
+The primary interval included zero. The original comparisons scored
+front strength even on the route called density. Also examine the
+density field itself and ask where the difference arises. Use the
+six original pairs and the twelve replication pairs separately, then
+the four training conditions. Freeze every model and probe.
+
+For each future split each error field into a constant offset, a
+multiple of centered truth and an orthogonal spatial residual.
+Divide each component's squared norm by the product of the total
+error norm and the true field norm. These shares add back to the
+original relative L2 error. Give all components zero for perfect
+prediction. Verify additivity, both saved front predictions and
+reproducibility on the duplicate products. Report means for both
+test panels. This is a diagnostic using labels, with no retraining
+or corrections to the predictions. It cannot identify a cause of
+the residual or a direction of miscalibration.
