@@ -92,7 +92,7 @@ window.LabTree = (() => {
     s.title = 'Data generation ' + m.generation + (other ? '; derived from a model of ' + other : '');
     return s;
   }
-  const trackText = (graph, m) => m.value == null ? 'no value' : C.fmtSci(m.value) + P.units(graph.track);
+  const trackText = (graph, m) => m.value == null ? 'no value' : C.fmtSci(m.value) + P.units(graph.track) + (m.trackSubject ? ' · ' + m.trackSubject : '');
 
   // ---- Vertical list -------------------------------------------------------
   function renderList(container, graph, { selected = null, onSelect = () => {}, kinds = null, query = '', generations = null } = {}) {
@@ -167,7 +167,7 @@ window.LabTree = (() => {
     container.textContent = '';
     const top = 44, laneH = 52, plotH = 120;
     // Reserve space for adjacent siblings even when the whole family is selected.
-    const sx = [], xOf = new Map(); let cursor = 55;
+    const left = 55, sx = [], xOf = new Map(); let cursor = left;
     for (const s of graph.sections) {
       const start = cursor;
       sx.push(start);
@@ -216,7 +216,7 @@ window.LabTree = (() => {
       if (d) svg.appendChild(el('path', { d: d.trim(), class: 'tline' }));
       for (const m of graph.nodes) {
         if (m.value == null) continue;
-        const c = el('circle', { cx: x(m), cy: ty(m.value), r: 3.5, class: 'tpt ' + m.kind + (visible(m) ? '' : ' dim'), tabindex: 0, role: 'button', 'aria-label': refName(m) + ', ' + trackText(graph, m) });
+        const c = el('circle', { cx: x(m), cy: ty(m.value), r: 3.5, 'data-track-model': m.id, class: 'tpt ' + m.kind + (visible(m) ? '' : ' dim'), tabindex: 0, role: 'button', 'aria-label': refName(m) + ', ' + trackText(graph, m) });
         c.appendChild(el('title', {}, nameOf(m) + ' · ' + trackText(graph, m)));
         c.addEventListener('click', () => onSelect(m.id)); c.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSelect(m.id); } });
         svg.appendChild(c); trackPts.set(m.id, c);

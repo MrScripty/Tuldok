@@ -235,6 +235,20 @@ inputs and children. Use `derived_from` for a design branch. Record
 actual inputs separately under `run.inputs`, including when the same
 recipe is both. Repeated seeds do not establish parentage.
 
+In the active project's **Map**, select a recipe and scroll to
+**Results**. Each benchmark lists the subjects it evaluates separately.
+For example, two rollout lengths can use one trained model. When the
+track has several subjects for one model, the drawer identifies which
+subject supplied the displayed value. The map chooses the highest
+eligible value for a higher-is-better metric and the lowest otherwise.
+The result tables show medians even when the track uses another statistic.
+
+Use **Open evaluation** to inspect a subject in Benchmarks. Return using
+**On the map** or **View recipes/…**. A subject can have no ungrouped
+results yet. If Tuldok cannot verify the measurements against the
+current definition, **Review benchmark** shows where to investigate.
+A recorded evaluation does not by itself establish a new training run.
+
 For a private library with separate projects, create a local
 `studies.json` list. Each study has an ID, title and report. Add a
 project directory and revision to include its recipe definitions.

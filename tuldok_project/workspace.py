@@ -16,6 +16,7 @@ code root as it is on disk, never through a link that leaves the code root.
 The map also says which models have unsaved edits and, for a model with no
 trained_at label, when the run of its current product finished.
 """
+from collections import Counter
 from functools import partial
 import os
 import re
@@ -24,7 +25,7 @@ from psycopg import sql
 
 from . import charts, display, documents, folder as folder_reader, graph, result_rows, results
 from .errors import ProjectError
-from .folder import NOTE_LIMIT, read_note
+from .folder import NOTE_LIMIT as NOTE_LIMIT, read_note as read_note
 
 DESCRIPTION_LIMIT = 300   # characters of a recipe's description on the map (spec-w2.md section 2)
 SETTINGS_LIMIT = 256 * 1024   # bytes of a settings file a branch carries as its own settings (spec-w3.md section 2)
@@ -63,15 +64,18 @@ def _better(metric, value, best):
     return best is None or (value > best if metric['better'] == 'higher' else value < best)
 
 
-def _subject_recipes(benchmark):
-    """{subject name: recipe reference} for the subjects of a benchmark document that name a recipe."""
+def _recipe_subjects(benchmark):
     subjects = benchmark.get('subjects') if isinstance(benchmark.get('subjects'), list) else []
-    return {item['name']: item['recipe'] for item in subjects
+    return {item['name']: item for item in subjects
             if isinstance(item, dict) and isinstance(item.get('name'), str) and isinstance(item.get('recipe'), str)}
 
 
+def _subject_recipes(benchmark):
+    return {name: item['recipe'] for name, item in _recipe_subjects(benchmark).items()}
+
+
 def _track(project, chart_reference, definitions, withheld):
-    """(track, {recipe: (value, count)}) for map.chart, or (None, {}) when the chart is not a usable progression."""
+    """(track, {recipe: (value, count, subject when shared)}) for map.chart, or (None, {}) when the chart is not a usable progression."""
     chart = definitions.get(chart_reference) if isinstance(chart_reference, str) else None
     chart = chart and chart['document']
     if not isinstance(chart, dict) or chart.get('form') != 'progression':
@@ -85,6 +89,7 @@ def _track(project, chart_reference, definitions, withheld):
     metric = charts._metric(benchmark['document'], chart['metric'])
     name = chart['benchmark'].split('/', 1)[1]
     recipes = _subject_recipes(benchmark['document'])
+    occurrences = Counter(recipes.values())
     rows = project._connection.execute(
         sql.SQL("SELECT subject, count, {statistic} FROM {schema}.result_summaries "
                 "WHERE benchmark = %s AND metric = %s AND grp = ''").format(
@@ -96,7 +101,7 @@ def _track(project, chart_reference, definitions, withheld):
         if (name, subject) in withheld or recipe is None or count <= 0 or value is None:
             continue
         if _better(metric, value, values.get(recipe, (None,))[0]):
-            values[recipe] = (value, count)
+            values[recipe] = (value, count, subject if occurrences[recipe] > 1 else None)
     track = {'chart': chart_reference, 'benchmark': chart['benchmark'], 'metric': metric, 'statistic': statistic}
     return track, values
 
@@ -169,7 +174,7 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts, ori
     models = []
     for reference in recipes:
         document = definitions[reference]['document']
-        value, count = values.get(reference, (None, None))
+        value, count, chosen = values.get(reference, (None, None, None))
         models.append({
             'reference': reference, 'title': definitions[reference]['title'],
             'description': _description(document), 'short': _text(_labels(document).get('short')),
@@ -180,6 +185,8 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts, ori
             'card': _text(document.get('card')), 'value': value, 'count': count,
             'benchmarks': benchmark_counts.get(reference, 0),
         })
+        if chosen is not None:
+            models[-1]['track_subject'] = chosen
         run_id = view.status.get(reference, {}).get('run_id')
         if run_id in origins:
             models[-1]['saved_origin'] = origins[run_id]
@@ -222,24 +229,37 @@ def recipe_results(project, recipe, group=None, *, include_titles=False):
     group None means the ungrouped rows only; a key, the rows grouped by that
     one key (as the results operation reads it). benchmarks names the
     benchmarks with a subject made from recipe, whether or not it has rows.
+    The title-bearing view identifies each declared subject and explains withheld measurements.
     """
     parsed = documents.parse_reference(recipe)
     found = project._execute("SELECT 1 FROM {schema}.definitions WHERE directory = 'recipes' AND name = %s "
                              'AND NOT removed', (parsed[1],)).fetchone() if parsed and parsed[0] == 'recipes' else None
     if found is None:
         raise ProjectError(f'There is no recipe {recipe}.', 'not-found', references=[recipe])
-    pairs, titles = [], {}
+    pairs, titles, labels = [], {}, {}
     for name, title, document in project._execute("SELECT name, title, document FROM {schema}.definitions "
                                            "WHERE directory = 'benchmarks' AND NOT removed ORDER BY name"):
-        for subject, used in sorted(_subject_recipes(document).items()):
-            if used == recipe:
+        for subject, item in sorted(_recipe_subjects(document).items()):
+            if item['recipe'] == recipe:
                 pairs.append((name, subject))
                 titles[name] = title
+                if include_titles:
+                    labels[name, subject] = _text(item.get('title')) or subject
     withheld = result_rows.observation_problems(project, [name for name, _ in pairs])
     rows = [{'benchmark': name, **stored.as_dict()}
             for name, stored in result_rows.subject_summaries(project, pairs, group=group or '')
             if (name, stored.row.subject) not in withheld]
-    return {'rows': rows, 'benchmarks': sorted(titles), **({'titles': titles} if include_titles else {})}
+    result = {'rows': rows, 'benchmarks': sorted(titles)}
+    if include_titles:
+        subjects = []
+        for pair in pairs:
+            name, subject = pair
+            row = dict(benchmark=name, subject=subject, title=labels[pair])
+            if pair in withheld:
+                row['problem'] = withheld[pair]
+            subjects.append(row)
+        result.update(titles=titles, subjects=subjects)
+    return result
 
 
 # ------------------------------------------------------------ branching
