@@ -130,6 +130,15 @@ limit or the `minimum` for a lower limit in its `kind` field. Use its
 `selection` exactly as for a missed example. Older versions omit this
 field. A relative target varies by case and has no single fixed limit.
 
+## Preserve empty directories through Git
+
+Call `v1.save_product_layout("saved")` on the complete export before
+committing it alongside `saved.layout.json`. In a fresh clone use
+`v1.restore_products("saved", "../restored")` to build a new verified
+copy. Both return the original inventory and raise `v1.Error` on failure.
+Check for `product_layout` in `v1.capabilities()` on older installations.
+See [transfer limits and precautions](project-folder.md#carry-saved-products-through-git).
+
 ## Verify files in a saved export
 
 ```python
