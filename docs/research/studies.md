@@ -64,6 +64,12 @@ and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.htm
 
 ## Smaller experiments and negative findings
 
+* [Does the readout change which plume model wins?](jepa-readouts.md)
+  On 64 new simulated families the average ranking on sharp plumes
+  reversed when we supplied the gradient calculation. Across six
+  paired seeds the gap moved 7.08 percentage points toward direct
+  training. Each individual ranking remained uncertain.
+
 * [Action-conditioned JEPA](../../examples/plume-jepa/) predicted hidden
   features eight steps ahead in the plume simulator. Across four paired
   CPU seeds, held-out density error averaged 29.67% with commands, 45.30%
