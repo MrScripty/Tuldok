@@ -1,5 +1,6 @@
 """Set up the CPU project with the 24 frozen W33 fits from a verified export."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -40,9 +41,25 @@ def prepare(source, root):
           title='Separate spatial amplitude and phase errors', run=step))
 
 
+def add_translation(root):
+    project = root/'project'
+    script = 'align_plumes.py'
+    shutil.copyfile(HERE/script, root/'code'/script)
+    step = json.loads((project/'steps/phase.json').read_bytes())['run']
+    step['sources'].append(script)
+    step.update(command=['python', script, '{output}'], outputs=dict(errors=dict(path='alignment.csv', role='file')))
+    write(project/'steps/alignment.json', dict(format='tuldok_definition_v1', kind='step',
+          title='Measure the best possible global displacement', run=step))
+    with (project/'notes/protocol.md').open('a') as note:
+        note.write('\n'+PLAN.with_name('w40-translation.md').read_text())
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--translation', action='store_true', help='include the later displacement experiment')
     args = parser.parse_args()
     prepare(args.source, args.destination)
+    if args.translation:
+        add_translation(args.destination)
