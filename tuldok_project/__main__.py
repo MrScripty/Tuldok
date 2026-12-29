@@ -676,6 +676,8 @@ def _parser(only=None):
     paired.add_argument('--final', action='store_true', help='check the saved final panel for this arm')
     paired.add_argument('--group-by', action='append', metavar='KEY',
                         help='benchmark group field, repeat from outermost source or session to innermost subgroup')
+    paired.add_argument('--change', nargs=3, metavar=('KEY', 'BEFORE', 'AFTER'),
+                        help='compare changes from BEFORE to AFTER on matching cases and remaining group labels')
     paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
     paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
@@ -2329,6 +2331,7 @@ def _uncertainty(arguments, dsn):
     if arguments.matrix is not None:
         design = _read_object(arguments.matrix, 'matrix design', regular=True, preserve_numbers=True)
     result = v1.uncertainty(arguments.folder, arguments.metric, arguments.pair, unit=arguments.unit,
+                            change=arguments.change,
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
@@ -2341,12 +2344,16 @@ def _uncertainty(arguments, dsn):
             _crossed_units(result)
         else:
             print(f"Paired {arguments.unit} units: {result['units']}. Independence is a study assumption.")
-        _columns([('baseline', 'candidate', 'paired rows', 'missing'),
+        if 'condition_change' in result:
+            order = result['condition_change']
+            print(f"Change in each model for {order['field']} = {order['after']} minus {order['before']}")
+        _columns([('baseline', 'candidate', 'paired changes' if arguments.change else 'paired rows', 'missing'),
                   *((pair['baseline']['run'][:12], pair['candidate']['run'][:12], pair['paired'], pair['missing'])
                     for pair in result['pairs'])])
         estimate = result['estimate']
         if estimate:
-            print(f"Candidate minus baseline: {estimate['difference']:+.6g} "
+            contrast = 'Candidate change minus baseline change' if arguments.change else 'Candidate minus baseline'
+            print(f"{contrast}: {estimate['difference']:+.6g} "
                   f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
         if interval:
             _paired_interval(interval)

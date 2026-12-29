@@ -2080,6 +2080,36 @@ else:
 print(report["warnings"])
 ```
 
+**Does the gap between models change under a shift?** Measure each
+case under both conditions. For example, give each observation a
+`domain` group value of `ordinary` or `sharp`. Keep the case ID and
+any other labels, such as the command sequence, identical across
+conditions. Include `domain` in the benchmark's `summary.group_by`.
+
+```bash
+tu uncertainty project error --unit fit --change domain ordinary sharp \
+    --pair A3 B3 --pair A7 B7 --pair A11 B11 --interval-method paired-t
+```
+
+In Python pass `change=("domain", "ordinary", "sharp")`. On each
+side Tuldok subtracts ordinary error from sharp error before averaging.
+If the baseline error rises by 0.08 and the candidate error rises by
+0.14, the difference is +0.06. For a lower-is-better metric this
+means the candidate lost more ground. Compare the original errors too.
+The candidate could still have lower error in both conditions.
+
+The report records `condition_change` in subtraction order with
+`before` and `after` labels. The contrast is
+`candidate_change_minus_baseline_change`. Counts and missing examples
+refer to changes matched by case and all remaining labels. A missing
+or null counterpart blocks the estimate even when both models lack
+it. Tuldok rejects unlabeled readings, third conditions and using
+the change key in `--group-by`. It cannot detect a combination absent
+everywhere without a declared count or an external panel check.
+Keep the same independent units as for the original comparison.
+With `--matrix` this is a secondary check on verified results. It
+leaves the primary interval and model selection unchanged.
+
 | Unit | What varies | What stays fixed |
 | --- | --- | --- |
 | `fit` | One matched pair of fits per seed. Repeat `--pair`. | The evaluation panel and each side's training design apart from seed |

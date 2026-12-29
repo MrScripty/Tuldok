@@ -196,8 +196,8 @@ def run(project, design, *, save=None, report=False, finalist=None, expected_tar
     return result
 
 
-def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method):
-    """Change only the interval calculation on an already verified panel."""
+def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method, change=None):
+    """Check the interval or a paired condition change on an already verified panel."""
     matrix = matrix_design.expand(project, design, validation_report=not final)
     if metric != matrix.metric:
         raise ProjectError('Use the metric declared in the matrix.', 'invalid')
@@ -209,11 +209,14 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
     report, study = _run(project, matrix, save=None, report=True, finalist=arm if final else None, retain=arm)
     if not report['complete']:
         raise ProjectError('Resolve incomplete or descriptive matrix comparisons first.', 'not-ready')
-    result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit, interval_method=interval_method)
+    result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit,
+                                 interval_method=interval_method, change=change)
     result['matrix'] = dict(identity=matrix.identity, stage=report['stage'], arm=arm, control=matrix.control,
                             primary=primary, primary_interval=report['comparisons'][arm]['interval'])
     if final:
         result['matrix']['selection'] = report['selection']
+    if change is not None:
+        result['warnings'].append('Exploratory change between conditions. No adjustment for multiple comparisons.')
     result['warnings'].append(f"Secondary {report['stage']} interval check for {arm}. "
                               "Keep the declared matrix analysis as primary.")
     result['warnings'].extend(report['warnings'])
