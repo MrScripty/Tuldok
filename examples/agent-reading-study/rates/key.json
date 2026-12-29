@@ -1,0 +1,8 @@
+{
+  "plume":    {"efficient":"yes","consistent":"no", "faster":"no",     "earlier":"no",     "measured":3,"misses":[2]},
+  "image":    {"efficient":"yes","consistent":"yes","faster":"yes",    "earlier":"no",     "measured":3,"misses":[]},
+  "decoder":  {"efficient":"yes","consistent":"yes","faster":"no",     "earlier":"no",     "measured":3,"misses":[]},
+  "boundary": {"efficient":"yes","consistent":"yes","faster":"no",     "earlier":"no",     "measured":3,"misses":[]},
+  "medians":  {"efficient":"no", "consistent":"no", "faster":"no",     "earlier":"yes",    "measured":3,"misses":[2]},
+  "missing":  {"efficient":"unknown","consistent":"no","faster":"unknown","earlier":"unknown","measured":2,"misses":[3]}
+}
