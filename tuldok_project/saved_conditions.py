@@ -1,4 +1,5 @@
-"""Descriptive paired contrasts on complete two-by-two panels in trusted exports."""
+"""Descriptive comparisons on complete paired panels in trusted exports."""
+from contextlib import contextmanager
 import json
 import math
 import posixpath
@@ -53,13 +54,13 @@ def _recipes(project, commit, manifest, subjects):
         yield subject, run
 
 
-def _pairs(project, doc, manifest, rows, arms, seed_key):
+def _roster(project, doc, manifest, rows, arms, seed_key):
     """Use the benchmark roster, never infer pairings from subject names or run order."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
     if len(subjects) != len(rows) or {s['name'] for s in subjects} != by_name.keys():
-        raise ValueError('Export every subject declared by this benchmark, including both arms of every seed.')
-    field, baseline, candidate = arms
+        raise ValueError('Export every subject declared by this benchmark, including every arm of every seed.')
+    field, *labels = arms
     pairs, signatures = {}, {}
     for subject, run in _recipes(project, rows[0]['commit'], manifest, subjects):
         settings = run.get('settings', {})
@@ -67,7 +68,7 @@ def _pairs(project, doc, manifest, rows, arms, seed_key):
             raise ValueError('Use an object for recipe settings.')
         seed = settings.pop(seed_key, None)
         arm = settings.get(field)
-        if type(seed) is not int or arm not in (baseline, candidate):
+        if type(seed) is not int or arm not in labels:
             raise ValueError(f"Check {seed_key} and {field} for {subject['name']}. Expected an integer and a named arm.")
         pair = pairs.setdefault(seed, {})
         if arm in pair:
@@ -77,10 +78,9 @@ def _pairs(project, doc, manifest, rows, arms, seed_key):
             raise ValueError(f'Recipe execution or subject argument varies in {arm} beyond the seed.')
         pair[arm] = by_name[subject['name']]
     for seed, pair in pairs.items():
-        if len(pair) != 2:
+        if len(pair) != len(labels):
             raise ValueError(f'Missing a paired arm for seed {seed}.')
-    return [dict(seed=seed, baseline=pairs[seed][baseline], candidate=pairs[seed][candidate])
-            for seed in sorted(pairs)]
+    return {seed: {arm: pairs[seed][arm] for arm in labels} for seed in sorted(pairs)}
 
 
 def _panel(values, subject, change, split, count):
@@ -147,38 +147,117 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split):
     arms, change, split = (_factor(k, v) for k, v in [('arms', arms), ('change', change), ('split', split)])
     if not isinstance(seed_key, str) or not seed_key.strip() or arms[0] == seed_key or change[0] == split[0]:
         raise ValueError('Choose distinct arm and seed settings and distinct change and split fields.')
+    with _study(project, root, benchmark, metric, arms, seed_key) as (context, roster, read):
+        count = context['cases']
+        if 8 * count * len(roster) > study_runs.MAX_ROWS:
+            raise ValueError('Choose at most 200,000 measurements of the selected metric.')
+        pairs = [dict(seed=seed, baseline=r[arms[1]], candidate=r[arms[2]]) for seed, r in roster.items()]
+        cases, gaps = None, []
+        for pair in pairs:
+            panels = []
+            for side in ('baseline', 'candidate'):
+                row = pair[side]
+                current, panel = _panel(read(row), row['subject'], change, split, count)
+                if cases is not None and current != cases:
+                    raise ValueError(f"Case IDs differ for {row['subject']}.")
+                cases = current
+                panels.append(panel)
+            gaps.append([tuple(b-a for a, b in zip(left, right, strict=True))
+                         for left, right in zip(*panels, strict=True)])
+    return dict(format='tuldok_saved_conditions_v1', **context, change=change, split=split, pairs=pairs,
+                **_summarize(gaps, split))
+
+
+@contextmanager
+def _study(project, root, benchmark, metric, arms, seed_key):
+    """Share one bounded set of historical products and recheck their identities before reporting."""
     name = documents.bare_name(benchmark, 'benchmarks')
     if not documents.is_name(name):
         raise ValueError('Choose a benchmark name or reference.')
     reference = 'benchmarks/' + name
     project_id, rows = saved_products.evaluation_metadata(root, reference)
     if len(rows) > 2*study_runs.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
-        raise ValueError('Choose at most 64 pairs evaluated at a single commit.')
+        raise ValueError('Choose at most 128 evaluations at a single commit.')
     doc, path, digest, manifest = saved_cases.benchmark_definition(project, project_id, reference, rows)
     count = doc.get('cases', {}).get('count')
     specs = [m for m in doc['metrics'] if m['id'] == metric]
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
         raise ValueError('Declare cases.count and a metric with a better direction.')
-    if 4 * count * len(rows) > study_runs.MAX_ROWS:
-        raise ValueError('Choose at most 200,000 measurements of the selected metric.')
-    pairs = _pairs(project, doc, manifest, rows, arms, seed_key)
-    remaining, cases, gaps = study_runs.MAX_BYTES, None, []
-    for pair in pairs:
-        panels = []
-        for side in ('baseline', 'candidate'):
-            row = pair[side]
-            values, size = saved_cases.measurements(root, row, name, doc, path, metric, remaining=remaining)
-            remaining -= size
-            current, panel = _panel(values, row['subject'], change, split, count)
-            if cases is not None and current != cases:
-                raise ValueError(f"Case IDs differ for {row['subject']}.")
-            cases = current
-            panels.append(panel)
-        gaps.append([tuple(b-a for a, b in zip(left, right, strict=True))
-                     for left, right in zip(*panels, strict=True)])
+    roster = _roster(project, doc, manifest, rows, arms, seed_key)
+    remaining, budget = study_runs.MAX_BYTES, study_runs.MAX_ROWS
+
+    def read(row):
+        nonlocal remaining, budget
+        values, size = saved_cases.measurements(root, row, name, doc, path, metric, remaining=remaining)
+        remaining -= size
+        budget -= len(values)
+        if budget < 0:
+            raise ValueError(f'Choose at most {study_runs.MAX_ROWS:,} readings of this metric.')
+        return values
+
+    context = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path,
+                   metric=metric, better=specs[0]['better'], arms=list(arms), seed_key=seed_key, cases=count,
+                   status='descriptive', fit_lineage_verified=False)
+    yield context, roster, read
     if saved_products.evaluation_metadata(root, reference) != (project_id, rows):
         raise ValueError('Saved evaluation identities changed during comparison.')
-    return dict(format='tuldok_saved_conditions_v1', project_id=project_id, benchmark=reference,
-                definition_sha256=digest, results_path=path, metric=metric, better=specs[0]['better'],
-                arms=arms, seed_key=seed_key, change=change, split=split, cases=count, pairs=pairs,
-                status='descriptive', fit_lineage_verified=False, **_summarize(gaps, split))
+
+
+def _case_gaps(left, right):
+    # Subtract before averaging to retain small changes beside large readings.
+    by_case = {}
+    for key in sorted(left):
+        by_case.setdefault(key[0], []).append(right[key]-left[key])
+    return [_mean(group) for group in by_case.values()]
+
+
+def _regressions(cases, gaps, better, limit):
+    sign = 1 if better == 'lower' else -1
+    losses = []
+    for case, changes in zip(cases, zip(*gaps, strict=True), strict=True):
+        mean = _mean(changes)
+        if sign*mean > 0:
+            losses.append(dict(case=case, mean=mean, worse=sum(sign*x > 0 for x in changes),
+                               tied=changes.count(0), better=sum(sign*x < 0 for x in changes)))
+    losses.sort(key=lambda row: (-sign*row['mean'], row['case']))
+    return dict(regressed_cases=len(losses), regressions=losses[:limit])
+
+
+def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit):
+    """Compare all declared arms to one baseline, pairing repeated readings before aggregation."""
+    if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_runs.MAX_PAIRS+1
+            or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
+            or len(set(arms[1:])) != len(arms)-1):
+        raise ValueError('Give the arm setting, baseline and distinct candidate values in order.')
+    if not isinstance(seed_key, str) or not seed_key.strip() or seed_key == arms[0]:
+        raise ValueError('Choose different settings for the seed and arm.')
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise ValueError('Choose 1 to 200 regressed cases per comparison.')
+    _, baseline, *candidates = arms
+    gaps = {label: [] for label in candidates}
+    with _study(project, root, benchmark, metric, arms, seed_key) as (context, roster, read):
+        labels = None
+        for group in roster.values():
+            left = _readings(group[baseline], read, labels)
+            if labels is None:
+                labels = set(left)
+                cases = sorted({key[0] for key in labels})
+                if len(cases) != context['cases']:
+                    raise ValueError('Case count differs from the benchmark declaration.')
+            for label in candidates:
+                right = _readings(group[label], read, labels)
+                gaps[label].append(_case_gaps(left, right))
+    comparisons = [dict(candidate=label, **_summary(matrix),
+                        **_regressions(cases, matrix, context['better'], limit)) for label, matrix in gaps.items()]
+    return dict(format='tuldok_saved_seeds_v1', **context, readings_per_run=len(labels),
+                runs=[dict(seed=seed, arms=group) for seed, group in roster.items()], comparisons=comparisons)
+
+
+def _readings(row, read, labels):
+    values = read(row)
+    panel = {(v.case, tuple(sorted(v.pairs))): v.value for v in values}
+    if len(values) != len(panel) or None in panel.values():
+        raise ValueError(f"Missing or repeated readings for {row['subject']}.")
+    if labels is not None and labels != panel.keys():
+        raise ValueError(f"Case IDs or group labels differ for {row['subject']}.")
+    return panel

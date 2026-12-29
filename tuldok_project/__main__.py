@@ -724,6 +724,15 @@ def _parser(only=None):
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs, default 20')
     cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
+    seeds = commands.add_parser('compare-saved-seeds', help='compare matched seeds and case regressions offline')
+    seeds.add_argument('project', help='project folder with the evaluation commit in Git')
+    seeds.add_argument('directory', help='directory from products --save-to')
+    seeds.add_argument('benchmark', help='benchmark name or reference')
+    seeds.add_argument('metric', help='metric with a better direction')
+    seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
+    seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
+    seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
+    seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
     conditions.add_argument('project', help='project folder in the Git checkout containing the evaluation commit')
     conditions.add_argument('directory', help='directory from products --save-to')
@@ -2640,6 +2649,33 @@ def _compare_saved_cases(arguments):
         if report['omitted']:
             print(f"{report['omitted']} more measured pairs")
     return 0 if report['complete'] else 3
+
+
+def _compare_saved_seeds(arguments):
+    from . import v1
+
+    try:
+        report = v1.compare_saved_seeds(arguments.project, arguments.directory, arguments.benchmark,
+                                        arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
+                                        limit=arguments.limit)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _compact_json(report, ensure_ascii=True, allow_nan=False)
+        return 0
+    print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
+    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, fit lineage unverified")
+    for row in report['comparisons']:
+        print(f"{row['candidate']} minus {report['arms'][1]} · mean {row['mean']:+.6g}")
+        for axis in ('seed', 'case'):
+            bounds = row[axis]['omit_one_range']
+            if bounds:
+                print(f"  Omit one {axis} · [{bounds[0]:+.6g}, {bounds[1]:+.6g}]")
+        print(f"  {row['regressed_cases']} cases worse on average")
+        for item in row['regressions']:
+            print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
+    return 0
 
 
 def _compare_saved_conditions(arguments):
@@ -4824,6 +4860,8 @@ def main(argv=None):
         return _compare_products(arguments)
     if arguments.command == 'compare-saved-cases':
         return _compare_saved_cases(arguments)
+    if arguments.command == 'compare-saved-seeds':
+        return _compare_saved_seeds(arguments)
     if arguments.command == 'compare-saved-conditions':
         return _compare_saved_conditions(arguments)
     if arguments.command == 'compare-saved-weights':
