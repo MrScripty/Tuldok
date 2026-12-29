@@ -656,6 +656,14 @@ def _parser(only=None):
     sweep.add_argument('name', nargs='?', help='sweep name or sweeps/NAME (omit to list)')
     sweep.add_argument('--run', help='full sweep run ID (default latest), distinct from a trial run ID')
     sweep.add_argument('--json', action='store_true', help='print the sweeps or sweep operation result')
+    sensitivity = add('sample-sensitivity', [reading], 'check how calibration samples change model rankings')
+    sensitivity.add_argument('metric', help='benchmark metric ID')
+    sensitivity.add_argument('--field', required=True, help='group key identifying the calibration sample')
+    sensitivity.add_argument('--samples', required=True, nargs='+', metavar='LABEL',
+                             help='list all expected sample labels, including the original')
+    sensitivity.add_argument('--pair', required=True, nargs=2, action='append', metavar=('BASELINE', 'CANDIDATE'),
+                             help='benchmark run IDs or prefixes, repeat for paired fit seeds')
+    sensitivity.add_argument('--require-interval', action='store_true', help='exit 3 without a paired fit interval')
     matrix = add('matrix', [reading], 'preview, save or analyse a matched multi-seed study')
     matrix.add_argument('design', help='matrix design JSON file or - for stdin')
     matrix.add_argument('--finalist', metavar='ARM', help='select one arm for a separate test panel')
@@ -2252,6 +2260,36 @@ def _followup(plan):
         else:
             last = plan['grid'][-1]
             print(f"{label} · above target at the limit of {last['pairs']} pairs · half width {last[key]:.6g}")
+
+
+def _sample_sensitivity(arguments, dsn):
+    from . import v1
+
+    result = v1.sample_sensitivity(arguments.folder, arguments.metric, arguments.pair, field=arguments.field,
+                                   samples=arguments.samples, dsn=dsn, rebind=arguments.rebind,
+                                   on_conflict=arguments.on_conflict)
+    comparison = result['comparison']
+    interval = comparison['interval']
+    if arguments.json:
+        _json(result)
+    else:
+        counts = result['counts']
+        print(f"{comparison['benchmark']['reference']} · {arguments.metric} · {comparison['status']}")
+        print(f"{counts['pairs']} fit pairs × {counts['samples']} samples × {counts['cases']} cases")
+        _columns([(result['field'], 'candidate minus baseline', 'winner'),
+                  *((row['label'], f"{row['difference']:+.6g}", row['winner']) for row in result['samples'])])
+        if result['ranking_reversal']:
+            print('The model ranking reverses across samples.')
+        print(f"Mean difference {comparison['estimate']['difference']:+.6g}")
+        if interval:
+            _paired_interval(interval)
+        else:
+            print('Fit interval unavailable.')
+        print('Root mean square effects, in metric units')
+        _columns([(key.replace('_', ' × '), f'{value:.6g}') for key, value in result['rms'].items()])
+        for message in result['warnings'] + comparison['issues'] + comparison['warnings']:
+            print(message)
+    return 3 if arguments.require_interval and interval is None else 0
 
 
 def _matrix(arguments, dsn):
@@ -4397,6 +4435,8 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'sweep':
             return _sweep(arguments, dsn)
+        if arguments.command == 'sample-sensitivity':
+            return _sample_sensitivity(arguments, dsn)
         if arguments.command == 'matrix':
             return _matrix(arguments, dsn)
         if arguments.command == 'uncertainty':
