@@ -152,12 +152,6 @@ def _schedule_projection(w, output_bytes, target, capacity):
     if steps is not None and steps * per_step > work.MAX_INT:
         raise ProjectError('The target rounded to whole steps exceeds the supported count.', 'invalid')
 
-    def storage(count):
-        if count is None:
-            return None
-        size = _scheduled_cost(w, count, 'retained_bytes', output_bytes)
-        return math.ceil(size) if size is not None and size <= work.MAX_INT else None
-
     counts = {}
     for name, phase in w['phases'].items():
         row = {}
@@ -166,10 +160,28 @@ def _schedule_projection(w, output_bytes, target, capacity):
             if phase.get('keep_last') is not None:
                 row[key + '_kept'] = _kept(phase, row[key]) if total is not None else None
         counts[name] = row
-    return dict(units_per_step=per_step, target_steps=steps, budget_steps=budget_steps,
-                target_output_bytes=storage(steps), budget_output_bytes=storage(budget_steps),
-                unobserved=sorted(name for name, p in w['phases'].items() if not p['count']),
-                counts=counts)
+    result = dict(units_per_step=per_step, target_steps=steps, budget_steps=budget_steps,
+                  unobserved=sorted(name for name, p in w['phases'].items() if not p['count']),
+                  counts=counts)
+    rotating = {name: p for name, p in w['phases'].items() if p.get('keep_last') is not None}
+    for key, total in (('target', steps), ('budget', budget_steps)):
+        size = _scheduled_cost(w, total, 'retained_bytes', output_bytes) if total is not None else None
+        result[key + '_output_bytes'] = _reported_count(math.ceil(size)) if size is not None else None
+        if rotating:
+            result[key + '_rotation'] = _rotation(rotating, counts, key, size)
+    return result
+
+
+def _rotation(phases, counts, key, size):
+    """Allow one incoming payload before retirement. Metered phases run serially."""
+    if size is None:
+        return None
+    replacements = {name: Fraction(p['retained_bytes'], _kept(p, p['count']))
+                    for name, p in phases.items() if counts[name][key] > p['keep_last']}
+    # Break ties by name so database key order cannot change the forecast.
+    phase = max(sorted(replacements), key=replacements.get, default=None)
+    extra = math.ceil(replacements.get(phase, 0))
+    return dict(phase=phase, extra_bytes=extra, output_bytes=_reported_count(math.ceil(size) + extra))
 
 
 def _pilot_limits(row, target, schedule):
@@ -182,11 +194,17 @@ def _pilot_limits(row, target, schedule):
     # conversion. Leave such projections unavailable.
     capacity = (_capacity(report['window'], report['outside_ns'], wall / 3600)
                 if wall <= work.MAX_INT else None)
-    output = schedule.get('target_output_bytes' if target is not None else 'budget_output_bytes')
+    key = 'target' if target is not None else 'budget'
+    output = schedule.get(key + '_output_bytes')
+    extra = {}
+    if key + '_rotation' in schedule:
+        rotation = schedule[key + '_rotation']
+        reserved = rotation and rotation['output_bytes']
+        extra['rotation_exceeds_disk'] = None if reserved is None else reserved > limits['disk_bytes']
     return dict(wall_seconds=wall, disk_bytes=_reported_count(limits['disk_bytes']),
                 wall_units=_reported_count(capacity),
                 target_fits_wall=None if target is None or capacity is None else target <= capacity,
-                scheduled_output_exceeds_disk=None if output is None else output > limits['disk_bytes'])
+                scheduled_output_exceeds_disk=None if output is None else output > limits['disk_bytes'], **extra)
 
 
 def _project(row, hours, target):

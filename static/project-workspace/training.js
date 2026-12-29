@@ -538,6 +538,9 @@ window.LabTraining = (() => {
         if (limits.scheduled_output_exceeds_disk) {
           card.appendChild(h('span', 'reason', 'Scheduled output alone exceeds the pilot disk limit of ' +
             storage(limits.disk_bytes) + '. Review disk_gb and checkpoint retention.'));
+        } else if (limits.rotation_exceeds_disk) {
+          card.appendChild(h('span', 'reason', 'Rotation may exceed the pilot disk limit of ' +
+            storage(limits.disk_bytes) + '. Review disk_gb before replacing a retained file.'));
         }
       }
       if (target_flops) card.appendChild(h('span', null, item.planned_steps + ' timed updates · ' +
@@ -560,6 +563,15 @@ window.LabTraining = (() => {
         const scheduled = h('span', null, 'Scheduled output ' + storage(size));
         if (size != null) scheduled.title = size + ' bytes';
         card.appendChild(scheduled);
+        const rotation = schedule[key + '_rotation'];
+        if (rotation !== undefined && rotation?.output_bytes == null) {
+          card.appendChild(h('span', 'reason', 'Rotation reserve unavailable. Check temporary space before launching.'));
+        } else if (rotation?.phase) {
+          const extra = h('span', null, 'Rotation reserve for ' + rotation.phase + ' · ' + storage(rotation.extra_bytes) +
+            ' extra · ' + storage(rotation.output_bytes) + ' including scheduled output');
+          extra.title = rotation.output_bytes + ' bytes with rotation';
+          card.appendChild(extra);
+        }
       }
       card.appendChild(h('span', 'small', 'Output if fixed ' + storage(item.fixed_output_bytes) +
         ' · Linear growth ' + storage(target ? item.linear_output_bytes : item.budget_linear_output_bytes)));

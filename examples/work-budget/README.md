@@ -59,6 +59,12 @@ The fixed output scenario is appropriate here because each run retains
 only one set of weights. The linear scenario shows what the same rate
 of output growth per token would imply. Neither includes temporary files.
 
+For scripts that replace checkpoints, set `keep_last` and record total
+retained bytes in the [phase schedule](../../docs/contracts/project-folder.md#checkpoints-that-rotate-or-skip-the-last-update).
+Check **Rotation reserve** before extending a pilot. One more state may
+need to fit while the previous one is still recoverable. Compare the
+estimate with the run limit and leave room for logs and larger saves.
+
 ## Compare configurations
 
 Repeat the trial under a new name for each row, using the flags below

@@ -136,8 +136,8 @@ with Logger(out) as log:
         log.log(i, loss=1 / i)
         if meter.due('save'):
             with meter.phase('save') as saved:
-                (out / 'latest.bin').write_bytes(b'm' * 100)
-                saved.retain_total(100)
+                (out / 'latest.bin').write_bytes(b'm' * 600_000)
+                saved.retain_total(600_000)
 meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
 (out / 'weights.json').write_text('1')
 `);
@@ -391,10 +391,15 @@ with open("gpu.lock", "a") as slot:
     assert.match(projected, /68 tokens/);
     assert.match(projected, /72 tokens/);
     assert.match(projected, /Growing output .* across 4 measured steps/);
+    assert.match(projected, /Rotation reserve for save/);
+    assert.match(projected, /Rotation may exceed the pilot disk limit/);
+    assert.doesNotMatch(projected, /Scheduled output alone exceeds/);
     assert.ok(projected.includes('save × 8 (1 kept)') && projected.includes('save × 3 (1 kept)'));
     assert.ok(projected.includes('offset 1 · skip final step · keep last 1'));
     for (const item of cliForecast.runs) {
       const bytes = item.schedule.target_output_bytes;
+      assert.equal(item.schedule.target_rotation.output_bytes, bytes + 600000);
+      assert.ok(await evaluate(`!!document.querySelector('.budget-card[data-pilot="${item.run}"] [title="${bytes+600000} bytes with rotation"]')`));
       assert.ok(await evaluate(`!!document.querySelector('.budget-card[data-pilot="${item.run}"] [title="${bytes} bytes"]')`));
     }
     const downloadPath = path.join(temporary, 'forecasts-' + width);

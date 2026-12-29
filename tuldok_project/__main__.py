@@ -2425,6 +2425,9 @@ def _show_pilot_limits(item, hours, unit):
     if limits['scheduled_output_exceeds_disk']:
         print(prefix, f"Scheduled output alone exceeds the pilot disk limit of {limits['disk_bytes']:,} bytes."
               ' Review disk_gb and checkpoint retention.')
+    elif limits.get('rotation_exceeds_disk'):
+        print(prefix, f"Rotation may exceed the pilot disk limit of {limits['disk_bytes']:,} bytes."
+              ' Review disk_gb before replacing a retained file.')
 
 
 def _show_schedule(item, unit, target):
@@ -2439,6 +2442,13 @@ def _show_schedule(item, unit, target):
     window = item['window']
     if 'step_output_bytes' in window:
         print(f"Growing output · {_size(window['step_output_bytes'])} across {_plural(window['steps'], 'measured step')}")
+    if key + '_rotation' in schedule:
+        reserve = schedule[key + '_rotation']
+        if reserve is None or reserve['output_bytes'] is None:
+            print('Rotation reserve unavailable. Check temporary space before launching.')
+        elif reserve['phase']:
+            print(f"Rotation reserve for {reserve['phase']} · {_size(reserve['extra_bytes'])} extra"
+                  f" · {_size(reserve['output_bytes'])} including scheduled output")
     if not window['phases']:
         return
     rows = [('phase', 'every (steps)', 'observed', 'total (s)', 'retained', 'projected count')]
