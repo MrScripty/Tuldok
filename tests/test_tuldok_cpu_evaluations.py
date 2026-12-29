@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from test_tuldok_project_builds import BuildCase, DATABASE, REPOSITORY
 from test_tuldok_project_cli import run
-from tuldok_project import builds, cpu_evaluations, store
+from tuldok_project import builds, cpu_jobs, store
 
 TARGET = 'benchmarks/score'
 
@@ -133,7 +133,7 @@ while not (folder / 'edited').exists():
         self.commit('Request GPU evaluation.')
         # Stop before any launch, including the simulated device check.
         made = self.plan(TARGET)
-        with patch.object(cpu_evaluations, 'run', side_effect=AssertionError), \
+        with patch.object(cpu_jobs, 'run', side_effect=AssertionError), \
              patch.object(builds._Build, 'run_one', return_value=dict(state='succeeded')) as single:
             builds.execute(self.folder, made, confirm=lambda _: True, evaluation_jobs=2)
         self.assertEqual(sum(c.args[0] == TARGET for c in single.call_args_list), 4)

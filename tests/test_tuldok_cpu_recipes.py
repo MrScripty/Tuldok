@@ -58,12 +58,60 @@ guess = 0.0'''))
         self.assertEqual(self.products(B)[0]['run_id'], b['run_id'])
 
     def test_drains_other_training_and_stops_before_evaluation(self):
+        self.edit('benchmarks/score', lambda d: d['subjects'].append(
+            dict(name='fit-b', recipe=B, argument='{recipe}/weights.json')))
         self.prepare("if name == 'a': raise SystemExit(2)")
-        done = builds.execute(self.folder, self.plan('benchmarks/score', B), confirm=lambda _: True, recipe_jobs=2)
+        done = builds.execute(self.folder, self.plan('benchmarks/score'), confirm=lambda _: True, recipe_jobs=2)
         self.assertFalse(done['ok'])
         self.assertEqual([(r['reference'], r['state']) for r in done['steps'][-2:]], [(A, 'failed'), (B, 'succeeded')])
         self.assertFalse(self.runs('benchmarks/score'))
         self.assertTrue(self.products(B))
+
+    def test_edit_to_one_recipe_does_not_invalidate_its_sibling(self):
+        self.prepare("""
+if name == 'a':
+    (folder/'buildable/code/settings/fit-a.json').write_text('{}')
+    (folder/'edited').touch()
+while not (folder/'edited').exists():
+    assert time.monotonic() < deadline
+    time.sleep(.02)
+""")
+        done = builds.execute(self.folder, self.plan(A, B), confirm=lambda _: True, recipe_jobs=2)
+        self.assertTrue((self.temporary/'edited').exists())
+        self.assertEqual([(r['reference'], r['state']) for r in done['steps'][-2:]], [(A, 'failed'), (B, 'succeeded')])
+        self.assertFalse(self.products(A))
+        self.assertTrue(self.products(B))
+
+    def test_cancel_one_running_recipe(self):
+        self.prepare("""
+if name == 'a':
+    time.sleep(30)
+else:
+    (folder/'ready').touch()
+""")
+
+        def cancel(kind, item):
+            if kind == 'start' and item['reference'] == A:
+                with self.opened() as project:
+                    builds.cancel(project, item['run_id'])
+
+        # Cancellation can prevent A reaching its command. B must not wait on that command.
+        (self.temporary/'a').touch()
+        done = builds.execute(self.folder, self.plan(A, B), confirm=lambda _: True, recipe_jobs=2, on_event=cancel)
+        self.assertFalse(done['ok'])
+        self.assertEqual([(r['reference'], r['state']) for r in done['steps'][-2:]], [(A, 'cancelled'), (B, 'succeeded')])
+        self.assertTrue((self.temporary/'ready').exists())
+
+    def test_preparation_failure_releases_waiting_sibling(self):
+        def reject(kind, item):
+            if kind == 'start' and item['reference'] == B:
+                raise OSError('observer error')
+
+        done = builds.execute(self.folder, self.plan(A, B), confirm=lambda _: True, recipe_jobs=2, on_event=reject)
+        self.assertFalse(done['ok'])
+        self.assertIn('observer error', done['steps'][-1]['problem'])
+        self.assertEqual([r['state'] for r in self.runs(A)], ['succeeded'])
+        self.assertEqual([r['state'] for r in self.runs(B)], ['failed'])
 
     def test_dependency_barrier_delivers_current_weights(self):
         self.edit(B, lambda d: d['run']['inputs'].update(parent={'from': A, 'output': 'weights'}))
