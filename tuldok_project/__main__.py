@@ -507,7 +507,7 @@ def _parser(only=None):
                            help='rank readings that regressed across all recorded fit seeds')
     cases.add_argument('--metric', required=True, help='the metric id, worst first when a direction is declared')
     cases.add_argument('--also-metric', action='append', dest='also_metrics', metavar='ID',
-                       help='rank another metric on the same pair with --rank regression (repeat up to seven times)')
+                       help='add an outcome with --pair-seeds or --rank regression (repeat up to seven times)')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
     cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
     cases.add_argument('--rank', choices=('value', 'regression'),
@@ -1370,6 +1370,20 @@ def _case_table(page):
         print(comparison['reason'])
 
 
+def _recurring_table(metric, page):
+    print(f"{metric} · {page['total']} of {page['readings']} readings worse on every seed "
+          f"· {page['hidden']} hidden by a tied or improved case mean")
+    if page['rows']:
+        print('Candidate minus baseline, averaged over seeds')
+        others = page.get('additional', {})
+        _columns([('case', 'group', 'change', 'case mean', 'hidden', *others),
+                  *((r['case'], r['group'] or '-', f"{r['difference']:+.6g}", f"{r['case_difference']:+.6g}",
+                     'yes' if r['hidden'] else '-', *(r['also'][key]['status'] for key in others))
+                    for r in page['rows'])])
+    if page['truncated']:
+        print(f"Continue with --offset {page['offset'] + len(page['rows'])}.")
+
+
 def _cases(project, arguments):
     from . import case_inspection
 
@@ -1377,27 +1391,26 @@ def _cases(project, arguments):
         raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
     if not 0 <= arguments.offset < 2**31:
         raise UsageError('Choose --offset between 0 and 2147483647.')
-    if arguments.also_metrics and (arguments.rank != 'regression' or arguments.pair_seeds):
-        raise UsageError('Use --also-metric with --subject, --baseline and --rank regression.')
+    if arguments.also_metrics and not arguments.pair_seeds and arguments.rank != 'regression':
+        raise UsageError('Use --also-metric with --pair-seeds or with --subject, --baseline and --rank regression.')
     if arguments.pair_seeds:
         if len(arguments.pair_seeds) != 1 or arguments.baseline is not None or arguments.group or arguments.rank:
             raise UsageError('Use --pair-seeds once, without --baseline, --rank or --group.')
         page = case_inspection.recurring(project, arguments.benchmark, *arguments.pair_seeds[0], arguments.metric,
-                                         offset=arguments.offset, limit=arguments.limit)
+                                         offset=arguments.offset, limit=arguments.limit,
+                                         also_metrics=arguments.also_metrics)
         if arguments.json:
             _json(page)
         else:
-            print(f"{arguments.metric} · {page['total']} of {page['readings']} readings worse on every seed "
-                  f"· {page['hidden']} hidden by a tied or improved case mean")
             _columns([('seed', 'baseline', 'candidate'), *((str(p['seed']), p['baseline']['subject'],
                                                             p['candidate']['subject']) for p in page['pairs'])])
-            if page['rows']:
-                print('Candidate minus baseline, averaged over seeds')
-                _columns([('case', 'group', 'change', 'case mean', 'hidden'),
-                          *((r['case'], r['group'] or '-', f"{r['difference']:+.6g}", f"{r['case_difference']:+.6g}",
-                             'yes' if r['hidden'] else '-') for r in page['rows'])])
-            if page['truncated']:
-                print(f"Continue with --offset {page['offset'] + len(page['rows'])}.")
+            _recurring_table(arguments.metric, page)
+            for metric, extra in page.get('additional', {}).items():
+                _recurring_table(metric, extra)
+                counts = page['overlap'][metric]
+                print(f"Among the {page['total']} {arguments.metric} losses, {metric} was "
+                      f"worse on all seeds for {counts['worse']}, better for {counts['better']}, "
+                      f"tied for {counts['tied']} and mixed for {counts['mixed']}.")
             print('Descriptive counts on these fits. Use --json for per-seed scores and run IDs.')
         return 0
     arguments.rank = arguments.rank or 'value'

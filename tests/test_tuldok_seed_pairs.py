@@ -67,6 +67,16 @@ class RecordedSeeds(SeedFixture, BuildCase):
         self.assertEqual(answer.returncode, 0, answer.stderr)
         self.assertEqual(json.loads(answer.stdout), page)
         self.assertIn('Continue with --offset 2', run(*args).stdout)
+        combined = v1.recurring_cases(self.folder, 'score', 'base-', 'try-', 'error',
+                                      offset=1, limit=1, also_metrics=['seconds'])
+        self.assertEqual(combined['pairs'], page['pairs'])
+        self.assertEqual(sum(combined['overlap']['seconds'].values()), 3)
+        multi = (*args, '--also-metric', 'seconds')
+        self.assertEqual(json.loads(run(*multi, '--json').stdout), combined)
+        self.assertIn('Among the 3 error losses', run(*multi).stdout)
+        for metrics in ([], 'seconds', [''], [None], [{}], ['error'], ['seconds'] * 2, list('abcdefgh'), ['bad']):
+            with self.subTest(metrics=metrics), self.assertRaises(ProjectError):
+                v1.recurring_cases(self.folder, 'score', 'base-', 'try-', 'error', also_metrics=metrics)
         for conflict in [('--rank', 'value'), ('--baseline', 'x'), ('--group', 'a=b'),
                          ('--subject', 'try-b'), ('--pair-seeds', 'base-', 'try-')]:
             self.assertNotEqual(run(*args, *conflict).returncode, 0)
@@ -74,6 +84,8 @@ class RecordedSeeds(SeedFixture, BuildCase):
         path.write_text(path.read_text()+'\n')
         with self.assertRaisesRegex(ProjectError, 'built'):
             v1.recurring_cases(self.folder, 'score', 'base-', 'try-', 'error')
+        with self.assertRaisesRegex(ProjectError, 'built'):
+            v1.recurring_cases(self.folder, 'score', 'base-', 'try-', 'error', also_metrics=['seconds'])
 
     def test_invalid_or_overlapping_selectors(self):
         self.prepare()

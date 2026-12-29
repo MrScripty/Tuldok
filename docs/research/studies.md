@@ -163,6 +163,14 @@ images and 4× on plumes. Direct Python with the right files already
 selected was faster. These rankings locate cases for investigation.
 They do not establish a cause.
 
+On image validation, the gated model had worse energy scores on both
+seeds for six of ten character classes. Only four of those six had consistently
+worse mean squared flow prediction error. Two had mixed results. On plume validation,
+none of the twelve scenes lost on both seeds on any one of the six
+outcomes, including response. A loss at seed 17 can disappear at seed
+29. [Check the same readings across seeds](../contracts/script-v1.md#find-readings-that-regress-across-seeds)
+and [inspect the comparison protocol and timings](../plans/single-computer-ai-research/b36-repeated-losses.md).
+
 ## What happens if you undo an evaluation change?
 
 We tried four ways to return to a one-case report after expanding

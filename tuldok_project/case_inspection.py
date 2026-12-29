@@ -181,6 +181,17 @@ def _values(project, name, subject, metric, group, offset, order, run, case, cas
                             (name, subject, metric, *filters, PAGE, offset)).fetchall()
 
 
+def _metrics(metric, also_metrics):
+    if also_metrics is not None and (not isinstance(also_metrics, (list, tuple)) or not 1 <= len(also_metrics) <= 7):
+        raise ProjectError('Choose one to seven additional metrics.', 'invalid')
+    metrics = [metric, *(also_metrics or [])]
+    if any(not isinstance(key, str) or not key for key in metrics):
+        raise ProjectError('Choose nonempty metric IDs.', 'invalid')
+    if len(set(metrics)) != len(metrics):
+        raise ProjectError('Choose each metric once.', 'invalid')
+    return metrics
+
+
 def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None,
             run=None, baseline_run=None, rank='value', also_metrics=None, limit=None):
     name = documents.bare_name(benchmark, 'benchmarks')
@@ -193,11 +204,7 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     if also_metrics is not None or limit is not None:
         if rank != 'regression' or case is not None:
             raise ProjectError('Use rank=regression without a case for additional metrics or a row limit.', 'invalid')
-    if also_metrics is not None and not 1 <= len(also_metrics) <= 7:
-        raise ProjectError('Choose one to seven additional metrics.', 'invalid')
-    metrics = [metric, *(also_metrics or [])]
-    if len(set(metrics)) != len(metrics):
-        raise ProjectError('Choose each metric once.', 'invalid')
+    metrics = _metrics(metric, also_metrics)
     specs = {m['id']: m for m in doc['metrics']}
     if any(key not in specs for key in metrics):
         raise ProjectError('Choose a metric declared by the benchmark.', 'not-found')
@@ -316,8 +323,23 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
     return result
 
 
-def recurring_report(study, *, offset=0, limit=10):
-    """Rank exact readings that regress on every seed, retaining the parent case mean."""
+def _seed_changes(study, key):
+    for left, right in study.pairs:
+        a, b = left.rows[key][0], right.rows[key][0]
+        if a is None or b is None:
+            raise ProjectError(f'Found a null measurement in case {key[0]!r}. Check both subjects.', 'invalid')
+        yield dict(baseline=a, candidate=b, difference=b - a)
+
+
+def _status(deltas, sign):
+    if all(sign * d > 0 for d in deltas):
+        return 'worse'
+    if all(sign * d < 0 for d in deltas):
+        return 'better'
+    return 'mixed' if any(deltas) else 'tied'
+
+
+def _recurring_page(study, offset, limit):
     from collections import defaultdict
     from . import uncertainty
 
@@ -341,22 +363,17 @@ def recurring_report(study, *, offset=0, limit=10):
     if study.benchmark['cases'].get('count', cases) != cases:
         raise ProjectError('Observed case count differs from the benchmark declaration.', 'invalid')
 
-    def changes(key):
-        for left, right in study.pairs:
-            a, b = left.rows[key][0], right.rows[key][0]
-            if a is None or b is None:
-                raise ProjectError(f'Found a null measurement in case {key[0]!r}. Check both subjects.', 'invalid')
-            yield a, b, b - a
-
+    statuses = {}
     losses, means = [], defaultdict(list)
     try:
         for key in keys:
-            deltas = [d for _, _, d in changes(key)]
+            deltas = [row['difference'] for row in _seed_changes(study, key)]
             mean = math.fsum(deltas) / len(deltas)
             if not math.isfinite(mean):
                 raise OverflowError
             means[key[0]].append(mean)
-            if all(sign * d > 0 for d in deltas):
+            statuses[key] = _status(deltas, sign)
+            if statuses[key] == 'worse':
                 losses.append((-sign * mean, key))
         case_means = {case: math.fsum(values) / len(values) for case, values in means.items()}
     except (ValueError, OverflowError) as exc:
@@ -368,17 +385,38 @@ def recurring_report(study, *, offset=0, limit=10):
         case, labels = key
         rows.append(dict(case=case, group=result_rows.group_key(labels), difference=-sign * rank,
                          case_difference=case_means[case], hidden=sign * case_means[case] <= 0,
-                         changes=[dict(baseline=a, candidate=b, difference=d) for a, b, d in changes(key)]))
+                         changes=list(_seed_changes(study, key))))
     pairs = [dict(seed=left.evidence['fit']['seed'], baseline=left.evidence, candidate=right.evidence)
              for left, right in study.pairs]
-    return dict(format='tuldok_recurring_cases_v1', benchmark=study.benchmark, pairs=pairs, cases=cases,
+    page = dict(format='tuldok_recurring_cases_v1', benchmark=study.benchmark, pairs=pairs, cases=cases,
                 readings=len(keys), total=len(losses), hidden=sum(sign * case_means[key[0]] <= 0 for _, key in losses),
                 rows=rows, offset=offset, truncated=offset + len(rows) < len(losses))
+    return page, [key for _, key in losses], statuses
 
 
-def recurring(project, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10):
+def recurring_report(study, *, offset=0, limit=10):
+    """Join by full reading key before pagination, with independent rankings for each outcome."""
+    page, losses, primary = _recurring_page(study, offset, limit)
+    for other in study.components:
+        metric = other.benchmark['metric']['id']
+        extra, _, statuses = _recurring_page(other, offset, limit)
+        if extra.pop('pairs') != page['pairs'] or statuses.keys() != primary.keys():
+            raise ProjectError('Compare the same fits, cases and full group labels across metrics.', 'invalid')
+        counts = dict(worse=0, better=0, tied=0, mixed=0)
+        for key in losses:
+            counts[statuses[key]] += 1
+        page.setdefault('overlap', {})[metric] = counts
+        page.setdefault('additional', {})[metric] = extra
+        for row, key in zip(page['rows'], losses[offset:offset+limit], strict=True):
+            row.setdefault('also', {})[metric] = dict(status=statuses[key], changes=list(_seed_changes(other, key)))
+    return page
+
+
+def recurring(project, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,
+              also_metrics=None):
     from . import study_runs
 
     selection = study_runs.SeedPairs(benchmark, baseline_prefix, candidate_prefix)
-    study = study_runs.read(project, metric, selection)
+    metrics = _metrics(metric, also_metrics)
+    study = study_runs.read(project, metric, selection, components=metrics[1:])
     return recurring_report(study, offset=offset, limit=limit)

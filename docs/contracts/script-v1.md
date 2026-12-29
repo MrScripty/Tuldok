@@ -295,6 +295,34 @@ qualifying cover the entire selection before paging. The usual
 `pairs` in ascending seed order. Each side identifies the evaluation
 in `run` and its training run in `fit.run`, even with no losses.
 
+To check whether the same readings also get worse elsewhere, add up
+to seven different metrics. This example uses both image validation
+seeds and shows what happened to flow prediction error and agreement
+on the character classes with consistently worse energy scores.
+
+```sh
+tu cases project chars-validation --pair-seeds chars-add-s chars-gate-s --metric energy --also-metric mse --also-metric agreement
+```
+
+```python
+page = v1.recurring_cases("project", "chars-validation", "chars-add-s", "chars-gate-s",
+                          "energy", also_metrics=["mse", "agreement"])
+print(page["overlap"]["mse"])
+for row in page["rows"]:
+    print(row["case"], row["group"], row["also"]["mse"]["status"])
+```
+
+Each metric must cover the same case and full group keys. All selected
+metrics share the 200,000 measurement and 64 MiB results limits.
+Each `additional` page ranks its own losses with the same offset and
+limit and shares the top-level `pairs`. A row number in another ranking
+can refer to a different case. Use `also` for the same reading's status
+and per-seed `changes`. The `overlap` counts include **all** primary
+losses, even those outside the current page. Each extra metric uses
+its own direction. Strict losses on every seed count as `worse`,
+strict improvements as `better`, all ties as `tied` and everything
+else as `mixed`. These extra fields appear only on request.
+
 Use 2 to 64 pairs with identical seed sets, distinct training histories,
 consistent settings per side, complete readings and a declared direction.
 The command verifies the current products and refuses stale, ambiguous

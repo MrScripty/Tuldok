@@ -1,4 +1,5 @@
 """A repeatedly losing reading can disappear in a family average."""
+from copy import deepcopy
 import unittest
 
 from test_tuldok_project_uncertainty import _panel, _study
@@ -61,4 +62,44 @@ class Recurrence(unittest.TestCase):
         self.study.benchmark['metric']['better'] = 'lower'
         self.study.pairs.pop()
         with self.assertRaisesRegex(ProjectError, 'two'):
+            self.report()
+
+    def test_other_outcomes_use_exact_readings_even_outside_the_page(self):
+        extra = deepcopy(self.study)
+        extra.benchmark['metric'] = dict(id='quality', better='higher')
+        self.study.components = (extra,)
+        for (_, right), deltas in zip(extra.pairs, [(7, -1, 2, 0, 1), (7, -3, 5, 0, 1)], strict=True):
+            for key, delta in zip(right.rows, deltas, strict=True):
+                right.rows[key] = (10. + delta, None)
+        page = self.report(limit=1)
+        self.assertEqual(page['overlap']['quality'], dict(worse=1, better=1, tied=0, mixed=0))
+        other = page['additional']['quality']
+        self.assertEqual((other['total'], other['rows'][0]['group']), (1, 'future=turn'))
+        reading = page['rows'][0]['also']['quality']
+        self.assertEqual(reading['status'], 'worse')
+        self.assertEqual([r['difference'] for r in reading['changes']], [-1, -3])
+        second = self.report(offset=1, limit=1)
+        self.assertEqual(second['overlap'], page['overlap'])
+        self.assertEqual(second['additional']['quality']['rows'], [])
+        self.assertEqual(second['rows'][0]['also']['quality']['status'], 'better')
+        for i, (_, right) in enumerate(extra.pairs):
+            right.rows[('a', (('future', 'turn'),))] = (10., None)
+            right.rows[('b', ())] = (10. + i, None)
+        self.assertEqual(self.report(offset=8)['overlap']['quality'], dict(worse=0, better=0, tied=1, mixed=1))
+
+    def test_other_outcomes_reject_partial_or_unmatched_readings(self):
+        extra = deepcopy(self.study)
+        self.study.components = (extra,)
+        extra.benchmark['metric'] = dict(id='quality', better='none')
+        with self.assertRaisesRegex(ProjectError, 'direction'):
+            self.report()
+        extra.benchmark['metric']['better'] = 'higher'
+        extra.pairs[0][0].rows[('tie', ())] = (None, 'unavailable')
+        with self.assertRaisesRegex(ProjectError, 'null'):
+            self.report()
+        for pair in extra.pairs:
+            for panel in pair:
+                del panel.rows[('tie', ())]
+                panel.rows[('tie', (('future', 'other'),))] = (1., None)
+        with self.assertRaisesRegex(ProjectError, 'group'):
             self.report()
