@@ -151,6 +151,18 @@ project Tuldok automatically recognized a note edit in 0.344 seconds
 versus 0.857 with DVC. An evaluator change took 5.065 seconds versus
 4.426 with DVC and 3.459 with a manually selected Python command.
 
+## Does the same case get worse on every metric?
+
+On plume validation at seed 17, scene 82 showed the smallest endpoint
+improvement and scene 34 the smallest mass improvement. Response got
+worse on scene 20. [Rank each metric on the same fits](../contracts/script-v1.md#rank-current-cases)
+and check the outcome before calling the first case a regression.
+[Checking the shared inputs once](../plans/single-computer-ai-research/b35-current-metrics.md)
+cut the time to rank six outcomes on two pairs of fits by about 5× on
+images and 4× on plumes. Direct Python with the right files already
+selected was faster. These rankings locate cases for investigation.
+They do not establish a cause.
+
 ## What happens if you undo an evaluation change?
 
 We tried four ways to return to a one-case report after expanding
