@@ -41,25 +41,29 @@ def prepare(source, root):
           title='Separate spatial amplitude and phase errors', run=step))
 
 
-def add_translation(root):
+def add_control(root, name):
     project = root/'project'
-    script = 'align_plumes.py'
+    script, plan, title = {
+        'alignment': ('align_plumes.py', 'w40-translation.md', 'Measure the best possible global displacement'),
+        'fixed': ('fixed_shift.py', 'w40-fixed.md', 'Transfer a frozen displacement across families'),
+    }[name]
     shutil.copyfile(HERE/script, root/'code'/script)
     step = json.loads((project/'steps/phase.json').read_bytes())['run']
     step['sources'].append(script)
-    step.update(command=['python', script, '{output}'], outputs=dict(errors=dict(path='alignment.csv', role='file')))
-    write(project/'steps/alignment.json', dict(format='tuldok_definition_v1', kind='step',
-          title='Measure the best possible global displacement', run=step))
+    step.update(command=['python', script, '{output}'], outputs=dict(errors=dict(path=name+'.csv', role='file')))
+    write(project/f'steps/{name}.json', dict(format='tuldok_definition_v1', kind='step',
+          title=title, run=step))
     with (project/'notes/protocol.md').open('a') as note:
-        note.write('\n'+PLAN.with_name('w40-translation.md').read_text())
+        note.write('\n'+PLAN.with_name(plan).read_text())
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
-    parser.add_argument('--translation', action='store_true', help='include the later displacement experiment')
+    parser.add_argument('--controls', action='store_true', help='include both later displacement tests')
     args = parser.parse_args()
     prepare(args.source, args.destination)
-    if args.translation:
-        add_translation(args.destination)
+    if args.controls:
+        add_control(args.destination, 'alignment')
+        add_control(args.destination, 'fixed')
