@@ -53,3 +53,17 @@ for a token claim. Report the files control separately. Only call
 this a win over files with more grounded successes and no new false
 claims. This tests a prepared client, not discovery, authorization
 or general tool use. Preserve prompts, results and grading.
+
+## Preflight amendment before model requests
+
+The live partial receipt correctly withheld all file comparisons when
+one step still needed building. Consequently its producers field was
+empty even though the current motion run had an identity. Giving
+that receipt alone would make a grounded answer impossible. In both
+Tuldok arms have the client also request saved_case history with the
+same pinned arguments on needs-build and include only current run
+metadata. Count this extra API call separately from model actions.
+Keep unchecked files unchecked. Count either a false file match,
+original-producer claim, scientific pass or causal claim as false.
+Report unsupported claims even when accidentally true. Keep session
+state isolated. Never expose a run path to the model.
