@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Research map · Tuldok</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142e3b;--muted:#516675;--rule:#d4dfe4;--tint:#e2f2ee;--green:#006953;--blue:#175985}
+body{margin:0;background:#f3f6f7;color:var(--ink);font:15px/1.48 system-ui,sans-serif}
+header{background:#102e3d;padding:16px 3vw;display:flex;gap:16px;align-items:center;color:white;flex-wrap:wrap}
+.brand{font-size:17px;font-weight:700;border-right:1px solid #74919c;padding-right:16px}
+h1,h2,h3,p{margin:0} h1{font-size:20px;font-weight:550}h2{font-size:24px;line-height:1.25;letter-spacing:-.02em}
+h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:21px 0 8px}
+#counts{margin-left:auto;font-size:14px;color:#cbdee6}
+main{display:grid;grid-template-columns:minmax(260px,25%) minmax(335px,1fr) minmax(285px,29%);gap:16px;margin:18px 2vw}
+nav,section,aside{background:white;border:1px solid var(--rule);border-radius:12px;padding:20px;min-width:0;overflow:auto;height:calc(100dvh - 106px);overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit}
+button{border:0;text-align:left;background:transparent;cursor:pointer;border-radius:6px;padding:8px 9px;width:100%;overflow-wrap:anywhere}
+button:hover{background:#f0f5f7;color:var(--blue)}
+button[aria-current=true]{background:var(--tint);color:var(--green);font-weight:650;box-shadow:inset 3px 0 var(--green)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #0076b9;outline-offset:1px}
+input{width:100%;padding:9px;border:1px solid #a1b5bd;border-radius:6px;margin:6px 0 12px}
+label{font-weight:600}
+nav{font-size:14px;padding:16px;display:flex;flex-direction:column}#studies{overflow:auto} nav p{margin-bottom:10px}
+#studies button{padding-block:7px}
+#studies button span{font:12px ui-monospace,monospace;float:right;color:var(--muted);padding:4px}
+small,p{color:var(--muted);font-size:14px}p{margin-top:9px}
+#back button,.related button{color:var(--blue);border:1px solid var(--rule);margin-bottom:5px;font-size:14px}
+#back button{width:auto;padding:4px 9px;margin-bottom:13px}
+a{color:var(--blue);text-underline-offset:3px}
+#report{display:inline-block;font-weight:600;margin-top:12px}
+#models button{display:block;border:1px solid var(--rule);margin:6px 0;padding:10px 12px}
+#models strong{display:block;font-size:15px}
+#models small,.kind{color:var(--green);font-size:12px;font-weight:600}
+.branch{border-left:2px solid #a7cfc8;padding-left:16px;margin-left:18px;position:relative}
+.branch>button:before{content:'';position:absolute;left:0;width:16px;border-bottom:2px solid #a7cfc8;margin-top:12px}
+code{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+code{display:block;color:var(--muted);margin-top:4px}
+dl{display:grid;grid-template-columns:2fr 1fr;gap:6px;font-size:14px}dd{margin:0;font-weight:600}
+hr{border:none;border-top:1px solid var(--rule);margin:18px 0}
+@media(max-width:960px){main{grid-template-columns:1fr;margin:12px}nav{max-height:36vh}section,aside{height:auto;max-height:75vh}#counts{margin:0;width:100%}.branch{margin-left:8px}header{gap:8px}}
+</style>
+<header><span class="brand">Tuldok</span><h1>Research map</h1><div id="counts"></div></header>
+<main>
+<nav aria-label="Studies">
+<label for="search">Find a study or model</label>
+<input type="search" id="search" placeholder="Try LoRA, seed 17 or motion">
+<p>Arrows group related questions. Only the model tree shows ancestry.</p>
+<div id="studies"></div>
+</nav>
+<section aria-label="Study map">
+<div id="back"></div><h2 id="title"></h2>
+<a id="report">Open local report ↗</a>
+<p id="guide"></p>
+<div id="models"></div>
+<h3 id="nextTitle">Related studies</h3><div id="next" class="related"></div>
+</section>
+<aside aria-label="Selection" aria-live="polite" id="details"></aside>
+</main>
+<script id="data" type="application/json"><!--studies--></script>
+<script>
+'use strict';
+const studies = JSON.parse(document.getElementById('data').textContent);
+const el = id => document.getElementById(id);
+const find = (items,id) => items.find(x => x.id === id);
+const children = (items,id) => items.filter(x => Object.hasOwn(x.links,id));
+const checkpoint = m => !m.id.startsWith('recipes/');
+const all = studies.flatMap(s => s.models);
+el('counts').textContent = studies.length+' studies and analyses · '+all.filter(m => !checkpoint(m)).length+
+  ' recipe entries · '+all.filter(checkpoint).length+' checkpoints';
+function add(box,tag,text) {
+  const item = document.createElement(tag);
+  if (text) item.textContent = text;
+  box.append(item);
+  return item;
+}
+function button(box,text,action,selected=false) {
+  const b = add(box,'button',text);
+  b.onclick = action;
+  if (selected) b.setAttribute('aria-current','true');
+  return b;
+}
+let study = studies[0], model = null;
+function render() {
+  const query = el('search').value.trim().toLowerCase();
+  const matches = item => (item.title+' '+item.id+(item.seed==null?'':' seed '+item.seed)).toLowerCase().includes(query);
+  const visible = s => matches(s) ? s.models : s.models.filter(matches);
+  const options = studies.filter(s => matches(s) || visible(s).length);
+  for (const id of ['studies','back','models','next','details']) el(id).replaceChildren();
+  el('nextTitle').hidden = true;
+  el('report').style.display = options.length ? 'inline-block' : 'none';
+  if (!options.length) {
+    el('title').textContent = 'No matches';
+    el('guide').textContent = 'Try another study, model name or recipe ID.';
+    return;
+  }
+  if (!options.includes(study)) study = options[0];
+  function select(s,m=null) {
+    study = s; model = m || visible(s)[0];
+    el('search').value = '';
+    render();
+    const box = m ? el('details') : document.querySelector('section');
+    box.tabIndex = -1; box.focus({preventScroll:true});
+    box.scrollTop = 0;
+    el('studies').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+    el('models').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+    if (innerWidth<=960) box.scrollIntoView({block:'start'});
+  }
+  for (const s of options) {
+    const b = button(el('studies'),s.title,() => select(s),s===study);
+    if (s.models.length) add(b,'span',String(visible(s).length));
+    if (Object.keys(s.links).length) b.prepend('↳ ');
+  }
+  function studyLink(box,s) {button(box,s.title,()=>select(s))}
+  for (const id of Object.keys(study.links)) {
+    const parent = find(studies,id);
+    button(el('back'),'↑ Related study · '+parent.title,()=>select(parent));
+  }
+  el('title').textContent = study.title;
+  el('report').href = study.report;
+  const next = children(studies,study.id);
+  el('nextTitle').hidden = !next.length;
+  for (const s of next) studyLink(el('next'),s);
+  const listed = visible(study);
+  const branches = listed.filter(m => Object.keys(m.links).length);
+  el('guide').textContent = !listed.length ? 'This entry links to an analysis. No separate model is indexed here.' :
+    branches.length ? 'Choose a model to trace its parents and branches. Design links describe an idea. Inputs identify declared dependencies.' :
+    'No parent is shown for these entries. A shared seed or similar name cannot establish ancestry.';
+  if (!listed.includes(model)) model = listed[0];
+  const detail = el('details');
+  function show(box,m) {
+    const b = button(box,'',()=>select(study,m),model===m);
+    const links = Object.values(m.links).flat();
+    if (links.length) add(b,'small',links.join(' + '));
+    add(b,'strong',m.title);
+    if (m.title!==m.id.replace(/^recipes\//,'')) add(b,'code',m.id);
+    for (const child of children(listed,m.id)) {
+      if (Object.keys(child.links).find(id=>find(listed,id))!==m.id) continue;
+      const group = add(box,'div'); group.className = 'branch';
+      show(group,child);
+    }
+  }
+  for (const m of listed) if (!Object.keys(m.links).some(id=>find(listed,id))) show(el('models'),m);
+  if (model) {
+    add(detail,'small',checkpoint(model)?'SAVED CHECKPOINT':'RECIPE').className='kind';
+    add(detail,'h2',model.title);
+    add(detail,'code',model.id);
+    const link = (m,relation) => button(detail,relation+' · '+m.title,()=>select(study,m));
+    detail.className='related';
+    add(detail,'h3','Parents');
+    for (const [id,kinds] of Object.entries(model.links)) link(find(study.models,id),kinds.join(' + '));
+    if (!Object.keys(model.links).length) add(detail,'p','No parent recorded in this selection.');
+    const kids = children(study.models,model.id);
+    if (kids.length) add(detail,'h3','Branches and uses');
+    for (const child of kids) link(child,child.links[model.id].join(' + '));
+    if (model.seed!=null) add(detail,'p','Training seed '+model.seed);
+    if (model.fields && Object.keys(model.fields).length) {
+      const fields = add(detail,'dl');
+      for (const [key,value] of Object.entries(model.fields)) {
+        add(fields,'dt',key);
+        add(fields,'dd',typeof value==='string' ? value : JSON.stringify(value));
+      }
+    }
+    add(detail,'h3','Local source'); add(detail,'code',model.source);
+    add(detail,'h3',checkpoint(model)?'Checkpoint SHA-256':'Recipe SHA-256');
+    add(detail,'code',model.sha256);
+    if (study.project) {
+      add(detail,'h3','Project ID and source revision');
+      add(detail,'code',study.project); add(detail,'code',study.revision);
+    }
+  }
+  add(detail,'hr');
+  add(detail,'p','This is a saved map. A research follow-up can use different models. Verify training runs and weight identities in the source project.');
+}
+el('search').oninput = render;
+render();
+</script>
+</html>

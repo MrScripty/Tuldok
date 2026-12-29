@@ -207,6 +207,49 @@ Tuldok profile above before planning or running work. These refusals do not
 install dependencies, connect to a database or produce an execution plan;
 `--json` does not turn a missing prerequisite into a successful result.
 
+## Trace model ancestry across saved studies
+
+On the workspace Map, select a recipe to inspect its design parent,
+inputs and children. Use `derived_from` for a design branch. Record
+actual inputs separately under `run.inputs`, including when the same
+recipe is both. Repeated seeds do not establish parentage.
+
+For a private library with separate projects, create a local
+`studies.json` list. Each study has an ID, title and report. Add a
+project directory and revision to include its recipe definitions.
+The paths below are relative to the directory of the new HTML file.
+
+```json
+[
+  {"id": "vision", "title": "Vision and adapters", "report": "vision/README.md",
+   "project": "vision/project", "revision": "pilot", "fields": {"rank": "Adapter rank"}},
+  {"id": "analysis", "title": "Error analysis", "report": "analysis/results.html", "follows": "vision"}
+]
+```
+
+From the Tuldok checkout run
+
+```sh
+python -m scripts.research_map "$library/studies.json" "$library/Research map.html"
+```
+
+Open the new file locally. Search by name, recipe ID or seed.
+The left column groups related research questions using `follows`.
+Only the model tree describes design and input links. The inspector
+shows every parent even when the tree groups a child under just one.
+Recipe IDs are local to one study. Counts include templates and can
+include the same model in several revisions.
+
+For an explicit fork outside a project, a study can list `checkpoints`.
+Give each an `id`, `title`, relative file `path`, expected `sha256` and
+optional `parent` ID within the study. The generator verifies those
+bytes and hashes the recipe files. Authors supply the revision label,
+study relationships and checkpoint parentage. Consult the source run
+records before claiming a fit consumed particular weights. Use trusted,
+stationary local copies. The page embeds names, paths, seeds and any
+inline settings named in `fields`. Keep the page private and regenerate
+it under a fresh name after changing the collection.
+
 ## Inspect and reproduce
 
 1. **Open project** and select `examples/text-intents/project/tuldok.json`.
