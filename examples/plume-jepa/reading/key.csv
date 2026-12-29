@@ -1,0 +1,7 @@
+item,pairs,families,shared,gain,protection,joint,sign,mass_violation
+commands,12,64,false,missed,missed,missed,uncertain,unknown
+projection,12,64,true,missed,met,missed,negative,no
+sink,12,64,true,met,met,met,negative,yes
+ties,6,96,false,missed,missed,missed,negative,no
+higher,9,24,true,met,missed,missed,positive,yes
+missing,5,32,false,unknown,met,unknown,unknown,unknown
