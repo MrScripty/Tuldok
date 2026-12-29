@@ -59,9 +59,9 @@ def prepare(root, profile, *, recompute_blocks=False, fit_seconds=None, effectiv
     v1.initialize(project, 'Attention span in Python source', code_root='../code')
     ignored = ('__pycache__', '*.pyc')
     shutil.copytree(HERE / 'code', code, ignore=shutil.ignore_patterns(*ignored))
-    # The offline reader supplies its own probes. Keep them out of the pinned training inputs.
+    # Keep optional modules unused by this trainer out of its pinned inputs.
     shutil.copytree(HERE.parents[1] / 'tuldok_log', code / 'tuldok_log',
-                    ignore=shutil.ignore_patterns(*ignored, 'probes.py'))
+                    ignore=shutil.ignore_patterns(*ignored, 'probes.py', 'checkpoint_stop.py'))
     write(code / 'manifest.json', records)
 
     def definition(kind, name, title, **fields):

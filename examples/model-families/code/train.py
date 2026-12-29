@@ -80,14 +80,17 @@ def train(cfg, out, base=None, *, bare=False, resume=None):
         raise ValueError('Choose an empty output directory.')
     out.mkdir(exist_ok=True)
     fit = Fit(cfg, base)
-    logger = writer = meter = None
+    logger = writer = meter = stop = None
     if not bare:
         from tuldok_log import Logger, WorkMeter, checkpoints
+
+        from tuldok_log.checkpoint_stop import CheckpointStop
 
         parent = fit.restore(*resume) if resume else None
         if parent:
             write(out / 'continuation.json', dict(parent_run=parent.run_id, parent_checkpoint=parent.identity,
                                                    restored_step=fit.step))
+        stop = CheckpointStop()
         logger = Logger(out)
         writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent)
         meter = WorkMeter(cfg['task'], cfg['unit'], batch_size=cfg['batch'], precision='fp32')
@@ -102,10 +105,13 @@ def train(cfg, out, base=None, *, bare=False, resume=None):
             print(json.dumps(row, allow_nan=False), file=log, flush=True)
             if logger:
                 logger.log(fit.step, loss=row['loss'], grad=row['grad'])
-            if fit.step == cfg['steps']//2:
+            stopping = stop is not None and fit.step < cfg['steps'] and stop.requested()
+            if stopping or fit.step == cfg['steps']//2:
                 if writer:
                     cp = writer.save(fit.step, fit.save)
                     logger.checkpoint(fit.step, cp.path, loss=row['loss'])
+                    if stopping:
+                        stop.finish(cp)
                 else:
                     with (out / 'state.pt').open('xb') as f:
                         fit.save(f)

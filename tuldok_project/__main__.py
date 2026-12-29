@@ -714,6 +714,8 @@ def _parser(only=None):
                           help='look again every two seconds, printing what is new, until the run ends')
     cancelling = add('cancel', [reading], 'ask a queued or running run to stop; does not wait')
     cancelling.add_argument('run', help='a run id, or at least its first six characters')
+    cancelling.add_argument('--checkpoint', action='store_true',
+                            help='ask a participating recipe to save and stop at its next safe point')
     stopping = add('stop', [reading], 'for a run whose build is gone: kill what it left running and mark it unknown')
     stopping.add_argument('run', help='a run id, or at least its first six characters')
     sweep = add('sweep', [database], 'list searches or inspect one sweep and its recorded trial decisions')
@@ -2330,7 +2332,7 @@ def _single_run(arguments, dsn):
         return 0
     with builds.opened(arguments.folder, dsn, **options) as project:
         if arguments.command == 'cancel':
-            done = builds.cancel(project, arguments.run)
+            done = builds.cancel(project, arguments.run, checkpoint=arguments.checkpoint)
         else:
             row = builds.run_details(project, arguments.run)
             if arguments.command == 'run' and arguments.lineage:
@@ -2339,6 +2341,9 @@ def _single_run(arguments, dsn):
     if arguments.command == 'cancel':
         if arguments.json:
             _json(done)
+        elif arguments.checkpoint:
+            print(f'Checkpoint stop requested for {done["id"]}. The trainer may finish first. '
+                  f'Check the run and verify the saved step before continuing.')
         elif done['already_asked']:
             print(f'Run {done["id"]} ({_run_name(done)}) was already asked to stop; its cancel file is there.')
         else:
