@@ -140,6 +140,7 @@ TABLES = (
     'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS directory_bytes bigint',
     'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS content_sha256 text',
     'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS source_sha256 text',
+    'ALTER TABLE {schema}.products ADD COLUMN IF NOT EXISTS saved_origin jsonb',
     '''CREATE TABLE IF NOT EXISTS {schema}.estimates (
            reference text PRIMARY KEY, definition_sha256 text NOT NULL,
            "values" jsonb NOT NULL, measured_at timestamptz NOT NULL)''',
@@ -2708,10 +2709,14 @@ def run_details(project, text):
         del row['work_report']
     if row['memory_report'] is None:
         del row['memory_report']
-    product = project._execute('SELECT directory, outputs, current FROM {schema}.products WHERE run_id = %s',
+    product = project._execute('SELECT directory, outputs, current, saved_origin FROM {schema}.products WHERE run_id = %s',
                                (run_id,)).fetchone()
-    row['product'] = None if product is None else {**dict(zip(('directory', 'outputs', 'current'), product)),
-                                                    'adopted': row['state'] == ADOPTED}
+    row['product'] = None
+    if product:
+        directory, outputs, current, origin = product
+        row['product'] = dict(directory=directory, outputs=outputs, current=current, adopted=row['state'] == ADOPTED)
+        if origin is not None:
+            row['product']['saved_origin'] = origin
     return row
 
 

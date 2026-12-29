@@ -82,6 +82,24 @@ window.LabScreens = (() => {
   // ---- Map -----------------------------------------------------------------
   let graph = null, graphOf = null;
   function graphFor(shaped) { if (graphOf !== shaped) { graph = Tree.build(shaped); graphOf = shaped; } return graph; }
+
+  function importSource(source) {
+    const box = h('details', 'import-source');
+    const origin = source.adopted ? 'adopted' : source.scratch ? 'scratch' : 'committed';
+    box.appendChild(h('summary', null, 'Imported from ' + source.reference + ' · ' + origin + ' run'));
+    const facts = h('dl', 'facts');
+    for (const [key, value] of [['Project', source.project_id], ['Subject', source.subject],
+      ['Source run', source.run_id], ['Revision', source.commit || 'Unavailable'],
+      ['Tree SHA-256', source.content_sha256], ['Files copied', String(source.file_count)],
+      ['Local import', source.import_run_id]]) {
+      if (!value) continue;
+      facts.append(h('dt', null, key), h('dd', 'mono', value));
+    }
+    box.append(facts, h('p', 'note', 'Recorded at import. The digest covers the whole source product. ' +
+      (source.adopted ? 'That product was itself imported.' : source.scratch ?
+        'Working files may differ from the revision.' : 'Check the original project for training history.')));
+    return box;
+  }
   function map(main, aside, state, act, data) {
     // A selection 'plan:<targets>' is the plan view in the drawer, with its first target selected on the map;
     // 'edit:<reference>' and 'branch:<reference>' are the editor and the branch form (editor.js), with that model selected.
@@ -170,6 +188,7 @@ window.LabScreens = (() => {
     const gc = Tree.genChip(g, m); if (gc) meta.appendChild(gc);
     hd.appendChild(meta); ins.appendChild(hd);
     if (E) E.decorate(hd);
+    if (m.savedOrigin) ins.appendChild(importSource(m.savedOrigin));
     // Plan build, for a model to build (spec-w3 section 3.1): the plan view, never a request from here. A model
     // never built that is not earlier work has the steps of a new model instead (editor.js), whose next step it is.
     const planGroup = () => A.group('model:' + m.id, [{ id: 'plan', label: 'Plan build', cls: 'btn primary', who: 'request', onClick: () => act.select('plan:' + m.id) }]);

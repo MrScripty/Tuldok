@@ -1542,6 +1542,11 @@ def _map(project, arguments):
     derived = sum(1 for edge in drawn['edges'] if edge['kind'] == 'derived')
     print(f'{_plural(len(drawn["edges"]), "line")} ({derived} derived, {len(drawn["edges"]) - derived} input), '
           f'{_plural(len(drawn["comparisons"]), "comparison")}.')
+    for model in models:
+        if source := model.get('saved_origin'):
+            kind = 'adopted' if source['adopted'] else 'scratch' if source['scratch'] else 'committed'
+            print(f"{model['reference']} imported from {source['reference']} · {kind} run {source['run_id']} "
+                  f"· project {source['project_id']}")
     track = drawn['track']
     if track is None:
         print('No track: tuldok.json names no chart of the form progression in map.chart.')

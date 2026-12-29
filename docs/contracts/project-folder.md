@@ -5931,6 +5931,23 @@ current activity and availability. A rerun can be running while a
 previous build is recorded. A damaged product keeps its history.
 Use a reviewed plan to determine whether the product can be reused.
 
+For products imported with `tu adopt --from-products` since source
+tracking was added, expand **Imported from** in the Map drawer.
+Search the Map by source project ID, recipe reference, revision,
+source run ID or local import ID. An import names the immediate
+supplier of the files. It adds no design parent or local input edge.
+
+`tu map FOLDER --json` includes `models[].saved_origin` for these
+current products. The same record is available in `product.saved_origin`
+on the import run via `tu run FOLDER RUN --json` and the service, even
+after replacement while the product record remains. It contains the
+inventory's `project_id`, `reference`, `subject`, `run_id`, `commit`,
+`scratch`, `adopted`, `content_sha256`, plus the local `import_run_id`
+and `file_count` copied. The digest covers the complete source product,
+even for a subset. The Map reads this record locally. Moving the saved
+directory has no effect. Earlier imports and ordinary file adoptions
+omit the field. A note alone cannot establish the source.
+
 `note` takes `path`, relative to `notes/`, and reads it from
 the folder without opening the project; anything it refuses is `not-found`.
 `recipe_results` takes `recipe` and an optional `group` (absent: the
@@ -8042,7 +8059,9 @@ Keep the inventory and directory stable between preview and import.
 Anyone who can change both the files and their inventory can replace
 the evidence. Store the inventory or its digest separately.
 
-The new run is marked adopted. Its note records the source project,
+The new run is marked adopted. Inspect **Imported from** in the Map
+or read `product.saved_origin` in the import run's JSON for the source
+record without file paths. Its note records the source project,
 run, revision when available, origin type and tree digest. Keep the
 `--json` receipt privately for the full `saved_product` record, source
 paths and per-file `saved_sha256` digests. A scratch run may include

@@ -78,7 +78,9 @@ window.LabTree = (() => {
   function comparisons(graph, id) { return graph.edges.filter(e => e.kind === 'comparison' && (e.from === id || e.to === id)).map(e => ({ other: e.from === id ? e.to : e.from, explanation: e.explanation, excerpt: e.excerpt })); }
   function matches(m, q) {
     if (!q) return true; q = q.toLowerCase();
-    return [m.title, m.short, m.description, m.groupTitle, m.id].some(s => s && s.toLowerCase().includes(q));
+    const source = m.savedOrigin;
+    return [m.title, m.short, m.description, m.groupTitle, m.id, source?.project_id, source?.reference,
+      source?.run_id, source?.commit, source?.import_run_id].some(s => s && s.toLowerCase().includes(q));
   }
   // generations: null (every model) or a Set of generation names, '' for a model without one (spec-generations.md).
   const visibleFor = (kinds, query, generations) => m => (!kinds || kinds.has(m.kind)) && (!generations || generations.has(m.generation || '')) && matches(m, query);

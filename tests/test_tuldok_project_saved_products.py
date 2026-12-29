@@ -11,7 +11,7 @@ from unittest.mock import patch
 from test_tuldok_project_adoption import AdoptionCase
 from test_tuldok_project_cli import run
 from test_tuldok_project_weights import packed, safetensors
-from tuldok_project import adoption, folder, integrity, saved_products, v1
+from tuldok_project import adoption, builds, folder, integrity, saved_products, v1, workspace
 
 
 class SaveFromProject(AdoptionCase):
@@ -58,6 +58,10 @@ class SaveFromProject(AdoptionCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         row = json.loads(result.stdout)['entries'][0]
         self.assertTrue(row['saved_product']['adopted'])
+        with self.opened() as project:
+            models = workspace.project_map(project)['models']
+        origin = next(m for m in models if m['reference'] == ref)['saved_origin']
+        self.assertEqual(origin, dict(row['saved_product'], file_count=2, import_run_id=row['run_id']))
         for key, path in files.items():
             self.assertEqual((Path(row['directory']) / key).read_bytes(), Path(path).read_bytes())
         saved = adoption.saved_manifest(target, choices)
@@ -69,6 +73,33 @@ class SaveFromProject(AdoptionCase):
             with self.assertRaises(adoption.AdoptionError):
                 adoption.adopt(project, plan)
         self.assertEqual(self.products(ref)[0]['run_id'], row['run_id'])
+
+    def test_map_tracks_import_identity_across_replacement_without_reading_the_source(self):
+        target, original = self.saved_fit()
+        ref = 'recipes/fit-b'
+        saved = adoption.saved_manifest(target, [(original, 'weights.json', ref, 'weights.json')])
+        with self.opened() as project:
+            plan = adoption.make_saved_plan(project, saved)
+            before = workspace.opening(project, 'map', known_view='')
+            row = adoption.adopt(project, plan)['entries'][0]
+        target.rename(self.temporary / 'moved')
+        expected = dict(row['saved_product'], file_count=1, import_run_id=row['run_id'])
+        with self.opened() as project:
+            after = workspace.opening(project, 'map', known_view=before['view_key'])
+            models = {m['reference']: m for m in after['map']['models']}
+            self.assertEqual(models[ref]['saved_origin'], expected)
+            self.assertNotIn('saved_origin', models['recipes/fit-a'])
+            self.assertNotIn(str(target), json.dumps(after['map']))
+            self.assertNotIn('map', workspace.opening(project, 'map', known_view=after['view_key']))
+        # An ordinary adoption with the same free-text note is not an import receipt.
+        self.adopt(dict(reference=ref, note=row['note'], files={'weights.json': str(self.weights)}),
+                   replace=True, copy=True)
+        with self.opened() as project:
+            changed = workspace.opening(project, 'map', known_view=after['view_key'])
+            self.assertTrue(all('saved_origin' not in m for m in changed['map']['models']))
+            old = builds.run_details(project, row['run_id'])['product']
+            self.assertFalse(old['current'])
+            self.assertEqual(old['saved_origin'], expected)
 
     def test_saved_selection_rejects_malformed_entries_and_changed_siblings_before_adopting(self):
         target, original = self.saved_fit()

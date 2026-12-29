@@ -199,6 +199,12 @@ function tileRange(values, shape, first, count, index, minus = null) {
     { reference: PICKLE, files: { 'model.pt': path.join(files, 'pickle', 'model.pt') } }
   ] }));
   cli('adopt', folder, manifest, '--copy');
+  // Copy an adopted product again. The immediate source must stay labelled adopted.
+  const saved = path.join(temporary, 'saved');
+  cli('products', folder, CHILD, '--save-to', saved);
+  const selection = Object.keys(inventory('child')).flatMap(name => ['--take', CHILD, name, CHILD, name]);
+  const receipt = JSON.parse(cli('adopt', folder, '--from-products', saved, ...selection, '--replace', '--json')).entries[0];
+  fs.rmSync(saved, { recursive: true });
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
@@ -248,6 +254,11 @@ function tileRange(values, shape, first, count, index, minus = null) {
   await until(() => evaluate(`!!document.querySelector('#aside .wts table')`), 'the Weights block');
   await settled('the child\'s drawer');
   const b1 = await block();
+  const source = await evaluate(`document.querySelector('#aside .import-source')?.textContent`);
+  assert.ok(source.includes('Imported from ' + CHILD + ' · adopted run'));
+  assert.ok(source.includes(receipt.saved_product.run_id) && source.includes(receipt.saved_product.content_sha256));
+  assert.ok(source.includes(receipt.run_id) && !source.includes(saved));
+  check('The map retained the saved product identity after removing the export');
   assert.equal(b1.path, sharded ? 'weights.safetensors.index.json' : 'weights.npz');
   if (sharded) assert.match(b1.size, /2 shards/);
   assert.match(b1.size, new RegExp(X.parameters.toLocaleString('en-GB') + ' parameters · ' + X.layers.length + ' layers, 8 tensors'), 'The parameter count is the fixture\'s');
