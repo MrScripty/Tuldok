@@ -3925,6 +3925,30 @@ PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_plume_world test_
 ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
 ```
 
+## S5 · Does feature prediction help beyond knowing the commands?
+
+From a6b32336, compare action-conditioned JEPA with direct density
+prediction on CPU. Keep the 96 training and 12 validation families
+from the plume experiment. Reserve new families 120–167 for one
+locked test, predicting step 16 from step 8 and eight velocity fields.
+Fix seeds 71, 83, 97, 109, 127 and 139, width 16, batch 8, AdamW at
+0.001, smooth L1 and the shared backbone. Check initial weights and
+the first 687 sampled batches by digest. JEPA fits a frozen ridge
+readout on training features. Direct learns a scalar head end to end.
+Compare systems, since the objectives and readout procedures both vary.
+
+Match estimated training convolution work at 141,417,971,712 FLOPs per
+fit including two warmups, 687 JEPA or 698 direct updates. Exclude
+calibration, elementwise operations, optimizer and evaluation. Also
+score direct at update 687. Average endpoint relative L2 over both
+futures within each family then over families. Use a paired 95% t
+interval across fits for JEPA minus direct on this fixed panel.
+Call a practical win only if the interval excludes zero and the mean
+advantage exceeds one percentage point. Check response error on
+turn minus continue and command swaps as diagnostics. Preserve the
+projects, repeat in isolation and use the reporting experience to
+guide a focused Tuldok improvement with regression tests.
+
 ## S2 · Full CUDA transport study
 
 From 28866785 own the plume example, tests/test_tuldok_plume_world.py,
