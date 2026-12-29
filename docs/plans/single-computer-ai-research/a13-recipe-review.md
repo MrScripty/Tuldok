@@ -34,3 +34,38 @@ unmodified older contracts and matching CLI, Python and HTTP views.
 Keep the existing server-side rechecks. This is a deterministic path
 comparison. It cannot establish fewer database reads, client tokens,
 fresh-agent success, human usability or a general productivity gain.
+
+## Result on 28 December 2026
+
+The two routes ran against the same completed fixture on CPU Python
+3.12.3 with a private PostgreSQL 16 cluster. The client used separate
+fresh stdio bridges with inspect credentials. Both listed the same 126
+tools. Totals below cover responses to the diagnosis calls after discovery.
+Compact bytes count the UTF-8 structured envelope once. Wire bytes count
+the complete JSON-RPC response line, including text and structured content.
+
+| Route | Calls | Compact bytes | Wire bytes |
+| --- | ---: | ---: | ---: |
+| Filtered runs, progress, products | 3 | 3,473 | 7,539 |
+| Decision review, progress | 2 | 1,903 | 4,184 |
+
+Decision review alone returned 827 compact bytes. Both routes found
+the failed retry, the same injected exception and the original successful
+producer. The pinned CLI review matched the MCP result. Both attempts
+to approve as the submitting agent returned 403. The owner approved
+each build separately. The first harness incorrectly expected the
+activity log to be empty after those requests. Comparing against the
+pre-inspection history confirmed all four entries and all runs unchanged.
+
+Response traffic for this path fell 44.5%. Each bridge also received
+201,325 bytes from tools/list, so the difference is small for a whole
+new session. Client call count fell by one third. The server still
+rechecks both histories. Discovery cost, correct statistical interpretation
+and unfamiliar-agent task completion remain open.
+
+The automated HTTP case in `test_tuldok_project_http.py` starts from a
+successful training recipe and commits a failing revision. It checks the
+retained weights, separate log read, stale IDs, older contracts and
+Python parity. The workspace browser case checks a failed first recipe
+with no product using an inspect-only session. The view test checks
+version changes and keeps a step and a recipe of the same name distinct.

@@ -5,6 +5,12 @@ to run `tu` from your own research directory. Run `tu doctor` to check
 the installation. With a manually configured source checkout, read
 `tu` as `python -m tuldok_project`.
 
+Investigating a failed build in an existing project? Start with
+`tu decision-review project recipes/NAME --json` for training or
+`tu decision-review project steps/NAME --json` for a step. A previous
+result can survive a failed retry. Use the [two run IDs](contracts/script-v1.md#diagnose-a-failed-retry)
+to tell which run produced it and which attempt needs attention.
+
 ## Before connecting a database
 
 Use an installed setup or make the Tuldok source checkout importable from
@@ -328,12 +334,12 @@ need to learn, not a different standard of evidence.
    This avoids an initial scratch execution, not a required evidence check.
    Use different names if these definitions already exist.
 3. **After a failed attempt, identify both histories.** Run
-   `tu runs project steps/NAME --json` for the newest attempt, then
-   `tu progress project RUN_ID` for that exact run's diagnostic. A named
-   table can still show an older successful product: its `source.run` and
-   cited commit identify the producer, not the latest attempt. Keep the
-   failure and baseline; a retained exploratory result that refuses review
-   is not a certified replacement. [Inspect before handing off](#hand-off-a-deterministic-comparison).
+   `tu decision-review project steps/NAME --json` or use `recipes/NAME`
+   for training. A bare name always selects a step. Use the ID from
+   `latest_attempt.run` with `tu progress project RUN_ID` for the
+   diagnostic. If a product remains, compare its `retained.producer.run`
+   with the named table's `source.run` and cite the producer commit.
+   Keep the failed run and the baseline. [Inspect before handing off](#hand-off-a-deterministic-comparison).
 4. **Leave a decision, not just a winning score.** Cite the actual evidence,
    what failed, what remains unknown and one next test. For a claim about
    new devices, scenes or people, consider the optional
