@@ -4378,9 +4378,15 @@ revisions and their dependencies. Editing the evaluator or a shared
 training input can make results unavailable on the next page.
 
 Service clients can request `rank="regression"` with a `baseline` in
-`project.inspect_cases` version 2. The response rows add `difference`
+`project.inspect_cases` versions 2 and 3. The response rows add `difference`
 and `outcome`. Version 1 supports only score order and takes no `rank`
-argument. In either version, use an assessment selection unchanged
+argument. For regression ranking without a selected case, version 3
+accepts `also_metrics` (one to seven other directed metrics) and
+`limit` (one to 50 rows per outcome). The requested metric stays at
+the top level. Each extra page is keyed by metric ID in `additional`.
+Check each page's rows, reason and comparison independently. The
+shared offset applies to each ranking and counts cover the full filter.
+In every version, use an assessment selection unchanged
 when checking specific run IDs. See the [Python and CLI examples](script-v1.md#rank-current-cases).
 
 **Code, settings and inputs** follows recorded input
@@ -4440,7 +4446,7 @@ an absolute objective. This diagnostic applies a case limit at each sampled
 step. It cannot locate an unrecorded crossing or evaluate a paired baseline
 at intermediate steps. Only the declared case measurements decide objectives.
 A terminal metric must equal the recorded value. No trace can alter assessment.
-The read-only `inspect_cases` operation returns 50 rows per page and follows
+The read-only `inspect_cases` operation returns up to 50 rows per page and follows
 up to 64 producing runs. The optional file is limited to 4 MiB and 512
 points per case. Larger arrays can use retained benchmark fields.
 

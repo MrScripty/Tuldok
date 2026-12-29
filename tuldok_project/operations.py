@@ -929,7 +929,21 @@ RESEARCH_V2 = {
 }
 V2 = {'decision_review': _DECISION_REVIEW_V2, **RESEARCH_V2}
 _WEIGHTS = V2['weights_compare']
+_CASES = V2['inspect_cases']
+_REGRESSIONS = {'required': ['rank', 'baseline'],
+                'properties': {'rank': {'const': 'regression'}, 'case': False, 'case_group': False}}
 V3 = {
+    'inspect_cases': replace(
+        _CASES,
+        summary=_CASES.summary + ' With regression ranking, also_metrics adds independent pages by metric '
+                'under additional. Use limit to cap rows per metric.',
+        arguments={**_CASES.arguments,
+                   'properties': {**_CASES.arguments['properties'], 'limit': _limit(50),
+                                  'also_metrics': {'type': 'array', 'minItems': 1, 'maxItems': 7,
+                                                   'uniqueItems': True, 'items': _TEXT}},
+                   'dependentSchemas': {**_CASES.arguments['dependentSchemas'],
+                                        'also_metrics': _REGRESSIONS, 'limit': _REGRESSIONS}},
+    ),
     'decision_review': replace(
         _DECISION_REVIEW_V2,
         summary="Read a step or recipe's retained producer and latest attempt together. "
