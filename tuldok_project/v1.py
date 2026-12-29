@@ -994,15 +994,22 @@ class Project:
         """Use a folder operation's bare name and arguments as returned by capabilities()."""
         return self._service.call(operation, arguments, self._actor, contract_version=_operation_version(operation))
 
-    def plan(self, *targets, recover=False, scratch=False, targets_only=False, continuation=None):
+    def plan(self, *targets, recover=False, scratch=False, targets_only=False, continuation=None, impact=False):
         """Preview work. Set continuation to a checkpoint's run, step and identity for one recipe.
 
         Include parent_commit with the interrupted run's full Git commit to use its original code.
         With targets_only, refuse jobs outside the named references.
+        Set impact=True to summarize pending launches and reuse without a review token.
         """
-        return self.call('plan', targets=list(targets), recover=recover, **({'scratch': True} if scratch else {}),
+        if type(impact) is not bool:
+            raise Error('Choose True or False for impact.', 'invalid')
+        made = self.call('plan', targets=list(targets), recover=recover, **({'scratch': True} if scratch else {}),
                          **({'continuation': continuation} if continuation is not None else {}),
                          **({'targets_only': True} if targets_only else {}))
+        if impact:
+            from . import plan_impact
+            return plan_impact.summarize(made)
+        return made
 
     def evidence(self, validation, *, final=(), trials=(), count_above=()):
         return self.call('evidence', validation=list(validation), final=list(final),

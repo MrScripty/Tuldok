@@ -97,6 +97,11 @@ eight runs because the benchmark has two subjects. The assessment should
 match 12 statistics and show the original missed objective. Repeating
 the plan should schedule zero work.
 
+Use `tu plan "$PROJECT" --all --impact` for a quick count of
+[current recipes and pending evaluations](contracts/script-v1.md#preview-the-impact-of-an-edit).
+For example, a change limited to the evaluator can reuse the
+trained recipes. Review the full plan before starting work.
+
 `tu doctor` checks application package metadata, Git availability, a
 local database query and product storage. Supply a folder to check
 project definitions. With `--interpreter`, it starts the **trusted**
