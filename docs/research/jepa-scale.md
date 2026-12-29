@@ -44,3 +44,23 @@ the JEPA minus direct change, ordinary cases, learned front strength,
 front strength derived from density and the additive offset, contrast
 and residual contributions as descriptive checks. Do not count replay
 as additional seeds. Report a failed criterion and any regression.
+
+## Frozen follow-up protocol
+
+The primary estimate was −1.53 points, but the contrast contribution
+increased and the front error calculated from density rose. Check how
+much of the density benefit survives correcting the mean alone. Use
+the frozen raw and both outputs from each arm. Add the mean of the
+observed frame minus the mean of the predicted frame to every predicted
+pixel. This signed correction leaves spatial differences intact and
+can produce negative densities. Also test the closest nonnegative
+field with the observed sum by Euclidean projection onto the simplex.
+This can change gradients. Neither correction sees the future.
+
+Use both panels. Report relative L2 for density and derived front,
+signed gain of prediction on true density, and fractions of negative
+pixels before and after. Verify mean conservation, the constrained
+optimum against an independent bisection solution, unchanged gradients
+for mean correction, and the replay. Keep results exploratory.
+These are interventions on a fixed simulator with known conservation.
+They cannot establish a general gain from normalization.
