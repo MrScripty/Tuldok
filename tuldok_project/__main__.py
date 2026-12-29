@@ -2067,6 +2067,10 @@ def _saved_products(arguments, selection=None):
         action = {'select-products': 'select', 'restore-products': 'restore'}.get(
             arguments.command, 'save' if selection else 'verify')
         print(f'Cannot {action} products: {exc}', file=sys.stderr)
+        if (arguments.command == 'verify-products' and not arguments.layout and not arguments.file
+                and os.path.isfile(os.path.abspath(arguments.directory) + '.layout.json')):
+            print('If Git omitted empty directories, use tu restore-products DIRECTORY --save-to NEW_DIRECTORY. '
+                  'Missing or changed files still require the original copy.', file=sys.stderr)
         return 1
     if arguments.json:
         _json(inventory)

@@ -48,7 +48,9 @@ class Layout(unittest.TestCase):
             subprocess.run(['git', *args], cwd=self.source.parent, check=True)
         clone = self.home/'clone/outputs'
         self.assertFalse((clone/EMPTY).exists())
-        self.assertEqual(run('verify-products', clone, database=False).returncode, 1)
+        strict = run('verify-products', clone, database=False)
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn('tu restore-products', strict.stderr)
         restored = run('restore-products', clone, '--save-to', self.target, '--json', database=False)
         self.assertEqual(restored.returncode, 0, restored.stderr)
         self.assertEqual(json.loads(restored.stdout), self.inventory)
@@ -81,6 +83,25 @@ class Layout(unittest.TestCase):
             with self.subTest(label=label), self.assertRaises(v1.Error):
                 v1.restore_products(self.source, destination)
             self.assertFalse((destination/'products.json').exists())
+
+    def test_missing_layout_directs_author_to_verified_original(self):
+        result = run('restore-products', self.source, '--save-to', self.target, database=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('--layout', result.stderr)
+        self.assertFalse(self.target.exists())
+
+    def test_sidecar_is_optional_for_existing_verifiers(self):
+        self.assertIn('product_layout', v1.capabilities())
+        shutil.rmtree(self.fit/'a')
+        shutil.rmtree(self.fit/'cache')
+        (self.source/EMPTY/'nonempty').write_text('data')
+        for row in self.inventory['products']:
+            row['content_sha256'] = integrity.tree_digest(self.source/row['run_id'])
+        self.manifest.write_text(json.dumps(self.inventory))
+        v1.save_product_layout(self.source)
+        self.assertEqual(json.loads(self.side.read_bytes())['empty'], [])
+        self.assertEqual(saved_products.verify(self.source), self.inventory)
+        self.assertEqual(v1.restore_products(self.source, self.target), self.inventory)
 
     def test_untrusted_layout_and_inventory(self):
         v1.save_product_layout(self.source)

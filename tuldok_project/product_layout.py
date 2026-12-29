@@ -98,6 +98,9 @@ def _read_layout(side, raw, runs):
 def restore(directory, destination):
     root, side = _source(directory)
     raw, inventory, runs = _manifest(root)
+    if not os.path.lexists(side):
+        raise ValueError(f'Missing {side.name}. Use tu verify-products DIRECTORY --layout on the complete '
+                         'original and transfer the layout beside the saved directory.')
     layout = _read_layout(side, raw, runs)
     found = set(os.listdir(root)) - {saved_products.MANIFEST}
     described = {path.partition('/')[0] for path in layout['empty']}
