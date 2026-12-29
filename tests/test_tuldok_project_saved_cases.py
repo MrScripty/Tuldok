@@ -118,6 +118,72 @@ class SavedCases(unittest.TestCase):
         self.assertIn('view=r', text.stdout)
         self.assertIn('view=l', text.stdout)
 
+    def test_rank_complete_case_means_before_limiting_and_honor_each_direction(self):
+        rows = [(str(i), side, i if side == 'l' else 6) for i in range(6) for side in 'lr']
+        controls = [(k, side, 4) for k, side, _ in reversed(rows)]
+        self.save(0, rows, rows)
+        self.save(1, controls, controls)
+        option = ('view', 'r', 'l')
+        report = self.read(average_over=option, also=['seconds'], limit=1)
+        self.assertEqual(report['average_over'], dict(field='view', levels=['r', 'l']))
+        self.assertEqual(report['format'], 'tuldok_saved_case_means_v1')
+        high, low = report['metrics']
+        self.assertEqual(high['rows'], [dict(case='0', group='', candidate=3, baseline=4, difference=-1)])
+        self.assertEqual(low['rows'], [dict(case='5', group='', candidate=5.5, baseline=4, difference=1.5)])
+        self.assertEqual(high['counts']['tied'], 1)
+        self.assertEqual(high['omitted'], 5)
+        self.assertEqual(self.read(average_over=option, limit=1)['metrics'], [high])
+        args = ('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error',
+                '--average-over', *option, '--also', 'seconds', '--limit', '1')
+        done = run(*args, '--json', database=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), report)
+        self.assertIn('Equal-weight means over view', run(*args, database=False).stdout)
+        (self.root / self.rows[1]['run_id'] / 'unexpected').write_text('changed')
+        with self.assertRaises(v1.Error):
+            self.read(average_over=option)
+
+    def test_group_means_preserve_other_dimensions_and_reject_a_missing_cell(self):
+        self.doc['summary']['group_by'].append('method')
+        self.definition.write_text(json.dumps(self.doc))
+        commit = self.commit()
+        for index, row in enumerate(self.rows):
+            row['commit'] = commit
+            self.save(index, [(str(i), side, index) for i in range(6) for side in 'lr'])
+            folder = self.root / row['run_id']
+            path = folder / 'values.json'
+            doc = json.loads(path.read_bytes())
+            doc['values'] = [dict(v, group=dict(v['group'], method=m), value=v['value'] * scale)
+                             for v in doc['values'] for m, scale in [('a', 1), ('b', 2)]]
+            path.write_text(json.dumps(doc))
+            row['content_sha256'] = integrity.tree_digest(folder)
+        self.record()
+        report = self.read(average_over=['view', 'l', 'r'])
+        self.assertEqual([(r['group'], r['difference']) for r in report['metrics'][0]['rows']],
+                         [('method=b', -2)]*6 + [('method=a', -1)]*6)
+        doc['values'] = doc['values'][1:2] + doc['values'][3:]
+        path.write_text(json.dumps(doc))
+        row['content_sha256'] = integrity.tree_digest(folder)
+        self.record()
+        with self.assertRaisesRegex(v1.Error, 'remaining groups'):
+            self.read(average_over=['view', 'l', 'r'])
+
+    def test_refuse_unbalanced_means_even_if_raw_rows_pair(self):
+        rows = [(str(i), side, i) for i in range(6) for side in 'lr']
+        for bad in (rows[:-1], rows[:-2], rows + [('0', 'extra', 1)], rows[:-1] + [('5', 'r', None)]):
+            for n in (0, 1):
+                self.save(n, bad)
+            with self.assertRaises(v1.Error):
+                self.read(average_over=['view', 'l', 'r'])
+        self.save(0, rows)
+        self.save(1, [('other' if k == '5' else k, s, v) for k, s, v in rows])
+        with self.assertRaisesRegex(v1.Error, 'match'):
+            self.read(average_over=['view', 'l', 'r'])
+        for option in ([], 'view', ['view', 'l'], ['view', 'l', 'l'], ['view', 'l', 1],
+                       ['view', '', 'r'], ['other', 'l', 'r']):
+            with self.assertRaises(v1.Error):
+                self.read(average_over=option)
+
     def test_multiple_metrics_share_only_the_verified_inputs(self):
         values = [(str(i), 'l', i) for i in range(6)]
         controls = [(str(i), 'l', 2) for i in range(6)]

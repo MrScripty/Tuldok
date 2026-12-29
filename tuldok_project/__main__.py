@@ -763,6 +763,8 @@ def _parser(only=None):
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--also', action='append', metavar='METRIC', default=[],
                        help='rank another metric on this pair (repeat for up to 16 total)')
+    cases.add_argument('--average-over', nargs='+', metavar='LABEL',
+                       help='name a group field and all its levels to average within each case before ranking')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs per metric, default 20')
     cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
     seeds = commands.add_parser('compare-saved-seeds', help='compare matched seeds and case regressions offline')
@@ -2858,22 +2860,26 @@ def _compare_saved_cases(arguments):
     try:
         report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.candidate, arguments.baseline, arguments.metric,
-                                        limit=arguments.limit, also=arguments.also)
+                                        limit=arguments.limit, also=arguments.also,
+                                        average_over=arguments.average_over)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
-    metrics = report['metrics'] if arguments.also else [report]
+    metrics = report.get('metrics', [report])
     if arguments.json:
         _json(report)
     else:
-        print(report['benchmark'] if arguments.also else
+        print(report['benchmark'] if 'metrics' in report else
               f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
         for role in ('candidate', 'baseline'):
             row = report[role]
             print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
         print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
+        if 'average_over' in report:
+            spec = report['average_over']
+            print(f"Equal-weight means over {spec['field']} · {spec['levels']!r} within each case and remaining group")
         for result in metrics:
-            if arguments.also:
+            if 'metrics' in report:
                 print(f"{result['metric']} · {result['better']} is better")
             _print_saved_case_ranking(result)
     return 0 if all(m['complete'] for m in metrics) else 3
