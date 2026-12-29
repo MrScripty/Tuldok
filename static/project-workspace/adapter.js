@@ -318,6 +318,11 @@ window.TuldokProject = (() => {
     if (loose.length) sections.push({ id: null, title: 'Not in a group', up: [], loose: true, models: loose });
     for (const s of sections) for (const m of s.models) m.groupTitle = s.title;
     const derived = new Set(raw.edges.filter(e => e.kind === 'derived').map(e => e.from + ' ' + e.to));
+    // Draw one branch line, but keep both relationships for the inspector.
+    for (const e of raw.edges) {
+      const child = byId.get(e.from);
+      if (e.kind === 'input' && child && child.parent === e.to) child.parentIsInput = true;
+    }
     const inputs = raw.edges.filter(e => e.kind === 'input' && !derived.has(e.from + ' ' + e.to) && byId.has(e.from) && byId.has(e.to))
       .map(e => ({ from: e.to, to: e.from }));   // drawn from the input to the model that uses it
     const comparisons = raw.comparisons.filter(c => byId.has(c.from) && byId.has(c.to));
