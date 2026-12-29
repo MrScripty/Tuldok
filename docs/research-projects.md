@@ -262,6 +262,14 @@ save, commit and review the plan. Expect evaluations only. After the
 build, choose the final benchmark and the same finalist to inspect
 the [paired results](contracts/project-folder.md#review-and-interpretation).
 
+If the benchmark records another outcome, use
+`tu uncertainty PROJECT PRIMARY --matrix DESIGN --arm ARM --unit fit --final --secondary-metric METRIC`
+for a fixed panel of paired fits. Keep the unit and grouping from your
+design. The [JEPA comparison](plans/single-computer-ai-research/plan.md#s5-results)
+checks whether the models predicted the effect of turning as well as
+the final density. The check keeps the primary estimate and verifies
+that each outcome covers the same cases.
+
 To see which weights changed, run
 `tu compare-weights PROJECT CANDIDATE model.safetensors BASELINE model.safetensors`
 with the two finished run IDs. The [full weight scan](contracts/project-folder.md#scan-large-checkpoints-locally)
