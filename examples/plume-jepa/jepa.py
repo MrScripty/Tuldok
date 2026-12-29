@@ -1,0 +1,131 @@
+"""Predict future plume features, then fit a linear readout with frozen weights."""
+from contextlib import nullcontext
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+from safetensors.torch import save_file
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+from simulate import FORK, SIZE
+
+HORIZON = 8
+WARMUP = 2
+CONVENTION = 'plume-jepa-conv-v1'
+
+
+def cost(cfg):
+    """Dense MACs at each grid cell. Two FLOPs per MAC, backward costs two forwards."""
+    width = cfg['width']
+    encoder = 9 * width + width * width
+    predictor = 9 * (width + 2 * HORIZON) * width + 9 * width * width
+    return 2 * SIZE**2 * cfg['batch'] * (4 * encoder + 3 * predictor)
+
+
+def spatial(inputs, outputs):
+    return nn.Conv2d(inputs, outputs, 3, padding=1, padding_mode='circular')
+
+
+def normalize(features):
+    return F.layer_norm(features.movedim(1, -1), (features.size(1),)).movedim(-1, 1)
+
+
+class JEPA(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.context = nn.Sequential(spatial(1, width), nn.GELU(), nn.Conv2d(width, width, 1))
+        self.target = deepcopy(self.context).requires_grad_(False)
+        self.predictor = nn.Sequential(spatial(width + 2 * HORIZON, width), nn.GELU(), spatial(width, width))
+
+    def forward(self, frame, actions, conditioned):
+        code = normalize(self.context(frame[:, None]))
+        commands = actions.movedim(-1, 2).flatten(1, 2) * 4
+        if not conditioned:
+            commands = torch.zeros_like(commands)
+        return normalize(code + self.predictor(torch.cat((code, commands), dim=1)))
+
+    @torch.no_grad()
+    def encode_target(self, future):
+        return normalize(self.target(future[:, None]))
+
+    @torch.no_grad()
+    def update_target(self):
+        for target, current in zip(self.target.parameters(), self.context.parameters(), strict=True):
+            target.lerp_(current, 0.01)
+
+
+def window(frames, actions, indices):
+    """One frame and exactly the intervening commands, with no cross-trajectory windows."""
+    count = frames.size(1) - HORIZON
+    trajectory, start = indices // count, indices % count
+    times = start[:, None] + torch.arange(HORIZON)
+    return frames[trajectory, start], actions[trajectory[:, None], times], frames[trajectory, start + HORIZON]
+
+
+def readout(features, frames):
+    """Ridge regression with an unpenalized intercept on frozen training features."""
+    x = features.movedim(1, -1).reshape(-1, features.size(1)).double()
+    y = frames.flatten().double()
+    xm, ym = x.mean(0), y.mean()
+    x = x - xm
+    weights = torch.linalg.solve(x.T @ x + 0.01 * torch.eye(x.size(1), dtype=x.dtype), x.T @ (y - ym))
+    return weights, ym - xm @ weights
+
+
+def train(data, settings, out):
+    from tuldok_log import Logger, TrainingCost, WorkMeter
+
+    cfg = json.loads(settings.read_bytes())
+    batch, steps = cfg['batch'], cfg['steps']
+    torch.manual_seed(cfg['seed'])
+    generator = torch.Generator().manual_seed(cfg['seed'] + 1)
+    model = JEPA(cfg['width'])
+    optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=0.001, foreach=False)
+    with np.load(data) as archive:
+        frames, actions = (torch.from_numpy(archive[k]).flatten(0, 1) for k in ('frames', 'actions'))
+    variant = 'action' if cfg['conditioned'] else 'blind'
+    meter = WorkMeter('plume-jepa', 'windows', batch_size=batch, precision='fp32', measured_steps=steps,
+                      training=TrainingCost(CONVENTION, variant, cost(cfg), WARMUP))
+    stream = hashlib.sha256()
+    with Logger(out) as logger:
+        for step in range(1, steps + WARMUP + 1):
+            with meter.step() if step > WARMUP else nullcontext() as timing:
+                indices = torch.randint(len(frames) * (frames.size(1) - HORIZON), (batch,), generator=generator)
+                frame, commands, future = window(frames, actions, indices)
+                if timing:
+                    timing.compute(batch)
+                optimizer.zero_grad(set_to_none=True)
+                prediction = model(frame, commands, cfg['conditioned'])
+                target = model.encode_target(future)
+                loss = F.smooth_l1_loss(prediction, target)
+                loss.backward()
+                norm = nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+                optimizer.step()
+                model.update_target()
+            stream.update(indices.numpy().astype('<i8', copy=False).tobytes())
+            logger.log(step, loss=loss.item(), grad=norm.item())
+    meter.publish()
+    model.requires_grad_(False).eval()
+    # At the fork each family has a single shared state. Use each once.
+    calibration = frames[::2, FORK]
+    features = model.encode_target(calibration)
+    weights, bias = readout(features, calibration)
+    spread = features.std(dim=(0, 2, 3)).mean().item()
+    save_file(dict(**model.state_dict(), readout=weights, bias=bias,
+                   conditioned=torch.tensor(cfg['conditioned'])), out / 'model.safetensors')
+    report = dict(windows_sha256=stream.hexdigest(), target_std=spread, steps=steps + WARMUP,
+                  flops_per_step=cost(cfg), last_loss=loss.item(), config=cfg)
+    (out / 'fit.json').write_text(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == '__main__':
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
+    destination = Path(sys.argv[3])
+    destination.mkdir(exist_ok=True)
+    train(Path(sys.argv[1]), Path(sys.argv[2]), destination)

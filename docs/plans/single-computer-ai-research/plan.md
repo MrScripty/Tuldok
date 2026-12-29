@@ -3705,6 +3705,37 @@ PYTHONPATH=tests:. TULDOK_KMNIST_CACHE="$KMNIST" CUDA_VISIBLE_DEVICES="" \
   python -m unittest -v test_tuldok_character_flow
 ```
 
+## S4 · Does action conditioning help a plume JEPA?
+
+Start from `a6b32336`. The study maintainer owns a standalone
+`examples/plume-jepa` project, focused tests, research guide and ledger.
+Reuse the existing simulator unchanged. Train a context encoder and
+predictor to forecast the stop-gradient features of a moving-average
+target encoder eight steps ahead. Compare commanded velocities against
+zeroed velocities with identical dimensions, initialization, draws and
+training budgets. No reconstruction loss. After training freeze the model
+and fit one linear density readout per target encoder on training scenes.
+
+Use CPU FP32, one thread, 8 windows per step, 512 updates including
+two warmup updates, width 16 and four paired seeds 17, 29, 43 and 59.
+Match estimated forward and backward convolution FLOPs including the
+teacher forward. Exclude the linear readout, optimizer and elementwise
+operations. Limit each job to ten minutes and 256 MB of output.
+Keep the simulator's 96/12/12 family split. Each case averages both
+futures from the shared frame at step 8. Fix the action arm as finalist
+before validation regardless of the result.
+
+Primary metric is mean relative density L2 error at step 16. Report
+paired seed differences and a paired t interval conditional on the
+fixed panel. Four seeds cannot establish normality. Check persistence,
+swapped commands, error in the difference of the two futures and target
+feature spread. Require lower mean test error than blind JEPA and
+persistence, and a degradation with swapped commands for each seed,
+to claim useful conditioning on this panel. Report misses. Verify the
+blind predictions are identical for paired histories. Check the frozen
+target, window boundaries, compute parity, raw fields against scores,
+unchanged fits for test and a clean CPU replay.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
