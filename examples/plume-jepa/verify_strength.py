@@ -87,14 +87,19 @@ def scores(model, w, scene, strength):
         corrected = delta/lengths[:, None]
         cosine = np.einsum('ij,ij->i', corrected, actual)/(actual**2).sum(1)
         matched = ((corrected-actual)**2).sum(1)/((y**2).sum((1, 2, 3))/2)
-        gain = (delta*actual).sum(1)/(actual**2).sum(1)
+        dot = (delta*actual).sum(1)
+        gain = dot/(actual**2).sum(1)
+        best = np.maximum(dot/(delta**2).sum(1), 0)
+        optimal = ((delta*best[:, None]-actual)**2).sum(1)/((y**2).sum((1, 2, 3))/2)
+        energy = (actual**2).sum(1)/((y**2).sum((1, 2, 3))/2)
+        close(optimal, energy*(1-np.maximum(cosine, 0)**2))
         require(np.isfinite(gain).all(), 'Expected a nonzero true response.')
     else:
         require(not np.any(delta) and not np.any(actual), 'Failed the zero command control.')
         gain = np.full(len(y), np.nan)
     response = ((delta-actual)**2).sum(1)/((y**2).sum((1, 2, 3))/2)
     if strength:
-        oracle = np.column_stack([lengths, cosine, response, matched])
+        oracle = np.column_stack([lengths, cosine, response, matched, optimal])
     return oracle, np.column_stack([selected, *motion(y, direction), *motion(p, direction),
                             *motion(np.maximum(0, p), direction), gain, response])
 
@@ -140,15 +145,15 @@ def verify(six, twelve, output):
                     oracle, expected = scores(model, w, scene, strength)
                     if strength and ('steps/scale', '') in saved_products:
                         values = np.array([scale.pop((cohort, arm, seed, strength, i)) for i in FAMILIES])
-                        np.testing.assert_allclose(values, oracle, atol=1e-8, rtol=1e-8, equal_nan=False)
-                        matched.append(values.mean(axis=0))
+                        np.testing.assert_allclose(values, oracle[:, :4], atol=1e-8, rtol=1e-8, equal_nan=False)
+                        matched.append(oracle.mean(axis=0))
                     saved = np.array([original.pop((cohort, arm, seed, strength, i)) for i in FAMILIES], dtype=float)
                     np.testing.assert_allclose(saved, expected, atol=1e-8, rtol=1e-8, equal_nan=True)
                     checked.append(saved)
                 rows.append(checked)
             arrays[cohort, arm] = np.array(rows)
             if matched:
-                contrasts[cohort, arm] = np.array(matched).reshape(len(COHORTS[cohort]), 4, 4)
+                contrasts[cohort, arm] = np.array(matched).reshape(len(COHORTS[cohort]), 4, 5)
     require(not original and not scale, 'Unexpected observation.')
     return arrays, contrasts
 
@@ -200,7 +205,8 @@ def summarize(arrays, writer):
             print(subset, field, 'passes', all(decisions[c, subset, field] for c in COHORTS))
 
 
-def length_report(contrasts):
+def length_report(contrasts, arrays, destination):
+    records = []
     for cohort in COHORTS:
         print('Length control', cohort)
         direct, jepa = (contrasts[cohort, arm] for arm in ('direct', 'jepa'))
@@ -208,23 +214,39 @@ def length_report(contrasts):
             for strength, row in zip(STRENGTHS[1:], data.mean(axis=0), strict=True):
                 print(arm, strength, np.round(row, 6))
             contrast(arm+' reduction', data[:, -1, 2]-data[:, -1, 3])
-        length, cosine, original, matched = (direct[:, -1]-jepa[:, -1]).T
+            direct_rows = arrays[cohort, arm]
+            selected = direct_rows[0, 0, :, 0].astype(bool)
+            for seed, scores, metrics in zip(COHORTS[cohort], direct_rows, data[:, -1], strict=True):
+                lag = (scores[:, selected, 1]-scores[:, selected, 4]).mean(1)
+                slope = lag@STRENGTHS/(STRENGTHS@STRENGTHS)
+                records.append([cohort, seed, arm, slope, lag[-1], scores[-1, :, 10].mean(), *metrics])
+        length, cosine, original, matched, optimal = (direct[:, -1]-jepa[:, -1]).T
         contrast('direct length advantage', length)
         contrast('direct cosine advantage', cosine)
         contrast('JEPA original excess', -original)
         contrast('JEPA remaining excess', -matched)
         contrast('reduction in excess', matched-original)
+        contrast('optimal excess', -optimal)
+        contrast('removed by optimum', optimal-original)
+    if destination:
+        with destination.open('x', newline='') as stream:
+            writer = csv.writer(stream, lineterminator='\n')
+            writer.writerow('cohort seed arm slope_deficit full_lag gain length cosine original matched optimal'.split())
+            writer.writerows(records)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('six', 'twelve', 'output', 'means'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--diagnostics', type=Path, help='also write full-strength fit means for the scale follow-up')
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     arrays, contrasts = verify(args.six, args.twelve, args.output)
+    if args.diagnostics and not contrasts:
+        raise ValueError('A scale export is required for the length diagnostic.')
     with args.means.open('x', newline='') as out:
         summarize(arrays, csv.writer(out, lineterminator='\n'))
     if contrasts:
-        length_report(contrasts)
+        length_report(contrasts, arrays, args.diagnostics)
