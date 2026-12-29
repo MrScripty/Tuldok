@@ -130,6 +130,12 @@ The small differences near 100% do not demonstrate a speed win.
 The [shared CPU decoder](../plans/single-computer-ai-research/b1-cpu.json)
 reached only 70.0% in one comparison. Keep the CPU failures visible.
 
+For your own paired benchmarks with three timing sessions, use
+`tu uncertainty project tokens_per_second --unit session --group-by round --pair A B --rate-floor 0.90 3`.
+[Compare median and individual rates](../contracts/project-folder.md#paired-experimental-units)
+with the baseline first. [Replaying the original measurements](../plans/single-computer-ai-research/b30-session-rates.md)
+also shows how changing the baseline affects the plume comparison.
+
 Even a passing training rate can hide slower iteration. On the plume
 project Tuldok automatically recognized a note edit in 0.344 seconds
 versus 0.857 with DVC. An evaluator change took 5.065 seconds versus

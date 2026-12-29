@@ -742,6 +742,8 @@ def _parser(only=None):
     paired.add_argument('--change', nargs=3, metavar=('KEY', 'BEFORE', 'AFTER'),
                         help='compare changes from BEFORE to AFTER on matching cases and remaining group labels')
     paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
+    paired.add_argument('--rate-floor', nargs=2, action='append', metavar=('RATIO', 'SESSIONS'),
+                        help='compare median rates and individual sessions with an inclusive ratio floor')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
     paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
                         help='paired-t assumes independent normal differences on a fixed panel (fit or within-fit)')
@@ -2369,6 +2371,42 @@ def _show_compute_budget(result):
     print('These are trainer estimates. Check data, seeds, code and hardware before interpreting quality.')
 
 
+def _rate_floor(arguments):
+    if not arguments.rate_floor:
+        return None
+    if len(arguments.rate_floor) != 1 or not arguments.pair:
+        raise UsageError('Use --rate-floor once with an explicit --pair.')
+    ratio, sessions = arguments.rate_floor[0]
+    try:
+        return float(ratio), int(sessions)
+    except ValueError:
+        raise UsageError('Give a rate ratio and a whole number of sessions, for example --rate-floor 0.9 3.') from None
+
+
+def _show_rates(rates):
+    print(f"Observed session rates · {rates['measured']} complete of {rates['expected']} expected · "
+          f"{rates['partial']} incomplete · floor {rates['floor']}")
+    if rates['complete']:
+        decision = 'met' if rates['median_met'] else 'missed'
+        higher = 'higher' if rates['higher_median'] else 'equal or lower'
+        print(f"Median floor {decision} · candidate / baseline {rates['median_ratio']} · "
+              f"candidate median rate is {higher}")
+    else:
+        print('Median floor unknown. Check the expected count and missing readings.')
+    if rates['all_met'] is True:
+        print('Every observed session met the floor.')
+    elif rates['all_met'] is False:
+        print(f"Sessions below floor · {rates['below']} of {rates['measured']} measured")
+    else:
+        print('Check the session count before judging consistency.')
+    for row in rates['examples']:
+        print(f"Session {row['session']} · {row['candidate']:.6g} / {row['baseline']:.6g} = "
+              f"{row['ratio']} · {'met' if row['met'] else 'below floor'}")
+    if rates['truncated']:
+        print('Showing the lowest ratios first. Increase --limit for more.')
+    print('The interval describes the mean difference. Rate checks describe these observations only.')
+
+
 def _paired_interval(interval):
     if interval['method'] == 'paired_t':
         print(f"95% paired t interval [{interval['low']:+.6g}, {interval['high']:+.6g}] "
@@ -2667,7 +2705,7 @@ def _uncertainty(arguments, dsn):
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
                             secondary_metric=arguments.secondary_metric, tradeoff=arguments.tradeoff,
-                            components=arguments.component,
+                            components=arguments.component, rate_floor=_rate_floor(arguments),
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     if comparisons is not None:
         return _comparison_set(arguments, result)
@@ -2710,6 +2748,8 @@ def _uncertainty(arguments, dsn):
             _paired_interval(interval)
         else:
             print('Interval unavailable.')
+        if 'rates' in result:
+            _show_rates(result['rates'])
         if 'components' in result:
             _contributions(result)
         if 'tradeoff' in result:
