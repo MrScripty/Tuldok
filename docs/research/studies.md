@@ -64,6 +64,11 @@ and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.htm
 
 ## Smaller experiments and negative findings
 
+* [Does equal steering correction help JEPA more?](jepa-equal-motion.md)
+  At both distances and in both cohorts JEPA recovered more density
+  error. The twelve-pair comparison still favored JEPA for learned
+  gradient magnitude and direct prediction for calculated gradients.
+
 * [Does the readout change which plume model wins?](jepa-readouts.md)
   On 64 new simulated families the average ranking on sharp plumes
   reversed when we supplied the gradient calculation. Across six
