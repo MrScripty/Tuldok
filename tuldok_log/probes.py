@@ -26,6 +26,49 @@ def summary(tensor):
                 mean=mean, l2=norm, rms=norm / math.sqrt(values.numel()), maximum_absolute=values.abs().max().item())
 
 
+def _direction(values):
+    # Squaring a tiny residual directly can erase its direction even in FP64.
+    scale = values.abs().max().item()
+    if not scale:
+        return 0., None
+    scaled = values / scale
+    norm = scaled.norm().item()
+    return scale * norm, scaled / norm
+
+
+def readout_error(prediction, reference, target, weight, *, bias=None):
+    """Decompose scalar linear readout MSE over sites. The last axis holds features.
+
+    The projected feature residual and reference reconstruction residual can
+    reinforce or cancel each other. Their signed cross term is included twice.
+    """
+    x, ref, y, w = map(_values, (prediction, reference, target, weight))
+    if (x.ndim < 2 or x.shape != ref.shape or y.shape != x.shape[:-1] or w.shape != x.shape[-1:]
+            or x.is_meta or not x.device == ref.device == y.device == w.device):
+        raise ValueError('Use matching feature tensors, one target per site and one weight vector on one device.')
+    offset = 0.
+    if bias is not None:
+        offset = _values(bias, 1)
+        if offset.ndim or offset.device != x.device:
+            raise ValueError('Use a scalar bias on the feature device.')
+
+    residual = x - ref
+    projected = residual @ w
+    reconstruction = ref @ w + offset - y
+    output = x @ w + offset - y
+    feature_norm, errors = _direction(residual)
+    weight_norm, direction = _direction(w)
+    values = dict(feature_rms=feature_norm / math.sqrt(x.numel()), weight_l2=weight_norm,
+                  projected_mse=projected.square().mean().item(), reference_mse=reconstruction.square().mean().item(),
+                  interaction=2 * (projected * reconstruction).mean().item(), output_mse=output.square().mean().item())
+    if not all(math.isfinite(value) for value in values.values()):
+        raise ValueError('Nonfinite readout or reduction overflow.')
+    fraction = None
+    if errors is not None and direction is not None:
+        fraction = min((errors @ direction).square().sum().item(), 1.)
+    return dict(sites=y.numel(), features=w.numel(), aligned_fraction=fraction, **values)
+
+
 def attention_row(query, keys, allowed):
     """Reconstruct one standard scaled dot-product distribution before dropout, with an explicit key mask."""
     import torch
