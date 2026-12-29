@@ -645,9 +645,12 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap',
                 change=None, components=None,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
-                margins=None, dsn=None, rebind=False, on_conflict=None):
+                margins=None, rate_floor=None, dsn=None, rebind=False, on_conflict=None):
     """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
+    if rate_floor is not None and (unit != 'session' or pairs is None or any(
+            x is not None for x in (components, matrix_design, tradeoff, change))):
+        raise Error('Check a rate floor on one explicit session pair without other contrasts.', 'invalid')
     fields = analysis.options(unit, group_by, limit, interval_method)
     if components is not None:
         if any(x is not None for x in (matrix_design, secondary_metric, tradeoff)):
@@ -679,7 +682,8 @@ def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20,
     if tradeoff is not None:
         return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method,
                                  unit=unit, margins=margins)
-    return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method, change=change)
+    return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
+                            change=change, rate_floor=rate_floor)
 
 
 def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,

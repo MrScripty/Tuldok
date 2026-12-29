@@ -6,6 +6,7 @@ from operator import itemgetter
 import random
 import re
 import statistics
+import sys
 
 from . import comparing, study_runs
 from .errors import ProjectError
@@ -339,10 +340,40 @@ def _paired_values(a, b):
     return a, b, b - a
 
 
-def _panel(left, right, fields, limit):
+def _rate_comparison(units, partial, floor, expected, limit):
+    """Keep complete session summaries even if another session could not be paired."""
+    def ratio(b, a):
+        value = b / a
+        if not 0 < value < math.inf:
+            _invalid('Cannot represent the rate ratio. Rescale the observations.')
+        return value
+
+    observed = []
+    for session, (a, b, _) in units.items():
+        if session not in partial:
+            value = ratio(b, a)
+            observed.append(dict(session=session, baseline=a, candidate=b, ratio=value, met=value >= floor))
+    observed.sort(key=itemgetter('ratio', 'session'))
+    measured = len(observed)
+    complete = not partial and measured == expected
+    below = sum(not row['met'] for row in observed)
+    a = b = relative = None
+    if complete:
+        a = statistics.median(row['baseline'] for row in observed)
+        b = statistics.median(row['candidate'] for row in observed)
+        relative = ratio(b, a)
+    return dict(floor=floor, expected=expected, measured=measured, partial=len(partial), complete=complete,
+                baseline_median=a, candidate_median=b, median_ratio=relative,
+                median_met=relative >= floor if complete else None, higher_median=b > a if complete else None,
+                all_met=False if below else (True if complete else None), below=below,
+                examples=observed[:limit], truncated=measured > limit)
+
+
+def _panel(left, right, fields, limit, rate_floor):
     """Account for the full union. Never impute a null, absent or failed observation."""
     rows = defaultdict(list)
     missing, unmatched = [], 0
+    partial = set()
     previous, split_case = None, None
     keys = left.rows.keys() | right.rows.keys()
     for case, labels in sorted(keys):
@@ -353,7 +384,11 @@ def _panel(left, right, fields, limit):
         previous = path
         a, why_a = left.rows.get((case, labels), (None, 'absent'))
         b, why_b = right.rows.get((case, labels), (None, 'absent'))
+        if rate_floor and any(x is not None and not 0 < x < math.inf for x in (a, b)):
+            _invalid('Use positive finite throughput measurements on both sides.')
         if a is None or b is None:
+            if rate_floor:
+                partial.add(path[0])
             unmatched += 1
             if len(missing) < limit:
                 missing.append(dict(case=case, group=dict(labels), baseline=why_a, candidate=why_b))
@@ -362,22 +397,29 @@ def _panel(left, right, fields, limit):
     coverage = dict(baseline=left.evidence, candidate=right.evidence, keys=len(keys),
                     cases=len({key[0] for key in keys}), paired=len(keys) - unmatched, missing=unmatched,
                     missing_examples=missing, missing_truncated=unmatched > len(missing))
-    return coverage, _nested(rows) if rows else {}, split_case
+    units = _nested(rows) if rows else {}
+    if rate_floor:
+        if len(units.keys() | partial) > MAX_UNITS:
+            _invalid(f'Choose at most {MAX_UNITS:,} observed sessions.')
+        coverage['rates'] = _rate_comparison(units, partial, *rate_floor, limit)
+    return coverage, units, split_case
 
 
-def _panels(study, unit, fields, limit):
+def _panels(study, unit, fields, limit, rate_floor):
     """Check complete panel identity before using any paired means for inference."""
     pairs = study.pairs
     coverage, values, rows, issues = [], {}, [], set()
     expected = study.benchmark['cases'].get('count')
     for index, (left, right) in enumerate(pairs):
-        report, units, split_case = _panel(left, right, fields, limit)
+        report, units, split_case = _panel(left, right, fields, limit, rate_floor)
         coverage.append(report)
         if unit in ('source', 'fit-source') and split_case is not None:
             issues.add(f'Case {split_case!r} has more than one source path. '
                        'Assign each case to one path through the selected groups.')
         if report['missing']:
             issues.add('Some paired measurements are absent or null. Inspect missing_examples.')
+        if rate_floor and not report['rates']['complete']:
+            issues.add('The complete sessions do not match the requested panel. Check expected and partial counts.')
         if expected is not None and report['cases'] != expected and unit != 'session':
             issues.add('Observed case IDs differ in count from the declared benchmark cases.')
         if unit in FIT_UNITS:
@@ -395,13 +437,13 @@ def _panels(study, unit, fields, limit):
     return coverage, values, rows, issues
 
 
-def _analyse(study, unit, fields, limit, interval_method):
+def _analyse(study, unit, fields, limit, interval_method, rate_floor):
     pairs = study.pairs
     by_fit = unit in FIT_UNITS
     crossed = unit in CROSSED
     if not by_fit and len(pairs) != 1:
         _invalid('For variation across cases, sources or sessions choose exactly one fixed pair of runs.')
-    coverage, values, rows, issues = _panels(study, unit, fields, limit)
+    coverage, values, rows, issues = _panels(study, unit, fields, limit, rate_floor)
     incomplete = bool(issues)
     shared = _shared(pairs)
     warnings = []
@@ -468,6 +510,8 @@ def _analyse(study, unit, fields, limit, interval_method):
                   contrast='candidate_minus_baseline', weighting='equal_at_each_level', independence='assumed',
                   pairs=coverage, shared_training_runs=shared, units=len(values), estimate=estimate, interval=interval,
                   examples=examples, truncated=len(values) > limit, issues=sorted(issues), warnings=warnings)
+    if rate_floor:
+        result['rates'] = coverage[0].pop('rates')
     if paired_t:
         result['interval_method'] = interval_method
     if len(means) > 3:
@@ -512,12 +556,19 @@ def _condition_study(study, fields, change):
     return study_runs.Study(study.benchmark, pairs)
 
 
-def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None):
+def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None, rate_floor=None):
+    if rate_floor is not None:
+        if (unit != 'session' or change is not None or study.benchmark['metric'].get('better') != 'higher'):
+            _invalid('Use rate_floor only on a higher-is-better session rate without a condition change.')
+        if (not isinstance(rate_floor, (tuple, list)) or len(rate_floor) != 2
+                or type(rate_floor[0]) not in (int, float) or not 0 < rate_floor[0] <= sys.float_info.max
+                or type(rate_floor[1]) is not int or not 1 <= rate_floor[1] <= MAX_UNITS):
+            _invalid(f'Supply a positive rate ratio and 1 to {MAX_UNITS} expected sessions.')
     fields = options(unit, group_by, limit, interval_method)
     try:
         if change is not None:
             study = _condition_study(study, fields, change)
-        result = _analyse(study, unit, fields, limit, interval_method)
+        result = _analyse(study, unit, fields, limit, interval_method, rate_floor)
         if change is not None:
             result.update(contrast='candidate_change_minus_baseline_change',
                           condition_change=dict(field=change[0], before=change[1], after=change[2]))
