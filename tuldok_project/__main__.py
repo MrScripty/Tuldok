@@ -640,6 +640,14 @@ def _parser(only=None):
     verify_products.add_argument('--json', action='store_true', help='print the verified inventory as JSON')
     verify_products.add_argument('--index', action='store_true',
                                  help='create a private DIRECTORY.html beside the verified copy')
+    diff = commands.add_parser('compare-products', help='verify and compare two saved output directories offline')
+    diff.add_argument('before')
+    diff.add_argument('after')
+    diff.add_argument('--limit', type=int, default=50, help='show up to 1–10000 path differences (default 50)')
+    diff.add_argument('--check-weights', choices=('python', 'numpy'),
+                      help='scan displayed SafeTensors files changed on both sides')
+    diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
+    diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow named inputs to their original committed producer runs')
@@ -2397,6 +2405,44 @@ def _compare_weights(arguments, dsn):
                                 engine=arguments.engine, dsn=dsn, rebind=arguments.rebind,
                                 on_conflict=arguments.on_conflict)
     return _weight_report(arguments, result)
+
+
+def _product_origin(item):
+    if not item:
+        return '-'
+    origin = 'scratch' if item['scratch'] else 'adopted' if item['adopted'] else item['commit'][:12]
+    return f"{item['run_id']} ({origin})"
+
+
+def _compare_products(arguments):
+    from . import v1
+    try:
+        report = v1.compare_saved_products(arguments.before, arguments.after, limit=arguments.limit,
+                                           check_weights=arguments.check_weights)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _compact_json(report, ensure_ascii=True, allow_nan=False)
+    else:
+        print(f"Verified both exports · {report['changed_products']} of {len(report['products'])} products differ · "
+              f"{report['differences']} of {report['paths']} paths differ · {report['shared_runs']} shared run IDs")
+        for row in report['products']:
+            if row['state'] == 'unchanged':
+                continue
+            ids = [_product_origin(item) for item in (row['before'], row['after'])]
+            print(f"{row['state']} {_run_name(row)} · {ids[0]} → {ids[1]}")
+            for item in row['changes']:
+                state = 'added' if not item['before'] else 'removed' if not item['after'] else 'changed'
+                line = f"  {state} {ascii(item['path'])}"
+                if scan := item.get('weights'):
+                    verdict = {True: 'values match', False: 'values differ', None: 'inconclusive'}
+                    line += f" · {verdict[scan['values_equal']]} · {scan['coverage']['compared_parameters']} parameters"
+                print(line)
+        if report['truncated']:
+            print('More paths differ. Increase --limit to inspect them.')
+        print('Output bytes alone cannot establish independent training or scientific agreement.')
+    return 3 if arguments.require_identical and not report['identical'] else 0
 
 
 def _compare_saved_cases(arguments):
@@ -4567,6 +4613,8 @@ def main(argv=None):
     usage.note(name=arguments.command)
     if arguments.command == 'verify-products':
         return _saved_products(arguments)
+    if arguments.command == 'compare-products':
+        return _compare_products(arguments)
     if arguments.command == 'compare-saved-cases':
         return _compare_saved_cases(arguments)
     if arguments.command == 'compare-saved-weights':

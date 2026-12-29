@@ -76,10 +76,10 @@ def _copy(directory, target):
             raise OSError(f'Cannot save link or special file {name!r}.')
 
 
-def _verify_run(root, item, *, record=None):
+def _verify_run(root, item, *, record=None, on_entry=None, ahead=None):
     run = item['run_id']
     note = partial(record, run) if record is not None else None
-    if integrity.tree_digest(root / run, on_file=note) != item['content_sha256']:
+    if integrity.tree_digest(root / run, on_file=note, on_entry=on_entry, ahead=ahead) != item['content_sha256']:
         raise ValueError(f'Output content differs from run {run} ({item["reference"]}).')
 
 
@@ -196,3 +196,43 @@ def verify(directory, *, record=None):
     for item in inventory['products']:
         _verify_run(root, item, record=record)
     return inventory
+
+
+def paired_trees(left, right):
+    """Yield one fully verified pair at a time. Discard all results if iteration fails."""
+    first, second = _inventory(left), _inventory(right)
+    if first['project_id'] != second['project_id']:
+        raise ValueError('Choose exports from the same project.')
+    runs = {row['run_id']: row for row in first['products']}
+    for row in second['products']:
+        if runs.get(row['run_id'], row) != row:
+            raise ValueError(f"Conflicting inventory entries for run {row['run_id']}.")
+
+    def tree(root, item, ahead):
+        entries = {}
+        size = 0
+
+        def record(path, digest):
+            nonlocal size
+            size += len(os.fsencode(path))
+            if len(entries) >= 50_000 or size > 8 << 20:
+                raise ValueError('Comparison supports 50,000 paths and 8 MiB of names per product.')
+            entries[path] = 'directory' if digest is None else digest.hex()
+
+        if item:
+            _verify_run(root, item, on_entry=record, ahead=ahead)
+        return item, entries
+
+    a, b = ({(r['reference'], r['subject']): r for r in inv['products']} for inv in (first, second))
+    keys = sorted(a.keys() | b.keys())
+    # Share hashing workers across a small group, including many single-file products.
+    for start in range(0, len(keys), 8):
+        batch = keys[start:start + 8]
+        roots = [base / rows[key]['run_id'] for base, rows in ((left, a), (right, b)) for key in batch if key in rows]
+        if any(not stat.S_ISDIR(os.lstat(root).st_mode) for root in roots):
+            raise ValueError('Expected saved run directories without links.')
+        ahead = integrity.ReadAhead(roots)
+        for key in batch:
+            yield first['project_id'], tree(left, a.get(key), ahead), tree(right, b.get(key), ahead)
+    if first != _inventory(left) or second != _inventory(right):
+        raise ValueError('Saved run metadata changed during the comparison.')

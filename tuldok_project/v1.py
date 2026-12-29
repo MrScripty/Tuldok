@@ -653,6 +653,15 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def compare_saved_products(directory, other_directory, *, limit=50, check_weights=None):
+    """Verify both exports and compare output trees, retaining up to limit path differences."""
+    from . import product_diff
+    try:
+        return product_diff.compare(directory, other_directory, limit=limit, check_weights=check_weights)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
+
+
 def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20):
     """Rank saved evaluations against their committed benchmark without opening a database."""
     from . import saved_cases, snapshot

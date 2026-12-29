@@ -231,7 +231,7 @@ def file_digest(path, *, info=None, ahead=None):
     return _files.get(path, _identity(info), ahead)
 
 
-def tree_digest(root, *, snapshot=False, ahead=None, on_file=None, expected_files=None):
+def tree_digest(root, *, snapshot=False, ahead=None, on_file=None, expected_files=None, on_entry=None):
     """Hash names, types, empty directories and all bytes reachable as a product.
 
     A consumer can request the entire directory even for a named output.
@@ -240,10 +240,12 @@ def tree_digest(root, *, snapshot=False, ahead=None, on_file=None, expected_file
     ReadAhead a caller shares between the trees it is about to verify.
     on_file receives relative names and sizes during the walk. Treat its
     observations as provisional until the entire digest has been checked.
+    on_entry gets the relative path and raw digest for each regular file
+    or None for a directory in an output tree, under the same restriction.
     expected_files pins the bytes of named regular files to their SHA256 hex digests.
     """
     leaves = dict.fromkeys(expected_files) if expected_files else None
-    digest = _tree_digest(root, snapshot, {}, 0, leaves, ahead=ahead, on_file=on_file)
+    digest = _tree_digest(root, snapshot, {}, 0, leaves, ahead=ahead, on_file=on_file, on_entry=on_entry)
     if leaves and (None in leaves.values() or leaves != expected_files):
         raise OSError('Copied file content differs from the verified selection.')
     return digest
@@ -265,7 +267,7 @@ def verified_files(root, expected, paths, *, limit, digests=None, optional=False
 
 
 def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False, ahead=None, total_limit=None,
-                 on_file=None):
+                 on_file=None, on_entry=None):
     digest = hashlib.sha256(b'tuldok-code-v1\0' if snapshot else b'tuldok-output-v1\0')
     ahead = ahead or ReadAhead([root], skip=selected)
 
@@ -287,6 +289,8 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False
                     continue
             if stat.S_ISDIR(mode):
                 digest.update(b'd' + key)
+                if on_entry is not None:
+                    on_entry(relative, None)
                 visit(path, relative + '/')
                 continue
             if relative in selected and (not optional or info.st_size <= limit):
@@ -303,6 +307,8 @@ def _tree_digest(root, snapshot, selected, limit, leaves=None, *, optional=False
                 leaves[relative] = leaf.hex()
             if on_file is not None:
                 on_file(relative, info.st_size)
+            if on_entry is not None:
+                on_entry(relative, leaf)
             digest.update(b'f' + key + leaf)
         if _identity(before) != _identity(os.lstat(directory)):
             raise OSError('directory changed during verification')
