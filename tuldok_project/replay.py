@@ -133,6 +133,12 @@ def matching_cases(project, benchmark, subject, metric):
 
 @contextmanager
 def _matching_read(project, reference):
+    candidates, limit = _candidates(project, reference)
+    with _history_read(project, *([plan_id] for plan_id, in candidates)):
+        yield _matching_panel(project, reference, candidates, limit)
+
+
+def _candidates(project, reference):
     if not reference or not reference.startswith('benchmarks/') or not documents.parse_reference(reference):
         raise ProjectError('Choose one benchmark such as benchmarks/validation with --matching.', 'invalid')
     limit = 16
@@ -141,8 +147,47 @@ def _matching_read(project, reference):
            WHERE reference = %s AND state = 'succeeded' AND NOT scratch
            GROUP BY plan_id ORDER BY max(finished_at) DESC NULLS LAST, plan_id LIMIT %s""",
         (reference, limit)).fetchall()
-    with _history_read(project, *([plan_id] for plan_id, in candidates)):
-        yield _matching_panel(project, reference, candidates, limit)
+    return candidates, limit
+
+
+def restore_evaluation(project, reference, *, expect_plan=None):
+    """Make one complete matching benchmark current under the existing project lock."""
+    from . import result_rows
+    candidates, limit = _candidates(project, reference)
+    with _history_transaction(project, *([p] for p, in candidates), restore=True):
+        panel, inspection = _matching_panel(project, reference, candidates, limit)
+        if expect_plan is not None and panel['plan_id'] != expect_plan:
+            raise ProjectError('The matching plan differs. Review products --matching again.', 'stale')
+        name = reference.split('/')[1]
+        subjects = [p['subject'] for p in panel['products']]
+        ids = [p['run_id'] for p in panel['products']]
+        manual = project._execute(
+            """SELECT subject FROM {schema}.result_summaries WHERE benchmark = %s AND subject = ANY(%s)
+               AND origin = 'values' AND run_id IS NULL LIMIT 1""", (name, subjects)).fetchone()
+        if manual:
+            raise ProjectError(f'Cannot replace manually imported values for {manual[0]}. '
+                               'Review them before building again.', 'conflict')
+        previous = dict(project._execute(
+            'SELECT subject, run_id FROM {schema}.products WHERE reference = %s AND current AND subject = ANY(%s)',
+            (reference, subjects)))
+        project._execute('UPDATE {schema}.products SET current = false '
+                         'WHERE reference = %s AND current AND subject = ANY(%s)', (reference, subjects))
+        selected = project._execute('UPDATE {schema}.products SET current = true '
+                                    'WHERE reference = %s AND run_id = ANY(%s)', (reference, ids))
+        if selected.rowcount != len(ids):
+            raise ProjectError('The selected products changed. Review products --matching again.', 'stale')
+        inspection.measurements.restore(name, subjects)
+        current = result_rows.Measurements(project)
+        for item in panel['products']:
+            subject = item['subject']
+            if current.digest(name, subject) != inspection.products[reference, subject]['measurements']:
+                raise ProjectError(f'Cannot restore the exact measurements for {subject}.', 'stale')
+            item['current'] = True
+        try:
+            inspection.committed()
+        except (snapshot.SnapshotError, OSError) as exc:
+            raise ProjectError('Check the committed source and retry the restoration.', 'stale') from exc
+        return dict(panel, previous=previous)
 
 
 def _matching_panel(project, reference, candidates, limit):
@@ -676,16 +721,20 @@ def inspect_selected(project, from_plans, inspect):
         return dict(result, from_plans=from_plans, plan=dict(result['plan']))
 
 
-@contextmanager
 def _history_read(project, *selections):
+    return _history_transaction(project, *selections, restore=False)
+
+
+@contextmanager
+def _history_transaction(project, *selections, restore):
     from psycopg.errors import InsufficientPrivilege, ReadOnlySqlTransaction
     valid = schema_match.validator(operations.HISTORY_PLANS).is_valid
     if not all(valid(plans) for plans in selections):
         raise ProjectError('Use distinct full local plan IDs from tu runs PROJECT --json.', 'invalid')
-    # Discard temporary measurements and housekeeping on success and refusal,
+    # Only explicit restoration keeps a selection. All inspections roll back,
     # including when a caller already has an open transaction.
     try:
-        with project._connection.transaction(force_rollback=True):
+        with project._connection.transaction(force_rollback=not restore):
             yield
     except (InsufficientPrivilege, ReadOnlySqlTransaction):
         raise ProjectError('Historical inspection needs a local project database that allows temporary tables. '

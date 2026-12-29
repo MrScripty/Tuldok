@@ -626,6 +626,9 @@ def _parser(only=None):
     group = decision.add_mutually_exclusive_group()
     group.add_argument('--group-membership', nargs=3, metavar=('REV', 'CALIBRATION', 'EVALUATION'))
     group.add_argument('--group-csv', nargs=5, metavar=('REV', 'CALIBRATION', 'EVALUATION', 'COLUMN', 'NAMESPACE'))
+    restore = add('restore-evaluation', [reading], 'make a matching earlier evaluation current without running it')
+    restore.add_argument('benchmark', help='benchmark name or reference')
+    restore.add_argument('--expect-plan', help='require the full plan ID from products --matching')
     listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
     listing_help = 'full reference or unique name among current definitions'
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
@@ -1784,6 +1787,22 @@ def _size(count):
         if count < 1000 or unit == 'GB':
             return f'{count} {unit}' if unit == 'B' else f'{count:.3g} {unit}'
         count /= 1000
+
+
+def _restore_evaluation(project, arguments):
+    from . import replay
+
+    reference = 'benchmarks/' + _bare(arguments.benchmark, 'benchmarks')
+    report = replay.restore_evaluation(project, reference, expect_plan=arguments.expect_plan)
+    if arguments.json:
+        _json(report)
+    else:
+        changed = any(report['previous'].get(p['subject']) != p['run_id'] for p in report['products'])
+        action = 'Restored' if changed else 'Selection already current for'
+        print(f"{action} {reference} from plan {report['plan_id']}. No commands ran or Git files changed.")
+        _columns([('subject', 'previous run', 'current run'),
+                  *((p['subject'], report['previous'].get(p['subject'], '-'), p['run_id']) for p in report['products'])])
+    return 0
 
 
 def _products(project, arguments):
@@ -3909,6 +3928,7 @@ _STORE_COMMANDS = {'open': _open, 'list': _list, 'show': _show, 'graph': _graph,
                    'cases': _cases, 'import-values': _import_values, 'chart': _chart, 'report': _report, 'plan': _plan, 'assess': _assess,
                    'environments': _environments, 'connect': _connect, 'check-environment': _check_environment,
                    'set-up': _set_up, 'disconnect': _disconnect, 'runs': _runs, 'products': _products,
+                   'restore-evaluation': _restore_evaluation,
                    'requests': _requests, 'adopt': _adopt, 'evidence': _evidence, 'handoff': _handoff}
 
 

@@ -446,6 +446,20 @@ class Measurements:
     def _execute(self, template, parameters):
         return self.connection.execute(_q(self.schema, template), parameters)
 
+    def restore(self, benchmark, subjects):
+        """Copy just the verified panel, not rows left by earlier search candidates."""
+        if not self._prepared or self.schema != 'pg_temp':
+            raise RuntimeError('Restoring measurements requires verified temporary rows.')
+        for table in ('result_values', 'result_summaries'):
+            params = (benchmark, subjects)
+            where = ' WHERE benchmark = %s AND subject = ANY(%s)'
+            self.connection.execute(_q(self.project_schema, 'DELETE FROM {schema}.' + table + where), params)
+            self.connection.execute(_q(self.project_schema, 'INSERT INTO {schema}.' + table +
+                                       ' SELECT * FROM pg_temp.' + table + where), params)
+        # A caller may have an outer transaction that outlives this command.
+        self.connection.execute('DROP TABLE pg_temp.result_values, pg_temp.result_summaries')
+        self._prepared = False
+
     def observations(self, name, metrics):
         return self._execute(
             '''SELECT subject, metric, case_id, grp, value FROM {schema}.result_values

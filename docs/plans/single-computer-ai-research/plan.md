@@ -5878,6 +5878,89 @@ the original bytes recovered seed 17. This measures a change within
 Tuldok. Repeat the external comparisons before drawing conclusions
 about relative speed.
 
+## B25 · Restore a complete earlier evaluation locally
+
+From `f1aa8006` own explicit benchmark restoration, measurement
+selection, CLI, tests, documentation and timing evidence. B24
+located the earlier products without changing what a subsequent
+build would use. Add a separate command which rechecks that match
+and restores its run selections and exact measurements together.
+Keep lookup read-only. Preserve history, protected publications,
+non-target results and all Git files. Refuse stale evidence, changed
+fits or sources, incomplete panels and loss of manual values.
+Test rollback during selection, pinned plan mismatch, repeated use
+and subsequent zero-step plans. Exercise real paired JEPA results.
+
+On the three B24 quick CPU projects, use fresh storage and repeat
+the one-case to two-case evaluator edit. Undo it and make the earlier
+result active. Compare Tuldok with DVC 3.68.0 restoration and a direct
+Python control given both saved directories. All three launch a fresh
+process and must leave an active one-case result, identical scores,
+ranking and samples without running a stage. Start each timed return
+at the two-case result. Exclude edits, preparation and resets. Include
+result verification. Rotate tool order over six rounds, one thread per
+trainer, CPUs 0–7, CUDA hidden. Require at least 10% lower median time
+on each project for an advantage over a control. Keep setup, human
+effort, full-size training and cross-machine behavior separate.
+
+### B25 results on December 28, 2026
+
+Protocol 63913d3f preceded timing. At 8336fa0a we tried adding an
+absolute error output to the calibration study. After reverting the
+evaluator in Git, the ordinary plan scheduled the benchmark again.
+The lookup checked two plans. We supplied the full matching ID to
+`tu restore-evaluation PROJECT test --expect-plan ID`. The response
+identified all 12 displaced runs and restored the original six JEPA
+and six direct evaluations. The complete 26-product inventory matched
+the first export. The 38-run history was unchanged. Both the next plan
+and actual build had zero steps to run.
+
+Repeating from the archived Git bundle in another empty database
+reproduced the switch and the same model, probe and evaluation bytes.
+Among the 26 original products only training logs varied. Removing
+`started_at` and per-step `time` left identical metadata and all 8,310
+training records. These are repeated fits of the same seeds.
+
+The [54 timed returns](b25-restoration.json) are round, tool and seconds.
+All 18 Tuldok returns reselected the original producer. Every tool
+recovered identical scores, ranked cases and sample hashes without
+running a stage. The following times are medians.
+
+| Quick CPU study | Tuldok ms | DVC ms | Direct ms | Reduction vs DVC |
+| --- | ---: | ---: | ---: | ---: |
+| Byte decoder | 352.61 | 983.57 | 7.28 | 64.1% |
+| Character flow | 417.10 | 1,023.57 | 7.91 | 59.3% |
+| Plume transport | 370.52 | 972.10 | 10.28 | 61.9% |
+
+All three passed the 10% threshold against DVC. None passed against
+direct Python, which received the correct path and replaced a symlink.
+Tuldok and DVC identified the earlier result automatically. All three
+timers include a fresh command and the same file checks. Additional
+Tuldok checks of the next plan, selected ID and history and the DVC
+lock commits were outside timing. These are local warm-cache returns
+on short histories. Other tests ran on separate cores during part of
+the comparison. No researcher time, GPU work or new training advantage
+was measured.
+
+Use Linux, Core Ultra 9 275HX, Python 3.12.3, PyTorch 2.14.0+cpu,
+PostgreSQL 16 in a private database, the original four KMNIST archives
+and DVC 3.68.0 in a separate environment. Set `TULDOK_DATABASE_URL`
+and choose a fresh output folder outside Git.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=''
+taskset --cpu-list 0-7 python -m scripts.benchmark_evaluation_restore "$output" \
+  --dvc "$absolute_dvc" --kmnist "$kmnist_source"
+```
+
+The local research library entry `restore-evaluation-2026-12-28`
+links the timings and recovery instructions. We extracted its archive
+and verified 1,339 files, ten Git bundles and five product inventories.
+The adjacent `-replay` directory retains the fresh reproduction and
+comparison script. The nine relevant test modules passed 145 tests.
+An integration tree with the other pending project changes passed 26
+restoration, lookup and sample sensitivity tests.
+
 ## B24 · Find an earlier evaluation after restoring its source
 
 On 5a6bff42 a one-case report requested after a two-case report

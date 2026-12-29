@@ -420,6 +420,20 @@ selection unchanged. A later build can still schedule the evaluator.
 If there is no complete match, check the plan before spending more
 compute. See [what qualifies](contracts/project-folder.md#finding-an-earlier-evaluation).
 
+To use those scores in your local charts and next build, copy the
+full `plan_id` from the JSON lookup into `PLAN`, then restore it.
+
+```bash
+tu products "$PROJECT" benchmarks/chars-validation --matching --json
+tu restore-evaluation "$PROJECT" chars-validation --expect-plan "$PLAN"
+tu plan "$PROJECT" benchmarks/chars-validation
+```
+
+Restoration checks again before switching every subject together.
+It stops if another plan now matches or if you would lose manually
+imported values. The previous runs remain available. This command
+does not publish scores or run the evaluator.
+
 ### Find regressions in saved evaluations
 
 Keep the Git history alongside the saved outputs. For example, in the
