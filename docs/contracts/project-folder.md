@@ -2517,8 +2517,31 @@ observed miss and null otherwise. Check the original records for
 sessions or readings omitted by both sides. A matching count cannot
 identify a substitution. Supply 1 to 20,000 expected sessions.
 
+**Did the candidate save at least 10% of the time?** For positive
+lower-is-better measurements such as seconds, use a cost ceiling.
+With three paired rounds, require the candidate median to be at most
+90% of the baseline median. Compare times directly. Taking reciprocals
+before calculating medians can change the answer for even panel sizes.
+
+```bash
+tu uncertainty project seconds --unit session --group-by round --pair A B --cost-ceiling 0.90 3
+```
+
+```python
+report = v1.uncertainty("project", "seconds", [(control, candidate)],
+                        unit="session", group_by=["round"], cost_ceiling=(0.90, 3))
+costs = report["costs"]
+print(costs["median_ratio"], costs["median_met"], costs["all_met"])
+```
+
+A ratio equal to the ceiling passes. `lower_median` checks for a
+strict reduction. `above` counts sessions over the ceiling and
+`examples` shows the highest ratios first. The same matching,
+missing-data and exit rules apply as for rates. Choose one bound
+per request. With either bound, a missed threshold is a result.
+
 The bootstrap interval is for the mean paired difference. The
-rate checks describe observed work only. Check startup and time to
+rate and cost checks describe observed work only. Check startup and time to
 the first result independently. See the [GPU measurements](../research/studies.md#what-does-the-90-threshold-mean).
 
 **Does the gap between models change under a shift?** Measure each
