@@ -627,9 +627,9 @@ order and an integer `omitted`. Each note has a repository-relative
 `path`, a list of `targets` and either `text` or a `problem` string.
 
 The working manifest identifies the project. One committed revision
-must contain its matching manifest and a step or benchmark file
-named `exp_*.json` with a valid definition name. The following
-documents can appear for that name.
+must contain its matching manifest and a regular step or benchmark
+definition file with a valid name. The list can include the following
+documents.
 
 - `exp_*/README.md` under the committed code root holds the protocol
   and other prose. Keep this file with the evaluator even before a run.
@@ -641,9 +641,11 @@ documents can appear for that name.
   only a problem alongside its path and candidate targets. The README
   remains independent. Older clients may list only the README.
 - The committed Overview study at `notes/validation-case.md` can
-  also appear with `overview=true` when it cites a named experiment.
-  The same revision, checks and limits apply. Named reports get
-  space first. Other kinds of Overview decisions stay on Overview.
+  also appear with `overview=true` when it cites a step or benchmark
+  in that revision. This includes custom names such as `benchmarks/test`.
+  Only `exp_*` definitions contribute the two named paths above.
+  Named reports get space first. Other kinds of Overview decisions
+  stay on Overview.
 
 Use `project.resume(entry["text"], report=True)` on a study to inspect
 the exact Git copy and any saved rows. The printed `saved-case --check`

@@ -81,6 +81,44 @@ class Reports(unittest.TestCase):
         path.write_text('\n'.join(intro + [replay.block(replay.FENCE, receipt)]))
         return path
 
+    def test_overview_matches_a_custom_benchmark_without_discovering_arbitrary_prose(self):
+        (self.folder / 'benchmarks/test.json').write_text('{}')
+        decision = self.study('validation-case', 'benchmarks/test')
+        (decision.parent / 'test.md').write_text('Unrelated private note.')
+        (self.code / 'test').mkdir()
+        (self.code / 'test/README.md').write_text('Unrelated code.')
+        original = decision.read_text()
+        revision = self.commit()
+        decision.write_text('Working edit.')
+        with patch('psycopg.connect', side_effect=AssertionError):
+            result = v1.read_experiment_notes(self.folder)
+        self.assertEqual(result['commit'], revision)
+        self.assertEqual(len(result['notes']), 1)
+        note, = result['notes']
+        self.assertTrue(note['overview'])
+        self.assertEqual(note['targets'], ['benchmarks/test'])
+        self.assertEqual(note['study']['state'], 'unchecked')
+        self.assertEqual(note['text'], original)
+        self.assertEqual(json.loads(run('experiment-notes', self.folder, '--json', database=False).stdout), result)
+
+    def test_custom_overview_needs_a_regular_committed_target_and_a_matching_receipt(self):
+        definition = self.folder / 'steps/follow-up.json'
+        definition.symlink_to('../tuldok.json')
+        decision = self.study('validation-case', 'steps/follow-up')
+        self.commit()
+        self.assertEqual(v1.read_experiment_notes(self.folder)['notes'], [])
+        definition.unlink()
+        definition.write_text('{}')
+        self.commit()
+        self.assertEqual([entry['targets'] for entry in v1.read_experiment_notes(self.folder)['notes']],
+                         [['steps/follow-up']])
+        valid = decision.read_text()
+        foreign = self.study('validation-case', 'steps/follow-up', project_id='b'*32).read_text()
+        for content in (foreign, valid.replace('No gains.', 'Wrong.'), 'Free text.', 'x' * 65537):
+            decision.write_text(content)
+            self.commit()
+            self.assertEqual(v1.read_experiment_notes(self.folder)['notes'], [])
+
     def test_named_study_without_readme_is_committed_and_replayable(self):
         readme = self.note('weight', b'')
         readme.unlink()
@@ -209,6 +247,16 @@ class Reports(unittest.TestCase):
         self.assertEqual(len(result['notes']), 32)
         self.assertEqual(result['omitted'], 2)
         self.assertEqual(sum('text' in entry for entry in result['notes']), 4)
+
+    def test_named_reports_keep_priority_over_a_custom_overview(self):
+        for i in range(32):
+            self.note('n' + str(i), b'Report')
+        (self.folder / 'benchmarks/test.json').write_text('{}')
+        self.study('validation-case', 'benchmarks/test')
+        self.commit()
+        result = v1.read_experiment_notes(self.folder)
+        self.assertEqual(result['omitted'], 1)
+        self.assertEqual([item['text'] for item in result['notes']], ['Report'] * 32)
 
     def test_project_identity_and_empty_checkout(self):
         self.commit()
