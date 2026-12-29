@@ -20,7 +20,7 @@ def grade(row, panel):
             for truth, choice in zip(expected, choices, strict=True)]
 
 
-def score(inputs, rows, panels):
+def score(inputs, rows, panels, styles=('before', 'after')):
     totals = defaultdict(Counter)
     details = {}
     for model, seed in [('qwen', 218), ('gemma', 219)]:
@@ -46,12 +46,12 @@ def score(inputs, rows, panels):
     if next(rows, None) is not None:
         raise ValueError('Extra predictions')
     before, after = [sum((t for (_, k), t in totals.items() if k == style), Counter())
-                     for style in ('before', 'after')]
-    new_false = [(m, p, i+1) for (m, p, s), results in details.items() if s == 'after'
+                     for style in styles]
+    new_false = [(m, p, i+1) for (m, p, s), results in details.items() if s == styles[1]
                  for i, result in enumerate(results)
-                 if result == 'unavailable' and details[m, p, 'before'][i] != result]
+                 if result == 'unavailable' and details[m, p, styles[0]][i] != result]
     passed = (after['correct'] > before['correct'] and not new_false
-              and all(totals[m, 'after']['correct'] >= totals[m, 'before']['correct'] for m in ('qwen', 'gemma'))
+              and all(totals[m, styles[1]]['correct'] >= totals[m, styles[0]]['correct'] for m in ('qwen', 'gemma'))
               and not before['missing_usage'] and not after['missing_usage']
               and not before['cached'] and not after['cached'] and 2*after['tokens'] <= 3*before['tokens'])
     return dict(by_model={' '.join(k): v for k, v in totals.items()},

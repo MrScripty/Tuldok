@@ -7,12 +7,16 @@ from score import score
 from tasks import TASKS
 
 
-def single():
+def single(compact=False):
     rows, keys = [], {}
-    for question, profiles in [(0, ['inspect', 'limited']), (1, ['editor', 'inspect'])]:
+    questions = [(0, ['inspect', 'limited']), (1, ['editor', 'inspect'])]
+    if compact:
+        questions += [(5, ['inspect', 'editor']), (2, ['inspect', 'limited'])]
+    for question, profiles in questions:
         for profile in profiles:
             item = f'{question+1}-{profile}'
-            for style in ('before', 'after'):
+            styles = ('after', 'compact') if compact else ('before', 'after')
+            for style in styles:
                 menus = json.loads(Path(__file__).with_name(style + '.json').read_bytes())
                 panel = next(p for p in menus if p['profile'] == profile)
                 prompt = (panel['menu'] + '\n\nTask: ' + TASKS[question][0] +

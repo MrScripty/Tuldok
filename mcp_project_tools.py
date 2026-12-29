@@ -33,6 +33,25 @@ _GROUPS = {
 GROUPS = {group: tuple('project.' + name for name in names.split()) for group, names in _GROUPS.items()}
 
 
+# Examples are conditional on the named operation, including on partial servers.
+_EXAMPLES = {
+    'definition': 'dependencies', 'status': 'file changes', 'set_definition': 'edit', 'save': 'save',
+    'workspace_refresh': 'refresh', 'activity': 'activity', 'map': 'map',
+    'training_budget': 'budgets', 'training_series': 'scalar logs', 'cancel_run': 'cancel runs',
+    'build_requests': 'requests', 'training': 'training logs',
+    'benchmark_evidence': 'benchmark cases', 'chart': 'charts', 'report': 'reports',
+    'matrix_report': 'matrix reports', 'sweeps': 'sweeps', 'check_trials': 'trials',
+    'evidence': 'hashes', 'saved_case': 'verify saved studies', 'resume': 'resume',
+    'decision_proposal_index': 'proposals', 'records': 'records',
+    'embeddings': 'embeddings', 'embedding_leakage': 'leakage',
+    'model_graph': 'model graph', 'weights_compare': 'compare weights',
+    'array_slice': 'array slices', 'array_tiles': 'tiles', 'fields': 'fields',
+    'annotation': 'labels', 'annotation_agreement': 'agreement', 'suggestion_models': 'suggestion models',
+    'served': 'served models', 'serve_session': 'sessions', 'serve_predict': 'predict',
+    'environments': 'environments', 'endpoint': 'endpoint',
+}
+
+
 class ProjectTools:
     """Only add already negotiated tools. Start over on each connection."""
 
@@ -49,6 +68,7 @@ class ProjectTools:
             raise ValueError('Expected a project folder.')
         allowed = {name: version for name, version in selected.items()
                    if set(agent_api.operation(name, version)['scopes']) <= set(scopes)}
+        self._inspect_only = scopes == ['inspect']
         self._versions = allowed
         self._tools = {name: agent_api.tool_definitions({name: version})[0]
                        for name, version in allowed.items()}
@@ -67,23 +87,21 @@ class ProjectTools:
         return added
 
     def _group_help(self, group):
-        # Derive the menu from the same scoped operations as add(), including on partial servers.
-        entries = []
-        for name in GROUPS[group]:
-            if name not in self._tools:
-                continue
-            label = name.removeprefix('project.')
-            if name == 'project.intervals':
-                label += ' (cases only)' if self._versions[name] == 1 else ' (cases or paired training seeds)'
-            entries.append(label)
-        return group + ' — ' + ', '.join(entries)
+        available = [n.removeprefix('project.') for n in GROUPS[group] if n in self._tools]
+        hints = [_EXAMPLES[n] for n in available if n in _EXAMPLES]
+        if 'intervals' in available:
+            cases = self._versions['project.intervals'] == 1
+            hints.insert(0, 'case intervals only' if cases else 'intervals for cases or paired training seeds')
+        return group + ' — ' + ', '.join(hints or available)
 
     def _loader(self):
         labels = '\n'.join(self._group_help(group) for group in self.offered)
+        access = ('Inspect only. No edits, saves, cancellations or build requests. '
+                  if self._inspect_only else '')
         return {
             'name': ADD_TOOLS,
             'description': 'Add one group, then refresh tools/list. No permission changes. '
-                           'Available tools omit the project_ prefix. Argument restrictions still apply.\n' + labels,
+                           + access + 'Available examples by group\n' + labels,
             'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['group'],
                             'properties': {'group': {'type': 'string', 'enum': self.offered}}},
             'outputSchema': {
