@@ -50,3 +50,24 @@ absolute and relative tolerance. Check the intervention against a
 separate normalization calculation and the baseline against archived
 weights. Rebuild from a clean checkout and empty product store. Check
 all learned tensors and forecasts. Replays add no seeds.
+
+## Initial result and frozen follow-up protocol
+
+The primary criterion failed. Changing the teacher increased mean
+sharp density error by 0.24 percentage points (paired 95% interval
+−0.67 to +1.16). With local prediction it changed by −0.44 points,
+with frame prediction by +0.92. The estimated interaction was +1.36
+points (−0.13 to +2.86). Neither a uniform teacher benefit nor a
+reliable mismatch effect follows from these results.
+
+Changing the predictor from local to frame raised sharp density error
+by 5.74 points (descriptive interval +3.94 to +7.54). All eight
+seed averages moved in that direction. This setting affects training
+and the final representation a probe sees. Separate the two using
+the frozen 32 models. After training, apply both final normalizations
+to each predictor, refitting the density probe on exactly the same
+calibration data each time. No changes to context, commands, weights
+or test cases. Verify original scores within 1e-8. Compare training
+settings with the same final transformation and compare transformations
+on the same weights. Average equally over teachers and paired seeds.
+Report both panels and individual seeds as exploratory findings.
