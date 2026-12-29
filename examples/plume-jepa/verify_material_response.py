@@ -155,3 +155,84 @@ def verify(six, twelve, output):
                     result[(*key, panel)] = np.stack(values)
     require(not data and not native, 'Extra records.')
     return result
+
+
+CONTRASTS = {
+    'native': (1, 0, 0, -1),
+    'sharp_amount': (1, -1, 0, 0),
+    'ordinary_amount': (0, 0, 1, -1),
+    'low_shape': (1, 0, -1, 0),
+    'high_shape': (0, 1, 0, -1),
+    'interaction': (1, -1, -1, 1),
+}
+CELLS = ('sharp_low', 'sharp_high', 'ordinary_low', 'ordinary_high')
+
+
+def decompose(values, denominator):
+    # Reduce the paired differences inside each family before averaging.
+    scale = values[:, :, 2]
+    if denominator == 'common':
+        scale = scale[-1:]
+    elif denominator != 'own':
+        raise ValueError('Choose common or own energy.')
+    raw, corrected, cost, prediction, truth = (values[:, :, 3:]/scale[:, :, None]).transpose(2, 0, 1)
+    benefit = raw-corrected
+    check(benefit, prediction-truth-cost)
+    measures = {}
+    for name, array in [('raw', raw), ('corrected', corrected), ('benefit', benefit)]:
+        for cell, value in zip(CELLS, array.mean(1), strict=True):
+            measures[cell+'_'+name] = value
+    for name, weights in CONTRASTS.items():
+        measures[name] = (weights @ benefit).mean()
+        if denominator == 'common':
+            check(weights @ cost, np.zeros(cost.shape[1]))
+            measures[name+'_prediction'] = (weights @ prediction).mean()
+            measures[name+'_simulator'] = -(weights @ truth).mean()
+            check(measures[name], measures[name+'_prediction']+measures[name+'_simulator'])
+    return measures
+
+
+def summarize(records, destination):
+    decisions, signs, fits = [], [], []
+    for panel in PANELS:
+        examples = records['six', COHORTS['six'][0], 'direct', panel]
+        for cell, values in zip(CELLS, examples, strict=True):
+            print(panel, cell, 'multiplier and peak', values[:, :2].min(0), values[:, :2].max(0))
+        for denominator in ('common', 'own'):
+            for cohort, seeds in COHORTS.items():
+                for arm in ('direct', 'jepa'):
+                    print(panel, denominator, cohort, arm)
+                    primary = panel == 'fresh' and denominator == 'common' and arm == 'direct'
+                    rows = []
+                    for seed in seeds:
+                        row = decompose(records[cohort, seed, arm, panel], denominator)
+                        fits.append(dict(panel=panel, denominator=denominator, cohort=cohort, arm=arm, seed=seed, **row))
+                        rows.append(row)
+                    for name in rows[0]:
+                        data = [r[name] for r in rows]
+                        m = statistics.mean(data)
+                        half = paired_t_margin(statistics.stdev(data)/len(data)**.5, len(data))
+                        print(f'{name:30} {m: .8f} [{m-half: .8f}, {m+half: .8f}] {sum(v>0 for v in data)}')
+                        if primary:
+                            if name in ('native', 'sharp_amount', 'ordinary_amount'):
+                                decisions.append(m > half)
+                            if name == 'ordinary_low_benefit':
+                                signs.append(m > half)
+                            if name == 'ordinary_high_benefit':
+                                signs.append(m < -half)
+    print('Amount criterion', len(decisions) == 6 and all(decisions))
+    print('Sign reversal', len(signs) == 4 and all(signs))
+    with destination.open('x', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(fits[0]), lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(fits)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('six', 'twelve', 'output', 'means'):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
+    summarize(verify(args.six, args.twelve, args.output), args.means)
