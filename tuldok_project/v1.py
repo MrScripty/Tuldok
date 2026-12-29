@@ -748,6 +748,25 @@ def verify_saved_files(directory, files):
         raise Error(f'Cannot verify saved files: {exc}', 'invalid') from exc
 
 
+def save_product_layout(directory):
+    """Verify saved products and write a private DIRECTORY.layout.json beside them."""
+    from . import product_layout
+    try:
+        inventory, _ = product_layout.create(directory)
+        return inventory
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot save product layout: {exc}', 'invalid') from exc
+
+
+def restore_products(directory, destination):
+    """Copy a checkout and reconstruct recorded empty directories in a new verified export."""
+    from . import product_layout
+    try:
+        return product_layout.restore(directory, destination)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
+
+
 def select_saved_products(directory, destination, *, runs=None, recipes=False):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
@@ -948,6 +967,9 @@ def capabilities():
                                             'save_cli': 'tu script PROJECT --from-preview FILE',
                                             'save_python': 'save_script_preview',
                                             'requires_database_for_save': True, 'create_only': True}},
+            'product_layout': {'python': 'save_product_layout', 'cli': 'tu verify-products --layout',
+                               'restore_python': 'restore_products', 'restore_cli': 'tu restore-products',
+                               'requires_database': False, 'executes_project_code': False},
             'sweeps': {'python': 'sweeps', 'cli': 'tu sweep', 'operation': 'sweeps',
                        'requires_database': True, 'executes_project_code': False},
             'sweep': {'python': 'sweep', 'cli': 'tu sweep PROJECT NAME', 'operation': 'sweep',

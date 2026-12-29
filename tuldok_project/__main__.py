@@ -685,8 +685,14 @@ def _parser(only=None):
     verification = verify_products.add_mutually_exclusive_group()
     verification.add_argument('--index', action='store_true',
                               help='create a private DIRECTORY.html beside the verified copy')
+    verification.add_argument('--layout', action='store_true',
+                              help='save empty directories in DIRECTORY.layout.json for Git transfers')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
+    restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
+    restore.add_argument('directory', help='saved directory beside its DIRECTORY.layout.json')
+    restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
+    restore.add_argument('--json', action='store_true', help='print the verified original inventory')
     subset = commands.add_parser('select-products', help='copy selected saved runs offline, including private files')
     subset.add_argument('directory', help='directory made by products --save-to')
     subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
@@ -2037,9 +2043,13 @@ def _products(project, arguments):
 def _saved_products(arguments, selection=None):
     from . import saved_products
 
-    index = None
+    index = layout = None
     try:
-        if arguments.command == 'select-products':
+        if arguments.command == 'restore-products':
+            from . import product_layout
+            path = arguments.save_to
+            inventory = product_layout.restore(arguments.directory, path)
+        elif arguments.command == 'select-products':
             path = arguments.save_to
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes)
         elif selection is None:
@@ -2059,19 +2069,29 @@ def _saved_products(arguments, selection=None):
             if arguments.index:
                 from . import product_index
                 inventory, index = product_index.create(path)
+            elif arguments.layout:
+                from . import product_layout
+                inventory, layout = product_layout.create(path)
             else:
                 inventory = saved_products.verify(path)
         else:
             path = arguments.save_to
             inventory = saved_products.save(path, arguments.folder, *selection)
     except (OSError, ValueError, RecursionError, folder_reader.Unsafe) as exc:
-        action = 'select' if arguments.command == 'select-products' else 'save' if selection else 'verify'
+        action = {'select-products': 'select', 'restore-products': 'restore'}.get(
+            arguments.command, 'save' if selection else 'verify')
         print(f'Cannot {action} products: {exc}', file=sys.stderr)
+        if (arguments.command == 'verify-products' and not arguments.layout and not arguments.file
+                and os.path.isfile(os.path.abspath(arguments.directory) + '.layout.json')):
+            print('If Git omitted empty directories, use tu restore-products DIRECTORY --save-to NEW_DIRECTORY. '
+                  'Missing or changed files still require the original copy.', file=sys.stderr)
         return 1
     if arguments.json:
         _json(inventory)
     else:
         print(f'Verified {len(inventory["products"])} products in {path}. See products.json for run IDs.')
+        if layout is not None:
+            print(f'Keep {layout} beside the private copy. After cloning, use tu restore-products.')
         if index is not None:
             print(f'Open {index} in a browser. Keep it private and beside the copy.')
     return 0
@@ -5369,7 +5389,7 @@ def main(argv=None):
                 print(f"Analysis links to update: {len(result['linked'])}" if arguments.check else
                       f"Updated links for {len(result['linked'])} analyses.")
         return 3 if arguments.check and (result['added'] or result['linked']) else 0
-    if arguments.command in ('verify-products', 'select-products'):
+    if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':
         return _compare_products(arguments)

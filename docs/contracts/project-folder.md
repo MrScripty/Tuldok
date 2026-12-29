@@ -4709,6 +4709,7 @@ run's build is alive; use `cancel` for that.
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
+| [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `verify-products DIRECTORY [--file RUN PATH ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
@@ -4928,6 +4929,47 @@ in a fresh directory. The new inventory preserves project and run IDs,
 commits, subjects and digests. Python and CLI `--json` return that
 inventory. As with other saved products, protect the inventory and
 keep the complete project separately for reproduction.
+
+#### Carry saved products through Git
+
+Git omits empty directories. Tuldok includes them in each output's
+digest. If you choose to transfer saved outputs through a private Git
+repository, record the empty directories before committing the copy.
+
+```sh
+tu verify-products saved --layout
+git add saved saved.layout.json
+git status --short
+```
+
+Inspect what you are sharing, including private outputs and filenames.
+Include every file. Check ignored files, size limits and any filters
+that could transform bytes. Commit the directory and its layout together.
+In the recipient checkout, use a fresh destination with enough space
+for another complete copy.
+
+```sh
+tu restore-products saved --save-to ../restored
+tu verify-products ../restored
+```
+
+The first command reconstructs the recorded empty directories in the
+new copy, checks every output and publishes the original inventory
+last. It leaves the checkout unchanged. An interrupted or refused copy
+can occupy disk space. Inspect it and use a fresh destination to retry.
+If any file changed or went missing, recover the complete original.
+Verify the provenance of the inventory separately.
+
+Both commands work offline and return the inventory with `--json`.
+The layout is a private sibling named `DIRECTORY.layout.json` and
+requires a filesystem that supports hard links. An existing layout
+or destination is never replaced. `--layout` verifies the whole export
+and cannot be combined with `--file` or `--index`. The layout format
+`tuldok_product_layout_v1` records `inventory_sha256` over the exact
+`products.json` bytes and a sorted `empty` array of paths starting
+with run IDs. Limits are 16 MiB, 50,000 empty directories and 100,000
+total path components. A complete archive preserving directory entries
+also works without this extra file.
 
 #### Command examples
 
