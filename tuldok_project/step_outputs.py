@@ -40,8 +40,9 @@ def source(run, name, kind):
     return run, name, run['outputs'][name]['path']
 
 
-def read(selected, decode, *, captured=None):
+def read(selected, decode, *, captured=None, limit=None):
     """Verify and decode each chosen file once, preserving the caller's selection order."""
+    limit = BYTES if limit is None else limit
     products = {}
     for run, _, _ in selected:
         key = run['id']
@@ -60,9 +61,10 @@ def read(selected, decode, *, captured=None):
             digests = dict.fromkeys(names_by_path)
             try:
                 files = integrity.verified_files(run['directory'], run['content_sha256'], names_by_path,
-                                                  limit=BYTES, digests=digests)
+                                                  limit=limit, digests=digests)
             except ValueError:
-                raise ProjectError('Choose an output no larger than 2 MiB.', 'unsupported') from None
+                bound = f'{limit // 2**20} MiB' if limit % 2**20 == 0 else f'{limit} bytes'
+                raise ProjectError(f'Choose an output no larger than {bound}.', 'unsupported') from None
             except OSError:
                 raise ProjectError(f'Cannot verify the product of run {key}. Check the files or review a rebuild.',
                                    'stale') from None

@@ -7,6 +7,8 @@ from . import operations, step_outputs, table_controls
 from .errors import ProjectError
 
 ROWS = 20_000
+PREVIEW_ROWS = 250_000
+PREVIEW_BYTES = 32 * 1024 * 1024
 COLUMNS = 64
 CELL = operations.TABLE_CELL_SIZE
 
@@ -20,24 +22,54 @@ def captured(inspection, selections, args, *, validate_all=False):
     return inspect(selected, args, captured=inspection.files, validate_all=validate_all)
 
 
-def _parse(raw):
+def _preview(args):
+    return not any(key in args for key in ('compare', 'columns', 'controls'))
+
+
+def byte_limit(args):
+    return PREVIEW_BYTES if _preview(args) else step_outputs.BYTES
+
+
+def _lines(stream):
+    # Bound malformed lines before csv.reader can expand millions of empty cells.
+    # Allow 64 quoted cells of escaped quotes, delimiters and a final CRLF.
+    limit = (2*CELL + 3)*COLUMNS + 2
+    while line := stream.readline(limit+1):
+        if len(line) > limit:
+            raise ProjectError('Check CSV column count and cell lengths.', 'invalid')
+        limit -= len(line)
+        yield line
+
+
+def _rows(stream):
+    # A record can contain many quoted newlines. Reset the budget only between records.
+    while (row := next(csv.reader(_lines(stream), strict=True), None)) is not None:
+        yield row
+
+
+def _records(raw, limit):
     try:
-        reader = csv.reader(io.StringIO(raw.decode('utf-8-sig'), newline=''), strict=True)
-        columns = next(reader, [])
-        if (not 1 <= len(columns) <= COLUMNS or len(set(columns)) != len(columns)
-                or any(not name.strip() or len(name) > 200 or '\0' in name for name in columns)):
-            raise ProjectError('Use a CSV header with 1 to 64 unique, nonempty names up to 200 characters.', 'invalid')
-        rows = []
-        for line, row in enumerate(reader, 2):
-            if len(rows) >= ROWS:
-                raise ProjectError('Preview a smaller output with at most 20,000 records.', 'unsupported')
-            if len(row) != len(columns) or any(len(cell) > CELL or '\0' in cell for cell in row):
-                raise ProjectError(f'Check CSV record {line} for missing or extra cells, NUL or text over 1024 '
-                                   'characters.', 'invalid')
-            rows.append(row)
-        return columns, rows
+        with io.TextIOWrapper(io.BytesIO(raw), encoding='utf-8-sig', newline='') as stream:
+            reader = _rows(stream)
+            columns = next(reader, [])
+            if (not 1 <= len(columns) <= COLUMNS or len(set(columns)) != len(columns)
+                    or any(not name.strip() or len(name) > 200 or '\0' in name for name in columns)):
+                raise ProjectError('Use a CSV header with 1 to 64 unique, nonempty names up to 200 characters.', 'invalid')
+            yield columns
+            for line, row in enumerate(reader, 2):
+                if line-1 > limit:
+                    raise ProjectError(f'Preview a smaller output with at most {limit:,} records.', 'unsupported')
+                if len(row) != len(columns) or any(len(cell) > CELL or '\0' in cell for cell in row):
+                    raise ProjectError(f'Check CSV record {line} for missing or extra cells, NUL or text over 1024 '
+                                       'characters.', 'invalid')
+                yield row
     except (UnicodeError, csv.Error):
         raise ProjectError('Use a UTF-8 CSV with comma separators and valid quoting.', 'invalid') from None
+
+
+def _parse(raw):
+    records = _records(raw, ROWS)
+    return next(records), list(records)
 
 
 def _read(selected, captured):
@@ -123,7 +155,7 @@ def _display(page, args, validate_rows):
         [_percentage(row[i], name) if convert else row[i] for i, name, convert in indices] for row in page['rows']])
 
 
-def _matching_rows(columns, rows, conditions):
+def _predicate(columns, conditions):
     """Select physical rows in file order. Repeated examples stay separate."""
     matches, differences = [], []
     for rule in conditions:
@@ -137,13 +169,48 @@ def _matching_rows(columns, rows, conditions):
             if name == rule['different_from']:
                 raise ProjectError('Choose two different columns to compare values.', 'invalid')
             differences.append((index, columns.index(rule['different_from'])))
-    return [row for row in rows if all(row[i] == value for i, value in matches)
-            and all(row[i] != row[j] for i, j in differences)]
+
+    def accept(row):
+        return (all(row[i] == value for i, value in matches)
+                and all(row[i] != row[j] for i, j in differences))
+    return accept
+
+
+def _scan(raw, args, offset, end):
+    records = _records(raw, PREVIEW_ROWS)
+    columns = next(records)
+    accept = _predicate(columns, args['where']) if 'where' in args else None
+    page = []
+    count = total = 0
+    for row in records:
+        count += 1
+        if accept is None or accept(row):
+            if offset <= total < end:
+                page.append(row)
+            total += 1
+    return columns, count, total, page
+
+
+def _page(source, baseline, columns, counts, summary, rows, total, offset, limit):
+    end = offset + limit
+    return dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
+                summary=summary, rows=rows, total=total, offset=offset,
+                previous=max(0, offset - limit) if offset else None, next=end if end < total else None)
 
 
 def inspect(selected, args, *, captured=None, validate_all=False):
     if 'compare' not in args and ('outcome' in args or 'case' in args):
         raise ProjectError('Select both prediction columns before filtering cases.', 'invalid')
+    offset = int(args.get('offset', 0))
+    limit = int(args.get('limit', operations.TABLE_PAGE_SIZE))
+    end = offset + limit
+    if _preview(args):
+        def scan(raw):
+            return _scan(raw, args, offset, end)
+        (meta, (columns, count, total, rows)), = step_outputs.read(
+            selected, scan, captured=captured, limit=byte_limit(args))
+        return _page(dict(meta, columns=columns, rows=count), None, columns, None, None,
+                     rows, total, offset, limit)
     tables = list(_read(selected, captured))
     source, rows = tables[0]
     baseline, columns, counts, summary = None, source['columns'], None, None
@@ -160,14 +227,7 @@ def inspect(selected, args, *, captured=None, validate_all=False):
             if (outcome is None or row[-1] == outcome) and (case is None or row[0] == case):
                 rows.append(row)
         summary = _summary(counts, args['compare'])
-    elif 'where' in args:
-        rows = _matching_rows(columns, rows, args['where'])
-    offset = int(args.get('offset', 0))
-    limit = int(args.get('limit', operations.TABLE_PAGE_SIZE))
-    end = offset + limit
-    page = dict(exploratory=True, source=source, baseline=baseline, columns=columns, counts=counts,
-                summary=summary, rows=rows[offset:end], total=len(rows), offset=offset,
-                previous=max(0, offset - limit) if offset else None, next=end if end < len(rows) else None)
+    page = _page(source, baseline, columns, counts, summary, rows[offset:end], len(rows), offset, limit)
     if controls:
         if 'compare' in args:
             page['controls'] = table_controls.paired(checks)

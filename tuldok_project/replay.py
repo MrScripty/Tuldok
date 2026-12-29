@@ -788,8 +788,8 @@ def table_selection(targets, table):
 
 
 def table_capture(targets, table):
-    from . import step_outputs
-    return FileCapture(targets, table_selection(targets, table), step_outputs.BYTES)
+    from . import output_tables
+    return FileCapture(targets, table_selection(targets, table), output_tables.byte_limit(table))
 
 
 def inspect_comparison(project, saved, include_final, *, study, connect=None, table=None,
