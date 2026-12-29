@@ -622,13 +622,15 @@ def sweep(directory, name, *, run=None, dsn=None):
         return project.call('sweep', sweep=name, **({'run': run} if run is not None else {}))
 
 
-def factorial(directory, benchmark, metric, factors, *, dsn=None, rebind=False, on_conflict=None):
-    """Compare two or three binary recipe settings within matched blocks of four or eight fits per seed."""
+def factorial(directory, benchmark, metric, factors, *, block=None, group_by=None,
+              dsn=None, rebind=False, on_conflict=None):
+    """Compare binary settings within seeds. A block or group field keeps the estimates separate and descriptive."""
     from . import builds, study_runs, uncertainty as analysis
-    levels = analysis.factor_options(factors)
+    levels = analysis.factor_options(factors, block=block, group_by=group_by)
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
         study = study_runs.factorial(project, benchmark, metric, levels)
-    return analysis.factorial(study, levels)
+    grouping = levels.pop() if block is not None else None
+    return analysis.factorial(study, levels, block=grouping, group_by=group_by)
 
 
 def sample_sensitivity(directory, metric, pairs, *, field, samples, dsn=None, rebind=False, on_conflict=None):

@@ -2196,6 +2196,58 @@ Verify that your trainer uses all settings as intended and preserves
 the planned sample order and compute budget. A matched design cannot
 verify these properties of arbitrary code.
 
+### Repeated settings and evaluation groups within each seed
+
+Did the same change help with both sample orders? When each seed
+covers two sampling streams, keep the streams separate. A second
+readout of a fitted model can also change the conclusion. Use
+`--group-by` to show each readout separately on the same cases.
+
+```sh
+tu factorial project test sharp \
+  --factor weights 227 233 --factor moments 227 233 --factor head 227 233 \
+  --block stream 227 233 --group-by method
+```
+
+```python
+report = v1.factorial(
+    'project', 'test', 'sharp',
+    [('weights', 227, 233), ('moments', 227, 233), ('head', 227, 233)],
+    block=('stream', 227, 233), group_by='method')
+for block in report['blocks']:
+    for group in block['groups']:
+        print(block['seed'], block['level'], group['label'], group['effects']['third'])
+```
+
+Here `third` measures the mean change from switching head donor
+across all four weight and moment combinations. A negative change
+improves a lower-is-better error. To ask about the head at the
+starting weight and moment levels only, use `cells[4] - cells[0]`.
+These questions can give different answers.
+
+Either option selects a descriptive report. The text table shows
+main effects and the interaction of all factors for each row. Python
+and `--json` return `tuldok_factorial_blocks_v1` with no pooling or
+intervals. The usual fit, panel and design checks still apply.
+
+* `block` names one more binary setting distinct from the factors
+  and seed. Use the same level syntax as a factor. Both levels must
+  have all combinations for every seed. The limit of 128 total fits
+  allows 2–16 seeds with two factors or 2–8 with three.
+* `group_by` names one evaluation group field with 1–16 observed
+  printable labels. Every reading needs a label. All labels must
+  cover identical cases and remaining groups. A label absent from
+  every fit cannot be detected. Check the returned labels against
+  your protocol.
+* Each `blocks` entry gives the seed, block level and fit evidence in
+  cell order. The recorded fit cell includes the block as the highest
+  bit. Within each entry, `groups` gives one row per observed label,
+  its reading count per fit, cell means and effects in metric units.
+  Each row starts cell numbering at zero with the first factor varying
+  fastest. Evidence applies to every group in the same block.
+  Without a block, `level` is null. Without a group field, `label`
+  is null and readings are averaged within each case.
+
 ### Calibration sample sensitivity
 
 Does the model ranking depend on which examples calibrated the

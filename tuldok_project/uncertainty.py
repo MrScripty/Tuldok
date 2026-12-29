@@ -609,12 +609,15 @@ def paired_review(study, selection, *, unit, group_by, interval_method, detail, 
     return result
 
 
-def factor_options(factors):
+def factor_options(factors, *, block=None, group_by=None):
     """Two or three directed changes. Compare exact JSON scalar types, including booleans."""
     if not isinstance(factors, (tuple, list)) or len(factors) not in (2, 3):
         _invalid('Supply two or three factors, each with a setting name and two levels.')
+    if group_by is not None and (not isinstance(group_by, str) or not _GROUP.fullmatch(group_by)):
+        _invalid('Use one lowercase group field to separate evaluation results.')
     result = []
-    for item in factors:
+    settings = factors if block is None else [*factors, block]
+    for item in settings:
         if not isinstance(item, (tuple, list)) or len(item) != 3:
             _invalid('Supply a setting name and two levels for each factor.')
         key, before, after = item
@@ -677,8 +680,6 @@ def _contrast_weights(size):
 
 def _block_scores(panels, keys, contrasts):
     """Compute all contrasts on each reading before any mean can round away the change."""
-    if any(panel.rows.keys() != keys for panel in panels):
-        _invalid('Every fit must cover the same panel of cases and groups.')
     cases = defaultdict(list)
     for key in keys:
         values = tuple(panel.rows[key][0] for panel in panels)
@@ -690,7 +691,49 @@ def _block_scores(panels, keys, contrasts):
     return _means(_means(readings) for readings in cases.values())
 
 
-def factorial(study, factors):
+def _factorial_groups(keys, field):
+    if field is None:
+        return {None: keys}
+    groups = defaultdict(list)
+    for key in keys:
+        _, pairs = key
+        label = dict(pairs).get(field)
+        if label is None or not label.strip() or not label.isprintable():
+            _invalid(f'Expected a printable {field} label for every reading.')
+        groups[label].append(key)
+        if len(groups) > 16:
+            _invalid('Choose a group field with at most 16 labels.')
+    expected = None
+    for items in groups.values():
+        panel = {(case, tuple(p for p in pairs if p[0] != field)) for case, pairs in items}
+        if expected is not None and panel != expected:
+            _invalid(f'Every {field} label must cover the same cases and remaining groups.')
+        expected = panel
+    return dict(sorted(groups.items()))
+
+
+def _descriptive_blocks(study, factors, block, group_by, keys, cases, contrasts):
+    # The block setting is the highest cell bit, so all lower bits retain their usual meaning.
+    size = 2**len(factors)
+    levels = block[1:] if block is not None else [None]
+    groups = _factorial_groups(keys, group_by)
+    rows = []
+    for seed, panels in _blocks(study, size*len(levels)):
+        for index, level in enumerate(levels):
+            selected = panels[index*size:(index+1)*size]
+            estimates = []
+            for label, readings in groups.items():
+                scores = _block_scores(selected, readings, contrasts)
+                estimates.append(dict(label=label, readings_per_fit=len(readings), cells=list(scores[:size]),
+                                      effects=dict(zip(contrasts, scores[size:], strict=True))))
+            rows.append(dict(seed=seed, level=level, groups=estimates, evidence=[p.evidence for p in selected]))
+    return dict(format='tuldok_factorial_blocks_v1', status='descriptive', benchmark=study.benchmark,
+                factors=factors, block=block, group_by=group_by, cases=cases, blocks=rows,
+                assumptions='Separate contrasts within each seed. Repeated settings and groups share evidence. '
+                            'No pooled estimates or intervals.')
+
+
+def factorial(study, factors, *, block=None, group_by=None):
     """The first setting varies fastest in the cell order. Contrast before averaging seeds."""
     keys = study.pairs[0][0].rows.keys()
     cases = len({case for case, _ in keys})
@@ -698,7 +741,11 @@ def factorial(study, factors):
         _invalid('Observed case count differs from the declared benchmark count.')
     size = 2**len(factors)
     contrasts = _contrast_weights(size)
+    if any(panel.rows.keys() != keys for pair in study.pairs for panel in pair):
+        _invalid('Every fit must cover the same panel of cases and groups.')
     try:
+        if block is not None or group_by is not None:
+            return _descriptive_blocks(study, factors, block, group_by, keys, cases, contrasts)
         rows = []
         for seed, panels in _blocks(study, size):
             scores = _block_scores(panels, keys, contrasts)
