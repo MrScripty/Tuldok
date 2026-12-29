@@ -61,3 +61,15 @@ identical tensors and scores on replay. Independently check paired
 training data, initialization and draws, ridge, forecasts, observations
 and interval calculations, sharing the simulator and frozen forward
 pass. Use 1e-8 absolute and relative tolerance for numerical checks.
+
+## Exploratory check on the shared pattern
+
+The first analysis showed a lower mean response error against the
+rotated control but slightly higher density error. Decompose each
+pair's squared field error into the energy of the error in the midpoint
+and the energy of the error in the half-difference. Normalize both by
+mean target energy for that pair. Check the sum against the full
+squared error per family. This energy ratio differs from the mean of
+the two relative L2 errors. Report both. Examine the same measurements
+for the families where the direction of the average response effect
+differs from the overall change. No exclusions, new tests or tuning.
