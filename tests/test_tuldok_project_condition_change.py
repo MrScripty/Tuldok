@@ -29,6 +29,19 @@ def study():
 
 
 class ConditionChange(unittest.TestCase):
+    def test_omit_each_pair_keeps_condition_and_change_separate(self):
+        data = study()
+        for left, right in data.pairs:
+            for key in right.rows:
+                if dict(key[1])['domain'] == 'plain' and key[0] == 'c':
+                    right.rows[key] = (21, None)
+        report = uncertainty.analyse(data, unit='fit-source', change=CHANGE, group_by=['source'],
+                                     limit=1, omit_one_fit=True)
+        sensitivity = report['fit_sensitivity']
+        self.assertEqual(set(sensitivity), {'before', 'after', 'change'})
+        for name, expected in [('before', [3, 3, 3]), ('after', [5, 4, 3]), ('change', [2, 1, 0])]:
+            self.assertEqual([row['remaining_mean'] for row in sensitivity[name]['omissions']], expected)
+
     def test_compare_changes_with_fit_interval_and_reverse_order(self):
         original = study()
         result = uncertainty.analyse(original, unit='fit', change=CHANGE, interval_method='paired-t')

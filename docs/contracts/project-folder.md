@@ -2661,6 +2661,33 @@ Combine it with `--secondary-metric` to compare changes on another
 outcome. That outcome must record both conditions for each reading.
 An aggregate across the two conditions cannot establish the change.
 
+To see whether any one seed determines the ranking, add
+`--omit-one-fit` to a single fit-level comparison. For example, in
+the plume studies run
+
+```sh
+tu uncertainty project sharp --pair-seeds test direct- jepa- \
+    --unit fit --change method magnitude density --omit-one-fit
+```
+
+The optional `fit_sensitivity` field contains `difference` for a
+single comparison or `before`, `after` and `change` for two conditions.
+Each reports the full `mean`, counts of negative, zero and positive
+fit differences (`lower`, `tied`, `higher`) and all `omissions` even
+with `--limit 1`. Rows contain the omitted `seed`, its `difference`,
+the `remaining_mean` and the `effect` on the sign. A reversal crosses
+zero, a tie reaches zero and `break_tie` leaves zero. Everything else
+is `unchanged`. Signs use unrounded values. Check the size of the
+change against a meaningful tolerance for your metric.
+
+Use `fit`, `within-fit`, `fit-case` or `fit-source`. Omit one whole
+pair at a time and keep the observed panel and nested weights fixed
+even for a crossed interval. The subsets overlap. These descriptive
+means supply no additional independent evidence and leave the interval
+unchanged. If the report has issues, `fit_sensitivity` is null. A
+verified matrix arm is supported. Comparison sets, component breakdowns
+and joint tradeoffs require separate analyses.
+
 | Unit | What varies | What stays fixed |
 | --- | --- | --- |
 | `fit` | One matched pair of fits per seed. Repeat `--pair`. | The evaluation panel and each side's training design apart from seed |

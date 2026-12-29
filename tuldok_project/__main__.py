@@ -788,6 +788,8 @@ def _parser(only=None):
     bounds.add_argument('--cost-ceiling', nargs=2, action='append', metavar=('RATIO', 'SESSIONS'),
                         help='compare median costs and individual sessions with an inclusive ratio ceiling')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
+    paired.add_argument('--omit-one-fit', action='store_true',
+                        help='show how dropping each seed pair changes the mean on the fixed panel')
     paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
                         help='paired-t assumes independent normal differences on a fixed panel (fit or within-fit)')
     cases = commands.add_parser('compare-saved-cases', help='rank case regressions in verified saved outputs offline')
@@ -2900,7 +2902,7 @@ def _uncertainty(arguments, dsn):
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
                             secondary_metric=arguments.secondary_metric, tradeoff=arguments.tradeoff,
-                            components=arguments.component, **_session_bound(arguments),
+                            components=arguments.component, omit_one_fit=arguments.omit_one_fit, **_session_bound(arguments),
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     if comparisons is not None:
         return _comparison_set(arguments, result)
@@ -2943,6 +2945,12 @@ def _uncertainty(arguments, dsn):
             _paired_interval(interval)
         else:
             print('Interval unavailable.')
+        if checks := result.get('fit_sensitivity'):
+            print('Omit one fit pair at a time on this fixed panel. These are descriptive means.')
+            labels = result.get('condition_change', {})
+            _columns([('Contrast', 'Omitted seed', 'Remaining mean', 'Sign effect'),
+                      *((labels.get(key, key), str(row['seed']), f"{row['remaining_mean']:+.6g}", row['effect'])
+                        for key, check in checks.items() for row in check['omissions'])])
         if 'rates' in result or 'costs' in result:
             _show_session_ratios(result.get('rates') or result['costs'])
         if 'components' in result:

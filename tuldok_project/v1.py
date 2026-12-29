@@ -18,6 +18,12 @@ def pair_seeds(benchmark, baseline_prefix, candidate_prefix):
     return SeedPairs(benchmark, baseline_prefix, candidate_prefix)
 
 
+def fit_sensitivity(pairs):
+    """Omit each (integer seed, signed difference) pair in turn. No run or design validation."""
+    from . import uncertainty
+    return uncertainty.fit_sensitivity(pairs)
+
+
 def initialize(directory, name, *, code_root='..'):
     """Make a new manifest. A project subdirectory defaults to using its parent as code root."""
     try:
@@ -659,7 +665,7 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 
 
 def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, group_by=None, limit=20,
-                interval_method='bootstrap', change=None, components=None,
+                interval_method='bootstrap', change=None, components=None, omit_one_fit=False,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
                 rate_floor=None, cost_ceiling=None,
                 margins=None, dsn=None, rebind=False, on_conflict=None):
@@ -671,6 +677,9 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
             x is not None for x in (components, matrix_design, tradeoff, change))):
         raise Error('Check a rate floor or cost ceiling on one explicit session pair without other contrasts.', 'invalid')
     fields = analysis.options(unit, group_by, limit, interval_method)
+    if type(omit_one_fit) is not bool or (omit_one_fit and (
+            unit not in analysis.FIT_UNITS or any(x is not None for x in (comparisons, components, tradeoff)))):
+        raise Error('Use omit_one_fit=True for one fit-level outcome or condition change.', 'invalid')
     if comparisons is not None:
         from . import comparison_set
         if final is not False or any(x is not None for x in (metric, pairs, matrix_design, arm, change,
@@ -703,7 +712,7 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
         if matrix_design is not None:
             return studies.sensitivity(project, matrix_design, metric, arm, final, unit=unit, group_by=fields,
                                        limit=limit, interval_method=interval_method,
-                                       secondary_metric=secondary_metric, change=change)
+                                       secondary_metric=secondary_metric, change=change, omit_one_fit=omit_one_fit)
         study = study_runs.read(project, metric, pairs, secondary_metric=tradeoff, components=components or ())
     if components:
         return analysis.breakdown(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
@@ -712,7 +721,8 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
         return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method,
                                  unit=unit, margins=margins)
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
-                            change=change, rate_floor=rate_floor, cost_ceiling=cost_ceiling)
+                            change=change, rate_floor=rate_floor, cost_ceiling=cost_ceiling,
+                            omit_one_fit=omit_one_fit)
 
 
 def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,
