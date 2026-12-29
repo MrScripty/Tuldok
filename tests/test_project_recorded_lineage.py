@@ -23,6 +23,16 @@ class RecordedLineageTests(unittest.TestCase):
                      for name, parent in inputs.items()}
             yield key, ref, '', 'abc', json.dumps(doc), edges
 
+    def test_export_does_not_follow_unselected_runs_or_guess_missing_metadata(self):
+        from tuldok_project.errors import ProjectError
+        producer = dict(run_id='eval', scratch=False, adopted=False, **self.row)
+        found = run_lineage.export_inputs(self.project, [producer])
+        self.assertEqual(list(found), ['eval'])
+        self.assertEqual(found['eval']['reference']['run_id'], 'data')
+        self.assertEqual(self.project._execute.call_count, 1)
+        with self.assertRaises(ProjectError):
+            run_lineage.export_inputs(self.project, [dict(producer, commit='def')])
+
     def test_shared_producer_keeps_both_roles_and_exact_id(self):
         found = run_lineage.recorded_lineage(self.project, self.row)
         self.assertEqual(found['state'], 'complete')

@@ -83,9 +83,10 @@ def _projects(repository):
             raise ValueError(f'Invalid project manifest at {repository / manifest}.')
         definitions = zip(files, contents, strict=True)
         if base in recipes:
-            yield tree.commit, project, [_model(path, raw) for path, raw in definitions], {}
+            yield tree.commit, project, [_model(path, raw) for path, raw in definitions], {}, None
         else:
-            yield tree.commit, project, [], _analysis(tree, base, project, definitions, inventories)
+            analysis, prior = _analysis(tree, base, project, definitions, inventories)
+            yield tree.commit, project, [], analysis, prior
 
 
 def _analysis(tree, base, project, definitions, inventories):
@@ -104,7 +105,7 @@ def _analysis(tree, base, project, definitions, inventories):
                     raise ValueError(f'Invalid source path at {path}.')
                 sources.add(PurePosixPath(code) / name)
     selected = [p for p in inventories if p in sources or any(parent in sources for parent in p.parents)]
-    evidence = []
+    evidence, original = [], []
     if selected:
         if len(selected) > 64 or any(not inventories[p] or documents.relative_path_problem(str(p)) for p in selected):
             raise ValueError('Expected up to 64 regular product inventories per analysis.')
@@ -113,17 +114,24 @@ def _analysis(tree, base, project, definitions, inventories):
             raise ValueError('Cannot read a committed product inventory.')
         for raw in contents:
             record = documents.decode(raw)
-            if record.get('format') != saved_products.FORMAT:
+            if record.get('format') not in saved_products.FORMATS:
                 continue
             saved_products._check(record)
             revisions = sorted({r['commit'] for r in record['products'] if not r['scratch'] and not r['adopted']})
-            evidence.append(dict(project=record['project_id'], revisions=revisions,
-                                 sha256=hashlib.sha256(raw).hexdigest()))
-    digest = hashlib.sha256(json.dumps([hashes, evidence]).encode()).hexdigest()
-    return dict(analysisDigest=digest, inventorySources=evidence)
+            source = dict(project=record['project_id'], revisions=revisions, sha256=hashlib.sha256(raw).hexdigest())
+            evidence.append(source)
+            if record['format'] == saved_products.FORMAT:
+                original.append(source)
+
+    def metadata(sources):
+        digest = hashlib.sha256(json.dumps([hashes, sources]).encode()).hexdigest()
+        return dict(analysisDigest=digest, inventorySources=sources)
+
+    # Prior releases omitted inventories with input history, including in mixed selections.
+    return metadata(evidence), metadata(original) if len(original) != len(evidence) else None
 
 
-def _link_analyses(studies):
+def _link_analyses(studies, repaired):
     """Resolve again after discovery so a later scan can supply a missing project."""
     by_project = {}
     for study in studies:
@@ -153,7 +161,7 @@ def _link_analyses(studies):
                     exact = True
             if not exact and len(candidates) == 1:
                 links.setdefault(candidates[0]['id'], [roles[0]])
-        if links != study['links']:
+        if links != study['links'] or study['id'] in repaired:
             study['links'] = links
             changed.append(study['title'])
     _check(studies)
@@ -189,6 +197,20 @@ def _identity(project, models, analysis=None):
             raise ValueError('Invalid analysis digest.')
         return project, analysis
     return project, tuple(sorted((m['id'], m.get('sha256')) for m in models if m['id'].startswith('recipes/')))
+
+
+def _identities(studies):
+    return {_identity(s.get('project'), s['models'], s.get('analysisDigest')) for s in studies}
+
+
+def _study_id(identity, studies, analysis):
+    key = 'git-' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    # A repaired analysis keeps its original ID, which can also be the hash of
+    # a later genuine v1-only snapshot. Give the new entry its own stable key.
+    if analysis and any(s['id'] == key and s.get('project') == identity[0] and 'analysisDigest' in s
+                        for s in studies):
+        key = 'git-' + hashlib.sha256(json.dumps(['analysis', identity]).encode()).hexdigest()
+    return key
 
 
 def _check(rows):
@@ -269,21 +291,30 @@ def refresh(destination, roots, *, check=False):
         before = _read(fd, path.name)
         data = _load(before)
         studies = data['studies']
-        known = {_identity(s.get('project'), s['models'], s.get('analysisDigest')) for s in studies}
+        known = _identities(studies)
         ids = {s['id'] for s in studies}
+        repaired = set()
         added, repositories, projects = [], 0, 0
         for repository in _repositories(map(Path, roots)):
             repositories += 1
-            for revision, project, models, analysis in _projects(repository):
+            for revision, project, models, analysis, prior in _projects(repository):
                 projects += 1
                 _check(models)
-                if analysis and any(s.get('project') == project['id'] and s.get('revision') == revision
-                                    and not s['models'] for s in studies):
-                    continue
                 identity = _identity(project['id'], models, analysis.get('analysisDigest'))
+                if analysis:
+                    existing = [s for s in studies if s.get('project') == project['id']
+                                and s.get('revision') == revision and not s['models']]
+                    if existing:
+                        # Only repair an exact match to the previous scanner's output.
+                        # Preserve curated entries and stable IDs used by reports and other links.
+                        if prior and len(existing) == 1 and all(existing[0].get(k) == v for k, v in prior.items()):
+                            existing[0].update(analysis)
+                            repaired.add(existing[0]['id'])
+                            known = _identities(studies)
+                        continue
                 if identity in known:
                     continue
-                key = 'git-' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                key = _study_id(identity, studies, analysis)
                 if key in ids:
                     raise ValueError('Conflicting study IDs in the saved map.')
                 label = 'Analysis' if analysis else 'Git snapshot'
@@ -295,7 +326,7 @@ def refresh(destination, roots, *, check=False):
                 known.add(identity)
         if not projects:
             raise ValueError('No committed Tuldok recipes or steps found. Choose a Git checkout or its containing directory.')
-        linked = _link_analyses(studies)
+        linked = _link_analyses(studies, repaired)
         if added or linked:
             encoded = documents.render_copy(data).encode()
             if len(encoded) > MAP_LIMIT:

@@ -672,6 +672,8 @@ def _parser(only=None):
                                   help='find a complete benchmark matching committed code and current inputs')
     listing_products.add_argument('--from-plan', action=_OnePlan, metavar='ID',
                                   help='check only this benchmark plan from runs --json, even beyond the last 16')
+    listing_products.add_argument('--with-lineage', action='store_true',
+                                  help='with --save-to, include recorded input run IDs for an offline guide')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
@@ -4774,6 +4776,8 @@ def _forget(arguments, dsn):
 def _run_store(arguments, dsn):
     from . import builds
 
+    if arguments.command == 'products' and arguments.with_lineage and arguments.save_to is None:
+        raise UsageError('Use --with-lineage with --save-to DIRECTORY to preserve recorded inputs.')
     if arguments.command == 'set':
         try:
             with open(arguments.file, 'rb') as handle:
@@ -4825,7 +4829,7 @@ def _run_store(arguments, dsn):
         if arguments.command != 'products' or arguments.save_to is None:
             return _STORE_COMMANDS[arguments.command](project, arguments)
         selection = builds.products_for_copy(project, arguments.reference, matching=arguments.matching,
-                                             from_plan=arguments.from_plan)
+                                             from_plan=arguments.from_plan, with_lineage=arguments.with_lineage)
     # A large copy must not keep the project locked.
     return _saved_products(arguments, selection)
 

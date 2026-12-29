@@ -760,6 +760,14 @@ snapshot. The map stores project IDs, recorded revisions and inventory
 digests. It reads at most 64 such JSON files per analysis. It does
 not include the arrays or the run list.
 
+Both ordinary inventories and exports with recorded input history are
+checked. Malformed run links stop the refresh before publication. The
+first scan after upgrading can restore missed sources on an existing
+analysis. Scan the original commit. The repair requires a match to the
+previous scanner's metadata and preserves the entry's ID, title and
+report. Preview these updates with `--check`. A source project can be
+added later.
+
 **Inventory revision** means exactly one map entry matches the source
 project ID and a recorded commit. **Inventory project only** means
 there is a single entry for the project without a matching commit.
