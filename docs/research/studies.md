@@ -64,6 +64,11 @@ and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.htm
 
 ## Smaller experiments and negative findings
 
+* [Does the JEPA ranking flip on the same plumes?](jepa-case-overlap.md)
+  Changing spatial access while holding supervision fixed flipped
+  the mean ranking on all 64 sharp families in each cohort. The
+  original readout comparison was less consistent across fits.
+
 * [Does equal steering correction help JEPA more?](jepa-equal-motion.md)
   At both distances and in both cohorts JEPA recovered more density
   error. The twelve-pair comparison still favored JEPA for learned
