@@ -71,3 +71,73 @@ score density itself. Compare all ordinary-training controls with
 the prior calibration intervention. This follow-up is exploratory
 because we have examined the test scores. No weight updates, changes
 in commands or additional independent fits.
+
+### How the data changed the result
+
+The table shows **JEPA / direct** mean relative error in percent on
+the same sharp tests. The first two measures score the strength of the
+same front. The last scores the underlying density field itself.
+
+| Training | Calibration | Learn magnitude | Calculate from density | Density itself |
+| --- | --- | ---: | ---: | ---: |
+| Ordinary | Ordinary | 54.79 / 59.07 | 35.48 / 30.54 | 31.18 / 26.94 |
+| Narrow | Ordinary | 56.03 / 57.54 | 48.69 / 35.09 | 43.95 / 31.55 |
+| Ordinary | Sharp | 46.74 / 52.00 | 34.94 / 29.63 | 29.40 / 25.04 |
+| Narrow | Sharp | 49.49 / 51.66 | 46.36 / 31.64 | 39.94 / 25.96 |
+
+Under ordinary calibration JEPA's mean advantage learning magnitude
+**shrank**, from 4.28 to 1.51 points. Its deficit calculating magnitude
+from density grew from 4.93 to 13.60. That larger deficit drove the
+increase in the primary contrast. Seven of twelve narrow pairs and
+nine of twelve ordinary pairs changed winners in the expected direction.
+A larger average contrast need not imply more individual reversals.
+See [paired gaps](jepa-training-width.csv) in fractional units.
+
+Matching calibration to the narrow training and sharp testing data
+helped both methods. The estimated training effect persisted at
++6.32 points (exploratory 95% interval +3.30 to +9.33). Density
+itself remained harder to recover. Relative to ordinary training,
+JEPA density error rose by 10.55 points and direct error by 0.92 on
+these matched sharp readouts. The evidence implicates training data
+in the size of the difference. A mismatch at calibration cannot by
+itself account for this pattern.
+
+The two objectives are compared under fixed schedules. Direct
+training explicitly rewards density prediction. Both methods use
+linear probes with a fixed penalty. Lower accuracy can mean information
+is harder to extract with this particular probe. We cannot infer
+that it has disappeared. Width changes several physical statistics
+together. An informative next control would hold the amount of
+material fixed when varying width and check whether the change
+survives. Motion complexity has not been varied.
+
+### Reproduce the primary contrast
+
+From the repository root use the CPU environment and fresh local
+project database described in the [replication](../../examples/plume-jepa/REPLICATION.md).
+Choose a new destination outside the repository. Add `--quick` to
+both example scripts for the wiring test. Review the plan before
+confirming the build. The full study has 97 runs and quick has 17.
+
+```bash
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+root="$HOME/plume-training-width"
+python examples/plume-jepa/prepare_readouts.py "$root" --training-width
+git -C "$root" init
+git -C "$root" add code project
+git -C "$root" commit -m 'Cross training width with objective'
+python -m tuldok_project connect "$root/project" python "$(python -c 'import sys; print(sys.executable)')"
+python -m tuldok_project plan "$root/project" benchmarks/test
+python -m tuldok_project build "$root/project" benchmarks/test --evaluation-jobs 4
+python -m tuldok_project products "$root/project" --save-to "$root-outputs"
+python examples/plume-jepa/verify_training_width.py "$root-outputs" > "$root-report.json"
+```
+
+Pass `--original` with a matching replication export to check
+the ordinary controls. Pass `--replay` with a second training-width
+export to compare all learned tensors and scores. Read `sharp.interaction`
+in the report. The frozen follow-up uses the [W27 evaluator](https://github.com/MrScripty/Tuldok/blob/30e216b3/examples/plume-jepa/calibration_width.py).
+Apply its `prepare` to the same validation and test panels with
+start 7000000. Run `evaluate` on each exported probe and matching
+fields, grouping by calibration width before computing the contrast.
