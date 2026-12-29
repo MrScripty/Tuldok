@@ -153,3 +153,57 @@ class ProbeTests(unittest.TestCase):
                     t.ones(1).expand(4_194_305), (values,)]:
             with self.assertRaises(ValueError):
                 self.probes.summary(bad)
+
+    def test_step_effects_keep_history_and_interaction_separate(self):
+        t = self.torch
+
+        def snapshot(x, y):
+            return dict(weight=t.tensor([x], dtype=t.float32, requires_grad=True),
+                        bias=t.tensor(y, dtype=t.bfloat16))
+
+        # Zero gradients still move the weights by (3, 4).
+        # Losses alone add (2, 0) and (0, 1). Together they add (2, 3).
+        before = snapshot(7, 8)
+        states = dict(neither=snapshot(10, 12), first=snapshot(12, 12),
+                      second=snapshot(10, 13), both=snapshot(12, 15))
+        row = self.probes.step_effects(before, **states)
+        self.assertEqual(row['values'], 2)
+        self.assertEqual(row['zero_l2'], 5.)
+        self.assertAlmostEqual(row['update_l2'], math.sqrt(74))
+        self.assertAlmostEqual(row['first_removal_l2'], math.sqrt(8))
+        self.assertEqual(row['second_removal_l2'], 3.)
+        self.assertAlmostEqual(row['removal_cosine'], 1 / math.sqrt(2))
+        self.assertEqual(row['interaction_l2'], 2.)
+        self.assertEqual(row, json.loads(json.dumps(row, allow_nan=False)))
+        self.assertEqual(before['weight'].item(), 7)
+        self.assertIsNone(before['weight'].grad)
+
+    def test_step_effects_zero_and_small_residuals(self):
+        def state(number):
+            return {'a': self.torch.tensor(number, dtype=self.torch.float64)}
+
+        for x in (0., 1e-200, 1e200):
+            row = self.probes.step_effects(state(0), neither=state(0), first=state(x),
+                                           second=state(-x), both=state(0))
+            self.assertEqual(row['interaction_l2'], 0.)
+            self.assertEqual(row['second_removal_l2'], x)
+            self.assertEqual(row['removal_cosine'], -1. if x else None)
+
+    def test_step_effects_reject_ambiguous_or_unavailable_snapshots(self):
+        t = self.torch
+        before = dict(a=t.tensor([1.]))
+
+        def compare(other):
+            return self.probes.step_effects(before, neither=dict(a=t.zeros(1)), first=dict(a=t.ones(1)),
+                                            second=dict(a=t.ones(1)), both=other)
+
+        for bad in [None, {}, dict(b=t.ones(1)), dict(a=before['a'].detach()), dict(a=t.ones(1, 1)),
+                    dict(a=t.ones(1).double()), dict(a=t.tensor([math.inf])), dict(a=t.ones(1, device='meta'))]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compare(bad)
+        for count, values in [(17, 1), (2, 2_097_153)]:
+            def snapshot():
+                return {str(i): t.ones(1).expand(values) for i in range(count)}
+            with self.assertRaises(ValueError):
+                self.probes.step_effects(snapshot(), neither=snapshot(), first=snapshot(),
+                                         second=snapshot(), both=snapshot())
