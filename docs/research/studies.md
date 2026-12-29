@@ -70,7 +70,10 @@ and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.htm
   with commands hidden and 41.37% with a stationary forecast. Giving it
   the other branch's commands raised error to 59.37%. The error in how
   much the two futures differed was still 65.88%. This study tests the
-  value of commands within JEPA. A pixel-training control remains open.
+  value of commands within JEPA. In a [follow-up with matched training
+  work](../plans/single-computer-ai-research/plan.md#s5-results), direct
+  prediction had lower endpoint error across six paired seeds on average
+  (14.48% versus 20.56% for JEPA).
 * [Model families](../../examples/model-families/) tested synthesizing
   held-out pitches, answering a query about a pair of objects, adapting
   frozen full-precision and packed four-bit weights with LoRA, and
@@ -133,6 +136,17 @@ On a new evaluator edit, Tuldok cleared the 10% time advantage over
 both automatic alternatives only on plume. These measurements exclude
 the time a person needs to find the right directory or verify a
 research conclusion.
+
+You can now [restore an earlier evaluation](../research-projects.md#return-to-an-earlier-evaluator)
+explicitly. After trying an additional error metric on six JEPA and six
+direct fits, we recovered all 12 original evaluation IDs. The next
+build ran zero steps.
+
+In a [fresh comparison](../plans/single-computer-ai-research/plan.md#b25-results-on-december-28-2026),
+all three tools activated and verified saved results. Median times
+ranged from 353 to 417 ms for Tuldok and 972 to 1,024 ms for DVC.
+Direct Python took 7 to 10 ms with the correct directory supplied.
+These are six returns per small CPU project, with edits already committed.
 
 ## How does Tuldok compare on other research tasks?
 
