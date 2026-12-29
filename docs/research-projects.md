@@ -209,6 +209,13 @@ install dependencies, connect to a database or produce an execution plan;
 
 ## Trace model ancestry across saved studies
 
+Models appear in training order within their sections. Each child has
+its own line from the shared design branch. For example, if Vision 17
+has LoRA 17 and 4-bit LoRA 17 beneath it, both start from Vision 17.
+Select a child to see which models it actually consumes as inputs.
+Independent seeds can sit side by side without a connecting line.
+Clear the list filters to see a hidden parent.
+
 On the workspace Map, select a recipe to inspect its design parent,
 inputs and children. Use `derived_from` for a design branch. Record
 actual inputs separately under `run.inputs`, including when the same
@@ -681,12 +688,3 @@ rebuild before verification. The first read hashes file contents. Repeated
 checks in the process use a bounded metadata cache. Use local filesystems
 with reliable file identity and change timestamps. Git comparison failures
 now require restoring the original history or rebuilding from a known source.
-
-### Reading branches in the project Map
-
-Models appear in training order within their sections. Each child has
-its own line from the shared design branch. For example, if Vision 17
-has LoRA 17 and 4-bit LoRA 17 beneath it, both start from Vision 17.
-Select a child to see which models it actually consumes as inputs.
-Independent seeds can sit side by side without a connecting line.
-Clear the list filters to see a hidden parent.
