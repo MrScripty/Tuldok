@@ -197,6 +197,47 @@ inputs. A missing optional trace alone still exits 0 with rows and a
 reason. For a saved selection that must keep the original run IDs, use
 the next procedure.
 
+### Find readings that regress across seeds
+
+Use two literal subject prefixes in baseline, candidate order.
+The report matches by the recorded training seed. For example,
+after running both decoder validation seeds, try
+
+```sh
+tu cases project span-validation --pair-seeds span-full- span-local- --metric nll --json
+```
+
+```python
+from tuldok_project import v1
+
+page = v1.recurring_cases("project", "span-validation", "span-full-", "span-local-", "nll")
+for row in page["rows"]:
+    print(row["case"], row["group"], row["difference"], row["hidden"])
+    for pair, scores in zip(page["pairs"], row["changes"], strict=True):
+        print(pair["seed"], pair["candidate"]["fit"]["run"], scores["difference"])
+```
+
+In `tuldok_recurring_cases_v1`, a reading is one case and its full
+group labels. A reading qualifies only if the candidate is strictly
+worse on every pair according to the metric direction. A tie on any
+seed excludes it. Sort by largest mean deterioration, then case and
+group. Differences are candidate minus baseline. Each reading and
+each seed have equal weight in the parent `case_difference`. A
+qualifying reading is `hidden` if that case mean ties or improves.
+
+The totals `cases`, `readings`, `total` qualifying and `hidden`
+qualifying cover the entire selection before paging. The usual
+`--offset` and `--limit` apply. The entries in `changes` follow
+`pairs` in ascending seed order. Each side identifies the evaluation
+in `run` and its training run in `fit.run`, even with no losses.
+
+Use 2 to 64 pairs with identical seed sets, distinct training histories,
+consistent settings per side, complete readings and a declared direction.
+The command verifies the current products and refuses stale, ambiguous
+or incomplete evidence. Omit `--subject`, `--baseline`, `--group` and
+`--rank` in this mode. These descriptive counts can identify examples
+for follow-up. They supply no significance test or causal explanation.
+
 ## Open a measured example
 
 Use an assess report or a selected resume assessment. Inside a Python
