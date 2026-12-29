@@ -674,6 +674,12 @@ def _parser(only=None):
                                   help='check only this benchmark plan from runs --json, even beyond the last 16')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
+    source = commands.add_parser('restore-study', help='check out the exact saved study revision from a local Git bundle')
+    source.add_argument('map', help='trusted local research map JSON')
+    source.add_argument('study', help='entry ID in the saved map')
+    source.add_argument('bundle', help='trusted local Git bundle containing the recorded commit and its history')
+    source.add_argument('destination', help='new local checkout directory')
+    source.add_argument('--json', action='store_true', help='print the manifest path, revision and project ID')
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
@@ -5335,6 +5341,19 @@ def _decision_proposal(arguments):
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
     usage.note(name=arguments.command)
+    if arguments.command == 'restore-study':
+        from . import v1
+        try:
+            result = v1.restore_study(arguments.map, arguments.study, arguments.bundle, arguments.destination)
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        else:
+            print(f"Restored source at {result['revision']}. Open {result['manifest']} in the project picker.")
+            print('Runs, weights, data outside Git and environment connections remain separate.')
+        return 0
     if arguments.command == 'refresh-map':
         from . import folder as project_folder, research_collection, snapshot
         try:
