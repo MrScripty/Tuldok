@@ -5676,6 +5676,13 @@ the list. Its details keep every recorded relationship. Study
 follow-ups describe related research questions. Use the model links
 to trace a design, input, copied product or checkpoint.
 
+**Compared with** lists other models paired with the selected recipe in
+this study. Follow the link in either direction. A comparison alone
+leaves the models on their original branches. Read the explanation on
+the project's Map. Exports store only the declared recipe references
+in the optional model field `comparedWith`. Older snapshots without
+those links remain readable. Save a new map to include them.
+
 Choose **Save project map** in each workspace. In another workspace
 use **Open maps** and select those JSON files together. You can also
 choose a generated **Research map.html** with studies and checkpoints.
