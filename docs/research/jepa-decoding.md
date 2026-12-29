@@ -65,3 +65,30 @@ Rebuild predictions from saved coefficients and the verified frozen
 models. Check per-future scores against the first analysis and compare
 the decomposition across independently built checkpoints. No further
 training, selection, tuning or inferential claims.
+
+## Intervention on a new panel
+
+All three cohorts showed a weaker projection onto the true change
+for JEPA. Raising amplitude may help when the change points in the
+right direction. It may also amplify errors in the predicted pattern.
+Test this on independent families with the fixed quadratic readout
+after normalization. No further changes to the networks or probes.
+
+For each model obtain one positive multiplier from the **predicted**
+half-differences and true half-differences on 32 sharp calibration
+families starting at 59000000. Minimize the sum of squared errors
+weighted by inverse family target energy, using one common scalar
+per model. Use zero if the optimum is negative. Freeze the multiplier
+and apply to 64 sharp families starting at 60000000. Preserve the
+predicted midpoint. Keep both forecasts in each family and never
+consult test labels to choose the multiplier. This diagnostic needs
+both possible commands from the same initial frame. It is not a
+single-future forecasting method.
+
+For the constraints cohort, require the upper endpoint of the paired
+95% t interval for the change in JEPA minus direct relative density
+error to be below −0.01. Report both arms, multipliers, before and
+after gains, and squared error in the true change direction and
+orthogonal to it. Treat the earlier cohorts as descriptive checks.
+Compute relative L2 per future as above. Verify exact replay and
+check fitted multipliers by a separate scalar least-squares solve.
