@@ -141,3 +141,29 @@ in the report. The frozen follow-up uses the [W27 evaluator](https://github.com/
 Apply its `prepare` to the same validation and test panels with
 start 7000000. Run `evaluate` on each exported probe and matching
 fields, grouping by calibration width before computing the contrast.
+
+### Evidence on December 28, 2026
+
+Protocol 0ad008da preceded training. The serial run used 08dd8f9c.
+The replay used 1b4ea4e2 and added `--recipe-jobs 4`. Both used
+project a906782, Python 3.12.3 and torch 2.14.0+cpu, on the same Linux
+workstation. All 97 runs succeeded in each fresh store. Planning again
+scheduled zero work. All 48 sets of weights and 36,864 measured values
+matched exactly. The independent solver shares the forward pass.
+Tuldok's paired factorial comparison at bb982256 recovered every
+seed contrast and both intervals to 1e-9. Use the two settings
+`--factor objective direct jepa --factor training_width ordinary narrow`
+on `test sharp_change` or `test ordinary_change`.
+
+The first build took 442.8 seconds. The four-job replay took 161.0
+seconds, 63.6% less, above the 10% threshold. Both used four evaluation
+jobs. GNU time reported CPU use of 124% and 385%, and maximum RSS
+of 396832 and 396284 KiB respectively. The RSS figures do not measure
+the concurrent total. Other tests ran on the same desktop. Process
+startup, filesystem caching and fixed run order can affect the result.
+
+The follow-up protocol c8bf3f54 preceded recalibration. Both builds
+produced identical panels of 73,728 errors. All ordinary-training
+observations matched the prior calibration experiment exactly.
+The private jepa-training-width-2026-12-28 collection retains both
+builds, quick check, verification scripts, seed results and viewer.
