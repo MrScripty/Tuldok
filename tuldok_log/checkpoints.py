@@ -24,7 +24,7 @@ from . import work
 
 __all__ = ['Checkpoint', 'CheckpointWriter', 'CheckpointError', 'PublicationUncertain',
            'RetentionError', 'UnsupportedCheckpoint', 'publish', 'discover', 'inspect_checkpoint',
-           'open_checkpoint', 'stage_checkpoint']
+           'open_checkpoint', 'stage_checkpoint', 'verify_recent']
 
 
 _ROOT = 'checkpoints-v1'
@@ -33,6 +33,8 @@ _MEASURED = 'tuldok_checkpoint_work_v1'
 _STATE = 'state'
 _MAX_MANIFEST = 8192
 _MAX_ENTRIES = 10_000
+_AUDIT_BYTES = 8 << 30
+_AUDIT_STEPS = 8
 _DIGEST = re.compile('[0-9a-f]{64}')
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
@@ -204,14 +206,16 @@ def inspect_checkpoint(output, step):
         return _inspect(root, step)
 
 
-def discover(output):
-    """List published receipts by step. Fail visibly on damaged metadata. Staging is private."""
-    found = []
+@contextmanager
+def _inventory(output):
+    """Hold a shared root lock while inspecting a bounded set of published slots."""
+    steps = []
     with _directory(output) as parent:
         try:
             os.stat(_ROOT, dir_fd=parent, follow_symlinks=False)
         except FileNotFoundError:
-            return ()
+            yield None, steps
+            return
         with _directory(_ROOT, parent) as root, os.scandir(root) as entries:
             fcntl.flock(root, fcntl.LOCK_SH | fcntl.LOCK_NB)
             for index, entry in enumerate(entries):
@@ -222,8 +226,70 @@ def discover(output):
                     continue
                 if not re.fullmatch('step-(0|[1-9][0-9]{0,18})', name):
                     raise CheckpointError(f'Unrecognized checkpoint slot {name!r}.')
-                found.append(_inspect(root, int(name[5:])))
-    return tuple(sorted(found, key=lambda item: item.step))
+                step = int(name[5:])
+                _slot(step)
+                steps.append(step)
+            yield root, sorted(steps)
+
+
+def discover(output):
+    """List published receipts by step. Fail visibly on damaged metadata. Staging is private."""
+    with _inventory(output) as (root, steps):
+        return tuple(_inspect(root, step) for step in steps)
+
+
+def _audit_state(root, item):
+    # Even a file growing while we read it cannot exceed its charged byte count.
+    with _directory(_slot(item.step), root) as slot, _file(slot, _STATE) as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        before = _check_size(stream, item)
+        digest = hashlib.sha256()
+        offset = 0
+        while offset < item.size:
+            data = os.pread(stream.fileno(), min(item.size - offset, 1 << 20), offset)
+            if not data:
+                raise CheckpointError('Truncated checkpoint.')
+            digest.update(data)
+            offset += len(data)
+        if digest.hexdigest() != item.sha256 or _stamp(stream) != before:
+            raise CheckpointError('Checkpoint state changed.')
+        with _directory(_slot(item.step), root) as current, _file(current, _STATE) as now:
+            if _receipt(current, item.step) != item or _stamp(now) != before:
+                raise CheckpointError('Checkpoint replaced during verification.')
+
+
+def verify_recent(output, run_id):
+    """Check payloads in a stopped run. No trainer loads, writes or automatic fallback."""
+    if not isinstance(run_id, str) or not run_id:
+        raise CheckpointError('Supply the recorded run identifier.')
+    rows = []
+    remaining = _AUDIT_BYTES
+    with _inventory(output) as (root, steps):
+        for step in reversed(steps[-_AUDIT_STEPS:]):
+            row = dict(step=step)
+            rows.append(row)
+            try:
+                item = _inspect(root, step)
+                if item.run_id != run_id:
+                    row['status'] = 'wrong-run'
+                elif item.size > remaining:
+                    row['status'] = 'over-budget'
+                else:
+                    remaining -= item.size
+                    _audit_state(root, item)
+                    row.update(status='verified', identity=item.identity, bytes=item.size)
+            except UnsupportedCheckpoint:
+                row['status'] = 'unsupported'
+            except CheckpointError:
+                row['status'] = 'invalid'
+            except OSError:
+                row['status'] = 'unavailable'
+    omitted = len(steps) - len(rows)
+    status = 'verified' if rows else 'empty'
+    if omitted or any(row['status'] != 'verified' for row in rows):
+        status = 'incomplete'
+    return dict(format='tuldok_checkpoint_check_v1', run=run_id, status=status, count=len(steps),
+                omitted=omitted, byte_limit=_AUDIT_BYTES, checkpoints=rows)
 
 
 @contextmanager

@@ -21,7 +21,8 @@ for committed reports. To inspect pending work, use `tu plan project steps/NAME`
 Python use `project.request_status(request)` for a short update or
 `project.status(request)` for details.
 
-**Training interrupted?** Inspect `tu run project RUN`. For a listed
+**Training interrupted?** Inspect `tu run project RUN`. For suspected
+damage, add `--verify-checkpoints` to check up to 8 GiB. For a listed
 checkpoint, [preview continuation](contracts/project-folder.md#continuing-training-from-a-checkpoint)
 with `tu plan project --continue-at RUN STEP`. If the last attempt failed
 restoration, follow the earlier run shown. Keep approval separate.

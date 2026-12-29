@@ -6992,6 +6992,47 @@ identity before review. Check the displayed values. Planning alone
 does not load trainer state or start a run. Only `plan` accepts
 `--continue-at`. Use it without a target or another selection.
 
+**Check payloads before planning.** A same-size change can leave a
+checkpoint listed. If a damaged manifest prevents listing, older
+saves can still be intact. To check recent files of a stopped,
+interrupted committed recipe locally, run
+
+```sh
+tu run FOLDER RUN --verify-checkpoints
+```
+
+This reads the eight newest published slots, newest first, charging
+at most 8 GiB of state across the request. A failed hash counts toward
+the limit. An oversized slot is skipped and smaller earlier slots can
+still be checked. Nothing is deserialized or staged. The project is
+closed before reading state. Keep the files stationary. A busy or
+unrecognizable checkpoint directory prevents a trustworthy inventory.
+
+With `--json`, the run includes `checkpoint_check` in place of the
+unchecked `recovery` listing. [Python returns the same check](script-v1.md#check-recent-training-checkpoints).
+Its `format` is `tuldok_checkpoint_check_v1`. It includes the full
+`run` ID, published `count`, `omitted` older slot count, `byte_limit`,
+`status` and a `checkpoints` list. Each entry records a step and status.
+
+| Status | Meaning |
+| --- | --- |
+| `verified` | Manifest, run binding, size and state digest agreed. Includes `identity` and `bytes`. |
+| `invalid` | Incomplete, malformed or changed checkpoint |
+| `wrong-run` | Run identifier missing or different |
+| `unsupported` | Unknown checkpoint format |
+| `unavailable` | Could not open, lock or read safely |
+| `over-budget` | State exceeds the remaining budget |
+
+The CLI exits 0 only for overall `verified`, when at least one
+checkpoint exists and all published slots verified. For `empty` or
+`incomplete` it still returns the report and exits 1. An earlier
+verified slot can appear in an incomplete report. The text preview
+pins one such identity explicitly with `--continue-from`. Review
+the step and lost work before deciding. No fallback is automatic.
+Verification checks local consistency. It cannot authenticate an
+untrusted trainer, prove compatibility or guarantee that the files
+will remain intact. Approval and staging checks still apply.
+
 If you already know which identity to expect, pin it from the start
 using the full run ID and the step and identity from the same entry.
 

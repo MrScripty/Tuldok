@@ -616,6 +616,15 @@ def sweeps(directory, *, dsn=None):
         return project.call('sweeps')
 
 
+def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=None):
+    """Hash recent state files of an interrupted committed recipe without restoring or selecting any."""
+    from . import builds, continuation
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        row = builds.run_details(project, run)
+    return continuation.verify_checkpoints(row)
+
+
 def sweep(directory, name, *, run=None, dsn=None):
     """Inspect trials under their recorded rules. Supply a full sweep run ID or omit for latest."""
     with Project(directory, dsn=dsn) as project:
@@ -901,6 +910,9 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
+                                   'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
+                                   'executes_project_code': False},
             'decision_proposal': {'read_only': True, 'database': False,
                                   'scientific_verification': False,
                                   'cli': ['tu decision-proposal preview', 'tu decision-proposal open',

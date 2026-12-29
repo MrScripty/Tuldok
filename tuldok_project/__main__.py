@@ -696,6 +696,8 @@ def _parser(only=None):
     diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
     diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
+    showing_run.add_argument('--verify-checkpoints', action='store_true',
+                             help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow named inputs to their original committed producer runs')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
@@ -2187,7 +2189,20 @@ def _show_run(row, event, folder):
     rows.append(('progress', 'Waiting for the GPU' if row.get('waiting_for_gpu') else _event_words(event)))
     recovery = row.get('recovery')
     preview = None
-    if recovery and recovery['status'] == 'listed':
+    check = row.get('checkpoint_check')
+    if check:
+        rows.append(('checkpoint check', f"{check['status']}, {check['count']} published, {check['omitted']} omitted"))
+        for item in check['checkpoints']:
+            message = item['status']
+            if message == 'verified':
+                message += f"  {_size(item['bytes'])}  {item['identity']}"
+                if not preview and not inspect_parent and (not selected or item['step'] > selected['step']):
+                    preview = ['tu', 'plan', _positional_path(folder), row['reference'], '--continue-from',
+                               row['id'], str(item['step']), item['identity']]
+            rows.append((f"step {item['step']}", message))
+        if selected and not preview:
+            inspect_parent = True
+    elif recovery and recovery['status'] == 'listed':
         latest = recovery['checkpoints'][-1]
         rows.append(('checkpoints', f'{recovery["count"]} listed, contents unchecked'))
         rows.append(('latest step', latest['step']))
@@ -2208,8 +2223,15 @@ def _show_run(row, event, folder):
         print('Inspect the earlier attempt before choosing a checkpoint.')
         print(shlex.join(['tu', 'run', _positional_path(folder), selected['run']]))
     elif preview:
-        print('Preview continuation from the latest listed step, or replace the step number.')
+        if check:
+            print('Only bytes and run identity were checked. To review the newest verified option:')
+        else:
+            print('Preview continuation from the latest listed step, or replace the step number.')
         print(shlex.join(preview))
+    if not check and not inspect_parent and recovery and recovery['status'] != 'none' and (
+            row['commit'] and not row['scratch'] and row['state'] in (*builds.ENDED_BADLY, 'cancelled')):
+        print('Check recent state files first (up to 8 GiB) with')
+        print(shlex.join(['tu', 'run', _positional_path(folder), row['id'], '--verify-checkpoints']))
     if row.get('memory_report'):
         _show_memory(row['memory_report'])
     if row['problem']:
@@ -2300,7 +2322,10 @@ def _single_run(arguments, dsn):
     if arguments.command == 'run':
         if builds.waiting_for_gpu(row):
             row['waiting_for_gpu'] = True
-        if row['reference'].startswith('recipes/'):
+        if arguments.verify_checkpoints:
+            from . import continuation
+            row['checkpoint_check'] = continuation.verify_checkpoints(row)
+        elif row['reference'].startswith('recipes/'):
             from . import training
             output = os.path.join(row['directory'], builds.OUTPUT) if row['directory'] else None
             row['recovery'] = training.recovery(training.Run(row['id'], row['state'], output))
@@ -2320,6 +2345,8 @@ def _single_run(arguments, dsn):
                                          for name, edge in sorted(run['inputs'].items()))
                         table.append((run['run'], run['reference'], run['commit'], uses or '-'))
                     _columns(table)
+        if arguments.verify_checkpoints and row['checkpoint_check']['status'] != 'verified':
+            return 1
         return 0
     shown = {**builds.run_summary(row), **found}
     if arguments.json:
