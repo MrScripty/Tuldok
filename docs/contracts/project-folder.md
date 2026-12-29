@@ -1494,6 +1494,21 @@ to and including the first decision to stop. The prior product,
 its original run and earlier sweep history stay intact. Previously
 saved runs with no recorded comparisons for reused fits stay that way.
 
+**Check the cutoff against completed trials.** In Sweeps or
+`tu sweep project NAME --run RUN_ID`, look beside the best completed
+score. A warning identifies a top completed trial that fell outside
+a recorded cutoff. For example, on [fresh plume validation scenes](../plans/single-computer-ai-research/g13-cutoff-review.md)
+an early cutoff rejected the eventual winner in three of four
+replays with the winner second. With the winner first, none of the
+four winners faced a cutoff. Check how many competed before drawing
+conclusions from zero rejections.
+
+A completed trial can have a recorded rejection when its scores
+are replayed under a new rule or when it finishes before cancellation.
+Use the recorded objective and order. A shorter first rung can be
+a poor guide to the final ranking. Keep test scores out of the
+search and validate proposed policies on separate data.
+
 Example, `sweeps/lr-width.json`:
 
 ```json
@@ -7774,6 +7789,23 @@ answers a benchmark's subjects: `metrics` the objectives, `settings` the
 parameters, `subjects` the trials (`subject` and `recipe` the trial's
 reference, `number`, `state`, `metrics`, `settings`). Rankings, objective
 values, frontier and rungs use the selected run's recorded rules.
+
+The selected halving run includes `run.cutoff_review` in the sweep
+read, CLI JSON and Python. All counts are trials within this run.
+`scored` counts completed trials with a primary score. Among those,
+`compared` counts trials with at least one recorded rung where the
+number of scores reached the factor. `outside` counts those that fell
+outside a cutoff. `best_count`, `best_compared` and `best_outside`
+repeat those counts for all exact ties at the best primary score.
+`example` is null unless a best trial was outside. Otherwise its
+`number` and zero-based `rung` identify the first affected trial and
+comparison. `at` is the scheduled threshold in the rule's unit.
+Inspect that trial's recorded score and observation point.
+
+These counts describe the record so far. Scores from running, failed,
+stopped and pruned trials cannot establish their final ranking. Skips,
+older logs without decisions and too few competitors can all leave a
+winner untested. The review never launches work or alters a decision.
 
 New rung records also give `observed_step` and `observed_time` for
 the score and `crossed_step` and `crossed_time` for the log line
