@@ -6373,6 +6373,61 @@ not publish an artifact or prove which checkpoint was loaded. Record the
 exact run, save identity and inputs with observations. For a worked
 comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
 
+### Which objective changes the optimizer update?
+
+When a trainer combines two losses, measure how removing each one
+changes the step from the same state. A large gradient at a model
+output can have little influence on a particular weight. In the
+trusted training script, capture the same named parameters before
+and after each one-step intervention.
+
+```python
+from tuldok_log.probes import step_effects
+
+def snapshot(model):
+    return {"weight": model.output.weight.detach().clone()}
+
+report = step_effects(before, neither=zero_gradient_result,
+                      first=first_loss_only, second=second_loss_only,
+                      both=normal_update)
+```
+
+Each input maps names to **parameter values**. Supply one to 16
+parameters totaling at most 4,194,304 values per snapshot. Keep each
+parameter's shape, floating-point dtype and device fixed. Use dense,
+nonempty tensors in separate storage for that name in each snapshot.
+Clone them before another update can change them. The probe detaches
+tensors and reduces in FP64, one parameter at a time. Allow memory for
+the snapshots, temporary reductions and any trainer-owned state.
+Device operations can synchronize.
+
+The trainer must start every branch with the same weights, optimizer
+moments, step count, buffers, random state, batch and schedule. Restore
+any gradient accumulation or scaler state. Use the original coefficients
+and clipping rule. In the zero-gradient branch set both coefficients
+to zero with gradients present. An optimizer can skip a parameter with
+a missing gradient. Preserve the ordinary update for continuation.
+The probe only compares supplied values. It cannot establish their
+provenance. For large models replay from a checkpoint sequentially and
+save only the selected tensors.
+
+The result gives the selected value count and these joint statistics.
+
+| Field | Meaning |
+| --- | --- |
+| `update_l2` | Distance from the initial parameters to the normal result |
+| `zero_l2` | Distance traveled even with zero loss gradients |
+| `first_removal_l2` | Distance between normal and second-only results |
+| `second_removal_l2` | Distance between normal and first-only results |
+| `removal_cosine` | Cosine between the two removal vectors, null if either has zero length |
+| `interaction_l2` | Norm of both minus first minus second plus neither |
+
+The two removal distances need not add to the update length. Report
+the training step and checkpoint alongside the numbers. The
+[plume example](../../examples/plume-jepa/optimizer_effects.py) runs
+the four branches on a small deterministic CPU model.
+[See its results](../plans/single-computer-ai-research/m9-optimizer-effects.md).
+
 ### Trace feature errors through a linear readout
 
 If a model predicts features, check how their errors affect a
