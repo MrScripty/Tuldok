@@ -185,6 +185,7 @@ sys.exit(9 if step == 2 else 0)
             with self.opened() as project:
                 row = builds.run_details(project, attempt['run_id'])
             self.assertEqual(row['restoration']['status'], 'damaged')
+            self.assert_earlier_attempt_hint(attempt['run_id'], parent)
             self.assertIsNone(row['restoration']['restore_seconds'])
             self.assertEqual(row['exit_status'], 9 if step == 2 else 0)
             if step == 2:
@@ -196,12 +197,42 @@ sys.exit(9 if step == 2 else 0)
             self.assertEqual((self.source / original.path).read_bytes(), bytes([step]))
         self.assertEqual(self.products(FIT), [])
 
+    def assert_earlier_attempt_hint(self, child, parent):
+        before = self.runs(FIT)
+        shown = self.cli('run', self.folder, child)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('contents unchecked', shown.stdout)
+        self.assertNotIn('--continue-at', shown.stdout)
+        hint, = [line for line in shown.stdout.splitlines() if line.startswith('tu run ')]
+        self.assertEqual(shlex.split(hint), ['tu', 'run', str(self.folder), parent])
+        earlier = self.cli(*shlex.split(hint)[1:])
+        self.assertEqual(earlier.returncode, 0, earlier.stderr)
+        plan_hint, = [line for line in earlier.stdout.splitlines() if line.startswith('tu plan ')]
+        preview = self.cli(*shlex.split(plan_hint)[1:], '--json')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        selected = json.loads(preview.stdout)['continuation']
+        self.assertEqual((selected['run'], selected['step']), (parent, 4))
+        self.assertEqual(before, self.runs(FIT))
+
+    def test_no_continuation_preview_without_a_later_checkpoint(self):
+        self.interrupt(TRAINER + """
+checkpoints.publish(out, step, lambda f: f.write(b'2'), compatibility='test')
+sys.exit(9)
+""")
+        child = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        shown = self.cli('run', self.folder, child['run_id'])
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertRegex(shown.stdout, r'restoration +confirmed\n')
+        self.assertNotIn('--continue-at', shown.stdout)
+        self.assertIn('No listed checkpoint is later than the restored step.', shown.stdout)
+
     def test_wrong_confirmation_cannot_be_continued_again(self):
         self.interrupt(TRAINER.replace('restored_step=step', 'restored_step=True') +
                        "checkpoints.publish(out, 6, lambda f: f.write(b'6'), compatibility='test', parent=item)\n")
         done = builds.execute(self.folder, self.review(), confirm=lambda _: True)
         self.assertFalse(done['ok'])
         child = done['steps'][0]
+        self.assert_earlier_attempt_hint(child['run_id'], self.selection['run'])
         item = checkpoints.inspect_checkpoint(Path(child['directory']) / 'output', 6)
         self.options['continuation'] = dict(run=child['run_id'], step=6, identity=item.identity)
         with self.assertRaisesRegex(ProjectError, 'continuation.json'):
@@ -339,6 +370,8 @@ builds.execute(sys.argv[1], made, confirm=lambda _: True)
         self.assertEqual(caller.returncode, 72, caller.stderr)
         interrupted = self.runs(FIT)[0]
         self.assertEqual(interrupted['state'], 'unknown')
+        shown = self.cli('run', self.folder, interrupted['id'])
+        self.assertIn('--continue-at ' + interrupted['id'] + ' 6', shown.stdout)
         directory = Path(interrupted['directory'])
         item = checkpoints.inspect_checkpoint(directory / 'output', 6)
         self.options['continuation'] = dict(run=interrupted['id'], step=6, identity=item.identity)
@@ -587,6 +620,12 @@ Path(__file__).write_text('changed')
     def cli(self, *args):
         return subprocess.run([sys.executable, '-m', 'tuldok_project', *map(str, args)], cwd=REPOSITORY,
                               capture_output=True, text=True, timeout=90)
+
+    def test_receipt_help_points_interrupted_trainers_to_review(self):
+        result = self.cli('resume', '--help')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('tu run FOLDER RUN', result.stdout)
+        self.assertIn('tu plan FOLDER --continue-at RUN STEP', result.stdout)
 
     def test_cli_saved_review_round_trip(self):
         self.interrupt()
