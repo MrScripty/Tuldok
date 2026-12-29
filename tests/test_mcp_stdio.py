@@ -168,6 +168,36 @@ class FramingTests(unittest.TestCase):
 
 @unittest.skipUnless(SDK_AVAILABLE, 'Optional MCP environment required; skipped tests are not protocol qualification')
 class SDKProcessTests(unittest.TestCase):
+    def test_specialist_menu_describes_only_negotiated_and_permitted_tools(self):
+        import agent_api as api
+        from mcp_project_tools import ADD_TOOLS, ProjectTools
+
+        selected = api.negotiate(api.capabilities('b'*32, profile='project_folder'), 'b'*32)
+        for scopes in (['inspect'], ['inspect', 'cancel', 'edit'], ['inspect', 'execute']):
+            profile = ProjectTools(selected, dict(kind='agent', scopes=scopes), ['research'])
+            menu = next(t for t in profile.definitions() if t['name'] == ADD_TOOLS)
+            entries = dict(line.split(' — ') for line in menu['description'].splitlines()[1:])
+            self.assertEqual(list(entries), menu['inputSchema']['properties']['group']['enum'])
+            self.assertIn('paired training seeds', entries['statistics'])
+            self.assertEqual('Inspect only' in menu['description'], scopes == ['inspect'])
+            self.assertEqual('save' in entries['definitions'].split(', '), 'edit' in scopes)
+            self.assertEqual('cancel runs' in entries['training'], 'cancel' in scopes)
+            for group in profile.offered:
+                profile.add(group)
+            self.assertNotIn('approve_build', entries['setup'])
+            self.assertEqual(next(t for t in profile.definitions() if t['name'] == ADD_TOOLS), menu)
+
+        old = ProjectTools({'project.summary': 1, 'project.intervals': 1, 'project.save': 1},
+                           dict(kind='agent', scopes=['inspect']), ['research'])
+        menu = next(t for t in old.definitions() if t['name'] == ADD_TOOLS)
+        self.assertEqual(menu['description'].splitlines()[1:], ['statistics — case intervals only'])
+        self.assertEqual(old.add('statistics'), ['project_intervals'])
+
+        partial = ProjectTools({'project.summary': 1, 'project.graph': 1, 'project.training_budget': 1},
+                               dict(kind='agent', scopes=['inspect', 'edit', 'cancel']), ['research'])
+        menu = next(t for t in partial.definitions() if t['name'] == ADD_TOOLS)
+        self.assertEqual(menu['description'].splitlines()[1:], ['definitions — graph', 'training — budgets'])
+
     def test_project_groups_cover_exact_negotiated_operations_and_filter_authority(self):
         import agent_api as api
         from mcp_project_tools import GROUPS, ProjectTools
