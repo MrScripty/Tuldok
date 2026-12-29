@@ -7966,6 +7966,28 @@ The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
 
+## W18 · Match current evaluation runs by recorded seed
+
+From 9d267962 own the selector, study reader, CLI, Python entry point,
+paired waves example, tests and guide. The JEPA readout study built
+twelve committed evaluations. Its comparison script had to query run
+history, index subjects and expand twelve IDs into six ordered pairs.
+Allow the researcher to specify the benchmark and two distinct subject
+prefixes. Resolve every selected current product together and pair
+by the integer seeds recorded in recipe runs. Keep explicit historical
+IDs and reviewed matrices available.
+
+Require numerical seed order, equality with explicit reports, no new
+runs, no partial pairing and no inference from subject suffixes.
+Exercise overlapping, absent, stale, skipped and damaged results,
+missing and repeated seeds, unequal seed sets and shared training.
+Test a fresh CPU build of the six JEPA pairs, paired waves and an
+integration tree with the pending comparison changes. Compare each
+report's evidence and estimates against explicit pairs. For the JEPA
+change also require agreement with the separate NumPy calculation
+within 1e-12. Compare the number of commands and run IDs supplied.
+Do not infer human effort or scientific replication from a replay.
+
 ## W9 · Check independent sources on a single evaluation pair
 
 Starting at `2110f6b4`, the uncertainty reader owns this correction
