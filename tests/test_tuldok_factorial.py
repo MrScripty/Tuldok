@@ -73,7 +73,7 @@ class FixedPanel(unittest.TestCase):
         for seed in (2, 7):
             for cell in range(4):
                 fit = dict(seed=seed, cell=cell, continued=False, residual_sha256='same')
-                evidence = dict(fit=fit, training_runs=[f'{cell}-{seed}'])
+                evidence = dict(subject=f'fit-{cell}-{seed}', fit=fit, training_runs=[f'{cell}-{seed}'])
                 # One of two equally weighted cases has two readings. The second
                 # setting changes only that case, by two at both levels of the first.
                 x = float(2**53)
@@ -117,7 +117,7 @@ class FixedPanel(unittest.TestCase):
 
     def test_duplicate_and_missing_cells(self):
         self.panels[2].evidence['fit']['cell'] = 0
-        with self.assertRaisesRegex(ProjectError, 'Duplicate'):
+        with self.assertRaisesRegex(ProjectError, 'Duplicate.*seed 2.*fit-0-2.*fit-2-2.*same recorded design'):
             self.compare()
         self.panels[2].evidence['fit']['seed'] = 42
         with self.assertRaisesRegex(ProjectError, 'Missing'):

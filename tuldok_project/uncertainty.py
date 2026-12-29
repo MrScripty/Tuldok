@@ -643,7 +643,14 @@ def _blocks(study, size):
             designs.add(fit['residual_sha256'])
             seed, cell = fit['seed'], fit['cell']
             if cell in blocks[seed]:
-                _invalid(f'Duplicate cell for seed {seed}. Check both settings.')
+                prior = blocks[seed][cell].evidence
+                names = f"{prior['subject']} and {panel.evidence['subject']}"
+                if prior['fit']['residual_sha256'] != fit['residual_sha256']:
+                    _invalid(f'Duplicate cell for seed {seed}. Subjects {names} differ beyond the selected factors. '
+                             'Compare the other recipe settings, inputs and execution evidence. '
+                             'Use one consistent design for each analysis.')
+                _invalid(f'Duplicate cell for seed {seed}. Subjects {names} have the same recorded design. '
+                         'Include one subject per seed and factor combination.')
             blocks[seed][cell] = panel
     if len(designs) != 1:
         _invalid('Recorded designs differ beyond the seed and factors. Check settings, inputs and execution evidence.')

@@ -68,7 +68,7 @@ class ThreeFactorArithmetic(unittest.TestCase):
         for seed in (1, 2):
             for cell in range(8):
                 fit = dict(seed=seed, cell=cell, continued=False, residual_sha256='same')
-                evidence = dict(fit=fit, training_runs=[f'{seed}/{cell}'])
+                evidence = dict(subject=f'fit-{seed}-{cell}', fit=fit, training_runs=[f'{seed}/{cell}'])
                 x = 2.**53
                 rows = {('b', ()): (x, None)}
                 rows.update({('a', (('branch', k),)): (x+2 if cell == 7 else x, None) for k in ('1', '2')})
@@ -77,9 +77,13 @@ class ThreeFactorArithmetic(unittest.TestCase):
         result = uncertainty.factorial(study, FACTORS)
         self.assertEqual(result['effects']['interaction'], dict(mean=1, interval=None))
         self.assertEqual(result['effects']['first']['mean'], .25)
-        panels[0].evidence['fit']['cell'] = 1
-        with self.assertRaisesRegex(ProjectError, 'Duplicate'):
+        panels[0].evidence['fit'].update(cell=1, residual_sha256='private-digest')
+        with self.assertRaisesRegex(ProjectError, 'Duplicate.*seed 1.*fit-1-0.*fit-1-1') as caught:
             uncertainty.factorial(study, FACTORS)
-        panels[0].evidence['fit'].update(cell=0, seed=3)
+        message = str(caught.exception)
+        self.assertIn('differ beyond the selected factors', message)
+        self.assertNotIn('private-digest', message)
+        self.assertNotIn('both settings', message)
+        panels[0].evidence['fit'].update(cell=0, seed=3, residual_sha256='same')
         with self.assertRaisesRegex(ProjectError, 'Missing'):
             uncertainty.factorial(study, FACTORS)
