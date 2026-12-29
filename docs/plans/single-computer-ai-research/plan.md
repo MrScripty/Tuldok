@@ -3736,6 +3736,44 @@ blind predictions are identical for paired histories. Check the frozen
 target, window boundaries, compute parity, raw fields against scores,
 unchanged fits for test and a clean CPU replay.
 
+### S4 verification
+
+On December 28, 2026, [the study](../../../examples/plume-jepa/) at
+`76c95781` trained eight CPU fits on a Core Ultra 9 275HX with CUDA
+hidden, Python 3.12.3, torch 2.14.0+cpu, NumPy 2.3.5, SafeTensors 0.8.0
+and PostgreSQL 16. Follow the example's commands for the quick workflow
+and the full run. Keep the original design and initial project commit.
+The full run used 105,394,470,912 estimated convolution FLOPs per fit.
+The estimate counts multiply-adds twice, a backward as two forwards
+and the frozen encoder as forward only. Input gradients and kernel
+optimizations can change actual work. Paired window digests matched.
+
+[Results](s4-jepa.json) met the three conditioning criteria. Test relative
+L2 error averaged 29.67% against 45.30% blind and 41.37% persistence.
+The paired difference was −15.64 percentage points with a 95% t interval
+of −18.39 to −12.88 on the fixed scenes. Swapping commands raised
+error to 59.37%. The response error was 65.88%. Across the four action
+fits the mean channel standard deviation on training features ranged
+from 0.062 to 0.210. This rules out a fully constant target on those
+frames but does not establish how much information the features retain.
+
+A fresh clone at the initial study revision `024328a`, new storage and
+independent database reproduced every model tensor, fit report and all
+768 measurements. Both test builds reused eight validation fits. The
+offline verifier checked the two command orders and recomputed each
+score. Both quick runs matched through separation of evaluator code.
+Chromium exercised all 96 branch and seed combinations with and without
+the swap. Displayed errors agreed within 0.0051 percentage points.
+Only scene 29, turn, seed 59 regressed. The [example view](s4-jepa.png)
+shows a different scene. Branch counts describe dependent observations.
+Keep the four training pairs as the units for this interval.
+
+The private `plume-jepa-2026-12-28` collection holds all four projects,
+their Git bundles, reports, trained weights and the interactive viewer.
+The next comparison should hold actions fixed and change the learning
+objective. This study alone cannot attribute any advantage to JEPA
+over predicting future density directly.
+
 ## S1 · Controlled transport world model
 
 Own examples/plume-world/, tests/test_tuldok_plume_world.py, the
