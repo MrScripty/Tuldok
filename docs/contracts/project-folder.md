@@ -2163,7 +2163,12 @@ committed fit. All subjects must have the same remaining design,
 including revision, recipe command, environment, inputs and evaluation
 argument. Continued or shared training histories, missing combinations,
 repeated cells, stale results, nulls and mismatched case or group keys
-stop the analysis. Declare the benchmark case count to detect cases
+stop the analysis. A duplicate cell names both subjects. If their
+other recorded designs differ, compare the remaining recipe settings,
+inputs and execution evidence. For example, use separate benchmarks
+for two sampling streams crossed with the same initialization seeds.
+Keep one subject per seed and factor combination in each benchmark.
+Declare the benchmark case count to detect cases
 missing from all runs. Check group completeness against your study
 design. Omitted readings common to every fit are invisible to pairing.
 The combined limits are 64 MiB and 200,000 selected measurement rows.
