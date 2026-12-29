@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 
-from prepare_readouts import HERE, prepare, write
+from prepare_readouts import HERE, record_design, templates, write
 
 
 def cells(quick):
@@ -13,7 +13,7 @@ def cells(quick):
 
 
 def generate(root, quick):
-    prepare(root, quick)
+    templates(root, quick)
     project, code = root/'project', root/'code'
     shutil.copy2(HERE/'fit_head.py', code)
     manifest = project/'tuldok.json'
@@ -39,6 +39,7 @@ def generate(root, quick):
         write(recipes/(name+'.json'), recipe)
         doc['subjects'].append(dict(name=name, recipe='recipes/'+name, argument='{recipe}/probe.safetensors'))
     bench.write_text(json.dumps(doc, indent=2)+'\n')
+    record_design(project, lambda seed: dict(stream=seed, head=seed), 's{stream} h{head}')
 
 
 if __name__ == '__main__':

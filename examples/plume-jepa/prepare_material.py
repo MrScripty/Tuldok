@@ -5,11 +5,11 @@ import json
 from pathlib import Path
 import shutil
 
-from prepare_readouts import HERE, prepare, write
+from prepare_readouts import HERE, record_design, templates, write
 
 
 def generate(root, quick):
-    prepare(root, quick)
+    templates(root, quick)
     project = root/'project'
     for name in ('material_data.py', 'fit_material.py'):
         shutil.copy2(HERE/name, root/'code'/name)
@@ -46,6 +46,8 @@ def generate(root, quick):
             test['subjects'].append(dict(subject, name=name, recipe=ref))
     test['title'] = 'Recover front strength after varying training geometry and amount'
     benchmark.write_text(json.dumps(test, indent=2)+'\n')
+    record_design(project, lambda seed: dict(geometry='wide', amount='wide', objective='direct'),
+                  '{objective:.1} {geometry} {amount}')
 
 
 if __name__ == '__main__':

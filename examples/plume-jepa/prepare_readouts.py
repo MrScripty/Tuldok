@@ -1,6 +1,7 @@
 """Create a local Tuldok project for the independent plume readout replication."""
 import argparse
 from itertools import product
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -23,7 +24,57 @@ def crossings(quick):
     return product(seeds, seeds, ('original', 'reverse'))
 
 
+def record_design(project, controls, short):
+    """Declare one design path through each seed's grid and keep all its one-factor controls."""
+    cells = {}
+    for path in sorted((project/'recipes').glob('*.json')):
+        doc = json.loads(path.read_bytes())
+        cfg = doc['run']['settings']
+        seed = cfg['seed']
+        levels = tuple(cfg[key] for key in controls(seed))
+        if (seed, levels) in cells:
+            raise ValueError(f'A design factor is missing for {path.stem}')
+        cells[seed, levels] = path, doc
+
+    for (seed, levels), (path, doc) in cells.items():
+        cfg = doc['run']['settings']
+        doc.update(group=f'seed-{seed}', labels=dict(short=short.format(**cfg)))
+        comparisons = []
+        for i, (key, base) in enumerate(controls(seed).items()):
+            if levels[i] == base:
+                continue
+            other = levels[:i] + (base,) + levels[i+1:]
+            if (seed, other) not in cells:
+                raise ValueError(f'Missing {key} control for {path.stem}')
+            control = cells[seed, other][0]
+            comparisons.append(dict(recipe='recipes/'+control.stem,
+                                    explanation=f'Vary {key} from {base} to {levels[i]} at seed {seed}.'))
+        if comparisons:
+            # Undo the last changed factor first. Every step removes one difference.
+            doc.update(derived_from=comparisons[-1]['recipe'], change='training-policy', compared_with=comparisons)
+
+    manifest = project/'tuldok.json'
+    study = json.loads(manifest.read_bytes())
+    study['groups'] = [dict(id=f'seed-{seed}', title=f'Seed {seed}') for seed in sorted({s for s, _ in cells})]
+    manifest.write_text(json.dumps(study, indent=2)+'\n')
+    for path, doc in cells.values():
+        path.write_text(json.dumps(doc, indent=2)+'\n')
+
+
 def prepare(root, quick, training_width=False, crossed_seeds=False):
+    templates(root, quick, training_width, crossed_seeds)
+    if crossed_seeds:
+        record_design(root/'project', lambda seed: dict(stream=seed, order='original', objective='direct'),
+                      '{objective:.1} w{stream} {order}')
+    elif training_width:
+        record_design(root/'project', lambda seed: dict(training_width='ordinary', objective='direct'),
+                      '{objective} {training_width}')
+    else:
+        record_design(root/'project', lambda seed: dict(objective='direct'), '{objective}')
+
+
+def templates(root, quick, training_width=False, crossed_seeds=False):
+    """Generate the shared starting files. Record the design only after final names and controls are known."""
     if training_width and crossed_seeds:
         raise ValueError('Choose one intervention')
     packages = training_packages(False)

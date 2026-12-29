@@ -5,11 +5,11 @@ import json
 from pathlib import Path
 import shutil
 
-from prepare_readouts import HERE, prepare, write
+from prepare_readouts import HERE, record_design, templates, write
 
 
 def generate(root, quick):
-    prepare(root, quick)
+    templates(root, quick)
     project = root/'project'
     shutil.copy2(HERE/'first_update.py', root/'code')
     manifest = project/'tuldok.json'
@@ -35,6 +35,8 @@ def generate(root, quick):
         write(recipes/(name+'.json'), recipe)
         bench['subjects'].append(dict(name=name, recipe='recipes/'+name, argument='{recipe}/probe.safetensors'))
     path.write_text(json.dumps(bench, indent=2)+'\n')
+    record_design(project, lambda seed: dict(stream=seed, weights=seed, moments=seed, head=seed),
+                  's{stream}w{weights}m{moments}h{head}')
 
 
 if __name__ == '__main__':

@@ -43,6 +43,69 @@ class PlumeJEPA(unittest.TestCase):
             cls.scoring, cls.checker = score_readouts, verify_readouts
             cls.prep, cls.evaluation, cls.study, cls.sim = prepare, evaluate, jepa, simulate
 
+    def test_design_follows_final_controls_without_training_dependencies(self):
+        from importlib import import_module
+        from tuldok_project.check import check_folder
+
+        prepare = self.replication.prepare
+        generators = {
+            'replication': (prepare, 2),
+            'width': (lambda root, quick: prepare(root, quick, training_width=True), 4),
+            'crossed': (lambda root, quick: prepare(root, quick, crossed_seeds=True), 8),
+        }
+        paths = [str(EXAMPLE), str(EXAMPLE.parent/'plume-world/code'), *sys.path]
+        with patch.object(sys, 'path', paths), patch.dict(sys.modules):
+            sys.modules['prepare_readouts'] = self.replication
+            for study, size in [('material', 8), ('scale', 2), ('constraints', 2),
+                                ('commands', 3), ('head', 4), ('update', 16)]:
+                generators[study] = (import_module('prepare_' + study).generate, size)
+        for name, (generate, size) in generators.items():
+            with self.subTest(study=name), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)/name
+                generate(root, True)
+                project = root/'project'
+                self.assertEqual([p for p in check_folder(project).problems if p.severity == 'error'], [])
+                groups = json.loads((project/'tuldok.json').read_bytes())['groups']
+                self.assertEqual(len(groups), 2)
+                recipes = {'recipes/'+p.stem: json.loads(p.read_bytes()) for p in (project/'recipes').glob('*.json')}
+                for group in groups:
+                    members = {k: v for k, v in recipes.items() if v['group'] == group['id']}
+                    self.assertEqual(len(members), size)
+                    labels = {doc['labels']['short'] for doc in members.values()}
+                    self.assertEqual(len(labels), size)
+                    self.assertLessEqual(max(map(len, labels)), 16)
+                    self.assertEqual(len({doc['run']['settings']['seed'] for doc in members.values()}), 1)
+                    self.assertEqual(sum('derived_from' not in doc for doc in members.values()), 1)
+                    for ref, doc in members.items():
+                        self.assertEqual({i['from'] for i in doc['run']['inputs'].values()}, {'datasets/plumes'})
+                        seen = set()
+                        while 'derived_from' in doc:
+                            self.assertNotIn(ref, seen)
+                            seen.add(ref)
+                            ref = doc['derived_from']
+                            self.assertIn(ref, [c['recipe'] for c in doc['compared_with']])
+                            doc = members[ref]
+                if name == 'replication':
+                    self.assertEqual(recipes['recipes/jepa-s307']['derived_from'], 'recipes/direct-s307')
+                if name == 'crossed':
+                    self.assertEqual(recipes['recipes/jepa-s311-w307-reverse']['derived_from'],
+                                     'recipes/direct-s311-w307-reverse')
+                if name == 'update':
+                    variant = recipes['recipes/b311-s307-w307-m307-h307']
+                    self.assertEqual(variant['derived_from'], 'recipes/b311-s307-w307-m307-h311')
+                    self.assertEqual(len(variant['compared_with']), 4)
+
+    def test_design_refuses_an_incomplete_grid_before_annotating(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'study'
+            self.replication.templates(root, True)
+            project = root/'project'
+            (project/'recipes/direct-s311.json').unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing objective control'):
+                self.replication.record_design(project, lambda seed: dict(objective='direct'), '{objective}')
+            self.assertNotIn('groups', json.loads((project/'tuldok.json').read_bytes()))
+            self.assertNotIn('derived_from', json.loads((project/'recipes/jepa-s307.json').read_bytes()))
+
     def test_readout_study_pairs_compute_and_separates_test_inputs(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)/'readouts'
