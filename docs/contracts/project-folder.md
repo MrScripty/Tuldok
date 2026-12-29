@@ -2047,6 +2047,62 @@ pairing or independence. These intervals do not estimate variation
 between fits from a single fit or correct for selecting winners across
 multiple comparisons.
 
+### Two training settings varied together
+
+Does changing the teacher help only when the predictor also changes?
+Use a benchmark with all four combinations of two settings for each
+training seed. Compare the complete current products without running
+any project commands.
+
+```sh
+tu factorial project test sharp_density \
+    --factor teacher local frame --factor predictor local frame
+```
+
+```python
+from tuldok_project import v1
+
+result = v1.factorial('project', 'test', 'sharp_density',
+                      [('teacher', 'local', 'frame'), ('predictor', 'local', 'frame')])
+print(result['effects']['interaction'])
+```
+
+Each factor names a top-level recipe setting, its starting level and
+its changed level. Use two different lowercase identifiers other
+than `seed`. Give each setting two distinct values of the same type.
+The CLI reads plain labels or JSON strings, finite numbers or booleans.
+Quote a numeric-looking string as `'"1"'`. Numeric tokens must match
+the recorded spelling. Only the selected levels are reported.
+
+Use 2–32 independent integer seeds. Every subject needs its own
+committed fit. All subjects must have the same remaining design,
+including revision, recipe command, environment, inputs and evaluation
+argument. Continued or shared training histories, missing combinations,
+repeated cells, stale results, nulls and mismatched case or group keys
+stop the analysis. Declare the benchmark case count to detect cases
+missing from all runs. Check group completeness against your study
+design. Omitted readings common to every fit are invisible to pairing.
+The combined limits are 64 MiB and 200,000 selected measurement rows.
+
+In `--json` output (`tuldok_factorial_v1`), `cells` lists the means
+in order of unchanged, first only, second only and both. Each entry in
+`seeds` includes those four means and the corresponding run and fit
+evidence in the same order. The first effect averages the first
+setting's change over the second setting's two levels. The second
+effect does the converse. The interaction subtracts `first_at_before`
+from `first_at_after`. Positive means the first change increased the
+metric more, or decreased it less, after the second change.
+
+Contrasts use individual matched readings. Average readings within
+each case, then cases equally within each seed. Each seed contributes
+one contrast to each estimate. The five 95% paired t intervals assume
+independent, roughly normal seed contrasts conditional on these cases.
+They are pointwise, without multiple comparison adjustment. A constant
+contrast has a mean and a null interval. Predeclare the primary test.
+Verify that your trainer uses both settings as intended and preserves
+the planned sample order and compute budget. A matched design cannot
+verify these properties of arbitrary code.
+
 ### Calibration sample sensitivity
 
 Does the model ranking depend on which examples calibrated the
