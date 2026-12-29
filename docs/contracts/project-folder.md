@@ -2350,6 +2350,44 @@ else:
 print(report["warnings"])
 ```
 
+**Did a candidate meet the training rate floor?** For positive
+higher-is-better rates such as tokens per second, set the inclusive
+candidate / baseline floor and the expected session count together.
+Here we expect three paired rounds and require at least 90% of
+baseline. This option adds a descriptive check to one fixed run
+pair. It does not change the command's exit status for a missed floor.
+
+```bash
+tu uncertainty project tokens_per_second --unit session --group-by round --pair A B --rate-floor 0.90 3
+```
+
+```python
+report = v1.uncertainty("project", "tokens_per_second", [(control, candidate)],
+                        unit="session", group_by=["round"], rate_floor=(0.90, 3))
+rates = report["rates"]
+print(rates["median_ratio"], rates["median_met"], rates["all_met"])
+```
+
+The first group key identifies a session. Give both runs the same
+work, case IDs and session labels. Average repeated readings within
+each case, then average siblings equally at each nested level. Divide
+the median candidate session rate by the median baseline session
+rate. Separately check each matched session. A median can pass even
+when a session misses. `higher_median` tests strict improvement.
+
+`rates.examples` lists the lowest ratios first. `--limit` only limits
+the examples. Counts include every complete session. Missing, null or
+unmatched readings exclude their whole session from this check. A
+partial session or an unexpected number of sessions withholds the
+median, estimate and interval. In that case `all_met` is false for an
+observed miss and null otherwise. Check the original records for
+sessions or readings omitted by both sides. A matching count cannot
+identify a substitution. Supply 1 to 20,000 expected sessions.
+
+The bootstrap interval is for the mean paired difference. The
+rate checks describe observed work only. Check startup and time to
+the first result independently. See the [GPU measurements](../research/studies.md#what-does-the-90-threshold-mean).
+
 **Does the gap between models change under a shift?** Measure each
 case under both conditions. For example, give each observation a
 `domain` group value of `ordinary` or `sharp`. Keep the case ID and

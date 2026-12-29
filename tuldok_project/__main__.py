@@ -2362,16 +2362,20 @@ def _show_rates(rates):
           f"{rates['partial']} incomplete · floor {rates['floor']}")
     if rates['complete']:
         decision = 'met' if rates['median_met'] else 'missed'
-        higher = 'yes' if rates['higher_median'] else 'no'
-        print(f"Median floor {decision} · candidate / baseline {rates['median_ratio']:.6g} · "
-              f"higher median rate {higher}")
+        higher = 'higher' if rates['higher_median'] else 'equal or lower'
+        print(f"Median floor {decision} · candidate / baseline {rates['median_ratio']} · "
+              f"candidate median rate is {higher}")
     else:
         print('Median floor unknown. Check the expected count and missing readings.')
-    all_met = {None: 'unknown', True: 'yes', False: 'no'}[rates['all_met']]
-    print(f"Every session met the floor {all_met} · {rates['below']} below floor")
+    if rates['all_met'] is True:
+        print('Every observed session met the floor.')
+    elif rates['all_met'] is False:
+        print(f"Sessions below floor · {rates['below']} of {rates['measured']} measured")
+    else:
+        print('Check the session count before judging consistency.')
     for row in rates['examples']:
         print(f"Session {row['session']} · {row['candidate']:.6g} / {row['baseline']:.6g} = "
-              f"{row['ratio']:.6g} · {'met' if row['met'] else 'below floor'}")
+              f"{row['ratio']} · {'met' if row['met'] else 'below floor'}")
     if rates['truncated']:
         print('Showing the lowest ratios first. Increase --limit for more.')
     print('The interval describes the mean difference. Rate checks describe these observations only.')
