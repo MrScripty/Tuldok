@@ -49,10 +49,30 @@ def prepare(six, twelve, root, extend):
           title='Vary steering while preserving the observed plume', run=step))
 
 
+def add_scale(root):
+    project, code = root/'project', root/'code'
+    step = json.loads((project/'steps/strength.json').read_bytes())['run']
+    for dest, path in [(code/'response_scale.py', HERE/'response_scale.py'),
+                       (project/'notes/scale.md', HERE.parents[1]/'docs/plans/single-computer-ai-research/w43-response-scale.md')]:
+        with dest.open('xb') as out:
+            out.write(path.read_bytes())
+    step['sources'].remove('original')
+    step['sources'].append('response_scale.py')
+    step.update(command=['python', 'response_scale.py', '{inputs.parent}', '{output}'],
+                inputs={'parent': {'from': 'steps/strength', 'output': 'scores'}},
+                outputs=dict(scores=dict(path='scale.csv', role='file')))
+    step['resources']['wall_hours'] = .1
+    write(project/'steps/scale.json', dict(format='tuldok_definition_v1', kind='step',
+          title='Diagnose response length and direction without refitting', run=step))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('six', 'twelve', 'destination'):
         parser.add_argument(key, type=Path)
     parser.add_argument('--extend', action='store_true', help='preserve prior fits and add a new step to a clone')
+    parser.add_argument('--scale', action='store_true', help='also add the subsequent length diagnostic')
     args = parser.parse_args()
     prepare(args.six, args.twelve, args.destination, args.extend)
+    if args.scale:
+        add_scale(args.destination)
