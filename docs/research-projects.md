@@ -235,6 +235,14 @@ inputs and children. Use `derived_from` for a design branch. Record
 actual inputs separately under `run.inputs`, including when the same
 recipe is both. Repeated seeds do not establish parentage.
 
+For a derived recipe, expand **Design ancestry** in the drawer. Follow
+the path from the first recorded design to the selected model. Open
+any earlier recipe by name. Each step shows whether the design parent
+also supplied an input. For example, two adapters can share a design
+parent while the second uses the first adapter's weights. Look under
+**Takes as input** for that separate link. The path describes recipe
+definitions. Use run history to check the weights used by a particular fit.
+
 In the active project's **Map**, select a recipe and scroll to
 **Results**. Each benchmark lists the subjects it evaluates separately.
 For example, two rollout lengths can use one trained model. When the
