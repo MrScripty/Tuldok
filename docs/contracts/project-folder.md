@@ -2211,7 +2211,7 @@ subjects and seeds against the planned study. Save `--json` to keep
 the resolved run IDs in numerical seed order. Use explicit pairs for
 historical runs or to repeat that selection after new builds.
 
-**Which seeds improved on both metrics?** Add `--tradeoff` to a fit
+**Which seeds improved on both metrics?** Add `--tradeoff` to a paired
 comparison to see two changes on each matched pair. For example, in
 the plume study we compared density error and the error in front
 strength inferred from one location.
@@ -2231,11 +2231,39 @@ print(report["tradeoff"]["counts"])
 Explicit `--pair` IDs work too. Both metrics must declare a better
 direction and cover identical cases and reading labels in every run.
 The reader checks both outcomes together under the same combined size
-limits. A missing or null reading, shared training history, repeated
-seed or inconsistent design stops the comparison. Use separate
-single-metric reports to inspect missing values. The two-outcome
-option takes fit pairs and supports grouping. Matrix selection,
-secondary matrix outcomes and condition changes remain separate.
+limits. A missing or null reading, repeated seed or inconsistent
+design stops the comparison. Use separate single-metric reports to
+inspect missing values. With `--unit fit`, compare separate fits.
+With `--unit within-fit`, both evaluations in each pair must use the
+same recorded fit. Check the arguments really use the intended weights.
+Training history cannot overlap across pairs. Both options support
+grouping. Matrix selection, secondary matrix outcomes and condition
+changes remain separate.
+
+**Is the gain large enough while protecting another outcome?**
+Specify both margins before examining results. Here both metrics are
+fractional errors. Require more than one percentage point of density
+improvement and less than half a point of front degradation.
+
+```bash
+tu uncertainty project sharp_density --unit within-fit --pair-seeds test raw-jepa- joint-jepa- \
+    --tradeoff sharp_front --interval-method paired-t --require-margins 0.010 0.005
+```
+
+In Python pass `margins=(0.010, 0.005)` to `v1.uncertainty` with the
+same options. Each margin is finite, nonnegative and in that metric's
+units. Tuldok uses each metric's better direction. The lower bound on
+primary improvement must exceed the minimum and the upper bound on
+secondary loss must be below the maximum. Equality fails. These are
+endpoints of separate two-sided 95% paired t intervals across independent
+seeds on a fixed panel. The method assumes normally distributed changes.
+It makes no adjustment for choosing among multiple comparisons.
+
+Read `tradeoff.margins.status` in JSON. The CLI returns success for
+`met` and exits 3 for `not_met` or `unavailable` (either interval is
+missing, for example with zero variance). Invalid inputs remain errors.
+Exact direction counts can reflect tiny rounding differences. Use
+meaningful margins when deciding whether a change matters.
 
 The primary report retains its own status, interval and estimate.
 The optional `tradeoff` object includes the other metric, its estimate,
@@ -6817,6 +6845,48 @@ the training step and checkpoint alongside the numbers. The
 [plume example](../../examples/plume-jepa/optimizer_effects.py) runs
 the four branches on a small deterministic CPU model.
 [See its results](../plans/single-computer-ai-research/m9-optimizer-effects.md).
+
+### Separate shared forecast errors from response errors
+
+Use two outcomes for the **same case**, such as the same initial frame
+followed by two different commands. Match the order in predictions and
+targets. The trainer owns the pairing and the choice of physical units.
+
+```python
+from tuldok_log.probes import paired_error
+
+# One pair per call. Both tensors have shape (2, height, width).
+row = paired_error(predicted, truth)
+print(row['shared'], row['response'], row['total'], row['gain'])
+```
+
+Both inputs must have the same shape `(2, *sites)` with at least one
+site axis. Use dense floating tensors on one device, at most 4,194,304
+values per input. The probe detaches and reduces in FP64 on that device.
+It returns ordinary numbers. Run it on selected cases since temporary
+buffers and synchronization can slow training. Average rows across
+cases to weight cases equally. Putting several examples on a site axis
+pools their energies and changes the weighting.
+
+For a pair of fields, the midpoint is their mean and the response is
+half their difference. Divide squared errors by the mean squared norm
+of the two targets. The ratio is dimensionless.
+
+| Result | Meaning |
+| --- | --- |
+| `sites` | Number of elements in one outcome |
+| `shared` | Normalized squared error in the midpoint |
+| `response` | Normalized squared error in the response |
+| `total` | Sum of squared errors divided by sum of target energies. Equals shared plus response up to rounding |
+| `gain` | Predicted response projected onto the true response divided by its squared norm. One reproduces that component |
+| `off_axis` | Part of response error perpendicular to the true response, with the same normalization as total |
+
+When the targets coincide, gain and off-axis error are undefined
+(`None`). The full response error still measures any spurious change.
+Zero total target energy, a target response lost to underflow, nonfinite
+results and incompatible shapes raise `ValueError`. These are squared
+ratios. They differ from averaging relative L2 errors of separate
+forecasts. [See the controlled JEPA experiment](../plans/single-computer-ai-research/m10-paired-errors.md).
 
 ### Trace feature errors through a linear readout
 

@@ -718,6 +718,9 @@ def _parser(only=None):
                         help='repeat for two to eight metrics that add to the selected metric on every reading')
     paired.add_argument('--tradeoff', metavar='ID',
                         help='show paired directions and intervals for another metric on the same fit pairs')
+    paired.add_argument('--require-margins', type=float, nargs=2, metavar=('MIN_GAIN', 'MAX_LOSS'),
+                        help='with --tradeoff and paired-t, require primary gain above MIN_GAIN and secondary '
+                        'loss below MAX_LOSS across both interval bounds, or exit 3')
     paired.add_argument('--secondary-metric', metavar='ID',
                         help='check another benchmark outcome on the same matrix cases and fits')
     paired.add_argument('--final', action='store_true', help='check the saved final panel for this arm')
@@ -2587,7 +2590,7 @@ def _uncertainty(arguments, dsn):
     if arguments.matrix is not None:
         design = _read_object(arguments.matrix, 'matrix design', regular=True, preserve_numbers=True)
     result = v1.uncertainty(arguments.folder, arguments.metric, arguments.pair, unit=arguments.unit,
-                            change=arguments.change,
+                            change=arguments.change, margins=arguments.require_margins,
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
                             secondary_metric=arguments.secondary_metric, tradeoff=arguments.tradeoff,
@@ -2635,9 +2638,22 @@ def _uncertainty(arguments, dsn):
         if 'components' in result:
             _contributions(result)
         if 'tradeoff' in result:
-            _tradeoff(arguments.metric, result['tradeoff'])
+            other = result['tradeoff']
+            _tradeoff(arguments.metric, other)
+            if margins := other.get('margins'):
+                print(f"Margins · {margins['status'].replace('_', ' ')}")
+                for label, bound, sign, target in [
+                        (arguments.metric+' gain lower bound', margins['gain_lower'], '>', margins['min_gain']),
+                        (arguments.tradeoff+' loss upper bound', margins['loss_upper'], '<', margins['max_loss'])]:
+                    if bound is None:
+                        print(f'{label} unavailable · requires {sign} {target}')
+                    else:
+                        passed = bound > target if sign == '>' else bound < target
+                        print(f"{label} {bound} · requires {sign} {target} · {'met' if passed else 'not met'}")
         for message in result['issues'] + result['warnings']:
             print(message)
+    if arguments.require_margins and result['tradeoff']['margins']['status'] != 'met':
+        return 3
     missing = interval is None or ('tradeoff' in result and result['tradeoff']['interval'] is None)
     missing = missing or any(p['interval'] is None for p in result.get('components', ()))
     return 3 if arguments.require_interval and missing else 0
