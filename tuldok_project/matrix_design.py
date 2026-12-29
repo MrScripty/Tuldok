@@ -183,13 +183,25 @@ def _arms(design, template):
     return settings, planned, total
 
 
+def _contrast(matrix, arm, settings, edits):
+    """Describe the comparison symmetrically. Either end can open it on Map."""
+    control = matrix.control
+    paths = sorted(edits[arm].keys() | edits[control].keys())
+    changed = [path for path in paths if documents.render_copy(_setting(settings[arm], path))
+               != documents.render_copy(_setting(settings[control], path))]
+    plans = matrix.plans
+    text = (f"Control {control}. Planned steps · {arm} {plans[arm]['steps']}, {control} {plans[control]['steps']}. "
+            f"Changed settings · {', '.join(changed)}")
+    return text if len(text) <= 2000 else text[:1999] + '…'
+
+
 @dataclass
 class Matrix:
     name: str
     metric: str
     seeds: list
     plans: dict
-    recipes: dict
+    arm_templates: dict
     validation: dict
     final: dict | None
     argument: str
@@ -214,7 +226,7 @@ class Matrix:
             _invalid('Declare a final benchmark and select one non-control arm by name.')
         return [self.control, finalist] if finalist else list(self.plans)
 
-    def additions(self, finalist=None, *, selection=None):
+    def additions(self, finalist=None, *, selection=None, saved_panel=None):
         arms = self.panel(finalist)
         subjects = []
         for seed in self.seeds:
@@ -233,7 +245,33 @@ class Matrix:
                 doc['description'] += f" Interval {self.analysis['interval_method']}."
         if finalist:
             doc['description'] += f' Validation runs {selection}.'
-        return {**({} if finalist else self.recipes), self.target(finalist): documents.render_copy(doc)}
+            return {self.target(finalist): documents.render_copy(doc)}
+
+        # Only the exact original validation panel selects the old recipe format.
+        # A report must still match all files from that generation byte for byte.
+        linked = saved_panel is None or saved_panel != documents.render_copy(doc)
+        if linked:
+            doc['description'] += ' Map comparisons pair each variant with its same-seed control.'
+        return {**self._recipes(linked), self.target(): documents.render_copy(doc)}
+
+    def _recipes(self, linked):
+        """Render one seed at a time so the byte limit includes comparison metadata."""
+        additions = {}
+        size = 0
+        for arm, (template, explanation) in self.arm_templates.items():
+            for seed in self.seeds:
+                name = self.subject(arm, seed)
+                settings = dict(template['run']['settings'], seed=seed)
+                recipe = dict(template, title=name, run=dict(template['run'], settings=settings))
+                if linked and arm != self.control:
+                    control = self.subject(self.control, seed)
+                    recipe['compared_with'] = [dict(recipe='recipes/' + control, explanation=explanation)]
+                text = documents.render_copy(recipe)
+                size += len(text.encode())
+                if size > MAX_TEXT:
+                    _invalid('Reduce the design to at most 8 MiB of expanded recipes.')
+                additions['recipes/' + name] = text
+        return additions
 
 
 def expand(project, design, *, validation_report=False):
@@ -275,17 +313,12 @@ def expand(project, design, *, validation_report=False):
                                              documents.render_copy(validation), documents.render_copy(final)])
         matrix = Matrix(design['name'], metric, design['seeds'], plans, {}, validation, final, design['argument'],
                         identity, total, analysis, design.get('recovery'))
-        size = 0
+        edits = {arm['name']: arm['settings'] for arm in design['arms']}
         for arm, params in settings.items():
-            for seed in matrix.seeds:
-                name = matrix.subject(arm, seed)
-                run = dict(template['run'], settings={**params, 'seed': seed})
-                doc = dict(template, title=name, derived_from=design['recipe'], run=run)
-                text = documents.render_copy(doc)
-                size += len(text.encode())
-                if size > MAX_TEXT:
-                    _invalid('Reduce the design to at most 8 MiB of expanded recipes.')
-                matrix.recipes['recipes/' + name] = text
+            run = dict(template['run'], settings=params)
+            recipe = dict(template, title=arm, derived_from=design['recipe'], run=run)
+            explanation = _contrast(matrix, arm, settings, edits) if arm != matrix.control else None
+            matrix.arm_templates[arm] = recipe, explanation
         return matrix
     except (ValueError, RecursionError, OverflowError) as exc:
         raise ProjectError(f'Invalid matrix. {exc}', 'invalid') from exc

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from test_tuldok_project_builds import BuildCase, REPOSITORY
 from test_tuldok_project_cli import run
 from tuldok_log import checkpoints
-from tuldok_project import builds, matrix, matrix_design, plan, precision, service, study_runs, v1
+from tuldok_project import builds, dependencies, matrix, matrix_design, plan, precision, service, study_runs, v1, workspace
 from tuldok_project.errors import ProjectError
 
 
@@ -359,6 +359,8 @@ class Managed(BuildCase):
         self.assertEqual(kept['target'], expected['target'])
         with self.opened() as project:
             self.assertFalse(builds.runs(project))
+            link, = project.definition_record('recipes/study-wide-s2')['document']['compared_with']
+            self.assertEqual(link['recipe'], 'recipes/study-base-s2')
             for ref, text in exact.items():
                 row = project.definition_record(ref)
                 self.assertTrue(row['unsaved'])
@@ -636,6 +638,82 @@ doc = dict"""))
     def test_existing_design_requires_fresh_commands_even_with_measured_checkpoints(self):
         self.recover_twice()
         with self.assertRaisesRegex(ProjectError, 'uninterrupted'):
+            self.matrix(report=True)
+
+    def test_map_pairs_each_candidate_with_the_first_arm_at_its_own_seed(self):
+        self.design['arms'][0].update(name='z', settings={'variant': 'private-value', 'width': 3})
+        self.design['arms'].append(dict(name='a', settings={}, flops_per_step=200, warmup_steps=1))
+        self.save()
+        with self.opened() as project:
+            view = workspace.project_map(project)
+        expected = {f'recipes/study-{arm}-s{s}': f'recipes/study-z-s{s}' for s in (2, 5) for arm in ('a', 'wide')}
+        links = {item['from']: item for item in view['comparisons'] if item['from'].startswith('recipes/study-')}
+        self.assertEqual({key: row['to'] for key, row in links.items()}, expected)
+        self.assertNotIn('private-value', json.dumps(links))
+        wide = links['recipes/study-wide-s5']['explanation']
+        self.assertIn('variant', wide)
+        self.assertNotIn('width', wide)
+        self.assertIn('width', links['recipes/study-a-s5']['explanation'])
+        self.assertIn('wide 2', wide)
+        self.assertIn('z 5', wide)
+        for ref in set(expected) | set(expected.values()):
+            parents = [(edge['to'], edge['kind']) for edge in view['edges'] if edge['from'] == ref]
+            self.assertEqual(parents, [('recipes/fit-a', 'derived')])
+
+    def test_comparison_labels_and_expanded_text_have_independent_limits(self):
+        keys = [f'param{i}_' + 'x' * 180 for i in range(16)]
+        self.write_code('settings/fit-a.json', json.dumps({**settings(), **dict.fromkeys(keys, 0)}))
+        self.design['arms'][1]['settings'].update(dict.fromkeys(keys, 1))
+        with self.opened() as project:
+            expanded = matrix_design.expand(project, self.design)
+        files = expanded.additions()
+        label = json.loads(files['recipes/study-wide-s2'])['compared_with'][0]['explanation']
+        self.assertEqual(len(label), 2000)
+        self.assertTrue(label.endswith('…'))
+        size = sum(len(text.encode()) for ref, text in files.items() if ref.startswith('recipes/'))
+        with patch.object(matrix_design, 'MAX_TEXT', size - 1), self.assertRaisesRegex(ProjectError, '8 MiB'):
+            expanded.additions()
+
+    def test_report_checks_the_reviewed_control_even_when_fits_are_current(self):
+        self.build_matrix()
+        self.assertTrue(self.matrix(report=True)['complete'])
+        fit = 'recipes/study-wide-s2'
+        for change in [lambda doc: doc['compared_with'][0].update(recipe='recipes/study-base-s5'),
+                       lambda doc: doc.pop('compared_with')]:
+            self.edit(fit, change)
+            self.commit('Edit the control relationship.')
+            with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
+                self.matrix(report=True)
+
+    def test_old_panel_is_readable_without_loosening_the_definition_check(self):
+        preview = self.matrix()
+        with self.opened() as project:
+            original = matrix_design.expand(project, self.design).additions()
+            for ref, text in original.items():
+                doc = json.loads(text)
+                doc.pop('compared_with', None)
+                if ref == preview['target']:
+                    doc['description'] = f"Paired validation panel. Matrix {preview['matrix']}."
+                original[ref] = json.dumps(doc, ensure_ascii=False, indent=2) + '\n'
+            token = dependencies.fingerprint([project.project_id, preview['matrix'], original, None])
+        with self.assertRaisesRegex(ProjectError, 'review changed'):
+            self.matrix(save=token)
+        with self.opened() as project:
+            project.create_definitions(original)
+            project.save()
+        self.commit('Use the original validation format.')
+        self.assertTrue(self.build(preview['target'], extra_env={'PYTHONPATH': str(REPOSITORY)})['ok'])
+        with self.opened() as project:
+            project.save()
+        self.commit('Save validation results before choosing a finalist.')
+        before = self.products()
+        self.assertTrue(self.matrix(report=True)['complete'])
+        self.assertTrue(self.inspect_panel()['complete'])
+        self.assertTrue(self.matrix(finalist='wide')['validation']['complete'])
+        self.assertEqual(self.products(), before)
+        self.edit('recipes/study-wide-s2', lambda doc: doc.update(title='Edited variant'))
+        self.commit('Tamper with a legacy recipe.')
+        with self.assertRaisesRegex(ProjectError, 'differs from the matrix'):
             self.matrix(report=True)
 
     def test_preview_transaction_stale_review_and_collision(self):
