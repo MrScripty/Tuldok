@@ -23,3 +23,46 @@ Require one integrity walk on a direct request, no new runs and total
 process peak RSS below 192 MiB for the W45 CLI read. Include a generated
 250,000-row case and check that late errors prevent partial answers.
 Record per-read cost and distinguish verified bytes from tool traffic.
+
+## Local checks on 29 December 2026
+
+At 8622c1fd Python 3.12.3 and PostgreSQL 16.15 rechecked a rebuilt
+W45 project. The original CSV and both rebuilt copies were identical.
+On W44 we also rebuilt and compared the archived table byte for byte.
+Timing includes a fresh CLI process and excludes database startup.
+These are single local reads, with the files recently produced and
+other CPU tests running. CLI bytes count the formatted JSON returned
+to the caller. These figures do not measure model tokens or human time.
+
+| Table | CSV bytes | Rows | Matches | First row JSON bytes | Seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| W45 | 6,911,052 | 41,472 | 6,912 | 1,279 | 0.80 | 70,184 |
+| W44 | 13,485,694 | 123,516 | 2,304 | 1,167 | 0.98 | 82,244 |
+
+From the checkout with the project roots set, run
+
+```bash
+tu table "$W45/project" steps/empty scores --where panel sharp --where arm jepa --limit 1
+tu table "$W44/project" steps/regions scores --where panel sharp --where arm jepa --where cut 0.5 --where region front --limit 1
+tu resume "$W45/project" "$W45/project/notes/validation-case.md" --table steps/empty scores --where panel sharp --where arm jepa
+```
+
+The direct W45 Python read called product verification once. The first
+and last CLI and Python matches and the last 20 receipt matches agreed
+with a separate CSV scan. Both projects kept their run lists. The first
+request pinned the producer used for the second Python read. The W44
+CLI row, count and digest matched a separate read. The W46 diagnostic
+also returned 2,304 matches out of 36,864 rows with four filters.
+
+A generated 250,000-row CSV of exactly 32 MiB returned the last row.
+Adding one byte failed with unsupported. This standalone script including
+generation, both product digests and reads peaked at 114,688 KiB. Raw
+verified bytes and a bounded decoding stream still take memory. Paging
+again repeats verification and parsing. There is no fast random access.
+
+All 99 tests passed in the large CSV, output table, figure, case note
+and replay suites. They include quoted records, filtered late errors,
+large trials through CLI and Python, stale sibling files, the unchanged
+paired and review limits and a ceiling on malformed multiline records.
+The first CLI test used an unsupported --json flag and passed after
+using the command's existing JSON output.
