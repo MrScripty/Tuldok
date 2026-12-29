@@ -221,5 +221,21 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
     await evaluate('window.releasePair()');
     await settled('previous seed discarded');
     assert.equal(await detail(), result);
+    const group = box + ' article .matrix-groups';
+    if (panel === 'validation') {
+      assert.match(text, /1 of 12 case and seed pairs with multiple readings/);
+      assert.match(text, /validation-3 · seed 2 · source=camera;view=right/);
+      assert.match(text, /Change \+6 · mean across 2 readings \+2/);
+      await enter(group + ' button');
+      await until(() => evaluate(`document.querySelectorAll('${group} table').length === 2`), 'group trace');
+      const trace = await evaluate(`document.querySelector('${group} .checked-case').innerText`);
+      for (const label of ['study-wide-s2 · error 113', 'Baseline · study-base-s2 · error 107',
+                            'source=camera;view=right', 'Selected measurement · error change +6'])
+        assert.ok(trace.includes(label), trace);
+      await send('Emulation.setDeviceMetricsOverride', {width:390, height:900, deviceScaleFactor:1, mobile:false});
+      await evaluate(`document.querySelector('${group}').scrollIntoView()`);
+      await inspect('narrow grouped measurements');
+      await shot('group-loss');
+    } else assert.equal(await evaluate(`document.querySelector('${group}') === null`), true);
   }
 };

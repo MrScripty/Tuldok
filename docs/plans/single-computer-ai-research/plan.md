@@ -3994,6 +3994,96 @@ PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_plume_world test_
 ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
 ```
 
+## S5 · Does feature prediction help beyond knowing the commands?
+
+From a6b32336, compare action-conditioned JEPA with direct density
+prediction on CPU. Keep the 96 training and 12 validation families
+from the plume experiment. Reserve new families 120–167 for one
+locked test, predicting step 16 from step 8 and eight velocity fields.
+Fix seeds 71, 83, 97, 109, 127 and 139, width 16, batch 8, AdamW at
+0.001, smooth L1 and the shared backbone. Check initial weights and
+the first 687 sampled batches by digest. JEPA fits a frozen ridge
+readout on training features. Direct learns a scalar head end to end.
+Compare systems, since the objectives and readout procedures both vary.
+
+Match estimated training convolution work at 141,417,971,712 FLOPs per
+fit including two warmups, 687 JEPA or 698 direct updates. Exclude
+calibration, elementwise operations, optimizer and evaluation. Also
+score direct at update 687. Average endpoint relative L2 over both
+futures within each family then over families. Use a paired 95% t
+interval across fits for JEPA minus direct on this fixed panel.
+Call a practical win only if the interval excludes zero and the mean
+advantage exceeds one percentage point. Check response error on
+turn minus continue and command swaps as diagnostics. Preserve the
+projects, repeat in isolation and use the reporting experience to
+guide a focused Tuldok improvement with regression tests.
+
+### S5 results
+
+Protocol b945227e preceded training. The private project at d58646d
+used Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors
+0.8.0 with one thread and CUDA hidden. Training and validation arrays
+matched the preceding project exactly. The original held-out scenes
+were excluded. All six pairs shared the starting backbone and the
+first 5,496 window indices. With 400 encoder and 6,912 predictor
+MACs per cell, multiply 2 × 8 × 24² by 4 × 400 + 3 × 6,912 for
+JEPA or 3 × (400 + 6,912 + 16) for direct. The extra encoder
+forward is the frozen target. The 16 direct MACs are the scalar head.
+
+[Seed results and intervals](s5-objectives.json) use relative L2 error.
+The gap is JEPA minus direct in percentage points. Only the first row
+governs the decision.
+
+| Test outcome | Direct | JEPA | Gap | Paired 95% interval |
+| --- | ---: | ---: | ---: | ---: |
+| Endpoint at matched work | 14.48% | 20.56% | +6.08 | +1.16 to +11.01 |
+| Endpoint at 687 updates | 13.72% | 20.56% | +6.85 | +2.59 to +11.10 |
+| Change under a turn | 34.78% | 49.81% | +15.03 | +5.46 to +24.60 |
+| Swapped commands | 55.44% | 55.55% | +0.11 | −1.63 to +1.85 |
+
+Direct cleared the decision threshold, leading on five seeds and
+all 48 scenes when averaged over seeds. Seed 97 favored JEPA by
+0.25 points. Both beat persistence (42.28%) and degraded under
+command swaps on every seed. The extra updates did not explain
+the direct advantage. These intervals assume independent, normally
+distributed fit differences. Six seeds give limited evidence for
+that assumption. Replay checks reproducibility and adds no samples.
+
+In an exploratory validation check, decoding the teacher embedding
+of the *actual* future gave 2.92% mean error. Decoding the predicted
+embedding gave 22.26%. The former cannot serve as a forecast.
+Check prediction error along the frozen readout direction in a
+follow-up before changing the encoder. The present result compares
+two whole training procedures on a small simulator. It cannot isolate
+the effect of the loss or establish transfer to other tasks.
+
+### S5 verification
+
+The endpoint has two readings per scene and response has one.
+Rebuilding the fit pairs by hand lost the connection to the selected
+panel. At 430ff7d8, the following command reads both outcomes from
+the same verified products. Repeat with `matched` and `swapped`.
+
+```sh
+tu uncertainty project endpoint --matrix design.json --arm jepa --final \
+  --unit fit --interval-method paired-t --secondary-metric response
+```
+
+Checked original and fresh runs in separate local databases. Each
+produced 12 fits, 24 evaluations and one dataset. Recomputed all
+observations from the raw fields, compared every model tensor,
+checked pairing and reconstructed the intervals. The archived
+`jepa-objectives-2026-12-28` project includes both histories, a
+CPU replay script, the audit and an offline viewer. Verified 325
+files after extraction and 37 products per execution. Exercised
+all 2,304 viewer settings at 375 and 1,200 pixels. The two suites
+below passed 61 tests on disposable PostgreSQL, including missing
+cases, changed source groups and the combined reading limit.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_project_uncertainty test_tuldok_project_matrix
+```
+
 ## S2 · Full CUDA transport study
 
 From 28866785 own the plume example, tests/test_tuldok_plume_world.py,
@@ -7672,6 +7762,79 @@ byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
 These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
 and `git diff --check` passed. Physical GPU tests remain outstanding.
 
+## W13 · Find group regressions hidden inside a case
+
+At `a6b32336` the matrix averages repeated measurements for a case
+within each seed. In the retained JEPA study the turn on scene 29 at
+seed 59 regressed even though the scene improved across seeds.
+The study saved one averaged endpoint per scene, so the original scores
+cannot identify the losing branch. The comparison maintainer owns this
+independent change to matrix reports, CLI, Benchmarks and their tests,
+project documentation and evidence here.
+
+For complete measurements count each case and seed with two or more
+readings, and flag those with a loss despite a tied or better mean on
+that seed. Show up to five examples by worst individual loss. Pin the
+exact group, case and both run IDs for inspection. Preserve the original
+estimate, uncertainty units, seed order and rankings. Exercise both
+metric directions, ties, truncation, incomplete panels and navigation.
+
+Protocol correction after reading the grouped scores. The initial
+within-seed filter found two validation examples and no test examples.
+At seed 59 on test scene 29, the turn worsened more than the other
+future improved. Include all cases where the groups move in opposite
+directions for one seed. Count the tied or improved means separately.
+This expanded diagnosis is exploratory. Keep the original fit and
+test measurements fixed.
+
+Rebuild the archived JEPA study on CPU from its initial commit. Change
+only the evaluation to record one endpoint for each named future.
+Require identical weights, all original scene means and paired interval
+endpoints within 1e-12, a verified match with the raw fields for each
+flag, and reuse of all eight fits for test. Keep the original and
+grouped studies separately. This is diagnosis of an observed panel.
+Do not select a new model or treat branches as independent samples.
+
+### W13 verification
+
+At `4babc36f` the CLI, Python and Benchmarks reported four mixed
+validation pairs, including two with better means, and one mixed test
+pair with a worse mean. Each panel had 48 combinations of case and seed.
+The original report on the grouped data showed zero worse cases after
+averaging across seeds. On test scene 29, seed 59, the turn worsened
+by 0.0127366 while the other future improved by 0.00170602. The paired
+mean change for this scene and seed was +0.00551528. See the
+[five readings and evaluation IDs](w13-groups.json).
+
+On December 28, 2026, start at the private plume JEPA revision
+`024328a`. In both benchmarks declare `future` as a summary group.
+For the endpoint metric replace the average across branches with
+individual `continue` and `turn` rows sharing a scene ID. Keep all other
+scores and training code unchanged. The grouped revision `12f2708`
+used the same four CPU seeds, Core Ultra 9 275HX, torch 2.14.0+cpu,
+one thread and 512 updates per fit. Execute the original design on
+validation, save results and choose the same action arm for final.
+Compare `tu matrix PROJECT design.json --report --json` before and
+after this change, repeating with `--finalist action` for test.
+
+All eight fits reproduced the original tensors exactly. Test reused
+the fits. All 384 branch scores matched the errors computed directly
+from the original arrays within 1e-12. So did all 192 scene means,
+both paired estimates and interval bounds. Rechecking the grouped
+study preserved comparisons, product IDs and run history. Each of the
+five exact `inspect_cases` requests recovered the recorded loss.
+The private `jepa-groups-2026-12-28` collection retains the grouped
+project, saved outputs, script, earlier and updated reports.
+
+The matrix, uncertainty and CLI unit suites passed 87 tests across
+the app and CPU PyTorch environments. The paired wave test needed
+the latter. Run `python tests/browser_project_matrix.py` with disposable
+PostgreSQL. Chromium checked the two producers of a grouped validation
+case and the ungrouped final view. This also passed on a temporary merge
+with the seed agreement work in PR #390, where Chromium opened all five
+JEPA examples and checked both run IDs at desktop and phone widths.
+No training or selection decision used the new breakdown.
+
 ## W10 · Check both evaluation panels before spending the fit budget
 
 At `2110f6b4`, check the matrix reader's minimum row budget when
@@ -8101,6 +8264,11 @@ The condition change, matrix and uncertainty suites passed 66 tests
 with CPU PyTorch and a disposable database. Ruff and whitespace checks
 passed. See [paired experimental units](../../contracts/project-folder.md#paired-experimental-units)
 for `--change`, incomplete pairs, grouping and matrix selection.
+
+After integration with `f1aa8006`, all 71 tests in those suites
+passed. The CLI and Python API agreed on a secondary metric changing
+in the opposite direction while the verified primary estimate and
+interval stayed fixed.
 
 ## W7 · Check interval sensitivity after verified recovery
 

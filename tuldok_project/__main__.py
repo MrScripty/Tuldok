@@ -673,6 +673,8 @@ def _parser(only=None):
                           help='benchmark run IDs or prefixes, repeat for paired fit seeds')
     evidence.add_argument('--matrix', metavar='DESIGN', help='check an interval on a verified matrix (JSON or -)')
     paired.add_argument('--arm', help='non-control matrix arm to compare with the control')
+    paired.add_argument('--secondary-metric', metavar='ID',
+                        help='check another benchmark outcome on the same matrix cases and fits')
     paired.add_argument('--final', action='store_true', help='check the saved final panel for this arm')
     paired.add_argument('--group-by', action='append', metavar='KEY',
                         help='benchmark group field, repeat from outermost source or session to innermost subgroup')
@@ -2304,6 +2306,13 @@ def _matrix(arguments, dsn):
             if arguments.target_half_width is not None:
                 _followup(result['followup'][name])
             changes = result['regressions'][name]
+            if changes and (losses := changes.get('group_losses')):
+                print(f"Groups moved in opposite directions in {losses['mixed']} of {losses['repeated']} "
+                      f"case and seed pairs with multiple readings. Tied or better mean in {losses['hidden']}.")
+                for row in losses['examples']:
+                    group = repr(row['group']) if row['group'] is not None else '(group key too long)'
+                    print(f"  {row['case']!r}  seed {row['seed']}  {group}  {row['difference']:+.6g}  "
+                          f"mean over {row['readings']} readings {row['mean']:+.6g}")
             if changes:
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")
                 for example in changes['examples']:
@@ -2334,12 +2343,20 @@ def _uncertainty(arguments, dsn):
                             change=arguments.change,
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
+                            secondary_metric=arguments.secondary_metric,
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     interval = result['interval']
     if arguments.json:
         _json(result)
     else:
-        print(f"{result['benchmark']['reference']} · {arguments.metric} · {result['status']}")
+        label = arguments.metric
+        if arguments.secondary_metric is not None:
+            primary = result['matrix']
+            print(f"Primary {arguments.metric} · candidate minus baseline "
+                  f"{primary['primary_estimate']['difference']:+.6g}")
+            _paired_interval(primary['primary_interval'])
+            label = f'Secondary {arguments.secondary_metric}'
+        print(f"{result['benchmark']['reference']} · {label} · {result['status']}")
         if 'axes' in result:
             _crossed_units(result)
         else:

@@ -2109,6 +2109,9 @@ everywhere without a declared count or an external panel check.
 Keep the same independent units as for the original comparison.
 With `--matrix` this is a secondary check on verified results. It
 leaves the primary interval and model selection unchanged.
+Combine it with `--secondary-metric` to compare changes on another
+outcome. That outcome must record both conditions for each reading.
+An aggregate across the two conditions cannot establish the change.
 
 | Unit | What varies | What stays fixed |
 | --- | --- | --- |
@@ -2245,6 +2248,29 @@ declared interval alongside the secondary result. The JSON `matrix`
 field includes the design identity, arm, stage, primary analysis and
 `primary_interval`. On the final panel, check `matrix.selection.same_runs`
 and the warnings before interpreting a replay.
+
+To check an additional outcome, keep the primary metric in its usual
+position and supply a second metric declared by the benchmark. For
+example, a forecast study might measure both the error of each future
+and the error in the difference between futures.
+
+```bash
+tu uncertainty project endpoint --matrix design.json --arm jepa --final \
+    --unit fit --interval-method paired-t --secondary-metric response
+```
+
+Python accepts `secondary_metric="response"` with `matrix_design` and
+`arm`. Each saved result file supplies both outcomes. The second
+outcome must cover the same cases under the same declared group path
+in every fit. It may have a different number of readings per case.
+Both metrics count toward the selected row limit. Missing values or
+unmatched readings within the second outcome still prevent an interval.
+
+The top-level estimate, interval and coverage now describe the second
+outcome. The JSON `matrix` object retains `primary_metric`,
+`primary_estimate` and `primary_interval`. The check leaves the original
+selection and design unchanged. Treat this as exploratory. Intervals
+have no adjustment for testing multiple outcomes.
 
 | Status | Interpretation |
 | --- | --- |
@@ -2541,6 +2567,22 @@ string selects an ungrouped measurement. All groups still contribute to
 the displayed case and seed means. The workspace shows the available
 count when some keys are omitted. Older reports without keys still
 display the ranking. Previews and saved review IDs exclude these keys.
+
+A report with repeated readings and a directional metric can include
+`regressions[arm].group_losses`. `repeated` counts case and seed pairs
+with multiple measurement keys. `mixed` counts those with at least one
+strict improvement and one strict regression. `hidden` counts the mixed
+pairs whose mean tied or improved on that seed. These are descriptive
+counts. The same case can occur on several seeds.
+
+The five largest losses from distinct mixed pairs appear in `examples`.
+For each pair, `difference` is the signed candidate minus control change
+on its worst reading. `mean` averages changes over all its `readings`.
+Equal losses use case ID, numeric seed and sorted group labels in that
+order. These keys cover all readings, including ones outside the ordinary
+16-key menu. A `group` over 1,024 UTF-8 bytes is null in this report and
+cannot be opened here. Ties alone never establish opposite directions.
+Neither these counts nor navigation fields enter the review ID.
 
 For **Inspect pair**, the workspace takes the selected seed's candidate
 and baseline from `comparisons[arm].pairs`, confirms the run IDs against

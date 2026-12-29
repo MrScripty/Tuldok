@@ -1,0 +1,66 @@
+{
+  "validation": {
+    "repeated": 48,
+    "mixed": 4,
+    "hidden": 2,
+    "examples": [
+      {
+        "case": "validation-scene-50",
+        "seed": 59,
+        "group": "future=turn",
+        "difference": 0.04651212391484072,
+        "mean": 0.00014904533802309605,
+        "readings": 2,
+        "run": "20e4a301ad4046e8b1fbe1af83b4d03d",
+        "baseline_run": "41e84dd0f75f49bdb04331ce3b2ecc93"
+      },
+      {
+        "case": "validation-scene-83",
+        "seed": 59,
+        "group": "future=turn",
+        "difference": 0.03751961082570987,
+        "mean": 0.004847014851996595,
+        "readings": 2,
+        "run": "20e4a301ad4046e8b1fbe1af83b4d03d",
+        "baseline_run": "41e84dd0f75f49bdb04331ce3b2ecc93"
+      },
+      {
+        "case": "validation-scene-83",
+        "seed": 43,
+        "group": "future=continue",
+        "difference": 0.027064917298769475,
+        "mean": -0.0855602463557138,
+        "readings": 2,
+        "run": "eb48becd51dd4aff8650f08d54f6efdf",
+        "baseline_run": "b31c62174a7f4828bc13e72bc8ad9c87"
+      },
+      {
+        "case": "validation-scene-2",
+        "seed": 29,
+        "group": "future=continue",
+        "difference": 0.008371733809306947,
+        "mean": -0.09689736059889678,
+        "readings": 2,
+        "run": "d45cf66f8fbd4caea751cc50254a5b2f",
+        "baseline_run": "586a53bfb82942a7827cb2a8efb59979"
+      }
+    ]
+  },
+  "final": {
+    "repeated": 48,
+    "mixed": 1,
+    "hidden": 0,
+    "examples": [
+      {
+        "case": "test-scene-29",
+        "seed": 59,
+        "group": "future=turn",
+        "difference": 0.012736573372707949,
+        "mean": 0.005515275591208374,
+        "readings": 2,
+        "run": "df970324c50f4b6c8b77d765f2a8e286",
+        "baseline_run": "1183110fdcb9453daae481ef2c77c80e"
+      }
+    ]
+  }
+}

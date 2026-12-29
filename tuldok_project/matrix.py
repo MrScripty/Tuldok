@@ -25,6 +25,38 @@ def _runs(project, matrix, finalist, selection):
     return runs
 
 
+def _group_losses(study, seeds):
+    """Find opposing changes among repeated readings for the same case and seed."""
+    sign = 1 if study.benchmark['metric']['better'] == 'lower' else -1
+    keys = defaultdict(list)
+    for key in study.pairs[0][0].rows:
+        keys[key[0]].append(key)
+    repeated = {case: group for case, group in keys.items() if len(group) > 1}
+    if not repeated:
+        return None
+    mixed = hidden = 0
+
+    def losses():
+        nonlocal mixed, hidden
+        for seed, (left, right) in zip(seeds, study.pairs, strict=True):
+            for case, group in repeated.items():
+                deltas = [right.rows[key][0] - left.rows[key][0] for key in group]
+                if not min(deltas) < 0 < max(deltas):
+                    continue
+                mixed += 1
+                mean = math.fsum(deltas) / len(group)
+                hidden += sign * mean <= 0
+                worst = min(range(len(group)), key=lambda i: (-sign * deltas[i], group[i]))
+                yield -sign * deltas[worst], case, seed, group[worst][1], mean, len(group)
+
+    examples = []
+    for rank, case, seed, labels, mean, count in heapq.nsmallest(5, losses()):
+        key = result_rows.group_key(labels)
+        examples.append(dict(case=case, seed=seed, group=key if len(key.encode('utf-8')) <= 1024 else None,
+                             difference=-sign * rank, mean=mean, readings=count))
+    return dict(repeated=len(repeated) * len(seeds), mixed=mixed, hidden=hidden, examples=examples)
+
+
 def _measurement_groups(examples, panel):
     # A matrix estimate requires identical case and group keys across every pair.
     # Bound navigation metadata independently of the rows used for the mean.
@@ -110,7 +142,8 @@ def _regressions(study, *, include_groups=False):
     return result
 
 
-def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None, report=False):
+def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None, report=False,
+             secondary_metric=None):
     runs = _runs(project, matrix, finalist, selection)
     selected = None
     fits, comparisons, cases, regressions = {}, {}, set(), {}
@@ -118,7 +151,8 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None,
     sources = set()
     for arm in matrix.panel(finalist)[1:]:
         pairs = [(runs[matrix.subject(matrix.control, s)], runs[matrix.subject(arm, s)]) for s in matrix.seeds]
-        study = study_runs.read(project, matrix.metric, pairs)
+        study = study_runs.read(project, matrix.metric, pairs,
+                                secondary_metric=secondary_metric if arm == retain else None)
         for seed, pair in zip(matrix.seeds, study.pairs, strict=True):
             for side, panel in zip((matrix.control, arm), pair, strict=True):
                 name = matrix.subject(side, seed)
@@ -147,6 +181,8 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None,
         if arm == retain:
             selected = study
         regressions[arm] = (_regressions(study, include_groups=report) if comparisons[arm]['estimate'] else None)
+        if report and regressions[arm] and regressions[arm]['cases'] < len(study.pairs[0][0].rows):
+            regressions[arm]['group_losses'] = _group_losses(study, matrix.seeds)
     evidence = dict(runs=runs, fits=work_budget.verify_matrix(fits),
                     comparisons=comparisons,
                     regressions=regressions,
@@ -196,8 +232,9 @@ def run(project, design, *, save=None, report=False, finalist=None, expected_tar
     return result
 
 
-def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method, change=None):
-    """Check the interval or a paired condition change on an already verified panel."""
+def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method,
+                secondary_metric=None, change=None):
+    """Check an interval, paired change or another declared outcome on the same verified panel."""
     matrix = matrix_design.expand(project, design, validation_report=not final)
     if metric != matrix.metric:
         raise ProjectError('Use the metric declared in the matrix.', 'invalid')
@@ -206,15 +243,22 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
     primary = matrix.analysis or {'unit': 'fit'}
     if unit != primary['unit'] or group_by != primary.get('group_by', []):
         raise ProjectError('Keep the declared matrix unit and group order for interval checks.', 'invalid')
-    report, study = _run(project, matrix, save=None, report=True, finalist=arm if final else None, retain=arm)
+    report, study = _run(project, matrix, save=None, report=True, finalist=arm if final else None, retain=arm,
+                         secondary_metric=secondary_metric)
     if not report['complete']:
         raise ProjectError('Resolve incomplete or descriptive matrix comparisons first.', 'not-ready')
+    if secondary_metric is not None:
+        study = uncertainty.secondary_panel(study, group_by)
     result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit,
                                  interval_method=interval_method, change=change)
     result['matrix'] = dict(identity=matrix.identity, stage=report['stage'], arm=arm, control=matrix.control,
                             primary=primary, primary_interval=report['comparisons'][arm]['interval'])
     if final:
         result['matrix']['selection'] = report['selection']
+    if secondary_metric is not None:
+        result['matrix'].update(primary_metric=metric, primary_estimate=report['comparisons'][arm]['estimate'])
+        if change is None:
+            result['warnings'].append('Exploratory outcome. Intervals are unadjusted for multiple comparisons.')
     if change is not None:
         result['warnings'].append('Exploratory change between conditions. No adjustment for multiple comparisons.')
     result['warnings'].append(f"Secondary {report['stage']} interval check for {arm}. "
@@ -223,7 +267,7 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
     return result
 
 
-def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=False):
+def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=False, secondary_metric=None):
     arms = matrix.panel(finalist)
     result = dict(format='tuldok_matrix_review_v1', matrix=matrix.identity, name=matrix.name,
                   stage='final' if finalist else 'validation', target=matrix.target(finalist),
@@ -258,7 +302,8 @@ def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=Fal
         result['warnings'].append('Final evaluation reuses the selected fits. Selection can bias fit-level inference.')
     if report:
         evidence, observed, observed_sources, study = _capture(
-            project, matrix, finalist, validation=validation, selection=selection, retain=retain, report=True)
+            project, matrix, finalist, validation=validation, selection=selection, retain=retain, report=True,
+            secondary_metric=secondary_metric)
         if cases & observed:
             raise ProjectError('Validation and test case IDs overlap. Review the panels before interpreting results.',
                                'invalid')

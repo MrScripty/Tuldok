@@ -261,6 +261,15 @@ and open the producing runs to check settings and inputs. Prediction
 traces appear when the evaluator recorded them. Check the matrix again
 after a rebuild.
 
+Look for **Groups moved in opposite directions** when a scene has
+several views or possible futures. **Inspect pair** there opens the
+worst reading for that scene and seed, even if the average improved.
+For this to work, keep the individual measurements. For example,
+declare `"summary": {"group_by": ["future"]}` and record two rows
+with the same case and metric but different groups,
+`{"future":"continue"}` and `{"future":"turn"}`. A saved average
+alone cannot recover those differences.
+
 If the design includes a final benchmark, save and commit validation
 results first. Check them again and expand **Choose a finalist**.
 Use your selection rule to pick one candidate. **Review final evaluation**
@@ -268,6 +277,14 @@ shows the candidate and control fits to reuse. Keep the new benchmark,
 save, commit and review the plan. Expect evaluations only. After the
 build, choose the final benchmark and the same finalist to inspect
 the [paired results](contracts/project-folder.md#review-and-interpretation).
+
+If the benchmark records another outcome, use
+`tu uncertainty PROJECT PRIMARY --matrix DESIGN --arm ARM --unit fit --final --secondary-metric METRIC`
+for a fixed panel of paired fits. Keep the unit and grouping from your
+design. The [JEPA comparison](plans/single-computer-ai-research/plan.md#s5-results)
+checks whether the models predicted the effect of turning as well as
+the final density. The check keeps the primary estimate and verifies
+that each outcome covers the same cases.
 
 To see which weights changed, run
 `tu compare-weights PROJECT CANDIDATE model.safetensors BASELINE model.safetensors`
