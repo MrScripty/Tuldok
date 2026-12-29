@@ -19,6 +19,10 @@ window.LabLibrary = (() => {
     for (const {from,to,kind} of map.edges) {
       if (rows.has(from) && rows.has(to)) (rows.get(from).links[to] ??= []).push(kind === 'derived' ? 'Design' : 'Input');
     }
+    // Comparison notes can contain private results. Persist only the declared references.
+    for (const {from,to} of map.comparisons) {
+      if (rows.has(from) && rows.has(to)) (rows.get(from).comparedWith ??= []).push(to);
+    }
     return {id:summary.project_id, project:summary.project_id, title:summary.name,
       captured:new Date().toISOString(), links:{}, models:[...rows.values()]};
   }
@@ -55,7 +59,20 @@ window.LabLibrary = (() => {
       study.filename = filename;
       study.models = named(study.models);
       local(study.models);
-      for (const model of study.models.values()) model.study = study;
+      for (const model of study.models.values()) {
+        model.study = study;
+        model.peers = new Set();
+      }
+      for (const model of study.models.values()) {
+        if (model.comparedWith === undefined) continue;
+        require(Array.isArray(model.comparedWith) && model.comparedWith.length <= 50);
+        for (const id of model.comparedWith) {
+          const peer = study.models.get(id);
+          require(peer && peer !== model);
+          model.peers.add(peer);
+          peer.peers.add(model);
+        }
+      }
     }
     for (const study of studies.values()) for (const m of study.models.values()) {
       const src = m.origin;
@@ -137,7 +154,7 @@ window.LabLibrary = (() => {
     button(header,'Save project map',()=>download(current));
     const forget = button(header,'Clear files',()=>{ saved = []; pick(here); });
     button(header,'Close',()=>box.close());
-    add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts.');
+    add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.');
     const error = add(box,'p','failure'); error.setAttribute('role','alert');
     const search = add(box,'input');
     search.type = 'search'; search.placeholder = 'Find a study, model, seed or run ID';
@@ -211,7 +228,8 @@ window.LabLibrary = (() => {
         add(group,'h4',null,title);
         for (const {other,label} of edges) {
           const target = other.study || other;
-          const b = button(group,label+' · '+other.title,()=>pick(target,other.study && other),'library-row');
+          const title = label === other.title || label === 'recipes/'+other.title ? label : label+' · '+other.title;
+          const b = button(group,title,()=>pick(target,other.study && other),'library-row');
           if (target !== study && other.study) add(b,'small',null,target.title);
         }
       };
@@ -223,6 +241,7 @@ window.LabLibrary = (() => {
         relatives('Parents and inputs',model.parents,'library-parents');
         if (!model.parents.length) add(detail,'p',null,'No parent recorded in this map.');
         relatives('Branches and uses',model.children,'library-children');
+        relatives('Compared with',Array.from(model.peers,other=>({other,label:other.id})),'library-comparisons');
         if (study.project === here.project && here.models.has(model.id)) {
           button(detail,'Show current recipe on Map',()=>{
             if (data.summary?.project_id !== study.project || !data.map?.byId.has(model.id)) {
