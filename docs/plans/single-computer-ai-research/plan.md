@@ -10889,10 +10889,10 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
-## A11 · Reuse selected saved weights in a different project
+## A12 · Reuse selected saved weights in a different project
 
 From dd1d2393 own adoption, saved product selection, CLI, tests,
-contract and A11 evidence. Let a researcher choose saved files by
+contract and A12 evidence. Let a researcher choose saved files by
 run ID or reference. Check the source inventory and whole selected
 products before adopting anything, isolate the copies, verify staged
 bytes against the selected files and retain source identities. Keep
@@ -10917,7 +10917,7 @@ above 0.01 for a practical advantage. No tuning. Use one CPU thread
 with CUDA hidden, repeat with independent saved outputs and local
 storage, recompute scores and keep the project and evidence.
 
-### A11 results
+### A12 results
 
 The lower error depended on what we let the researcher reuse. For a
 linear readout, JEPA features won all six paired fits. To predict
@@ -10939,9 +10939,9 @@ conditional on the 64 fixed test scenes. The two controls are descriptive.
 Each pair reuses earlier models trained with similar estimated convolution
 work. The result concerns a single target on one simulator. Replaying the
 experiment adds no independent fits. See [paired errors and archive
-digest](a11-transfer.json).
+digest](a12-transfer.json).
 
-### A11 verification
+### A12 verification
 
 At `167f9825`, the CPU study imported 12 frozen weights by reference
 with `tu adopt --from-products` and repeated `--take` selections.
