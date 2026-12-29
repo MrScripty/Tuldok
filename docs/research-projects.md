@@ -613,3 +613,33 @@ rebuild before verification. The first read hashes file contents. Repeated
 checks in the process use a bounded metadata cache. Use local filesystems
 with reliable file identity and change timestamps. Git comparison failures
 now require restoring the original history or rebuilding from a known source.
+
+## Keep the research library current
+
+Use a dedicated private JSON file. Give Tuldok a trusted directory of
+study checkouts, or list individual checkouts. A preview exits with 3
+when it finds additions, 0 when current and 1 on a refresh error.
+
+```sh
+tu refresh-map "$HOME/studies.map.json" "$HOME/studies" --check
+tu refresh-map "$HOME/studies.map.json" "$HOME/studies"
+```
+
+Choose **Map → Research library → Open maps** and select that file.
+Repeat after committing a branch, or run the second command in your
+launcher. Reopen the file to see changes. No build or database is needed.
+
+Each checkout contributes its current Git commit. Hidden directories,
+linked directories, nested checkouts inside a repository, other branches
+and uncommitted edits are outside discovery. Extract a bundle to a checkout
+before scanning it. Each new project ID or changed set of recipe files adds
+a snapshot. Repeated scans and changes confined to notes or code add none.
+Earlier snapshots remain available. These counts measure saved definitions,
+not independent fits. For earlier commits, scan separate worktrees.
+
+Design parents come from `derived_from`. Recipe inputs show which output
+a child expects to use. Comparisons are recorded separately. Refresh preserves
+existing import evidence and never infers weight transfers. It includes
+titles, references, project and commit IDs, recipe hashes and inline integer
+seeds. Keep the file private. If it exceeds the 8 MiB library limit, split
+the checkouts into smaller collections.
