@@ -17,3 +17,18 @@ behavior and interval availability. Compare the CLI and Python API
 on a real built project. Check W31 against separate calculations and
 verify zero additional runs. Keep the change in paired capture and
 analysis, v1, CLI, tests and documentation.
+
+## Diagnostic cost check
+
+Use the completed 12-seed project for a warm local CLI comparison.
+Request sharp_field and all three contributions for raw versus both
+JEPA readouts. Compare one invocation against four separate paired
+reports on the same checkout, machine, storage and database. Capture
+JSON for both. Verify equal estimates, intervals and all seed changes,
+plus byte-identical run inventories before and after. Keep the same
+paired t setting and one CPU thread per invocation. Discard one
+warmup per method. Alternate which method runs first over four pairs.
+Require a median paired wall time reduction of at least 20%. Count
+process startup and verified capture. The separate reports do not
+check additivity. Do not infer human time savings or an advantage over
+other tools from this measurement.
