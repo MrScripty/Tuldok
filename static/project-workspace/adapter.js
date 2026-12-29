@@ -54,13 +54,13 @@ window.TuldokProject = (() => {
     if (!available.has(name)) throw Error('This Tuldok does not offer ' + name + '.');
     return available.get(name);
   }
-  const decisionReviewV2 = header => typeof header === 'string' &&
-    /^project\.decision_review\/2\/[0-9a-f]{64}(?![\s\S])/.test(header);
+  const supportsDecisionRunGuards = header => typeof header === 'string' &&
+    /^project\.decision_review\/[23]\/[0-9a-f]{64}(?![\s\S])/.test(header);
   // Read only the same capabilities promise already used by ordinary workspace calls.
   function decisionReviewRunGuards() {
     const offered = contracts;
     return offered ? offered.then(available => offered === contracts &&
-      decisionReviewV2(available.get('project.decision_review')), () => false) : Promise.resolve(false);
+      supportsDecisionRunGuards(available.get('project.decision_review')), () => false) : Promise.resolve(false);
   }
   async function call(name, body = {}) {
     try {
@@ -85,8 +85,12 @@ window.TuldokProject = (() => {
           !selected.startsWith('project.weights_compare/3/')) {
         throw Error('This server needs weights_compare version 3 for layer selection or sampling.');
       }
+      if (name === 'decision_review' && body.reference?.startsWith('recipes/') &&
+          !(supportsDecisionRunGuards(selected) && selected.startsWith('project.decision_review/3/'))) {
+        throw Object.assign(Error('Recipe review requires decision_review version 3.'), {code:'recipe-review-unavailable'});
+      }
       if (name === 'decision_review' && (Object.hasOwn(body, 'expected_producer') || Object.hasOwn(body, 'expected_latest')) &&
-          !decisionReviewV2(selected)) throw Object.assign(Error('Exact Decision Review run checks are not supported.'),
+          !supportsDecisionRunGuards(selected)) throw Object.assign(Error('Exact Decision Review run checks are not supported.'),
                                                             {code:'run-guards-unavailable'});
       const response = await window.TuldokAuth.fetch('/api/project/' + name, {
         method: 'POST', cache: 'no-store',

@@ -663,6 +663,18 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
     assert.equal(await evaluate(`getComputedStyle(document.documentElement).colorScheme`), theme);
     for (const name of TABS) {
       await tab(name);
+      if (!labRoot && name === 'overview' && theme === 'light') {
+        const {runs} = await api('runs', {reference:'recipes/fit-b',limit:1});
+        assert.equal(runs[0].state,'failed');
+        await choose('.decision-review select', 'recipes/fit-b');
+        await press('.decision-review > button');
+        await until(() => evaluate(`!!document.querySelector('.decision-review .decision-grid')`), 'recipe review');
+        const review = await evaluate(`document.querySelector('.decision-review').innerText`);
+        assert.ok(review.includes(runs[0].id));
+        assert.match(review,/There is no retained product/);
+        assert.ok(await evaluate(`!!document.querySelector('[data-key="decision-review-expected_latest"]')`));
+        check('Overview identifies the failed recipe run and offers exact ID checks');
+      }
       await inspect(theme + ' ' + name);
       assert.doesNotMatch(await evaluate(`document.getElementById('main').innerText`), /is not built yet/);
       await shot(theme + '-' + name);
