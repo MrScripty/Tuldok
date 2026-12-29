@@ -70,8 +70,9 @@ to a closed projection:
 - `policy`: validated count/age/page budgets.
 - `sessions`: generated random session UUID, wall start instant, public registry
   version/digest, protocol version and source implementation digest. The digest
-  covers only installed `mcp_stdio.py`, `agent_api.py`, `mcp_observer.py` source;
-  it assumes a coherent immutable installation before process startup. It does
+  covers installed `mcp_stdio.py`, `mcp_project_tools.py`, `agent_api.py`
+  and `mcp_observer.py` source.
+  It assumes a coherent immutable installation before process startup. It does
   not identify Git state, domain data or hot-reloaded code.
 - `interactions`: generated random UUID, session ordinal/time, allowlisted MCP
   method and installed operation IDs, per-operation public input/output schema
@@ -79,6 +80,11 @@ to a closed projection:
 - `events`: at most five distinct stages (`validated`, `admitted`, `dispatch`,
   `returned`, `terminal`), wall instant and monotonic elapsed milliseconds, fixed
   outcome class, bounded status/code/byte counts and delivery state.
+
+In the optional project research profile, the session-local group loader
+is a `tools/call` with the existing `other` marker and no HTTP dispatch.
+The observer counts the reply and any list change notification together
+as bytes delivered for that request. A client relist is a separate request.
 
 The shape uses only exact top-level property names from the installed operation
 schema. Scalars retain no contents; strings/arrays/objects may include capped
@@ -224,7 +230,7 @@ V2 keeps the v1 policy/session/interaction/event tables with exactly these delta
 Unnegotiated legacy and local aggregate operations have null contract selection.
 Input/output schema digests still identify installed schema code. Source closure
 identity covers installed `app.py`, `project_cli.py`, `agent_api.py`,
-`mcp_stdio.py` and `mcp_observer.py`, never catalog or user material. The existing
+`mcp_stdio.py`, `mcp_project_tools.py` and `mcp_observer.py`, never catalog or user material. The existing
 `TOBS` application identity remains; `user_version=2` and exact DDL distinguish
 stores. HTTP methods are `GET|POST`, CLI methods `call|status|download`, and MCP
 methods retain the installed closed list. Other CLI subcommands use `call`.

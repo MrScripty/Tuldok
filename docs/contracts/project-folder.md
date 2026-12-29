@@ -5330,6 +5330,67 @@ credentials, `GET /api/agent/capabilities`, `GET /api/agent/operations`,
 `GET /api/workspace/context` and `GET /api/project/file` (see
 [Looking inside a product](#looking-inside-a-product)).
 
+### Start with research tools
+
+For an agent connected to a served project folder, opt in with
+
+```sh
+python mcp_stdio.py --config /private/agent.json --project-tools research
+```
+
+Start with `project_summary`. Use `project_results_overview` to find
+benchmarks, then `project_results` for a metric or `project_inspect_cases`
+for examples. For a failure try `project_decision_review` on a supported
+target, then `project_progress` on the latest attempt. For other targets,
+pair filtered `project_runs` with `project_products`.
+
+The research set includes identity, context, checks, planning and request
+monitoring. The agent sees only negotiated operations whose required scopes
+it holds at startup. Execution requests require execute access. Individual
+arguments can still require additional authority. Each HTTP call retains
+the server's current permission and approval checks.
+
+To add specialists, call `tuldok_add_tools` with one available group,
+for example `{"group":"statistics"}`. This local call returns the group
+and newly added tool names. On change the bridge sends the
+[MCP list change notification](https://modelcontextprotocol.io/specification/2025-06-18/server/tools#list-changed-notification)
+after the reply. Refresh `tools/list` to obtain the individual schemas.
+Repeat loads return an empty list without another notification. Unknown
+groups, extra arguments and calls to unloaded tools receive invalid
+parameters before HTTP dispatch.
+
+| Group | Tasks |
+| --- | --- |
+| definitions | Read definitions and dependencies, edit, vary and save |
+| workspace | Refresh a workspace, inspect activity and the map |
+| training | Review budgets, requests, run detail and training logs |
+| evaluation | Inspect benchmark evidence, charts, tables and reports |
+| statistics | Check within-fit case intervals, study matrices and sweeps |
+| evidence | Review decisions, verify evidence, resume and hand off |
+| data | Inspect records, embeddings and leakage |
+| models | Compare model graphs, parameters and weights |
+| spatial | Inspect arrays, tiles and fields |
+| annotation | Review labels, agreement and suggestions |
+| serving | Inspect sessions or use a served model |
+| setup | Inspect environments and endpoints |
+
+For example, `project_intervals` resamples cases within a subject.
+To quantify variation across independent fits, inspect the study design
+and pairing first. Use a compatible matrix report or a local paired
+analysis for that question.
+
+With clients that load tools only once, choose groups at startup.
+Research is always included. To start with definitions and training use
+
+```sh
+python mcp_stdio.py --config /private/agent.json --project-tools definitions --project-tools training
+```
+
+Each connection starts fresh. Unavailable startup groups stop startup.
+Omit the flag to restore the full negotiated profile. Owner and dataset
+catalog sessions use their existing profiles. This option changes only
+discovery and admission in the bridge. It grants no permissions.
+
 ### Negotiating research features
 
 Select versions independently for each operation. The original version 1

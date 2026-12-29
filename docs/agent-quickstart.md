@@ -5,6 +5,9 @@ to run `tu` from your own research directory. Run `tu doctor` to check
 the installation. With a manually configured source checkout, read
 `tu` as `python -m tuldok_project`.
 
+Connecting through MCP? [Start with research tools](contracts/project-folder.md#start-with-research-tools)
+to inspect the project and add specialists as needed.
+
 ## Before connecting a database
 
 Use an installed setup or make the Tuldok source checkout importable from
