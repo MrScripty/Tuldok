@@ -94,13 +94,19 @@ The output gave the change within each model and the change in the
 gap. To see the reversal we also needed the four errors in the first
 two rows above. Using `--group-by method` instead gave one weighted
 average across methods. The audit reconstructed the table from the
-saved results. A useful improvement would show both method labels,
-the four means and the two gaps alongside the change, using the same
-complete observations and weights. The table above is a check for
-that behavior.
+saved results.
+
+That extra work led to [a change in the paired report](https://github.com/MrScripty/Tuldok/commit/b8ed9c01e0469b98786996dd7392befab16ff0ad).
+We ran the same command on the same evaluations. It now shows both
+method labels, the four means and the two gaps beside the change.
+On both panels all six quantities matched the independent calculation
+within 1e-12. All existing JSON values, including the interval and
+the original run references, were unchanged.
 
 The local research library entry `jepa-readouts-2026-12-28` includes
 a seed viewer. The archive on OrangeCream contains both Git bundles,
 the Tuldok source, weights, raw forecasts, reports and audit code.
 After extraction we verified all 314 checksums, cloned and checked
 both repositories, verified both product inventories and reran the audit.
+The adjacent `-comparison` directory contains the updated Tuldok
+source, reports and a script to check the differences.
