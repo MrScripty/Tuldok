@@ -137,6 +137,7 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   assert.deepEqual(filter, [['toy-solver-1', 'toy-solver-1', 'true'], ['toy-solver-2', 'toy-solver-2', 'true'], ['', 'no generation', 'true']]);
   assert.ok(await press('.filters button[data-generation="toy-solver-2"]'));
   await until(async () => (await listChips()).length === 1, 'the list filtered');
+  assert.equal(await evaluate("document.querySelectorAll('.tree-list .lanek').length"), 0, 'no dangling fork for a hidden parent');
   assert.deepEqual((await listChips()).map(c => c[0]), ['recipes/stepper-k3']);
   const faint = await evaluate(`[...document.querySelectorAll('.tree-map g.node')].map(g => [g.dataset.id, g.classList.contains('dim')])`);
   assert.deepEqual(Object.fromEntries(faint), { 'recipes/early-fit': true, 'recipes/stepper-k1': true, 'recipes/stepper-k2': true, 'recipes/stepper-k3': false });
@@ -162,6 +163,22 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
     return [box.left, box.right];
   })`);
   assert.ok(first[0] < first[1] && first[1] < second[0] && second[0] < second[1], 'readable sibling labels');
+  const fork = await evaluate(`(() => {
+    const children = ['recipes/stepper-k2','recipes/stepper-k3'];
+    const family = document.querySelector('.tree-map .der[data-family="recipes/stepper-k1"]');
+    return children.map(id => {
+      const dot = document.querySelector('.tree-map .node[data-id="'+id+'"] circle');
+      const drop = family.querySelector('[data-child="'+id+'"]');
+      const arm = document.querySelector('.tree-list .trow[data-id="'+id+'"] [data-parent="recipes/stepper-k1"]');
+      const mark = document.querySelector('.tree-list .trow[data-id="'+id+'"] .dot');
+      return !!drop && !!arm && drop.x1.baseVal.value === dot.cx.baseVal.value &&
+        drop.x2.baseVal.value === dot.cx.baseVal.value && drop.y1.baseVal.value < dot.cy.baseVal.value - 7 &&
+        drop.y2.baseVal.value === dot.cy.baseVal.value && arm.x1.baseVal.value < mark.cx.baseVal.value - 5 &&
+        arm.x2.baseVal.value === mark.cx.baseVal.value && arm.y2.baseVal.value === mark.cy.baseVal.value;
+    });
+  })()`);
+  assert.deepEqual(fork, [true, true], 'Each sibling has its own branch from K1 on the map and list');
+  await shot('sibling-fork');
   assert.doesNotMatch(await evaluate(`document.querySelector('${modelLink('k3')}').textContent`), /uses this model as input/);
   assert.ok(await press(modelLink('k3')));
   await until(() => evaluate("!!document.querySelector('#aside .gen-from')"), 'open the second branch');

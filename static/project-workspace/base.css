@@ -258,7 +258,6 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .tree-list .trow .ms.none { color: var(--ink-3); }
 .tree-list .trow.related { background: var(--surface-2); }
 .tree-list .trow.walk { background: var(--accent-wash); }
-.tree-list .lane0 { stroke: var(--line-strong); stroke-width: 1.5; fill: none; }
 .tree-list .lanek { stroke-width: 2; fill: none; }
 .tree-list .dot { stroke: var(--surface); stroke-width: 2; fill: var(--k-component); }
 .tree-list .dot.training-policy { fill: var(--k-training-policy); }
@@ -286,7 +285,6 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .tree-map .bandlabel { fill: var(--ink-2); font-size: 12px; font-weight: 600; font-family: var(--font); }
 .tree-map .bandlabel.loose { font-style: italic; font-weight: 500; }
 .tree-map .lanelabel { fill: var(--ink-3); font-size: 11px; font-family: var(--font); }
-.tree-map .seq { stroke: var(--line-strong); stroke-width: 1.5; fill: none; }
 .tree-map .der { fill: none; opacity: .55; stroke-width: 1.5; }
 .tree-map .der.cold { opacity: .18; }
 .tree-map .der.hot { opacity: 1; stroke-width: 2.5; }

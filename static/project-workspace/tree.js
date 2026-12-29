@@ -3,8 +3,8 @@
 // map, rendered as a horizontal lane map (with the track beneath it when
 // asked) and as a vertical list (git-graph style) under it. A model's lane
 // comes from what it was derived from; solid lines are derivations (always)
-// and inputs (of the selected model); the faint line is training order only
-// and makes no ancestry claim; dashed arcs are the authored comparisons of
+// and inputs (of the selected model). Position carries training order.
+// Dashed arcs are the authored comparisons of
 // the selected model.
 // Both renderers return select() and scrollTo() so a selection change never
 // rebuilds the view.
@@ -34,8 +34,7 @@ window.LabTree = (() => {
   /**
    * The graph of a shaped map: nodes in section order with their index t and
    * lane, families (the models derived from one model share a lane, lanes
-   * reused once free), the order line (consecutive models of the main lane
-   * whose training dates go forward), derivations, inputs and comparisons.
+   * reused once free), derivations, inputs and comparisons.
    */
   function build(shaped) {
     const nodes = shaped.models.map((m, t) => Object.assign({}, m, { t, lane: 0 }));
@@ -54,27 +53,15 @@ window.LabTree = (() => {
       f.lane = lane; laneLast[lane] = f.end;
       for (const id of f.children) byId.get(id).lane = lane;
     }
-    // The order line joins consecutive models of the main lane whose training dates go forward, within a
-    // section or across neighbouring sections of the same parent group (as the mockup's checkpoint line did).
-    const sameParent = (a, b) => a === b || (Math.abs(a - b) === 1 && sections[a].up.length > 0 && sections[a].up.join('/') === sections[b].up.join('/'));
-    const edges = []; let prev = null;
-    for (const m of nodes) {
-      if (m.lane !== 0) continue;
-      if (prev && prev.trainedAt && m.trainedAt && prev.trainedAt <= m.trainedAt && sameParent(prev.section, m.section)) edges.push({ from: prev.id, to: m.id, kind: 'sequence' });
-      prev = m;
-    }
+    const edges = [];
     for (const m of nodes) if (m.parent && byId.has(m.parent)) edges.push({ from: m.parent, to: m.id, kind: 'derivation' });
     for (const e of shaped.inputs) edges.push({ from: e.from, to: e.to, kind: 'input' });
     for (const r of shaped.comparisons) edges.push({ from: r.from, to: r.to, kind: 'comparison', explanation: r.explanation, excerpt: r.excerpt });
-    const seqSpan = new Array(nodes.length).fill(false);
-    for (const e of edges) if (e.kind === 'sequence') for (let k = byId.get(e.from).t + 1; k < byId.get(e.to).t; k++) seqSpan[k] = true;
-    const seqIn = new Set(edges.filter(e => e.kind === 'sequence').map(e => e.to));
-    const seqOut = new Set(edges.filter(e => e.kind === 'sequence').map(e => e.from));
-    return { nodes, byId, edges, sections, families, laneCount: laneLast.length, seqIn, seqOut, seqSpan, track: shaped.track, scale: shaped.trackScale };
+    return { nodes, byId, edges, sections, families, laneCount: laneLast.length, track: shaped.track, scale: shaped.trackScale };
   }
   /** The mark after a model's name: "unsaved" for an unsaved edit; editor.js writes "not kept yet" into it (data-ref). */
   function mark(m) { const s = h('span', 'umark', m.unsaved ? 'unsaved' : ''); s.dataset.ref = m.id; if (m.unsaved) s.dataset.unsaved = '1'; if (m.draft) s.dataset.draft = '1'; return s; }
-  function related(graph, id) { const out = new Set(); for (const e of graph.edges) if (e.kind !== 'sequence' && (e.from === id || e.to === id)) out.add(e.from === id ? e.to : e.from); return out; }
+  function related(graph, id) { const out = new Set(); for (const e of graph.edges) if (e.from === id || e.to === id) out.add(e.from === id ? e.to : e.from); return out; }
   function comparisons(graph, id) { return graph.edges.filter(e => e.kind === 'comparison' && (e.from === id || e.to === id)).map(e => ({ other: e.from === id ? e.to : e.from, explanation: e.explanation, excerpt: e.excerpt })); }
   function matches(m, q) {
     if (!q) return true; q = q.toLowerCase();
@@ -97,22 +84,33 @@ window.LabTree = (() => {
   // ---- Vertical list -------------------------------------------------------
   function renderList(container, graph, { selected = null, onSelect = () => {}, kinds = null, query = '', generations = null } = {}) {
     container.textContent = '';
-    const laneW = 16, pad = 10, gw = pad * 2 + laneW * Math.max(1, graph.laneCount - 1) + 8, rowH = 30;
+    const laneW = 22, pad = 10, gw = pad * 2 + laneW * Math.max(1, graph.laneCount - 1) + 8, rowH = 30;
     const shortest = Math.max(3, ...graph.nodes.map(m => (shortOf(m) || '').length));
     container.style.setProperty('--graphw', gw + 'px');
     container.style.setProperty('--ckw', Math.ceil(shortest * 7 + 4) + 'px');
     const ul = h('ul', 'tree-list'); ul.setAttribute('role', 'listbox'); ul.setAttribute('aria-label', 'Models by section, in training order');
-    const active = t => graph.families.filter(f => f.start < t && t <= f.end);
     const laneX = l => pad + 4 + l * laneW;
+    const trunk = f => laneX(f.lane) - laneW / 2;
     const visible = visibleFor(kinds, query, generations);
+    // Clip lines to visible endpoints. A hidden parent must not leave an
+    // unattached branch between the remaining siblings in the filtered list.
+    const forks = [];
+    for (const f of graph.families) {
+      const parent = graph.byId.get(f.parent);
+      const children = f.children.map(id => graph.byId.get(id)).filter(visible);
+      if (!visible(parent) || !children.length) continue;
+      const positions = children.map(c => c.t).concat(parent.t);
+      forks.push({ ...f, start: Math.min(...positions), end: Math.max(...positions) });
+    }
     const rows = new Map(); let shown = 0;
     for (const s of graph.sections) {
       const list = graph.nodes.slice(s.start, s.end + 1).filter(visible);
       if (!list.length) continue;
       const li = h('li'); const head = h('div', 'tsect' + (s.loose ? ' loose' : ''));
       const hs = el('svg', { width: gw, height: 20, 'aria-hidden': 'true' });
-      for (const f of active(s.start)) hs.appendChild(el('line', { x1: laneX(f.lane), y1: 0, x2: laneX(f.lane), y2: 20, class: 'lanek lk-' + graph.byId.get(f.children[0]).kind }));
-      if (graph.seqIn.has(graph.nodes[s.start].id) || graph.seqSpan[s.start]) hs.appendChild(el('line', { x1: laneX(0), y1: 0, x2: laneX(0), y2: 20, class: 'lane0' }));
+      for (const f of forks) if (f.start < list[0].t && list[0].t <= f.end) {
+        hs.appendChild(el('line', { x1: trunk(f), y1: 0, x2: trunk(f), y2: 20, class: 'lanek lk-' + graph.byId.get(f.children[0]).kind }));
+      }
       head.appendChild(hs);
       const title = h('h3'); if (s.up.length) title.appendChild(h('span', 'up', s.up.join(' / ') + ' / ')); title.appendChild(document.createTextNode(s.label)); title.title = s.up.concat([s.label]).join(' / '); head.appendChild(title);
       const fam = graph.families.filter(f => graph.byId.get(f.parent).section === graph.sections.indexOf(s));
@@ -122,15 +120,15 @@ window.LabTree = (() => {
         shown++;
         const row = h('li'); const b = h('button', 'trow' + (m.planned ? ' planned' : '') + (m.draft ? ' draft' : '')); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', 'false'); b.dataset.id = m.id;
         const svg = el('svg', { width: gw, height: rowH, 'aria-hidden': 'true' });
-        const x0 = laneX(0), mid = rowH / 2;
-        if (graph.seqSpan[m.t]) svg.appendChild(el('line', { x1: x0, y1: 0, x2: x0, y2: rowH, class: 'lane0' }));
-        if (graph.seqIn.has(m.id)) svg.appendChild(el('line', { x1: x0, y1: 0, x2: x0, y2: mid, class: 'lane0' }));
-        if (graph.seqOut.has(m.id)) svg.appendChild(el('line', { x1: x0, y1: mid, x2: x0, y2: rowH, class: 'lane0' }));
-        for (const f of active(m.t)) {
-          const k = 'lanek lk-' + graph.byId.get(f.children[0]).kind, x = laneX(f.lane), isChild = f.children.includes(m.id);
-          svg.appendChild(el('line', { x1: x, y1: 0, x2: x, y2: isChild && m.t === f.end ? mid : rowH, class: k }));
+        const mid = rowH / 2;
+        for (const f of forks) {
+          if (m.t < f.start || m.t > f.end) continue;
+          const x = trunk(f), k = 'lanek lk-' + graph.byId.get(f.children[0]).kind;
+          svg.appendChild(el('line', { x1: x, y1: m.t === f.start ? mid : 0, x2: x, y2: m.t === f.end ? mid : rowH, class: k }));
+          if (f.parent === m.id || m.parent === f.parent) {
+            svg.appendChild(el('line', { x1: x, y1: mid, x2: laneX(m.lane), y2: mid, class: k, 'data-parent': f.parent }));
+          }
         }
-        for (const f of graph.families.filter(f => f.parent === m.id)) { const x = laneX(f.lane), k = 'lanek lk-' + graph.byId.get(f.children[0]).kind; svg.appendChild(el('path', { d: `M${laneX(m.lane)},${mid} C${laneX(m.lane)},${rowH} ${x},${mid} ${x},${rowH}`, class: k })); }
         const dot = el('circle', { cx: laneX(m.lane), cy: mid, r: 5, class: 'dot ' + m.kind + (m.planned ? ' planned' : '') });
         svg.appendChild(dot); b.appendChild(svg);
         b.appendChild(h('span', 'ck', shortOf(m) || '—'));
@@ -198,13 +196,20 @@ window.LabTree = (() => {
         if (i === 0 || width >= 60) for (const v of graph.scale.ticks) svg.appendChild(el('text', { x: x1 + 8, y: ty(v) - 3, class: 'tlabel' }, graph.scale.label(v)));
       }
     });
-    for (const e of graph.edges) { if (e.kind !== 'sequence') continue; const a = graph.byId.get(e.from), b = graph.byId.get(e.to); svg.appendChild(el('line', { x1: x(a), y1: y(a), x2: x(b), y2: y(b), class: 'seq' })); }
+    // A rail above the children keeps each sibling off the path to the next.
     for (const f of graph.families) {
-      const p = graph.byId.get(f.parent), kids = f.children.map(id => graph.byId.get(id)), k = kids[0].kind, ly = y(kids[0]);
-      const x0 = x(p), forward = kids.some(c => x(c) > x0), xb = x0 + (forward ? 48 : -48);
-      const xs = kids.map(x).concat([xb]), a = Math.min(...xs), b = Math.max(...xs);
-      svg.appendChild(el('path', { d: `M${x0},${y(p)} C${x0 + (xb - x0) * 0.4},${y(p)} ${xb - (xb - x0) * 0.4},${ly} ${xb},${ly} M${a},${ly} L${b},${ly}`, class: 'der lk-' + k, 'data-family': f.parent }));
-      svg.appendChild(el('text', { x: Math.max(xb, a) + 4, y: ly - 7, class: 'lanelabel' }, 'from ' + refName(p)));
+      const p = graph.byId.get(f.parent), kids = f.children.map(id => graph.byId.get(id));
+      const rail = y(kids[0]) - 16, side = x(kids[0]) > x(p) ? 1 : -1;
+      const bend = x(p) + side * Math.min(40, Math.abs(x(kids[0]) - x(p)) / 2);
+      const xs = kids.map(x).concat(bend);
+      const group = el('g', { class: 'der lk-' + kids[0].kind, 'data-family': p.id });
+      const d = `M${x(p)},${y(p)} Q${bend},${y(p)} ${bend},${rail} M${Math.min(...xs)},${rail} H${Math.max(...xs)}`;
+      group.appendChild(el('path', { d }));
+      for (const child of kids) {
+        group.appendChild(el('line', { x1: x(child), y1: rail, x2: x(child), y2: y(child), 'data-child': child.id, class: 'lk-' + child.kind }));
+      }
+      svg.appendChild(group);
+      svg.appendChild(el('text', { x: Math.min(...xs) + 4, y: rail - 5, class: 'lanelabel' }, 'from ' + refName(p)));
     }
     const gInp = el('g', { class: 'inp-layer' }); svg.appendChild(gInp);
     const gCmp = el('g', { class: 'cmp-layer' }); svg.appendChild(gCmp);
