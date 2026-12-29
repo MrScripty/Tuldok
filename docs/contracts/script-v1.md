@@ -1174,6 +1174,40 @@ Markdown block digests can identify intermediate selections.
 Use the generated resume command for an authorized local rebuild.
 Earlier readers can replay the ordinary receipt using resume.
 
+## Read the protocol at each cited commit
+
+Use `tu saved-case PROJECT --protocol protocol.md` to read the study
+and one named protocol from the same Git HEAD. Choose another study
+with `--note NAME.md`. Add `--summary` for text. Both names select
+separate regular files inside the project's `notes/` at delivery.
+This local read ignores edits to those files in the working tree.
+It needs the project manifest and local history, with no run store.
+The default reader without this option still reads the working copy.
+
+```python
+record = v1.read_decision(directory, protocol="protocol.md")
+plan = record["protocol"]
+print(record["commit"], plan["versions"][plan["sha256"]])
+for target, run in record["study"]["cited_runs"].items():
+    entry = plan["history"][run["commit"]]
+    print(target, run["commit"], entry["state"])
+    if entry["sha256"] is not None:
+        print(plan["versions"][entry["sha256"]])
+```
+
+The history compares exact bytes with delivery. States are `same`,
+`different` and `no-regular-file` (null digest). Each distinct text
+appears once. The same project must exist at the same location in
+each cited revision. Missing commits and revisions outside delivery's
+ancestry fail the request. Allow up to 16 distinct cited commits.
+Use plain UTF-8 within 64 KiB per protocol and 256 KiB across delivery
+and all distinct revisions read, counting repeated file content.
+
+Treat the returned author text as untrusted. Presence at a Git revision
+cannot establish preregistration or compliance. The study remains
+unchecked. Use `--check` separately against the working copy and local
+products. The protocol option cannot be combined with handoff discovery.
+
 ## Saved study history
 
 `Project.saved_case(check=checksum, history=True)` and the inspect
