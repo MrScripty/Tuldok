@@ -59,6 +59,16 @@ class InitialHead(unittest.TestCase):
                 cells.add((cfg['seed'], cfg['head'], cfg['stream']))
             self.assertEqual(cells, {(b, h, w) for b in (227, 233) for h in (227, 233) for w in (227, 233)})
 
+    def test_direction_check_holds_starting_backbone_fixed(self):
+        deltas = {(b, h, w): self.torch.tensor([1., 0.] if h == 227 else [0., 2.])
+                  for b, h, w in self.prep.cells(False)}
+        for row in self.check.update_alignment(deltas):
+            self.assertEqual(row['change_head'], 0.)
+            self.assertEqual(row['change_stream'], 1.)
+        deltas[227, 227, 233].zero_()
+        with self.assertRaisesRegex(ValueError, 'zero update'):
+            self.check.update_alignment(deltas)
+
     def test_factor_must_reduce_error_at_both_settings_on_both_streams(self):
         scores = {(b, h, w): (.35 if h == 227 else .25) for b, h, w in self.prep.cells(False)}
         scores[233, 233, 233] = .32

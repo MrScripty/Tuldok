@@ -103,6 +103,18 @@ def check_same(runs, name, previous, old, snapshots=False):
             np.testing.assert_array_equal(a[key], b[key])
 
 
+def update_alignment(deltas):
+    """Exploratory first-step comparisons with a common starting backbone."""
+    def cosine(a, b):
+        require(bool(a.norm() and b.norm()), 'Undefined cosine for a zero update')
+        return float(torch.dot(a, b) / (a.norm()*b.norm()))
+
+    return [dict(backbone=b, fixed=f,
+                 change_head=cosine(deltas[b, 227, f], deltas[b, 233, f]),
+                 change_stream=cosine(deltas[b, f, 227], deltas[b, f, 233]))
+            for b in (227, 233) for f in (227, 233)]
+
+
 def effects(scores):
     result = {}
     for stream in (227, 233):
@@ -137,6 +149,7 @@ def verify(directory, controls, quick=False, study=None):
         for stream in seeds:
             name = f'jepa-s{seed}-w{stream}-original'
             recipe, output = original_runs['recipes/'+name, ''], original_runs['benchmarks/test', name]
+            require(read(output/'results.json')['subject'] == name, 'Wrong JEPA evaluation')
             cfg = read(recipe/'fit.json')['config']
             require((cfg['seed'], cfg['stream'], cfg['order'], cfg['objective']) ==
                     (seed, stream, 'original', 'jepa'), 'Unexpected control')
@@ -144,13 +157,17 @@ def verify(directory, controls, quick=False, study=None):
                 check_model(recipe, output, calibration, cases, calibration_ids, ids)
             controls_by_seed[seed, stream] = errors(output, ids)
     report = dict(quick=quick, cells=[])
-    scores = {}
+    scores, deltas = {}, {}
     for seed, head, stream in cells(quick):
         name = f'direct-b{seed}-h{head}-w{stream}'
         recipe, output = runs['recipes/'+name, ''], runs['benchmarks/test', name]
+        require(read(output/'results.json')['subject'] == name, 'Wrong direct evaluation')
         settings = dict(seed=seed, head=head, stream=stream, steps=steps-2, width=16, batch=8,
                         conditioned=True, objective='direct')
         trace, checkpoints, first = check_start(recipe, settings, train, steps)
+        deltas[seed, head, stream] = torch.cat([
+            (trace['1.'+k[2:]].double()-trace[k]).flatten()
+            for k in sorted(trace) if k.startswith(('0.context.', '0.predictor.'))])
         if seed == head:
             check_same(runs, name, original_runs, f'direct-s{seed}-w{stream}-original')
         if previous:
@@ -173,6 +190,7 @@ def verify(directory, controls, quick=False, study=None):
         scores[seed, head, stream] = means['sharp']['density']
     if not quick:
         report['effects'] = effects(scores)
+        report['exploratory_first_update'] = update_alignment(deltas)
     return report
 
 
