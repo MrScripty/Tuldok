@@ -83,6 +83,32 @@ class CheckpointStop(RequestCase):
     def test_completion_can_win_the_race(self):
         self.exercise("(out / 'weights.json').write_text('1')", 'succeeded')
 
+    def test_override_never_reaches_a_trainer(self):
+        key = 'TULDOK_CHECKPOINT_STOP'
+        with mock.patch.object(launcher, 'run', wraps=launcher.run) as run:
+            result = self.build(FIT, extra_env={key: str(self.temporary)})
+            self.assertIn(key, result['steps'][0]['problem'])
+            run.assert_not_called()
+
+    def test_registration_and_request_are_private_to_this_attempt(self):
+        row = dict(id='a' * 32, state='running', subject='', reference=FIT, commit='c' * 40,
+                   directory=str(self.temporary), scratch=False)
+        ready = self.temporary / 'checkpoint-ready'
+        requested = self.temporary / 'checkpoint-request'
+        with mock.patch.object(builds, 'run_details', return_value=row):
+            ready.write_text('b' * 32)
+            with self.assertRaises(ProjectError):
+                builds.cancel(None, row['id'], checkpoint=True)
+            ready.write_text(row['id'])
+            for key, value in [('state', 'queued'), ('scratch', True), ('reference', 'datasets/numbers')]:
+                with mock.patch.dict(row, {key: value}), self.assertRaises(ProjectError):
+                    builds.cancel(None, row['id'], checkpoint=True)
+            self.assertFalse(requested.exists())
+            requested.symlink_to(ready)
+            with self.assertRaises(ProjectError):
+                builds.cancel(None, row['id'], checkpoint=True)
+            self.assertEqual(ready.read_text(), row['id'])
+
     def test_no_fallback_to_immediate_cancel(self):
         row = dict(id='a' * 32, state='running', subject='', reference=FIT, commit='c' * 40,
                    directory=str(self.temporary), scratch=False)
