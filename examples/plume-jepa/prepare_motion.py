@@ -39,9 +39,16 @@ def prepare(source, root):
           title='Calibrate along and across commands and score new families', run=step))
 
 
-def transfer(root, six, twelve):
+def transfer(source, root, six, twelve):
     from spatial_access import COHORTS
     project, code = root/'project', root/'code'
+    weights = products(source)
+    for seed in FULL:
+        for arm in ('direct', 'jepa'):
+            name = f'{arm}-s{seed}'
+            original = weights['recipes/'+name, '']/'probes.safetensors'
+            if original.read_bytes() != (code/'weights'/(name+'.safetensors')).read_bytes():
+                raise ValueError('Use the W33 export that supplied the original motion project.')
     (code/'original').mkdir()
     for cohort, folder in [('six', six), ('twelve', twelve)]:
         paths = products(folder)
@@ -70,6 +77,6 @@ if __name__ == '__main__':
                         help='extend the existing project with the W17 and W19 exports')
     args = parser.parse_args()
     if args.transfer:
-        transfer(args.destination, *args.transfer)
+        transfer(args.source, args.destination, *args.transfer)
     else:
         prepare(args.source, args.destination)
