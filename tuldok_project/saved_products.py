@@ -10,6 +10,7 @@ from . import documents, folder, integrity, local
 
 FORMAT = 'tuldok_saved_products_v1'
 WITH_INPUTS = 'tuldok_saved_products_v2'
+FORMATS = (FORMAT, WITH_INPUTS)
 MANIFEST = 'products.json'
 _KEY = re.compile('[a-z][a-z0-9_]{0,31}')
 LIMIT = 16 * 1024 * 1024
@@ -70,7 +71,7 @@ def _check(inventory):
     linked = inventory.get('format') == WITH_INPUTS
     if linked:
         keys.add('inputs')
-    if (set(inventory) != keys or inventory['format'] not in (FORMAT, WITH_INPUTS)
+    if (set(inventory) != keys or inventory['format'] not in FORMATS
             or not _hex(inventory['project_id'], 32)
             or not isinstance(inventory['products'], list) or not inventory['products']):
         raise ValueError('Expected a saved product inventory with at least one run.')

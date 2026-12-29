@@ -1,4 +1,5 @@
 """Refreshing a saved collection reads committed recipe graphs without opening any project."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -167,6 +168,89 @@ class Refresh(unittest.TestCase):
         (other/'code/products.json').write_text('outside the declared sources')
         commit(other)
         return other, file
+
+    def test_recorded_inputs_link_to_source_and_reject_broken_history(self):
+        other, file = self.analysis()
+        item = json.loads(file.read_bytes())
+        run = item['products'][0]['run_id']
+        item.update(format='tuldok_saved_products_v2', inputs={run: {}})
+        file.write_text(json.dumps(item))
+        commit(other)
+        maps.refresh(self.path, [self.repo, other])
+        source, analysis = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(analysis['links'], {source['id']: ['Inventory revision']})
+        self.assertEqual(analysis['inventorySources'][0]['sha256'], hashlib.sha256(file.read_bytes()).hexdigest())
+        self.assertNotIn(run, self.path.read_text())
+        # The recorded run history is part of the source, even with identical product rows.
+        edge = dict(run_id='f'*32, reference='recipes/base', output='weights')
+        item['inputs'][run]['base'] = edge
+        file.write_text(json.dumps(item))
+        commit(other)
+        self.assertEqual(self.update()['studies'], 3)
+        previous = self.path.read_bytes()
+        edge.update(run_id=run, reference=item['products'][0]['reference'])
+        file.write_text(json.dumps(item))
+        commit(other)
+        with self.assertRaisesRegex(ValueError, 'cycle'):
+            self.update()
+        self.assertEqual(self.path.read_bytes(), previous)
+
+    def test_restore_missed_inventory_in_place_even_when_the_source_is_offline(self):
+        other, file = self.analysis()
+        second = file.with_name('second-products.json')
+        item = json.loads(file.read_bytes())
+        item.update(format='tuldok_saved_products_v2', inputs={item['products'][0]['run_id']: {}})
+        second.write_text(json.dumps(item))
+        commit(other)
+        # Reconstruct the previous scanner's metadata for this exact commit.
+        maps.refresh(self.path, [other])
+        data = json.loads(self.path.read_bytes())
+        study, = data['studies']
+        hashes = [(step.name, hashlib.sha256(step.read_bytes()).hexdigest())
+                  for step in sorted((other/'project/steps').glob('*.json'))]
+        prior = study['inventorySources'][:1]
+        digest = hashlib.sha256(json.dumps([hashes, prior]).encode()).hexdigest()
+        study.update(analysisDigest=digest, inventorySources=prior, title='Curated', report='paper.html')
+        self.path.write_text(json.dumps(data))
+        previous = self.path.read_bytes()
+        preview = maps.refresh(self.path, [other], check=True)
+        self.assertEqual((preview['added'], preview['linked']), ([], ['Curated']))
+        self.assertEqual(self.path.read_bytes(), previous)
+        maps.refresh(self.path, [other])
+        updated, = json.loads(self.path.read_bytes())['studies']
+        for field in ('title', 'id', 'report'):
+            self.assertEqual(study[field], updated[field])
+        self.assertEqual(len(updated['inventorySources']), 2)
+        self.assertNotEqual(updated['analysisDigest'], digest)
+        self.assertEqual(self.update()['linked'], ['Curated'])
+        stable = self.path.read_bytes()
+        self.assertFalse(self.update()['linked'])
+        self.assertEqual(self.path.read_bytes(), stable)
+
+    def test_repaired_id_stays_stable_if_a_later_commit_drops_the_new_inventory(self):
+        other, file = self.analysis()
+        item = json.loads(file.read_bytes())
+        file.unlink()
+        commit(other)
+        maps.refresh(self.path, [other])
+        old = json.loads(self.path.read_bytes())
+        item.update(format='tuldok_saved_products_v2', inputs={item['products'][0]['run_id']: {}})
+        file.write_text(json.dumps(item))
+        commit(other)
+        # Older readers ignored the new format and keyed the entry as if the file were absent.
+        prior, = old['studies']
+        prior['revision'] = subprocess.check_output(['git', '-C', other, 'rev-parse', 'HEAD'], text=True).strip()
+        self.path.write_text(json.dumps(old))
+        self.assertEqual(maps.refresh(self.path, [other])['linked'], [prior['title']])
+        file.unlink()
+        commit(other)
+        maps.refresh(self.path, [other])
+        restored, independent = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(restored['id'], prior['id'])
+        self.assertNotEqual(independent['id'], prior['id'])
+        self.assertTrue(restored['inventorySources'])
+        self.assertEqual(independent['inventorySources'], [])
+        self.assertFalse(maps.refresh(self.path, [other])['added'])
 
     def test_analysis_before_source_and_exact_revision_after_new_fit(self):
         other, file = self.analysis()
