@@ -193,10 +193,36 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
     input.files = file.files; input.dispatchEvent(new Event('change'));
   })()`);
   const model = (id, title) => ({ id, title, links: {} });
+  const downloads = fs.mkdtempSync(path.join(temporary, 'maps-'));
+  await send('Browser.setDownloadBehavior', {behavior:'allow', downloadPath:downloads});
+  assert.ok(await press('.library-head button:nth-of-type(2)'));
+  const filename = await until(() => fs.readdirSync(downloads).find(f => f.endsWith('.json')), 'saved map');
+  const saved = readJson(path.join(downloads, filename));
+  const adapter = saved.studies[0].models.find(m => m.id === 'recipes/stepper-k2');
+  assert.deepEqual(adapter.comparedWith, ['recipes/stepper-k1']);
+  for (const field of ['explanation', 'excerpt']) assert.ok(!JSON.stringify(saved).includes(k2.compared_with[0][field]));
+  await load(JSON.stringify(saved));
+  await until(() => evaluate("document.querySelectorAll('.library-studies button').length===2"), 'reopened snapshot');
+  const selectAdapter = "Array.from(document.querySelectorAll('.library-models button')).find(b=>b.querySelector('small').textContent==='recipes/stepper-k2').click()";
+  await evaluate(selectAdapter);
+  const selected = () => evaluate("document.querySelector('.library-detail code').textContent");
+  assert.ok(await press('.library-comparisons button'));
+  assert.equal(await selected(), 'recipes/stepper-k1');
+  const peers = "Array.from(document.querySelectorAll('.library-comparisons button'))";
+  assert.equal(await evaluate(peers + '.length'), 2);
+  await evaluate(peers + ".find(b=>b.textContent.includes('recipes/stepper-k2')).click()");
+  assert.equal(await selected(), adapter.id);
+  adapter.comparedWith = ['recipes/missing'];
+  await load(JSON.stringify(saved));
+  await until(() => evaluate("document.querySelector('#research-library [role=alert]').textContent"), 'missing comparison refused');
+  assert.equal(await selected(), adapter.id);
+  check('Comparison survived export and reopening without private notes');
   const recipe = model('recipes/early-fit', '<i>Original</i>');
   const child = model('recipes/early-fit', 'Remote copy');
   child.origin = { study: 'source', project_id: project.id, reference: recipe.id, run_id: 'a'.repeat(32), import_run_id: 'b'.repeat(32) };
-  const snapshot = [{id:'source',title:'First',project:project.id,models:[recipe],links:{}},
+  const control = model('recipes/control', 'Control');
+  control.comparedWith = [recipe.id];
+  const snapshot = [{id:'source',title:'First',project:project.id,models:[recipe,control],links:{}},
     {id:'other',title:'Second',project:'e'.repeat(32),models:[child],links:{}}];
   await load('<script id="data" type="application/json">'+JSON.stringify(snapshot)+'</script><script>window.injected=true</script>');
   await until(() => evaluate("document.querySelectorAll('.library-studies button').length===3"), 'loaded both studies');
@@ -204,6 +230,11 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   assert.equal(await evaluate("!!document.querySelector('.library-current')"), false);
   assert.ok(await press('.library-parents button'));
   assert.equal(await evaluate("document.querySelector('.library-detail h3').textContent"), recipe.title);
+  assert.ok(await press('.library-comparisons button'));
+  assert.equal(await selected(), control.id);
+  assert.equal(await evaluate("!!document.querySelector('.library-parents, .library-children')"), false);
+  assert.ok(await press('.library-comparisons button'));
+  assert.equal(await selected(), recipe.id);
   assert.equal(await evaluate("!!window.injected || !!document.querySelector('.library-detail i')"), false);
   assert.ok(await press('.library-children button'));
   assert.equal(await evaluate("document.querySelector('.library-detail h3').textContent"), child.title);
@@ -213,6 +244,16 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   assert.ok(await press('.library-current'));
   await until(() => evaluate("decodeURIComponent(location.hash).endsWith('recipes/early-fit')"), 'jump to current recipe');
   check('Local library follows both directions, keeps markup inert and does not confuse matching names in different projects');
+  assert.ok(await press('#open-library'));
+  const analysis = {id:'analysis',title:'Forecast analysis',models:[],links:{source:['Inventory revision']},
+    inventorySources:[{project:project.id,revisions:['4'.repeat(40)],sha256:'9'.repeat(64)}]};
+  await load(JSON.stringify({format:'tuldok_research_map_v1',studies:[snapshot[0],analysis]}));
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Forecast analysis')"), 'analysis loaded');
+  await press('.library-studies button:last-child');
+  const facts = await evaluate("document.querySelector('.library-detail').textContent");
+  assert.ok(facts.includes('Inventory revision') && facts.includes('4'.repeat(40)) && facts.includes('9'.repeat(64)));
+  assert.equal(await evaluate("document.querySelectorAll('.library-models button').length"),0);
+  check('Analysis entries identify product inventories without creating model nodes');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');
 })().catch(async error => {

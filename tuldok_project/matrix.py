@@ -11,11 +11,13 @@ from .errors import ProjectError
 
 
 def _runs(project, matrix, finalist, selection):
-    for ref, expected in matrix.additions(finalist, selection=selection).items():
-        row = project.definition_record(ref)
+    target = matrix.target(finalist)
+    panel = project.definition_record(target)
+    expected_files = matrix.additions(finalist, selection=selection, saved_panel=panel['text'])
+    for ref, expected in expected_files.items():
+        row = panel if ref == target else project.definition_record(ref)
         if row['removed'] or row['unsaved'] or row['text'] != expected:
             raise ProjectError(f'{ref} differs from the matrix. Restore it or start a new design.', 'conflict')
-    target = matrix.target(finalist)
     steps = plan.build_plan(project, [target])['steps']
     if any(step['kind'] != 'environment' and step['action'] != 'built' for step in steps):
         raise ProjectError(f'Review and build {target} before analysing it.', 'not-ready')
