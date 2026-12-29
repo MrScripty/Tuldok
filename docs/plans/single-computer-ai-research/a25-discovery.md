@@ -77,3 +77,36 @@ four earlier individual requests per model for the operation list.
 Require fewer total prompt tokens, no decline by model and no new
 false availability to call the comparison favorable. Do not change
 authorization, contracts or profile selection.
+
+## Live checks on the JEPA motion handoff
+
+On 29 December 2026 we cloned the [motion project](https://github.com/MrScripty/Tuldok/pull/446)
+and rebuilt both steps on CPU with PostgreSQL 16. Both tables matched
+the retained exports byte for byte. A fresh inspect agent connected to
+a local server through the stdio bridge. It read the research summary,
+passed its verification selection to the saved study check and requested
+a short receipt. The second project was the minimal test fixture with no
+saved study. All sessions agreed on the records. Both runs were correctly
+reported as different producers despite matching bytes. Run IDs and plan
+remained unchanged.
+
+| Startup at a859512f | Initial listing | Through study check | Requests | No study |
+| --- | ---: | ---: | ---: | ---: |
+| Research, load evidence on demand | 21,215 | 78,347 | 6 | 22,450 |
+| Preload evidence | 50,367 | 56,287 | 4 | 51,602 |
+| Prototype with saved_case in research | 24,274 | 30,194 | 4 | 25,509 |
+
+These are serialized JSON-RPC response bytes including the relist
+notification where applicable. Requests count messages with IDs,
+including initialization. The prototype moved only saved_case from
+evidence into research in a private copy of the bridge. It reduced the
+study path by 46.4% against preloading evidence, with 14.4% more
+initial listing bytes than research. Opening a project without a study
+also cost 3,059 extra bytes. Keep the startup groups unchanged while
+measuring how often new sessions need study verification. The existing
+evidence preload saves two requests when the task is known.
+
+The menu tests and prediction files are in the [discovery experiment](../../../examples/agent-reading-study/discovery/).
+All three snapshots reproduced against the corresponding registry
+revisions. The live sessions used real credentials with inspection
+access. The language models only read generated menus.
