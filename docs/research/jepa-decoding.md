@@ -43,3 +43,25 @@ score replay and agreement within 1e-7 absolute and relative tolerance
 between solvers. Verify source identities and preserve the fitted
 decoders. Failure to recover density with this probe cannot establish
 that the information was destroyed.
+
+## Exploratory follow-up on command response
+
+The quadratic readout helped both models without closing the gap.
+Swapping the two true futures increased errors for both. Do the
+remaining differences reflect what the two forecasts share, or
+how they respond to different commands from exactly the same frame?
+
+For each sharp family split the two field errors into their midpoint
+and half-difference. Divide the squared norm of each by mean target
+energy across the two futures. Their sum must equal total squared
+error divided by total target energy. Unlike the primary metric,
+this measure weights both futures by their energy within each family
+and does not take the square root. Compare both contributions, plus
+the predicted half-difference projected onto the true half-difference
+(a gain of one recovers its amplitude along that direction). Report
+the effect on each cohort separately using both final-layer probes.
+
+Rebuild predictions from saved coefficients and the verified frozen
+models. Check per-future scores against the first analysis and compare
+the decomposition across independently built checkpoints. No further
+training, selection, tuning or inferential claims.
