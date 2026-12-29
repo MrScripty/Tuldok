@@ -714,10 +714,14 @@ def _parser(only=None):
     sweep.add_argument('--run', help='full sweep run ID (default latest), distinct from a trial run ID')
     sweep.add_argument('--json', action='store_true', help='print the sweeps or sweep operation result')
     factorial = add('factorial', [reading], 'compare two or three training settings and their interactions within seed')
-    factorial.add_argument('benchmark', help='current benchmark with four or eight fits per seed')
+    factorial.add_argument('benchmark', help='current benchmark with all combinations per seed')
     factorial.add_argument('metric', help='benchmark metric ID')
     factorial.add_argument('--factor', required=True, nargs=3, action='append', metavar=('KEY', 'FROM', 'TO'),
                            help='repeat two or three times with a recipe setting and two JSON scalar levels or plain labels')
+    factorial.add_argument('--block', nargs=3, action='append', metavar=('KEY', 'LEVEL', 'LEVEL'),
+                           help='show effects separately at two levels of another setting within each seed')
+    factorial.add_argument('--group-by', action='append', metavar='FIELD',
+                           help='show effects separately for each label of one evaluation group field')
 
     sensitivity = add('sample-sensitivity', [reading], 'check how calibration samples change model rankings')
     sensitivity.add_argument('metric', help='benchmark metric ID')
@@ -2553,12 +2557,23 @@ def _factorial(arguments, dsn):
         except json.JSONDecodeError:
             return text
 
-    factors = [(key, level(a), level(b)) for key, a, b in arguments.factor]
+    def setting(item):
+        key, a, b = item
+        return key, level(a), level(b)
+
+    if len(arguments.block or []) > 1 or len(arguments.group_by or []) > 1:
+        raise UsageError('Choose at most one --block and one --group-by field.')
+    factors = [setting(item) for item in arguments.factor]
+    block = setting(arguments.block[0]) if arguments.block else None
+    field = arguments.group_by[0] if arguments.group_by else None
     report = v1.factorial(arguments.folder, arguments.benchmark, arguments.metric, factors,
-                          dsn=dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict)
+                          block=block, group_by=field, dsn=dsn, rebind=arguments.rebind,
+                          on_conflict=arguments.on_conflict)
     if arguments.json:
         _json(report)
         return 0
+    if report['format'] == 'tuldok_factorial_blocks_v1':
+        return _factorial_blocks(report)
     print(f"{report['benchmark']['reference']} · {arguments.metric} · {len(report['seeds'])} seeds "
           f"× {len(report['cells'])} fits · {report['cases']} cases")
     columns = [tuple(key for key, _, _ in factors) + ('mean',)]
@@ -2589,6 +2604,29 @@ def _factorial(arguments, dsn):
         else:
             print('No interval (constant contrast).')
     print(report['assumptions'])
+    return 0
+
+
+def _factorial_blocks(report):
+    benchmark = report['benchmark']
+    print(f"{benchmark['reference']} · {benchmark['metric']['id']} · {report['cases']} cases")
+    print(report['assumptions'])
+    factors = report['factors']
+    print('Changes in metric units. ' + ', '.join(f'{name} from {a} to {b}' for name, a, b in factors))
+    print('Each main effect averages over the other factors. Interaction uses all factors.')
+    axes = ['first', 'second', 'third'][:len(factors)]
+    grouping = ['seed']
+    if report['block']:
+        grouping.append(report['block'][0])
+    if report['group_by']:
+        grouping.append(report['group_by'])
+    rows = [[*grouping, *(f[0] for f in factors), 'interaction']]
+    for row in report['blocks']:
+        for group in row['groups']:
+            labels = [value for value in (row['seed'], row['level'], group['label']) if value is not None]
+            rows.append([*labels, *(f"{group['effects'][key]:+.6g}" for key in [*axes, 'interaction'])])
+    _columns(rows)
+    print('Use --json for cells, conditional effects and run evidence.')
     return 0
 
 
