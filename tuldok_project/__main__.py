@@ -480,11 +480,14 @@ def _parser(only=None):
     showing.add_argument('--group', help="only this group key; '' for the ungrouped rows")
     cases = add('cases', [reading], 'rank current cases and show their committed producing runs')
     cases.add_argument('benchmark', help='the benchmark name or benchmarks/name')
-    cases.add_argument('--subject', required=True, help='the subject to rank')
+    selection = cases.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--subject', help='the subject to rank')
+    selection.add_argument('--pair-seeds', nargs=2, metavar=('BASELINE_PREFIX', 'CANDIDATE_PREFIX'), action='append',
+                           help='rank readings that regressed across all recorded fit seeds')
     cases.add_argument('--metric', required=True, help='the metric id, worst first when a direction is declared')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
     cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
-    cases.add_argument('--rank', choices=('value', 'regression'), default='value',
+    cases.add_argument('--rank', choices=('value', 'regression'),
                        help='rank by subject value (default) or deterioration relative to --baseline')
     cases.add_argument('--offset', type=int, default=0, help='number of ranked rows to skip (default 0)')
     cases.add_argument('--limit', type=_positive, default=10, help='number of rows to show (default 10, maximum 50)')
@@ -1287,6 +1290,28 @@ def _cases(project, arguments):
         raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
     if not 0 <= arguments.offset < 2**31:
         raise UsageError('Choose --offset between 0 and 2147483647.')
+    if arguments.pair_seeds:
+        if len(arguments.pair_seeds) != 1 or arguments.baseline is not None or arguments.group or arguments.rank:
+            raise UsageError('Use --pair-seeds once, without --baseline, --rank or --group.')
+        page = case_inspection.recurring(project, arguments.benchmark, *arguments.pair_seeds[0], arguments.metric,
+                                         offset=arguments.offset, limit=arguments.limit)
+        if arguments.json:
+            _json(page)
+        else:
+            print(f"{arguments.metric} · {page['total']} of {page['readings']} readings worse on every seed "
+                  f"· {page['hidden']} hidden by a tied or improved case mean")
+            _columns([('seed', 'baseline', 'candidate'), *((str(p['seed']), p['baseline']['subject'],
+                                                            p['candidate']['subject']) for p in page['pairs'])])
+            if page['rows']:
+                print('Candidate minus baseline, averaged over seeds')
+                _columns([('case', 'group', 'change', 'case mean', 'hidden'),
+                          *((r['case'], r['group'] or '-', f"{r['difference']:+.6g}", f"{r['case_difference']:+.6g}",
+                             'yes' if r['hidden'] else '-') for r in page['rows'])])
+            if page['truncated']:
+                print(f"Continue with --offset {page['offset'] + len(page['rows'])}.")
+            print('Descriptive counts on these fits. Use --json for per-seed scores and run IDs.')
+        return 0
+    arguments.rank = arguments.rank or 'value'
     if arguments.rank == 'regression' and not arguments.baseline:
         raise UsageError('Choose --baseline SUBJECT to rank regressions.')
     page = case_inspection.inspect(project, arguments.benchmark, arguments.subject, arguments.metric,
