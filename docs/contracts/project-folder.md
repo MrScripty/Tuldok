@@ -6942,8 +6942,13 @@ tu plan FOLDER --continue-at RUN STEP --save-review FILE
 tu build FOLDER --review FILE
 ```
 
-The run shows up to eight recent steps and a preview command. Use
-`tu run FOLDER RUN --json` for the full list. The preview never
+For a possible continuation, the run shows up to eight recent steps
+and a preview command. A continued attempt must have saved a later
+step than it restored. If no listed step qualifies or the recorded
+restore failed verification, inspect the earlier attempt shown by
+`tu run` before planning. A missing report after builder exit still
+allows review against the retained copy and trainer confirmation.
+Use `tu run FOLDER RUN --json` for the recorded list. The preview never
 chooses a different step. It resolves the full run and manifest
 identity before review. Check the displayed values. Planning alone
 does not load trainer state or start a run. Only `plan` accepts

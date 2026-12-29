@@ -599,7 +599,8 @@ def _parser(only=None):
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
     resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
-    resume.description += '.\n' + discover
+    resume.description += ('.\nFor interrupted training, inspect checkpoints with tu run FOLDER RUN.\n'
+                           'Preview a checkpoint with tu plan FOLDER --continue-at RUN STEP.\n' + discover)
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
     trials = add('check-trials', [database], 'compare trial files with a committed validation rebuild')
     trials.add_argument('--cite-trials', action='store_true',
@@ -2142,6 +2143,7 @@ def _show_run(row, event, folder):
                          ('sampled peak background', memory(gpu.get('peak_background_bytes')))])
         if gpu['stop']:
             rows.append(('GPU stop', gpu['stop']))
+    inspect_parent = False
     if selected := row.get('continuation'):
         rows.append(('selected checkpoint', f"{selected['run']} step {selected['step']}  {selected['identity']}"))
         if 'parent_commit' in selected:
@@ -2162,6 +2164,7 @@ def _show_run(row, event, folder):
                     value = f"step {point['step']} at {point['seconds']:.4g} s from staging" if point else 'unknown'
                     rows.append((f'first log seen past {label}', value))
             if report['status'] != 'confirmed':
+                inspect_parent = True
                 rows.append(('recovery', 'Use an earlier verified attempt.'))
         else:
             rows.append(('restoration', 'No verification result recorded.'))
@@ -2186,14 +2189,22 @@ def _show_run(row, event, folder):
         rows.append(('checkpoints', f'{recovery["count"]} listed, contents unchecked'))
         rows.append(('latest step', latest['step']))
         rows.append(('checkpoint id', latest['identity']))
-        if row['commit'] and not row['scratch'] and row['state'] in (*builds.ENDED_BADLY, 'cancelled'):
-            steps = ', '.join(str(item['step']) for item in recovery['checkpoints'][-8:])
-            rows.append(('recent steps', steps))
-            preview = ['tu', 'plan', _positional_path(folder), '--continue-at', row['id'], str(latest['step'])]
+        if (not inspect_parent and row['commit'] and not row['scratch']
+                and row['state'] in (*builds.ENDED_BADLY, 'cancelled')):
+            choices = [item for item in recovery['checkpoints'] if not selected or item['step'] > selected['step']]
+            if choices:
+                rows.append(('recent steps', ', '.join(str(item['step']) for item in choices[-8:])))
+                preview = ['tu', 'plan', _positional_path(folder), '--continue-at', row['id'], str(choices[-1]['step'])]
+            else:
+                rows.append(('recovery', 'No listed checkpoint is later than the restored step.'))
+                inspect_parent = True
     elif recovery and recovery['status'] != 'none':
         rows.append(('checkpoints', f'{recovery["status"]}. Check the run output before continuing.'))
     _columns(rows)
-    if preview:
+    if inspect_parent:
+        print('Inspect the earlier attempt before choosing a checkpoint.')
+        print(shlex.join(['tu', 'run', _positional_path(folder), selected['run']]))
+    elif preview:
         print('Preview continuation from the latest listed step, or replace the step number.')
         print(shlex.join(preview))
     if row.get('memory_report'):

@@ -21,6 +21,12 @@ for committed reports. To inspect pending work, use `tu plan project steps/NAME`
 Python use `project.request_status(request)` for a short update or
 `project.status(request)` for details.
 
+**Training interrupted?** Inspect `tu run project RUN`. For a listed
+checkpoint, [preview continuation](contracts/project-folder.md#continuing-training-from-a-checkpoint)
+with `tu plan project --continue-at RUN STEP`. If the last attempt failed
+restoration, follow the earlier run shown. Keep approval separate.
+`tu resume` checks a research receipt. It never selects a training checkpoint.
+
 **Bringing a script?** [Choose between an exploratory trial and a committed build](#choose-the-route-before-the-next-run).
 
 Use the [private launcher](research-projects.md#install-a-private-research-profile)
