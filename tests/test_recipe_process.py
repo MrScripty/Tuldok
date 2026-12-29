@@ -244,6 +244,33 @@ class CustodyTests(unittest.TestCase):
         self.assertTrue(receipt['drained']);self.assertEqual(receipt['outcome'],'cancelled')
         self.assertFalse(Path(f'/proc/{pid}').exists())
 
+    def test_controller_eof_while_announcing_start_drains_escaped_child(self):
+        # Hold STARTED until the controller sees the escaped child and
+        # closes its socket. Exercise the real send and drain on Linux.
+        injected=b"""
+_original_packet = _packet
+def _packet(channel, value):
+    if value['type'] == 'started':
+        import select
+        select.select([channel], [], [], 8)
+    return _original_packet(channel, value)
+
+"""
+        entry=b"if __name__=='__main__':"
+        source=custody.SOURCE.replace(entry,injected+entry)
+        self.assertNotEqual(source,custody.SOURCE)
+        marker=self.root/'before-started.pid'
+        with patch.object(custody,'SOURCE',source):
+            handle=self.start(self.spec('escape',marker))
+        handle.go(handle.ready)
+        events=self.until(handle,marker.exists)
+        pid=int(marker.read_text())
+        receipt=handle.close_control()
+        self.assertNotIn('started',[event['type'] for event in events])
+        self.assertEqual((receipt['reason'],receipt['outcome']),('controller_lost','cancelled'))
+        self.assertTrue(receipt['go_received'] and receipt['drained'] and receipt['echild'])
+        self.assertFalse(Path(f'/proc/{pid}').exists())
+
     def test_helper_death_preserves_unknown_even_when_leader_is_dead(self):
         # The test process is a separate outer custodian solely to clean its own
         # fixture descendants after deliberately destroying the production one.
