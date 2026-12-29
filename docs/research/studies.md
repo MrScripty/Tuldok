@@ -211,3 +211,9 @@ data transfers and custom glue. Keep the workload, seeds, budget and
 success criteria fixed. Distinguish an automated timing from a person's
 ability to diagnose a problem and make a defensible decision. The
 independent walkthrough waits for a complete candidate.
+
+Verify interface behavior directly against project files, recorded
+run IDs, plans and measurements. Earlier small local language model
+reading exercises are historical observations. Their answers do
+not determine scientific findings or platform acceptance. Further
+acceptance checks do not require language model inference.

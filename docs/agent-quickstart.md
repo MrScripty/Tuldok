@@ -10,9 +10,10 @@ before relying on the finding.
 | Python with an open project | `project.call("summary", research={})` | Project counts and the selected research note |
 | [MCP research tools](contracts/project-folder.md#start-with-research-tools) | `project_summary` with `{"research":{}}` | Same project operation with the caller's permissions |
 
-For a validation study, use the checksum from the summary with
-[`tu saved-case project --check CHECKSUM --text`](contracts/script-v1.md#check-a-study-with-a-concise-receipt).
-A match can come from a new run. Check the producer line separately.
+For a validation study, pass the selection from the summary to
+[check the evidence](contracts/script-v1.md#check-a-study-with-a-concise-receipt).
+Use the structured fields for automation. Check file coverage and
+run identity separately. Identical bytes can come from a new run.
 
 For a project without a saved decision, try `tu experiment-notes project`
 for committed reports. To inspect pending work, use `tu plan project steps/NAME`.
