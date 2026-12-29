@@ -60,3 +60,20 @@ or repair replies. For each task count a distinction only if both
 positive and negative choices are correct. Count individual answers
 and new false availability too. This small diagnostic was added after
 viewing responses and has no adoption threshold.
+
+## Second iteration after both models missed read-only access
+
+The operation list exposed the menu accurately but cost 71% more
+tokens in the single-question follow-up. Both models still tried
+to save in an inspect-only session. Try shorter examples selected
+from the offered operations and state the access restriction directly.
+Use the same single tasks and add cancellation (inspect and editor)
+and saved study verification (inspect and limited). These two questions
+have already appeared in the batch. Treat this as a development test,
+without a new claim of independent generalization. Use exactly the same
+models, runner and grading. Compare the shorter menu against the full
+operation list on all eight individual tasks per model. Reuse the
+four earlier individual requests per model for the operation list.
+Require fewer total prompt tokens, no decline by model and no new
+false availability to call the comparison favorable. Do not change
+authorization, contracts or profile selection.
