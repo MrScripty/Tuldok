@@ -1650,6 +1650,45 @@ def _private_file(path, maximum):
             os.close(fd)
 
 
+def _check_intervals(arguments, value):
+    """Never return case rows for a fit question or attach a different detailed report."""
+    def require(condition):
+        if not condition:
+            raise AgentAPIError('Interval response does not match the requested analysis.', 'transport', 502)
+
+    unit = arguments.get('unit', 'case-row')
+    name = arguments['benchmark'].removeprefix('benchmarks/')
+    require(value['unit'] == unit)
+    if unit == 'case-row':
+        require(value['benchmark'] == name and 'report' not in value)
+        require(all(key in value for key in ('intervals', 'frontiers', 'resamples', 'level', 'seed')))
+        return
+
+    metric = value.get('metric')
+    require(value['benchmark'] == 'benchmarks/' + name)
+    require(isinstance(metric, dict) and metric.get('id') == arguments['metric'])
+    require(all(value.get(k) == arguments[k] for k in ('baseline_prefix', 'candidate_prefix')))
+    require(value.get('group_by') == arguments.get('group_by', []))
+    require(value.get('interval_method') == arguments.get('interval_method', 'bootstrap'))
+    require(value.get('contrast') == 'candidate_minus_baseline' and value.get('independence') == 'assumed')
+    require(value.get('status') in ('estimated', 'descriptive', 'incomplete'))
+    require('interval' in value and (value['interval'] is not None) == (value['status'] == 'estimated'))
+    require('estimate' in value and (value['estimate'] is None) == (value['status'] == 'incomplete'))
+    require(all(isinstance(value.get(k), list) for k in ('issues', 'warnings', 'seeds')))
+    require(type(value.get('pair_count')) is int and value['pair_count'] == len(value['seeds']))
+    require(value.get('units') == (0 if value['status'] == 'incomplete' else value['pair_count']))
+
+    digest = value.get('report_sha256')
+    require(isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest))
+    require(arguments.get('expected_report_sha256', digest) == digest)
+    require(('report' in value) == (arguments.get('detail') == 'full'))
+    if 'report' in value:
+        report = value['report']
+        require(isinstance(report, dict) and hashlib.sha256(encoded(report)).hexdigest() == digest)
+        require(all(key in report and report[key] == value[key] for key in (
+            'unit', 'units', 'status', 'contrast', 'estimate', 'interval', 'independence', 'issues', 'warnings')))
+
+
 class AgentClient:
     """No catalog access, automatic retries, redirects, proxies or owner identity."""
     MAX_TIMEOUT_SECONDS = 300
@@ -1920,6 +1959,8 @@ class AgentClient:
         envelope = self._request(method, path, body, selection=selection)
         result = validate_output(name, envelope, version)
         self._check_read_budget()
+        if op['operation_id'] == 'project.intervals' and version == 2 and result['status'] < 400:
+            _check_intervals(arguments, result['result'])
         if op['operation_id'] in ('runs.coordinator_health', 'runs.recover_coordinator') and result['status'] < 400:
             value = result['result']; request = value['recovery_request']
             if value['catalog_id'] != self.catalog_id:

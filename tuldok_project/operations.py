@@ -859,8 +859,42 @@ def _ranked_cases():
     )
 
 
+def _intervals():
+    prefix = {'type': 'string', 'pattern': r'^[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])'}
+    paired = {
+        'metric': _NAME, 'baseline_prefix': prefix, 'candidate_prefix': prefix,
+        'interval_method': {'enum': ['bootstrap', 'paired-t']},
+        'group_by': {'type': 'array', 'minItems': 1, 'maxItems': 8, 'uniqueItems': True,
+                     'items': {'type': 'string', 'pattern': r'^[a-z][a-z0-9_]{0,63}(?![\s\S])'}},
+        'detail': {'enum': ['summary', 'full']},
+        'expected_report_sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$', 'maxLength': 64},
+    }
+    unit = {'enum': ['case-row', 'fit', 'within-fit', 'fit-case', 'fit-source']}
+    schema = _arguments(['benchmark'], benchmark=_NAME, unit=unit, **paired)
+    schema['allOf'] = [
+        {'if': {'properties': {'unit': {'const': 'case-row'}}},
+         'then': {'properties': {key: False for key in paired}},
+         'else': {'required': ['metric', 'baseline_prefix', 'candidate_prefix']}},
+        {'if': {'required': ['unit'], 'properties': {'unit': {'enum': ['fit-case', 'fit-source']}}},
+         'then': {'properties': {'interval_method': {'const': 'bootstrap'}}}},
+        {'if': {'required': ['unit'], 'properties': {'unit': {'const': 'fit-source'}}},
+         'then': {'required': ['group_by']}},
+        {'if': {'required': ['unit'], 'properties': {'unit': {'const': 'fit-case'}}},
+         'then': {'properties': {'group_by': False}}},
+    ]
+    return replace(
+        _BY_NAME['intervals'], arguments=schema, result=('benchmark', 'unit', 'scope'),
+        summary='Benchmark alone bootstraps case rows within each subject. For candidate minus baseline '
+                'supply metric, two literal subject prefixes and unit. Use fit for paired training seeds on '
+                'fixed cases, within-fit for two evaluations of shared weights, fit-case or fit-source for '
+                'crossed variation. Bootstrap by default. Check status and issues. To expand a paired summary '
+                'use detail=full with its report_sha256 as expected_report_sha256.',
+    )
+
+
 # Local Python supports these extensions too. The on-disk formats have their own versions.
 RESEARCH_V2 = {
+    'intervals': _intervals(),
     'draft_script': replace(
         _BY_NAME['draft_script'],
         summary='Stage a Python declaration or a project-bound preview and its environment as unsaved edits.',

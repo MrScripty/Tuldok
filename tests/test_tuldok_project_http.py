@@ -44,6 +44,8 @@ DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
 # Exported separately from the project registry at da1b94b2.
 RESEARCH_V1 = {
+    # Original per-case intervals before the fit comparison at 1375e0eb.
+    'intervals': 'da19a4565c764881644a285df1984825fb50116147ada945f2b4e27422e8dc16',
     # Exported at 6b25742b before workspace capture.
     'draft_script': 'a1d687210d848b989b9d8c47831e4100842187c9473e395a1cba95875efbd475',
     # Captured at c678081e before opt-in study discovery.

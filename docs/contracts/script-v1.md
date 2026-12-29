@@ -130,6 +130,29 @@ limit or the `minimum` for a lower limit in its `kind` field. Use its
 `selection` exactly as for a missed example. Older versions omit this
 field. A relative target varies by case and has no single fixed limit.
 
+## Check paired training results
+
+[Choose the independent unit](project-folder.md#choose-the-unit-before-requesting-intervals)
+before comparing subjects. For current results, an inspect-only agent can
+use the same verified comparison as a local researcher.
+
+```python
+selection = dict(benchmark="test", metric="sharp_response", unit="fit",
+                 baseline_prefix="rotated-", candidate_prefix="paired-",
+                 interval_method="paired-t")
+summary = project.call("intervals", **selection)
+print(summary["status"], summary["units"], summary["interval"])
+print(summary["issues"], summary["warnings"])
+detail = project.call("intervals", **selection, detail="full",
+                      expected_report_sha256=summary["report_sha256"])
+report = detail["report"]
+```
+
+Here `project` is an open `v1.Project`. The expanded report matches
+`v1.uncertainty` with `v1.pair_seeds` and the same options. The local
+function also accepts explicit historical run pairs. The delegated
+operation selects current subject groups only.
+
 ## Rank current cases
 
 ```sh

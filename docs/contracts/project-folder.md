@@ -2014,6 +2014,74 @@ error  bad.json  /values/0/reason  A null value needs a reason of 1 to 400 chara
 Nothing was imported: 1 problem in the values files.
 ```
 
+### Choose the unit before requesting intervals
+
+For a served project, use `project.intervals` (MCP `project_intervals`).
+Version 2 accepts the original benchmark-only request and labels the
+case rows. It also accepts a paired comparison of two groups of current
+subjects. The same operation works through `Project.call("intervals", ...)`.
+
+| Research question | Unit | What varies |
+| --- | --- | --- |
+| How much do these local measurements vary for each subject? | `case-row` or omit | Numeric case and group rows within each subject |
+| Does the change improve performance across training seeds on these cases? | `fit` | Matched training seed pairs on one fixed panel |
+| Do two evaluation arguments differ when applied to the same weights? | `within-fit` | Independent fits with both arguments evaluated per fit |
+| What if we also draw new independent cases? | `fit-case` | Seed pairs and whole cases |
+| What if readings share a scene or source? | `fit-source` | Seed pairs and whole sources, with `group_by` required |
+
+For example, the retained JEPA command study compared two training
+strategies on the same 64 cases. This request gives each of the 12
+paired seeds one vote.
+
+```json
+{
+  "benchmark": "test",
+  "metric": "sharp_response",
+  "baseline_prefix": "rotated-",
+  "candidate_prefix": "paired-",
+  "unit": "fit",
+  "interval_method": "paired-t"
+}
+```
+
+The prefixes select all matching subjects. Pairing uses integer seeds
+in recorded training settings. Subject names and ordering cannot
+establish a pair. Check the metric direction before interpreting the
+candidate minus baseline difference. The example gave −0.003316 for a
+lower-is-better error. Its 95% interval from −0.007890 to +0.001258
+includes zero. The sign remains uncertain.
+
+Read `status`, `units`, `pair_count`, `case_counts`, `issues` and
+`warnings` together. `estimated` supplies an interval, `descriptive`
+retains only a point estimate and `incomplete` withholds both.
+Independence is assumed. Check for shared training history and for
+repeated readings of the same case or source. Missing subjects, damaged
+products, overlapping prefixes and different seed sets can refuse the
+request before estimation. Keep the original question when investigating
+a refusal.
+
+The default paired method is bootstrap. Use `paired-t` only for `fit`
+or `within-fit` with its stated distributional assumptions. For
+`fit-source`, give the grouping keys in order from outermost to
+innermost, for example `"group_by": ["scene"]`. Omit grouping for
+`fit-case`.
+
+To inspect the runs, revisions, seed matches, missing examples and
+training lineage, repeat the selection with `detail` set to `full`
+and `expected_report_sha256` set to the summary's `report_sha256`.
+The service verifies current products again. A different report causes
+a stale refusal. The digest identifies the complete analysis, without
+proving a hypothesis or freezing future work.
+
+Version 1 serves only the original case query. If a server lacks paired
+analysis, a local researcher with the project can use the equivalent
+command below. Keep the recorded design and analysis unit unchanged.
+
+```sh
+tu uncertainty project sharp_response --pair-seeds test rotated- paired- \
+    --unit fit --interval-method paired-t --json
+```
+
 ### Interpreting case intervals
 
 The Benchmarks and Compare tabs resample local numeric observations

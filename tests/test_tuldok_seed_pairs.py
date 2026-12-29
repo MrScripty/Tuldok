@@ -8,7 +8,7 @@ from tuldok_project import v1
 from tuldok_project.errors import ProjectError
 
 
-class RecordedSeeds(BuildCase):
+class SeedFixture:
     def prepare(self, right=(3, 17), shared=False, held=None):
         subjects = []
         for name, seed in zip(('base-a', 'base-b', 'try-a', 'try-b'), (17, 3, *right), strict=True):
@@ -28,6 +28,8 @@ class RecordedSeeds(BuildCase):
         self.build_all()
         return {row['subject']: row for row in self.products('benchmarks/score')}
 
+
+class RecordedSeeds(SeedFixture, BuildCase):
     def compare(self, left='base-', right='try-'):
         return v1.uncertainty(self.folder, 'error', v1.pair_seeds('score', left, right), unit='fit')
 
