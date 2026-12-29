@@ -1,4 +1,5 @@
 """Private, independent copies of selected run outputs. No run-store access here."""
+from contextlib import contextmanager
 from functools import partial
 import json
 import os
@@ -102,14 +103,8 @@ def _publish(destination, project_id, rows, protected, *, before_publish=None):
     raw = (json.dumps(inventory, indent=2) + '\n').encode()
     if len(raw) > LIMIT:
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
-    target = Path(destination)
-    resolved = target.parent.resolve(strict=True) / target.name
-    protected.append(Path(local.projects_home()).resolve())
     protected.extend(Path(row['directory']).resolve() for row in rows)
-    if any(resolved.is_relative_to(root) for root in protected):
-        raise ValueError('Choose a new directory outside the checkout and local product storage.')
-    target.mkdir(mode=0o700)
-    try:
+    with _destination(destination, protected, raw) as target:
         for row in rows:
             directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
             try:
@@ -119,6 +114,20 @@ def _publish(destination, project_id, rows, protected, *, before_publish=None):
             _verify_run(target, row)
         if before_publish is not None:
             before_publish()
+    return inventory
+
+
+@contextmanager
+def _destination(destination, protected, raw):
+    """Reserve a fresh private output tree and install its inventory only after verification."""
+    target = Path(destination)
+    resolved = target.parent.resolve(strict=True) / target.name
+    protected.append(Path(local.projects_home()).resolve())
+    if any(resolved.is_relative_to(root) for root in protected):
+        raise ValueError('Choose a new directory outside the checkout and local product storage.')
+    target.mkdir(mode=0o700)
+    try:
+        yield target
         # Readers only recognize a complete inventory. Never merge a retry into an interrupted copy.
         pending = target / '.partial'
         with pending.open('xb') as stream:
@@ -127,7 +136,6 @@ def _publish(destination, project_id, rows, protected, *, before_publish=None):
         pending.unlink()
     except (OSError, RecursionError, ValueError, folder.Unsafe) as exc:
         raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
-    return inventory
 
 
 def _inventory(root):
