@@ -28,24 +28,45 @@ window.LabMatrix = (() => {
     choices.append(details);
     item.append(choices);
     function select() {
-      const value = Number(seed.value);
-      const pair = report.comparisons[arm].pairs[seed.selectedIndex];
-      const valid = side => side?.fit?.seed === value && side.run && report.runs[side.subject] === side.run;
-      details.replaceChildren();
-      if (!valid(pair?.candidate) || !valid(pair?.baseline)) {
-        details.append(h('p', 'failure', 'Check the matrix again to confirm the paired runs.'));
-        return;
-      }
-      const selection = {benchmark: report.target.slice('benchmarks/'.length), metric: report.metric,
-        subject: pair.candidate.subject, run: pair.candidate.run, case: example.case, case_group: group.value,
-        baseline: pair.baseline.subject, baseline_run: pair.baseline.run};
-      window.LabCases.checkedCase(details, 'Inspect pair', selection, 'matrix:' + arm + ':' + index, current);
-      details.querySelector('button').setAttribute('aria-label',
-        'Inspect pair for ' + arm + ' · ' + example.case + ' · seed ' + value + (group.value ? ' · ' + group.value : ''));
+      pinnedPair(details, report, arm, example.case, Number(seed.value), group.value, index, current);
     }
     seed.addEventListener('change', select);
     group.addEventListener('change', select);
     select();
+  }
+
+  function pinnedPair(details, report, arm, caseId, value, group, index, current) {
+    const pair = report.comparisons[arm].pairs[report.seeds.indexOf(value)];
+    const valid = side => side?.fit?.seed === value && side.run && report.runs[side.subject] === side.run;
+    details.replaceChildren();
+    if (!valid(pair?.candidate) || !valid(pair?.baseline)) {
+      details.append(h('p', 'failure', 'Check the matrix again to confirm the paired runs.'));
+      return;
+    }
+    const selection = {benchmark: report.target.slice('benchmarks/'.length), metric: report.metric,
+      subject: pair.candidate.subject, run: pair.candidate.run, case: caseId, case_group: group,
+      baseline: pair.baseline.subject, baseline_run: pair.baseline.run};
+    window.LabCases.checkedCase(details, 'Inspect pair', selection, 'matrix:' + arm + ':' + index, current);
+    details.querySelector('button').setAttribute('aria-label',
+      'Inspect pair for ' + arm + ' · ' + caseId + ' · seed ' + value + (group ? ' · ' + group : ''));
+  }
+
+  function groupLosses(cases, report, arm, check, current) {
+    if (!check.mixed) return;
+    const section = h('section', 'matrix-groups');
+    section.append(h('h4', null, 'Groups moved in opposite directions'),
+      h('p', null, check.mixed + ' of ' + check.repeated + ' case and seed pairs with multiple readings. ' +
+        'Tied or better case means · ' + check.hidden),
+      h('p', 'small', 'Largest group loss per pair, up to five pairs. Each case keeps its original weight.'));
+    for (const [i, row] of check.examples.entries()) {
+      const details = h('div');
+      const group = row.group === null ? 'Group key too long to display' : row.group || 'Ungrouped';
+      section.append(h('p', null, row.case + ' · seed ' + row.seed + ' · ' + group),
+        h('strong', null, 'Change ' + signed(row.difference) + ' · mean across ' + row.readings +
+          ' readings ' + signed(row.mean)), details);
+      if (row.group !== null) pinnedPair(details, report, arm, row.case, row.seed, row.group, 'group-' + i, current);
+    }
+    cases.append(section);
   }
 
   function seedSensitivity(overview, check) {
@@ -142,6 +163,7 @@ window.LabMatrix = (() => {
       }
       if (list.childElementCount) cases.append(list);
     }
+    if (changes?.group_losses) groupLosses(cases, report, arm, changes.group_losses, current);
     return article;
   }
 

@@ -7426,6 +7426,39 @@ byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
 These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
 and `git diff --check` passed. Physical GPU tests remain outstanding.
 
+## W13 · Find group regressions hidden inside a case
+
+At `a6b32336` the matrix averages repeated measurements for a case
+within each seed. In the retained JEPA study the turn on scene 29 at
+seed 59 regressed even though the scene improved across seeds.
+The study saved one averaged endpoint per scene, so the original scores
+cannot identify the losing branch. The comparison maintainer owns this
+independent change to matrix reports, CLI, Benchmarks and their tests,
+project documentation and evidence here.
+
+For complete measurements count each case and seed with two or more
+readings, and flag those with a loss despite a tied or better mean on
+that seed. Show up to five examples by worst individual loss. Pin the
+exact group, case and both run IDs for inspection. Preserve the original
+estimate, uncertainty units, seed order and rankings. Exercise both
+metric directions, ties, truncation, incomplete panels and navigation.
+
+Protocol correction after reading the grouped scores. The initial
+within-seed filter found two validation examples and no test examples.
+At seed 59 on test scene 29, the turn worsened more than the other
+future improved. Include all cases where the groups move in opposite
+directions for one seed. Count the tied or improved means separately.
+This expanded diagnosis is exploratory. Keep the original fit and
+test measurements fixed.
+
+Rebuild the archived JEPA study on CPU from its initial commit. Change
+only the evaluation to record one endpoint for each named future.
+Require identical weights, all original scene means and paired interval
+endpoints within 1e-12, a verified match with the raw fields for each
+flag, and reuse of all eight fits for test. Keep the original and
+grouped studies separately. This is diagnosis of an observed panel.
+Do not select a new model or treat branches as independent samples.
+
 ## W10 · Check both evaluation panels before spending the fit budget
 
 At `2110f6b4`, check the matrix reader's minimum row budget when

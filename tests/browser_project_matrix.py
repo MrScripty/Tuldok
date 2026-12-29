@@ -34,6 +34,10 @@ if split == 'validation':
     shift = 1 if p['variant'] == 'wide' else 0
     rows = [dict(row, group=dict(view=view, source='camera'), value=row['value'] + offset)
             for row in rows for view, offset in [('left', -shift), ('right', 100 + shift)]]
+    if p['variant'] == 'wide' and p['seed'] == 2:
+        # Keep the case mean and interval unchanged while one view improves and the other regresses.
+        rows[6]['value'] -= 3
+        rows[7]['value'] += 3
     Path(out, 'values.json').write_text(json.dumps(dict(doc, values=rows)))
 traces = [dict(case=r['case'], group='source=camera;view=' + r['group']['view'] if 'group' in r else '',
                target='fixed', prediction=name, error=r['value'], step=3) for r in rows]

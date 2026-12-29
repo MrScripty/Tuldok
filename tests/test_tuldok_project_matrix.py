@@ -25,6 +25,42 @@ def settings():
 
 
 class Designs(unittest.TestCase):
+    def test_losses_inside_a_case_are_paired_on_seed_and_exact_reading(self):
+        keys = [('a', (('view', x),)) for x in ('r', 'l')] + [('b', ())]
+
+        def panel(*values):
+            return study_runs.Panel({}, dict(zip(keys, [(v, None) for v in values], strict=True)))
+
+        base = panel(10, 10, 10)
+        study = study_runs.Study(dict(metric=dict(better='lower')),
+                                 [(base, panel(12, 6, 40)), (base, panel(7, 13, 50))])
+        result = matrix._group_losses(study, [59, 17])
+        self.assertEqual(result, dict(repeated=2, mixed=2, hidden=2, examples=[
+            dict(case='a', seed=17, group='view=l', difference=3, mean=0, readings=2),
+            dict(case='a', seed=59, group='view=r', difference=2, mean=-1, readings=2)]))
+        study.benchmark['metric']['better'] = 'higher'
+        self.assertEqual(matrix._group_losses(study, [59, 17]), dict(repeated=2, mixed=2, hidden=1, examples=[
+            dict(case='a', seed=59, group='view=l', difference=-4, mean=-1, readings=2),
+            dict(case='a', seed=17, group='view=r', difference=-3, mean=0, readings=2)]))
+
+    def test_group_losses_rank_all_readings_before_limiting_navigation(self):
+        keys = [(str(i), (('view', name),)) for i in range(7)
+                for name in [*map(str, range(18)), 'é' * 511]]
+        base = study_runs.Panel({}, {key: (0, None) for key in keys})
+        def change(key):
+            case, ((_, label),) = key
+            if label == '0':
+                return -50
+            return int(case) + 1 if label == ('é' * 511 if case == '6' else '17') else 0
+        candidate = study_runs.Panel({}, {key: (change(key), None) for key in reversed(keys)})
+        study = study_runs.Study(dict(metric=dict(better='lower')), [(base, candidate)])
+        result = matrix._group_losses(study, [17])
+        self.assertEqual((result['hidden'], result['repeated']), (7, 7))
+        self.assertEqual([r['case'] for r in result['examples']], list('65432'))
+        self.assertIsNone(result['examples'][0]['group'])
+        self.assertEqual(result['examples'][1]['group'], 'view=17')
+        self.assertEqual(result['examples'][1]['mean'], -44 / 19)
+
     def test_fresh_study_budget_uses_pairs_and_respects_the_panel_limit(self):
         def pilot(values, **changes):
             rows = [dict(difference=value) for value in values]
@@ -823,6 +859,30 @@ class Managed(BuildCase):
         self.build_matrix()
         with self.assertRaisesRegex(ProjectError, 'TrainingCost'):
             self.matrix(report=True)
+
+    def test_group_losses_are_report_only_and_leave_the_case_mean_intact(self):
+        self.edit('benchmarks/dev', lambda doc: doc.update(summary=dict(group_by=['branch'])))
+        self.write_code('score.py', SCORE + """
+offset = -6 if p['variant'] == 'wide' and p['seed'] == 2 else 0
+rows = [dict(row, group=dict(branch=branch), value=row['value'] + change)
+        for row in rows for branch, change in [('turn', 0), ('continue', offset)]]
+Path(out, 'values.json').write_text(json.dumps(dict(doc, values=rows)))
+""")
+        self.commit('One future improves and the other worsens.')
+        self.build_matrix()
+        report = self.matrix(report=True)
+        self.assertEqual(report['comparisons']['wide']['estimate']['difference'], 2)
+        groups = report['regressions']['wide']['group_losses']
+        self.assertEqual((groups['mixed'], groups['hidden'], groups['repeated']), (6, 6, 12))
+        self.assertEqual([r['case'] for r in groups['examples']], [f'validation-{i}' for i in range(5)])
+        self.assertEqual(self.inspect_panel()['regressions'], report['regressions'])
+        with self.opened() as project:
+            project.save()
+        self.commit('Save the validation scores before choosing a finalist.')
+        self.assertNotIn('group_losses', self.matrix(finalist='wide')['validation']['regressions']['wide'])
+        cli = run('matrix', self.folder, self.file, '--report')
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertIn("seed 2  'branch=turn'  +2  mean over 2 readings -1", cli.stdout)
 
     def test_descriptive_contrast_has_no_seed_check(self):
         self.design['uncertainty'] = dict(unit='fit', interval_method='paired-t')
