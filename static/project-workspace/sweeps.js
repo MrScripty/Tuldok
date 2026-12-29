@@ -209,9 +209,12 @@
     const review = run?.cutoff_review;
     if (review) {
       const e = review.example;
-      if (e) best += ' · Warning. ' + review.best_outside + ' of ' + review.best_count +
-        ' best completed trials fell outside a cutoff, including trial ' + e.number + ' at ' + (run.strategy.unit || 'step') + ' ' + e.at + '.';
-      else if (review.best_count && !review.best_compared) best += ' · No best completed trial faced a cutoff.';
+      if (e) {
+        const target = (run.strategy.unit || 'step') + ' ' + e.at;
+        best += review.best_count === 1
+          ? ' · Warning. This trial fell outside the cutoff for ' + target + '.'
+          : ' · Warning. ' + review.best_outside + ' of ' + review.best_count + ' tied winners fell outside a cutoff, including trial ' + e.number + ' for ' + target + '.';
+      } else if (review.best_count && !review.best_compared) best += ' · No best completed trial faced a cutoff.';
       best += ' · Cutoff review · ' + review.compared + ' of ' + review.scored +
         ' scored completions faced a cutoff · ' + review.outside + ' outside';
       if (run.trials > review.scored) best += ' · Other final rankings are unknown.';

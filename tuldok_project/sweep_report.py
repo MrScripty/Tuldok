@@ -81,8 +81,12 @@ def lines(report):
                f" · {review['outside']} outside")
         example = review['example']
         if example:
-            yield (f"Warning · {review['best_outside']} of {review['best_count']} best completed trials fell "
-                   f"outside a cutoff, including #{example['number']} at {rule.get('unit', 'step')} {example['at']}.")
+            target = f"{rule.get('unit', 'step')} {example['at']}"
+            if review['best_count'] == 1:
+                yield f"Warning · Best completed trial #{example['number']} fell outside the cutoff for {target}."
+            else:
+                yield (f"Warning · {review['best_outside']} of {review['best_count']} tied winners fell "
+                       f"outside a cutoff, including #{example['number']} for {target}.")
         elif review['best_count'] and not review['best_compared']:
             yield 'No best completed trial faced a cutoff.'
         if run['trials'] > review['scored']:
