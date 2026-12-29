@@ -627,9 +627,9 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
                            target_half_width=target_half_width)
 
 
-def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap',
+def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, dsn=None, rebind=False, on_conflict=None):
-    """Compare explicit pairs or check an interval or a second outcome on a verified matrix arm."""
+    """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
     fields = analysis.options(unit, group_by, limit, interval_method)
     if matrix_design is None and secondary_metric is not None:
@@ -641,9 +641,10 @@ def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20,
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
         if matrix_design is not None:
             return studies.sensitivity(project, matrix_design, metric, arm, final, unit=unit, group_by=fields,
-                                       limit=limit, interval_method=interval_method, secondary_metric=secondary_metric)
+                                       limit=limit, interval_method=interval_method,
+                                       secondary_metric=secondary_metric, change=change)
         study = study_runs.read(project, metric, pairs)
-    return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method)
+    return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method, change=change)
 
 
 def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',

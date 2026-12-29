@@ -8315,6 +8315,146 @@ the eight raw sets of 400 errors with SciPy's `ttest_rel` agreed within
 7.81e-18. The CLI and Python reports matched. Requesting paired t for
 `fit-case` exited 2. Both reports reused the existing runs.
 
+## W15 · Compare changes under two paired conditions
+
+From `37c98349` own paired condition analysis in uncertainty, v1,
+CLI, tests and documentation. For each side subtract the first
+condition from the second on exactly matched cases and other labels.
+Compare the two changes with the existing unit and lineage checks.
+Detect incomplete pairs even for gaps shared by both models.
+Exercise invalid fields, ordering, missing values, repeated measures,
+hierarchical grouping and hand-computed intervals.
+
+Before evaluating, freeze six paired CPU fits (71, 83, 97, 109,
+127, 139) from the JEPA objective study. Reproduce the original
+687 and 698 updates and verify every trained tensor. Fit gradient
+magnitude readouts on both futures of the first four and all 32
+ordinary training families 4000000–4000031. Keep the unpenalized
+intercept, ridge 0.01 and step 8 to 16 forecast from the transfer
+study. Test on new families 4000032–4000095. Within each family
+halve all four initial Gaussian widths for the sharp condition,
+holding centers, amplitudes before normalization, commands and solver
+fixed. Use both futures, equal weight per family and per seed.
+
+Primary question with four calibration families is whether the JEPA
+minus direct relative L2 gap changes from ordinary to sharp plumes.
+Require an absolute change above one percentage point and a paired
+95% t interval across fits excluding zero. Report individual errors,
+the 32-family comparison and the known gradient of direct density
+as descriptive checks. No model selection or retuning. One CPU thread
+per trainer with CUDA hidden. Independently recompute predictions and
+intervals, repeat from a fresh database and keep both projects.
+
+### W15 results
+
+In the subsequent JEPA readout experiment, the change alone obscured
+a reversal in the model ranking. The command now reports the two
+condition means per model and both gaps. On the sharp panel it showed
+−2.57 points for learned gradient strength and +4.51 for density
+followed by the known gradient. The change remained +7.08 points.
+Across ordinary and sharp panels all 12 displayed quantities before
+rounding agreed with the separate NumPy audit within 1e-12. Removing
+the new `condition_estimates` field recovered the original JSON on
+both panels, including the intervals and all evidence.
+
+#### Original width comparison
+
+The mean ranking reversed with four calibration families. The
+change in the gap was **+5.90 percentage points**, paired 95% t
+interval **[−1.49, +13.29]**. This missed the declared criterion.
+Both an advantage and a penalty for JEPA under the shift remain
+plausible on this fixed panel. Six seed pairs offer limited evidence
+about the assumption of independent normal differences.
+
+| Frozen features and calibration budget | Ordinary error | Sharp error |
+| --- | ---: | ---: |
+| JEPA, four families | 48.38% | 63.04% |
+| Direct, four families | 51.82% | 60.58% |
+| JEPA, 32 families | 45.70% | 56.07% |
+| Direct, 32 families | 50.26% | 58.75% |
+| Gradient of direct density, no new labels | 21.22% | 30.65% |
+
+All errors are mean relative L2. With 32 families the gap changed
+by +1.88 points [−3.01, +6.78]. This was descriptive. The two
+budgets share calibration families, fitted backbones and test scenes.
+Only one calibration sample and one change of geometry were tested.
+For this target the known operator on the direct density prediction
+again gave the best result. [Per-fit results](w15-shift.json) also
+include the gradient of the original JEPA density readout.
+
+### W15 exploratory calibration check
+
+Only the planned group of four showed a mean ranking reversal. After
+seeing the primary result, we divided the same 32 calibration families
+into eight consecutive groups of four, with both futures kept together.
+We refit the readouts on each group and retained the same frozen
+backbones and 64 test families. Group 1 is the planned comparison.
+The entries are JEPA minus direct in percentage points. The change
+column subtracts the ordinary gap from the sharp gap.
+
+| Group | Ordinary gap | Sharp gap | Change |
+| --- | ---: | ---: | ---: |
+| 1 | -3.44 | +2.46 | +5.90 |
+| 2 | -3.74 | -8.02 | -4.28 |
+| 3 | -5.97 | -5.57 | +0.40 |
+| 4 | -2.07 | -6.99 | -4.92 |
+| 5 | -5.72 | -4.67 | +1.06 |
+| 6 | -4.73 | -4.03 | +0.71 |
+| 7 | -5.05 | -6.41 | -1.36 |
+| 8 | -5.02 | -8.31 | -3.29 |
+
+Averaged across the eight groups, the gap was −4.47 points for ordinary
+plumes and −5.19 for sharp plumes. This describes sensitivity to the
+choice of calibration examples. It supplies no new independent model
+fits and leaves the original interval unchanged. Studies of label
+efficiency should predeclare multiple calibration samples and retain
+their identities separately from fit seeds and test families.
+
+Both executions reproduced the first group's fields exactly. The
+companion `jepa-shift-blocks-2026-12-28` at `d913ddcd` preserves
+all 96 readouts per execution. NumPy least squares on the reference
+models reproduced all 24,576 measurements per copy within 1e-9
+absolute and relative tolerances. Checksums, Git history, the
+audit and a fresh calculation from restored inputs passed. The
+companion archive SHA256 is
+`256bb6573ad137d976c8d866841a148a12da079b556b75d41e076a12d6a5bec7`.
+
+### W15 verification
+
+At `e6df8146` each CPU build produced two datasets, 12 fits and 12
+evaluations. The original objective study's trained tensors matched
+exactly. All 160 ordinary and sharp initial states were distinct and
+disjoint from the 252 earlier pretraining and transfer states.
+Each paired change matched on both family and future before aggregation.
+The CLI reported 128 changes per seed with zero missing, and six
+independent units for the paired interval. The replan had zero steps.
+
+In `jepa-shift-2026-12-28`, both project bundles, the complete raw
+outputs and the 304-file archive manifest verified after extraction.
+The offline audit reloaded the model states and used NumPy augmented
+least squares, padded spatial differences and paired seed arithmetic.
+The fields, 9,216 observations per execution and intervals agreed
+within absolute and relative tolerances of 1e-9. Repeated runs in
+fresh databases reproduced every saved tensor, array and estimate
+exactly on this host. Repetitions add no independent fits.
+
+Run `PYTHONPATH=study/source/code python audit.py study replay reference`
+at the archive root. To rebuild, extract the included Tuldok source,
+point it to a fresh PostgreSQL database and run
+`bash ../repeat.sh /absolute/path/to/cpu/python` inside Tuldok.
+The offline viewer passed all 1,536 combinations at widths 375 and
+1200. These checks do not establish independent human usability.
+
+The condition change, matrix and uncertainty suites passed 66 tests
+with CPU PyTorch and a disposable database. Ruff and whitespace checks
+passed. See [paired experimental units](../../contracts/project-folder.md#paired-experimental-units)
+for `--change`, incomplete pairs, grouping and matrix selection.
+
+After integration with `f1aa8006`, all 71 tests in those suites
+passed. The CLI and Python API agreed on a secondary metric changing
+in the opposite direction while the verified primary estimate and
+interval stayed fixed.
+
 ## W7 · Check interval sensitivity after verified recovery
 
 Start `feat/matrix-uncertainty` directly from `main` at `67101245`.

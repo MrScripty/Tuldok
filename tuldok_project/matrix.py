@@ -232,8 +232,9 @@ def run(project, design, *, save=None, report=False, finalist=None, expected_tar
     return result
 
 
-def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method, secondary_metric=None):
-    """Check an interval or another declared outcome on the same verified panel."""
+def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method,
+                secondary_metric=None, change=None):
+    """Check an interval, paired change or another declared outcome on the same verified panel."""
     matrix = matrix_design.expand(project, design, validation_report=not final)
     if metric != matrix.metric:
         raise ProjectError('Use the metric declared in the matrix.', 'invalid')
@@ -248,14 +249,18 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
         raise ProjectError('Resolve incomplete or descriptive matrix comparisons first.', 'not-ready')
     if secondary_metric is not None:
         study = uncertainty.secondary_panel(study, group_by)
-    result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit, interval_method=interval_method)
+    result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit,
+                                 interval_method=interval_method, change=change)
     result['matrix'] = dict(identity=matrix.identity, stage=report['stage'], arm=arm, control=matrix.control,
                             primary=primary, primary_interval=report['comparisons'][arm]['interval'])
     if final:
         result['matrix']['selection'] = report['selection']
     if secondary_metric is not None:
         result['matrix'].update(primary_metric=metric, primary_estimate=report['comparisons'][arm]['estimate'])
-        result['warnings'].append('Exploratory outcome. Intervals are unadjusted for multiple comparisons.')
+        if change is None:
+            result['warnings'].append('Exploratory outcome. Intervals are unadjusted for multiple comparisons.')
+    if change is not None:
+        result['warnings'].append('Exploratory change between conditions. No adjustment for multiple comparisons.')
     result['warnings'].append(f"Secondary {report['stage']} interval check for {arm}. "
                               "Keep the declared matrix analysis as primary.")
     result['warnings'].extend(report['warnings'])

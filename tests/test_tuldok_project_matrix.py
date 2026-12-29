@@ -880,6 +880,45 @@ doc = dict"""))
         with self.assertRaisesRegex(ProjectError, 'source IDs overlap'):
             self.matrix(report=True, finalist='wide')
 
+    def test_condition_change_reuses_verified_matrix_and_keeps_primary(self):
+        for panel in ('dev', 'test'):
+            def conditions(doc):
+                doc.update(summary=dict(group_by=['domain']))
+                doc['metrics'].append(dict(id='response', title='Response', better='higher'))
+
+            self.edit('benchmarks/' + panel, conditions)
+        self.write_code('score.py', SCORE.replace('doc = dict(', """
+rows = [dict(row, group=dict(domain=domain), value=row['value'] * factor)
+        for row in rows for domain, factor in [('plain', 1), ('sharp', 5)]]
+rows += [dict(row, metric='response', value=1000 - row['value']) for row in rows]
+doc = dict("""))
+        self.commit('Pair a plain and a sharp condition for each validation case.')
+        self.build_matrix()
+        primary = self.matrix(report=True)['comparisons']['wide']
+        opts = dict(matrix_design=self.design, arm='wide', unit='fit', change=('domain', 'plain', 'sharp'))
+        result = v1.uncertainty(self.folder, 'error', **opts)
+        self.assertEqual(result['estimate']['difference'], 14)
+        self.assertEqual(primary['estimate']['difference'], 10.5)
+        self.assertEqual(result['matrix']['primary_interval'], primary['interval'])
+        self.assertIn('Exploratory change', ' '.join(result['warnings']))
+        args = ('uncertainty', self.folder, 'error', '--unit', 'fit', '--matrix', self.file, '--arm', 'wide',
+                '--change', 'domain', 'plain', 'sharp', '--require-interval')
+        shown = run(*args)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('sharp minus plain', shown.stdout)
+        self.assertIn('candidate minus baseline', shown.stdout)
+        self.assertEqual(result['condition_estimates']['before']['difference'], 3.5)
+        self.assertEqual(result['condition_estimates']['after']['difference'], 17.5)
+        self.assertIn('Candidate change minus baseline change: +14', shown.stdout)
+        self.assertEqual(json.loads(run(*args, '--json').stdout), result)
+        other = v1.uncertainty(self.folder, 'error', secondary_metric='response', **opts)
+        self.assertEqual(other['estimate']['difference'], -14)
+        self.assertEqual(other['matrix']['primary_estimate'], primary['estimate'])
+        combined = run(*args, '--secondary-metric', 'response', '--json')
+        self.assertEqual(combined.returncode, 0, combined.stderr)
+        self.assertEqual(json.loads(combined.stdout), other)
+        self.assertEqual(self.matrix(report=True)['comparisons']['wide'], primary)
+
     def test_missing_work_and_invalid_selection(self):
         for choice in ('base', 'missing', '', []):
             with self.subTest(choice=choice), self.assertRaisesRegex(ProjectError, 'non-control'):
