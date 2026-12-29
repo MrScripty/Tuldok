@@ -4835,6 +4835,11 @@ each run and installs `products.json` last. Keep the destination private
 and free of other writers. If copying stops, inspect any incomplete
 directory and retry with a fresh name.
 
+If moving a copy through Git, keep a separate archive of the complete
+export. Git omits empty directories. Those paths contribute to the
+recorded output digest. Restore the complete tree before running
+`tu verify-products DIRECTORY` on the receiving machine.
+
 Each run has one directory named with its 32-character hexadecimal ID.
 By default the UTF-8 JSON inventory (up to 16 MiB) has `format` equal to
 `tuldok_saved_products_v1`, `project_id` and a nonempty `products` array.

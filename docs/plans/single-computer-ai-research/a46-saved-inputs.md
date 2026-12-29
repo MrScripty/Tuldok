@@ -75,3 +75,34 @@ Keep the study ID, report, custom links and title. Verify preview,
 idempotence, changed inventory, mixed versions, ambiguous projects,
 broken lineage, safe failure and the existing library. Never infer
 that an analysis used every product in a referenced inventory.
+
+### Result on December 29, 2026
+
+In the combined checkout, preview and publication initially found
+the two projects but no inventory. At 4147fe8c the same map gained
+a link to 3ac9d286 without adding a study. The preview left the
+destination unchanged and a second scan was current. The upgrade
+also covers a mixed selection and a later revision dropping its
+recorded inputs. A cyclic run history left the existing map intact.
+The refresh, saved products, product index, recorded lineage, research
+map and CLI suites passed 79 tests.
+
+The retained analysis at 81fb056f checks the ten evaluations and
+traces the four adapter fits. The original SQL records agreed on
+all 20 products and 14 links. Both adapters chose the correct
+answer to every mirrored query for seeds 17 and 29. The logits
+differed. The same 128 scenes with two questions each recur across
+seeds. Accuracy is saturated and cannot establish equivalent quality
+on harder scenes.
+
+The Git bundle alone omitted ten empty samples directories. Verification
+refused the copy. Restoring the original evidence archive reproduced
+the verified inventory and a fresh CPU build with separate storage
+returned an identical report. The next plan required no work.
+
+In a copy of the retained library, scanning the existing 36 repositories
+preserved the JSON and HTML byte for byte. Adding the new study kept
+the original 103 entries. Chromium followed the exact revision in both
+directions and all 20 report links at 1440, 390 and 320 pixels. The
+private linked-inventory-2026-12-29 archive holds the source bundle,
+evidence archive, maps, comparison, browser checks and test logs.
