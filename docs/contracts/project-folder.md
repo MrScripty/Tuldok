@@ -4022,6 +4022,23 @@ Every command exits with status 2 on a usage error, such as `build` or
 
 #### Finding an earlier evaluation
 
+In **Benchmarks**, open **Find a matching evaluation**, choose one
+subject and metric, then select **Check saved scores**. This requires
+inspect access. The result identifies the active or earlier run for that
+subject and links to its training workspace record. It leaves the main
+table unchanged.
+
+Python callers can use
+`project.call("matching_cases", benchmark="validation", subject="baseline", metric="error")`.
+The operation returns the selection, `better`, `plan_id`, `checked`
+(plans examined), `run`, `commit`, `current`, measured `count`,
+`unavailable`, `mean` and up to five `rows` with `case`, `group`, `value`
+and `reason`. The mean covers the whole metric. Higher-is-better scores
+appear lowest first. Other scores appear highest first. Unavailable
+values come last. Ties use case then group in byte order. The service
+reads the verified measurements for that run in a temporary transaction.
+It returns no artifact paths or execution settings.
+
 Use `tu products PROJECT benchmarks/NAME --matching` to inspect a
 previous evaluation after restoring its committed code. The command
 checks up to 16 plans with successful committed evaluations for this

@@ -513,5 +513,72 @@ window.LabCases = (() => {
     }
     return panel;
   }
-  return {section, focus, checkedCase};
+  function matching(view, current) {
+    const panel = h('details', 'matching-cases');
+    const form = h('form'), status = h('p', 'small'), output = h('div');
+    status.setAttribute('role', 'status');
+    panel.append(h('summary', null, 'Find a matching evaluation'),
+      h('p', 'small', 'After reverting an edit, check up to 16 recent plans for the same inputs and fitted models. ' +
+        'This reads saved outputs and leaves active results unchanged.'), form, status, output);
+    let revision = 0;
+    function clear() {
+      revision++;
+      button.disabled = false;
+      status.textContent = '';
+      output.replaceChildren();
+    }
+    function field(name, items, key) {
+      const label = h('label', null, name), select = h('select');
+      for (const item of items) {
+        const id = item[key];
+        const option = h('option', null, item.title && item.title !== id ? item.title + ' · ' + id : id);
+        option.value = id;
+        select.append(option);
+      }
+      select.addEventListener('change', clear);
+      label.append(select);
+      form.append(label);
+      return select;
+    }
+    const subject = field('Subject', view.subjects, 'name'), metric = field('Metric', view.metrics, 'id');
+    const button = h('button', 'btn sm', 'Check saved scores');
+    button.type = 'submit';
+    form.append(button);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      clear();
+      const args = {benchmark: view.name, subject: subject.value, metric: metric.value};
+      const actor = window.TuldokAuth.identity(), request = revision;
+      const active = () => request === revision && current() && panel.isConnected &&
+        actor === window.TuldokAuth.identity() && window.LabActions.may('inspect') &&
+        args.subject === subject.value && args.metric === metric.value;
+      button.disabled = true;
+      status.textContent = 'Checking saved scores…';
+      try {
+        const result = await P.call('matching_cases', args);
+        if (!active()) return;
+        if (Object.keys(args).some(key => result[key] !== args[key]) || !fullRun(result.run) || !fullCommit(result.commit))
+          throw Error('Could not confirm the selected evaluation.');
+        const order = result.better === 'higher' ? 'Higher is better · lowest first' :
+          result.better === 'lower' ? 'Lower is better · highest first' : 'Highest first';
+        const link = h('a', null, 'Run ' + result.run);
+        link.href = '#train/' + encodeURIComponent('run:' + result.run);
+        const list = h('ol');
+        for (const row of result.rows)
+          list.append(h('li', null, [row.case, row.group, row.value ?? row.reason].filter(v => v !== '').join(' · ')));
+        output.append(h('h4', null, result.subject + ' · ' + result.metric),
+          h('p', null, 'Mean ' + (result.mean ?? 'unavailable') + ' · ' + result.count + ' measured · ' +
+            result.unavailable + ' unavailable'), h('p', 'small', order + ' · up to five rows'), list, link,
+          h('p', 'small', 'Commit ' + result.commit + ' · Plan ' + result.plan_id));
+        status.textContent = (result.current ? 'Active result' : 'Earlier result · active scores unchanged') +
+          ' · plans checked ' + result.checked;
+      } catch (error) {
+        if (active()) status.textContent = error.message || 'Could not verify the evaluation.';
+      } finally {
+        if (request === revision) button.disabled = false;
+      }
+    });
+    return panel;
+  }
+  return {section, focus, checkedCase, matching};
 })();

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import replay
+from tuldok_project import replay, service
 from tuldok_project.errors import ProjectError
 
 SCORE = 'benchmarks/score'
@@ -26,6 +26,66 @@ class Matching(BuildCase):
         self.write_code('score.py', original)
         self.commit('Return to the original metric.')
         return initial['plan_id'], rows
+
+    def preview(self, scopes=('inspect',), **choices):
+        args = dict(benchmark='score', subject='zero', metric='error')
+        return service.Service(self.folder).call('matching_cases', {**args, **choices},
+                                                 dict(kind='agent', scopes=scopes))
+
+    def test_preview_uses_the_earlier_rows_and_keeps_active_scores(self):
+        plan, products = self.detour()
+        original = next(p for p in products if p['subject'] == 'zero')
+        values = json.loads((Path(original['directory']) / 'values.json').read_text())['values']
+        expected = sorted((r for r in values if r['metric'] == 'error'), key=lambda r: (-r['value'], r['case']))
+        history = self.runs(), self.products(), self.status()
+        report = self.preview()
+        self.assertEqual((report['plan_id'], report['checked'], report['current']), (plan, 2, False))
+        self.assertEqual((report['run'], report['commit']), (original['run_id'], original['commit']))
+        self.assertEqual((report['count'], report['unavailable'], report['better']), (6, 0, 'lower'))
+        self.assertEqual(report['rows'], [dict(case=r['case'], value=r['value'], group='', reason=None)
+                                          for r in expected[:5]])
+        self.assertNotIn(original['directory'], json.dumps(report))
+        self.assertNotIn('env', report)
+        self.assertEqual((self.runs(), self.products(), self.status()), history)
+        with self.opened() as project:
+            self.assertEqual(project.result_summaries('score', subject='zero', metric='error')[0].row.mean, 1000.)
+        for args, code in [(dict(scopes=()), 'forbidden'), (dict(subject='missing'), 'not-found'),
+                           (dict(metric='missing'), 'not-found'), (dict(limit=99), 'invalid')]:
+            with self.subTest(args=args), self.assertRaises(ProjectError) as error:
+                self.preview(**args)
+            self.assertEqual(error.exception.code, code)
+        # A damaged peer must invalidate the entire panel.
+        peer = next(p for p in products if p['subject'] != 'zero')
+        (Path(peer['directory']) / 'values.json').write_text('{}')
+        with self.assertRaises(ProjectError):
+            self.preview()
+
+    def test_preview_shows_lowest_first_with_groups_and_missing_values_last(self):
+        self.edit(SCORE, lambda d: d['metrics'][0].update(better='higher'))
+        self.edit(SCORE, lambda d: d.update(summary=dict(group_by=['view'])))
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source.replace("metric = 'unknown-metric'", """
+for row in values:
+    row['group'] = {'view': 'left'}
+for index, row in enumerate(values[::2]):
+    if index > 1:
+        row.update(value=None, reason='No prediction')
+metric = 'unknown-metric'"""))
+        self.commit('Prefer higher scores and leave some cases unavailable.')
+        self.assertTrue(self.build(SCORE)['ok'])
+        report = self.preview()
+        self.assertTrue(report['current'])
+        self.assertEqual((report['count'], report['unavailable'], report['better']), (2, 4, 'higher'))
+        self.assertEqual([r['group'] for r in report['rows']], ['view=left'] * 5)
+        first, second, *missing = report['rows']
+        self.assertLess(first['value'], second['value'])
+        self.assertEqual([r['reason'] for r in missing], ['No prediction'] * 3)
+        with self.opened() as project:
+            with project._connection.transaction(force_rollback=True):
+                self.assertEqual(replay.matching_cases(project, SCORE, 'zero', 'error'), report)
+                with self.assertRaises(ProjectError):
+                    replay.matching_cases(project, SCORE, 'zero', 'bad')
+                self.assertIsNone(project._execute("SELECT to_regclass('pg_temp.result_values')").fetchone()[0])
 
     def test_complete_previous_panel_is_readable_and_exportable_without_promotion(self):
         plan, rows = self.detour()

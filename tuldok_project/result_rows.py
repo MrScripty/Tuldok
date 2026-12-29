@@ -463,6 +463,24 @@ class Measurements:
     def summaries(self, benchmark):
         return summaries(self.connection, self.project_schema, benchmark, measurements=self.schema)
 
+    def preview(self, name, subject, metric, run, better):
+        """Rank the verified observations only when their summary belongs to this run."""
+        if not self._prepared:
+            return None
+        key = (name, subject, metric)
+        summary = self._execute('''SELECT count, unavailable, mean FROM {schema}.result_summaries
+            WHERE benchmark = %s AND subject = %s AND metric = %s AND grp = '' AND run_id = %s''',
+                                (*key, run)).fetchone()
+        if not summary:
+            return None
+        order = 'ASC' if better == 'higher' else 'DESC'
+        rows = self._execute(f'''SELECT case_id, grp, value, reason FROM {{schema}}.result_values
+            WHERE benchmark = %s AND subject = %s AND metric = %s
+            ORDER BY value {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C" LIMIT 5''', key)
+        return dict(count=summary[0], unavailable=summary[1], mean=summary[2],
+                    rows=[dict(case=case, group=group, value=value, reason=reason)
+                          for case, group, value, reason in rows])
+
     def digest(self, benchmark, subject):
         """Bind the observation rows and their derived summaries to one managed run.
 

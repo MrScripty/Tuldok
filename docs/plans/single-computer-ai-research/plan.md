@@ -4534,6 +4534,81 @@ code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
 
+## A11 · Inspect a matching evaluation after undoing an edit
+
+At `a6b32336` B24 can locate and copy the files from the terminal.
+Benchmarks still requires the researcher to leave the workspace to read
+the earlier scores. The workspace maintainer owns this independent change
+to replay, measurement reads, the inspect service, Benchmarks, checks and
+documentation. Start from main.
+
+On explicit inspection, find the complete matching plan with the same
+checks and search limit as the CLI. Read one subject and metric from
+verified historical rows. Identify the producer, whether it is active,
+coverage, direction and up to five worst measurements with groups.
+Keep this separate from the active table. Exclude paths and environment
+settings. Do not start a job, publish rows or change product selection.
+
+Check a source round trip against the original and displaced scores,
+invalid choices, damaged outputs, missing values, permission boundaries
+and rollback. Exercise keyboard and narrow-screen inspection in Chromium.
+Compare the displayed measurements with original files on fresh CPU
+copies of the three B24 projects. Retain those studies. No human timing
+claim follows from these automated checks.
+
+### A11 verification
+
+At `98d04305`, `matching_cases` reuses the complete-panel search and
+checks the selected summary's run before reading the temporary rows.
+The inspect operation has no path, save, build or plan override. A
+changed selection discards delayed replies. After a reader reverts
+the evaluator, the active table can still show no comparable scores.
+The separate panel identifies the original evaluation and its commit.
+
+On December 28, 2026, with CUDA hidden on the Core Ultra 9 275HX,
+Python 3.12.3, CPU PyTorch 2.14.0 and PostgreSQL 16, repeat the B24
+quick source sequence with seed 17. Build `benchmarks/validation` at
+the first commit, record `tu products PROJECT benchmarks/validation --json`,
+build at the second and check out the third. Pass the original product
+and plan ID to `tests/browser_project_matching.py`'s `inspect` function.
+Use the original results file to sort each metric by its better direction
+with case ID breaking ties. Compare the first five with `matching_cases`
+and the mean with Python's mean within 1e-12 relative or 1e-13 absolute.
+
+| Project | Original, edited, restored | Metrics | Values | Ranked rows | Values SHA-256 prefix |
+| --- | --- | ---: | ---: | ---: | --- |
+| Decoder | d3face0, 468b92e, 013bbf0 | 1 | 32 | 5 | 45985b1697ea2a30 |
+| Character flow | 2a1b6a7, d48b144, f69c338 | 7 | 70 | 35 | 64e1a2ff4873a926 |
+| Plume | 6e38b86, 92974f5, 2f84f33 | 6 | 72 | 30 | 727b5cf5d566b275 |
+
+The diagnostic changed from one case to two. All scores stayed equal,
+so the run identity was essential. Each lookup checked two plans and
+returned the original producer. The edited evaluation remained active.
+The digest covers the ordered values array encoded with Python
+`json.dumps(values, sort_keys=True, separators=(',', ':')).encode()`.
+The stand-in project also changed its scores to 1000. The preview showed
+the earlier values while the active mean stayed 1000.
+
+Run `python -m unittest` with `tests` on the import path for
+`test_tuldok_matching_evaluations` and the `test_tuldok_project_`
+modules `service`, `http`, `v1`, `history` and `paired_history`.
+All 114 passed, covering grouped and unavailable values, rollback,
+a damaged peer and authorization. Run `python tests/browser_project_matching.py`
+for the disposable browser fixture. Chromium verified keyboard lookup,
+the exact run link and five primary scores at 1440 and 390 pixels.
+Ruff, Node syntax and whitespace checks passed.
+
+The private `matching-review-2026-12-28` collection retains three Git
+bundles, the trainer pins, HTML inventories, screenshots, scores,
+Tuldok source and a repeat script. Extraction verified 259 files,
+three Git histories and all 12 products without a database.
+A second run from the extracted Tuldok source and Git bundles in a
+fresh database reproduced all 174 observations exactly, including
+all 70 ranked rows. Run and plan IDs changed as expected. Both
+viewport checks passed again on all three projects.
+Use the same protocol on larger panels to measure verification cost.
+The automated checks leave researcher time and usability open.
+
 ## A10 · Prepare a paired study from Benchmarks
 
 At `389345df` a researcher can check and inspect existing paired results
