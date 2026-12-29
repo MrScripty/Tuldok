@@ -182,6 +182,51 @@ def _path(case, labels, fields):
     return (*path, case)
 
 
+def tradeoff(study, *, fields, limit, interval_method):
+    """Classify matched seed differences. Display limits never determine the counts."""
+    other = study.secondary
+    for pair, second in zip(study.pairs, other.pairs, strict=True):
+        for left, right in zip(pair, second, strict=True):
+            if left.evidence != right.evidence or left.rows.keys() != right.rows.keys():
+                _invalid('Both metrics need the same runs, cases and reading labels.')
+    if _shared(study.pairs):
+        _invalid('Shared training history prevents a comparison across independent seeds.')
+    issues = _fit_issues(study.pairs)
+    if issues:
+        _invalid(' '.join(sorted(issues)))
+
+    def report(panel):
+        if panel.benchmark['metric'].get('better') not in ('lower', 'higher'):
+            _invalid('Declare a better direction (higher or lower) for both metrics.')
+        result = analyse(panel, unit='fit', group_by=fields, limit=study_runs.MAX_PAIRS,
+                         interval_method=interval_method)
+        if result['status'] == 'incomplete':
+            _invalid(' '.join(result['issues']))
+        return result
+
+    def direction(result, delta):
+        if delta == 0:
+            return 'tied'
+        higher = result['benchmark']['metric']['better'] == 'higher'
+        return 'better' if (delta > 0) == higher else 'worse'
+
+    primary, secondary = report(study), report(other)
+    counts, rows = defaultdict(int), []
+    for a, b in zip(primary['examples'], secondary['examples'], strict=True):
+        x, y = a['difference'], b['difference']
+        outcome = direction(primary, x) + '_' + direction(secondary, y)
+        counts[outcome] += 1
+        rows.append(dict(seed=a['baseline_seed'], primary=x, other=y, outcome=outcome))
+    primary['examples'] = primary['examples'][:limit]
+    primary['truncated'] = len(rows) > limit
+    primary['tradeoff'] = dict(metric=other.benchmark['metric'], estimate=secondary['estimate'],
+                               interval=secondary['interval'], issues=secondary['issues'],
+                               rows=rows[:limit], counts=dict(counts))
+    primary['warnings'].append('Seed directions are descriptive. Intervals are pointwise and do not adjust '
+                               'for multiple comparisons or establish a joint benefit.')
+    return primary
+
+
 def secondary_panel(study, fields):
     """A second outcome may aggregate readings, but must retain every case under the same parents."""
     def paths(panel):

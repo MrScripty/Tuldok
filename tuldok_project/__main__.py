@@ -688,6 +688,8 @@ def _parser(only=None):
                           help='match current subjects with these literal prefixes by recorded recipe seed')
     evidence.add_argument('--matrix', metavar='DESIGN', help='check an interval on a verified matrix (JSON or -)')
     paired.add_argument('--arm', help='non-control matrix arm to compare with the control')
+    paired.add_argument('--tradeoff', metavar='ID',
+                        help='show paired directions and intervals for another metric on the same fit pairs')
     paired.add_argument('--secondary-metric', metavar='ID',
                         help='check another benchmark outcome on the same matrix cases and fits')
     paired.add_argument('--final', action='store_true', help='check the saved final panel for this arm')
@@ -2408,6 +2410,25 @@ def _matrix(arguments, dsn):
     return 0 if result.get('complete', True) else 3
 
 
+def _tradeoff(primary, report):
+    other = report['metric']['id']
+    estimate = report['estimate']
+    print(f"{other} · candidate minus baseline {estimate['difference']:+.6g} "
+          f"({estimate['candidate']:.6g} minus {estimate['baseline']:.6g})")
+    if report['interval']:
+        _paired_interval(report['interval'])
+    else:
+        print('Interval unavailable.')
+    for issue in report['issues']:
+        print(issue)
+    print('Paired changes by training seed')
+    _columns([('seed', primary, other, 'outcomes in column order'),
+              *((str(row['seed']), f"{row['primary']:+.6g}", f"{row['other']:+.6g}", row['outcome'].replace('_', ' / '))
+                for row in report['rows'])])
+    print('All seeds · ' + ' · '.join(f"{key.replace('_', ' / ')} {count}"
+                                    for key, count in sorted(report['counts'].items())))
+
+
 def _uncertainty(arguments, dsn):
     from . import v1
 
@@ -2422,7 +2443,7 @@ def _uncertainty(arguments, dsn):
                             change=arguments.change,
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
-                            secondary_metric=arguments.secondary_metric,
+                            secondary_metric=arguments.secondary_metric, tradeoff=arguments.tradeoff,
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     interval = result['interval']
     if arguments.json:
@@ -2463,9 +2484,12 @@ def _uncertainty(arguments, dsn):
             _paired_interval(interval)
         else:
             print('Interval unavailable.')
+        if 'tradeoff' in result:
+            _tradeoff(arguments.metric, result['tradeoff'])
         for message in result['issues'] + result['warnings']:
             print(message)
-    return 3 if arguments.require_interval and interval is None else 0
+    missing = interval is None or ('tradeoff' in result and result['tradeoff']['interval'] is None)
+    return 3 if arguments.require_interval and missing else 0
 
 
 def _compare_weights(arguments, dsn):

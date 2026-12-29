@@ -49,6 +49,7 @@ class Tradeoff(unittest.TestCase):
             self.compare()
         other.rows['c0', ()] = (0, None)
         self.study.pairs[1][0].evidence['training_runs'].append('a0')
+        self.study.secondary.pairs[1][0].evidence['training_runs'].append('a0')
         with self.assertRaisesRegex(ProjectError, 'shared|Shared'):
             self.compare()
 
