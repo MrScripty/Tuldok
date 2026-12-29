@@ -653,6 +653,15 @@ def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20,
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method, change=change)
 
 
+def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,
+                    dsn=None, rebind=False, on_conflict=None):
+    """Find exact readings that got worse on every matched training seed of two current subject groups."""
+    from . import builds, case_inspection
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        return case_inspection.recurring(project, benchmark, baseline_prefix, candidate_prefix, metric,
+                                         offset=offset, limit=limit)
+
+
 def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',
                     dsn=None, rebind=False, on_conflict=None):
     """Scan all matched SafeTensors values in two local products. Check coverage and nonfinite counts."""
@@ -840,6 +849,8 @@ def capabilities():
                        'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False},
             'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',
                             'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False},
+            'recurring_cases': {'format': 'tuldok_recurring_cases_v1', 'python': 'recurring_cases',
+                                'cli': 'tu cases --pair-seeds', 'requires_database': True, 'executes_project_code': False},
             'weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
                             'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
             'saved_weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',

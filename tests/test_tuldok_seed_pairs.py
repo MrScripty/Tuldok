@@ -49,6 +49,30 @@ class RecordedSeeds(BuildCase):
         self.assertIn('once', run(*args, *args[-4:]).stderr)
         self.assertEqual(self.runs(), runs)
 
+    def test_recurring_readings_are_paged_by_seed_and_traced_to_products(self):
+        path = self.code/'score.py'
+        path.write_text(path.read_text().replace('abs(number - constant)',
+                                                "float(index) + int(arguments.name.startswith('try-') and index < 3)"))
+        products = self.prepare()
+        before = self.runs()
+        page = v1.recurring_cases(self.folder, 'score', 'base-', 'try-', 'error', offset=1, limit=1)
+        self.assertEqual([p['seed'] for p in page['pairs']], [3, 17])
+        self.assertEqual(page['pairs'][0]['candidate']['run'], products['try-a']['run_id'])
+        self.assertEqual((page['total'], page['rows'][0]['case'], page['truncated']), (3, 'case-1', True))
+        args = ('cases', self.folder, 'score', '--pair-seeds', 'base-', 'try-', '--metric', 'error',
+                '--offset', '1', '--limit', '1')
+        answer = run(*args, '--json')
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout), page)
+        self.assertIn('Continue with --offset 2', run(*args).stdout)
+        for conflict in [('--rank', 'value'), ('--baseline', 'x'), ('--group', 'a=b'),
+                         ('--subject', 'try-b'), ('--pair-seeds', 'base-', 'try-')]:
+            self.assertNotEqual(run(*args, *conflict).returncode, 0)
+        self.assertEqual(self.runs(), before)
+        path.write_text(path.read_text()+'\n')
+        with self.assertRaisesRegex(ProjectError, 'built'):
+            v1.recurring_cases(self.folder, 'score', 'base-', 'try-', 'error')
+
     def test_invalid_or_overlapping_selectors(self):
         self.prepare()
         for left, right in [('base', 'base-'), ('try-', 'try-'), ('', 'try-'), ('x', 'y'),

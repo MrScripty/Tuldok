@@ -286,3 +286,71 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
         comparison['trace'], comparison['trace_reason'] = _baseline_trace(
             project, traces, comparison['lineage'][0]['run'], name, baseline, metric, row)
     return result
+
+
+def recurring_report(study, *, offset=0, limit=10):
+    """Rank exact readings that regress on every seed, retaining the parent case mean."""
+    from collections import defaultdict
+    from . import uncertainty
+
+    if type(offset) is not int or not 0 <= offset < 2**31 or type(limit) is not int or not 1 <= limit <= PAGE:
+        raise ProjectError(f'Choose a nonnegative offset below 2147483648 and a limit of 1 to {PAGE}.', 'invalid')
+    spec = study.benchmark['metric']
+    if spec.get('better') not in ('lower', 'higher'):
+        raise ProjectError('Declare a better direction of higher or lower for this metric.', 'invalid')
+    sign = 1 if spec['better'] == 'lower' else -1
+    if len(study.pairs) < 2:
+        raise ProjectError('Compare at least two independent fit pairs.', 'invalid')
+    if uncertainty._shared(study.pairs):
+        raise ProjectError('Shared training history prevents independent seed comparisons.', 'invalid')
+    issues = uncertainty._fit_issues(study.pairs)
+    if issues:
+        raise ProjectError(' '.join(sorted(issues)), 'invalid')
+    keys = study.pairs[0][0].rows.keys()
+    if any(panel.rows.keys() != keys for pair in study.pairs for panel in pair):
+        raise ProjectError('Compare the same cases and full group labels across every fit.', 'invalid')
+    cases = len({case for case, _ in keys})
+    if study.benchmark['cases'].get('count', cases) != cases:
+        raise ProjectError('Observed case count differs from the benchmark declaration.', 'invalid')
+
+    def changes(key):
+        for left, right in study.pairs:
+            a, b = left.rows[key][0], right.rows[key][0]
+            if a is None or b is None:
+                raise ProjectError(f'Found a null measurement in case {key[0]!r}. Check both subjects.', 'invalid')
+            yield a, b, b - a
+
+    losses, means = [], defaultdict(list)
+    try:
+        for key in keys:
+            deltas = [d for _, _, d in changes(key)]
+            mean = math.fsum(deltas) / len(deltas)
+            if not math.isfinite(mean):
+                raise OverflowError
+            means[key[0]].append(mean)
+            if all(sign * d > 0 for d in deltas):
+                losses.append((-sign * mean, key))
+        case_means = {case: math.fsum(values) / len(values) for case, values in means.items()}
+    except (ValueError, OverflowError) as exc:
+        raise ProjectError('Rescale scores to represent the paired changes.', 'invalid') from exc
+
+    rows = []
+    losses.sort()
+    for rank, key in losses[offset:offset+limit]:
+        case, labels = key
+        rows.append(dict(case=case, group=result_rows.group_key(labels), difference=-sign * rank,
+                         case_difference=case_means[case], hidden=sign * case_means[case] <= 0,
+                         changes=[dict(baseline=a, candidate=b, difference=d) for a, b, d in changes(key)]))
+    pairs = [dict(seed=left.evidence['fit']['seed'], baseline=left.evidence, candidate=right.evidence)
+             for left, right in study.pairs]
+    return dict(format='tuldok_recurring_cases_v1', benchmark=study.benchmark, pairs=pairs, cases=cases,
+                readings=len(keys), total=len(losses), hidden=sum(sign * case_means[key[0]] <= 0 for _, key in losses),
+                rows=rows, offset=offset, truncated=offset + len(rows) < len(losses))
+
+
+def recurring(project, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10):
+    from . import study_runs
+
+    selection = study_runs.SeedPairs(benchmark, baseline_prefix, candidate_prefix)
+    study = study_runs.read(project, metric, selection)
+    return recurring_report(study, offset=offset, limit=limit)
