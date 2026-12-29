@@ -92,6 +92,10 @@ def save(destination, project, project_id, code_root, rows):
     """The caller supplies one selection made under the project lock."""
     if not rows:
         raise ValueError('No current products selected. Check the reference and build status.')
+    return _publish(destination, project_id, rows, [_checkout(project), _checkout(code_root)])
+
+
+def _publish(destination, project_id, rows, protected, *, before_publish=None):
     inventory = dict(format=FORMAT, project_id=project_id,
                      products=[{key: row[key] for key in FIELDS} for row in rows])
     _check(inventory)
@@ -100,7 +104,7 @@ def save(destination, project, project_id, code_root, rows):
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
     target = Path(destination)
     resolved = target.parent.resolve(strict=True) / target.name
-    protected = [_checkout(project), _checkout(code_root), Path(local.projects_home()).resolve()]
+    protected.append(Path(local.projects_home()).resolve())
     protected.extend(Path(row['directory']).resolve() for row in rows)
     if any(resolved.is_relative_to(root) for root in protected):
         raise ValueError('Choose a new directory outside the checkout and local product storage.')
@@ -113,6 +117,8 @@ def save(destination, project, project_id, code_root, rows):
             finally:
                 os.close(directory)
             _verify_run(target, row)
+        if before_publish is not None:
+            before_publish()
         # Readers only recognize a complete inventory. Never merge a retry into an interrupted copy.
         pending = target / '.partial'
         with pending.open('xb') as stream:
@@ -151,7 +157,10 @@ def evaluation_metadata(root, benchmark, subjects=None):
 
 
 def _resolve(root, selectors):
-    inventory = _inventory(root)
+    yield from _matches(_inventory(root), selectors)
+
+
+def _matches(inventory, selectors):
     for selector in selectors:
         if documents.parse_reference(selector):
             matches = [row for row in inventory['products'] if row['reference'] == selector]
@@ -165,6 +174,29 @@ def _resolve(root, selectors):
             raise ValueError(f'Ambiguous saved run {selector}. Use the full run ID from products.json.')
         row, = matches
         yield dict(row, project_id=inventory['project_id'])
+
+
+def select(directory, destination, *, runs=None, recipes=False):
+    """Copy whole runs from a stable offline export. Only selected output trees are read."""
+    if type(recipes) is not bool or recipes == (runs is not None):
+        raise ValueError('Choose either all recipes or explicit saved runs.')
+    root = Path(directory)
+    inventory = _inventory(root)
+    if recipes:
+        selected_rows = [row for row in inventory['products'] if row['reference'].startswith('recipes/')]
+    else:
+        if not isinstance(runs, (list, tuple)):
+            raise ValueError('Choose a list of saved references or run IDs.')
+        selected_rows = list(_matches(inventory, runs))
+    if not selected_rows:
+        raise ValueError('No saved products selected. Check products.json.')
+    rows = [dict(row, directory=root / row['run_id']) for row in selected_rows]
+
+    def recheck():
+        if _inventory(root) != inventory:
+            raise ValueError('Saved run metadata changed during the copy.')
+
+    return _publish(destination, inventory['project_id'], rows, [root.resolve()], before_publish=recheck)
 
 
 def selected(root, *selectors):

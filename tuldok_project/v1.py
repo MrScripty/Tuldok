@@ -683,6 +683,15 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def select_saved_products(directory, destination, *, runs=None, recipes=False):
+    """Copy and verify complete selected saved runs offline, including any private files."""
+    from . import saved_products
+    try:
+        return saved_products.select(directory, destination, runs=runs, recipes=recipes)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot select saved products: {exc}', 'invalid') from exc
+
+
 def compare_saved_products(directory, other_directory, *, limit=50, check_weights=None):
     """Verify both exports and compare output trees, retaining up to limit path differences."""
     from . import product_diff
