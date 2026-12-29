@@ -21,6 +21,7 @@ class Panel:
 class Study:
     benchmark: dict
     pairs: list
+    secondary: 'Study | None' = None
 
 
 def _invalid(message):
@@ -89,7 +90,7 @@ def _evidence(project, product, metric):
     return benchmark, evidence, doc
 
 
-def _observations(product, evidence, doc, metric, remaining):
+def _observations(product, evidence, doc, metrics, remaining):
     path = builds.outputs_path(product['outputs'])
     if not path:
         _invalid(f'No recorded results output for {product["id"]}.')
@@ -99,19 +100,27 @@ def _observations(product, evidence, doc, metric, remaining):
     if (problems or parsed is None or parsed.subject != evidence['subject']
             or (parsed.commit and parsed.commit != product['commit'])):
         _invalid(f'Results do not match the recorded benchmark, subject or revision for {product["id"]}.')
-    rows = {(row.case, row.pairs): (row.value, row.reason) for row in parsed.values if row.metric == metric}
-    if not rows:
-        _invalid(f'Run {product["id"]} has no observations for {metric}.')
-    return rows, len(raw)
+    panels = {}
+    for metric in metrics:
+        rows = {(row.case, row.pairs): (row.value, row.reason) for row in parsed.values if row.metric == metric}
+        if not rows:
+            _invalid(f'Run {product["id"]} has no observations for {metric}.')
+        panels[metric] = Panel(evidence, rows)
+    return panels, len(raw)
 
 
-def read(project, metric, pairs):
+def read(project, metric, pairs, *, secondary_metric=None):
     """Hold the project lock only for verified capture. Never consult the current summary cache."""
     if not isinstance(metric, str) or not metric:
         _invalid('Choose a benchmark metric.')
     if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= MAX_PAIRS:
         _invalid(f'Choose 1 to {MAX_PAIRS} baseline and candidate run pairs.')
-    benchmark, panels, resolved = None, {}, []
+    metrics = [metric]
+    if secondary_metric is not None:
+        if not isinstance(secondary_metric, str) or not secondary_metric or secondary_metric == metric:
+            _invalid('Choose a different declared metric for the secondary analysis.')
+        metrics.append(secondary_metric)
+    benchmark, secondary, panels, resolved = None, None, {}, []
     remaining, total = MAX_BYTES, 0
     for pair in pairs:
         if not isinstance(pair, (list, tuple)) or len(pair) != 2:
@@ -128,14 +137,25 @@ def read(project, metric, pairs):
                 if benchmark is not None and protocol != benchmark:
                     _invalid('Use one benchmark revision, evaluator, environment and set of evaluation inputs.')
                 benchmark = protocol
-                rows, size = _observations(product, evidence, doc, metric, remaining)
+                if secondary_metric is not None and secondary is None:
+                    secondary = next((m for m in doc['metrics'] if m['id'] == secondary_metric), None)
+                    if secondary is None:
+                        _invalid('Choose a secondary metric declared by the benchmark.')
+                panels[run], size = _observations(product, evidence, doc, metrics, remaining)
             except (ValueError, TypeError, KeyError, OSError, RecursionError, StopIteration) as error:
                 raise ProjectError(f'Cannot verify run {run}. Check recorded settings, product identity and '
                                    'the 64 MiB combined results limit.', 'invalid') from error
             remaining -= size
-            panels[run] = Panel(evidence, rows)
-        total += sum(len(panels[run].rows) for run in ids)
+        total += sum(len(panel.rows) for run in ids for panel in panels[run].values())
         if total > MAX_ROWS:
-            _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows for this metric.')
-        resolved.append(tuple(panels[run] for run in ids))
-    return Study(benchmark, resolved)
+            _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows across the selected metrics.')
+        resolved.append(ids)
+
+    def paired(key):
+        return [tuple(panels[run][key] for run in ids) for ids in resolved]
+
+    study = Study(benchmark, paired(metric))
+    if secondary is not None:
+        # Both panels share the same verified evidence, including any recovery checks added by the matrix.
+        study.secondary = Study(dict(benchmark, metric=secondary), paired(secondary_metric))
+    return study

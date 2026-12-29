@@ -2216,6 +2216,29 @@ field includes the design identity, arm, stage, primary analysis and
 `primary_interval`. On the final panel, check `matrix.selection.same_runs`
 and the warnings before interpreting a replay.
 
+To check an additional outcome, keep the primary metric in its usual
+position and supply a second metric declared by the benchmark. For
+example, a forecast study might measure both the error of each future
+and the error in the difference between futures.
+
+```bash
+tu uncertainty project endpoint --matrix design.json --arm jepa --final \
+    --unit fit --interval-method paired-t --secondary-metric response
+```
+
+Python accepts `secondary_metric="response"` with `matrix_design` and
+`arm`. Each saved result file supplies both outcomes. The second
+outcome must cover the same cases under the same declared group path
+in every fit. It may have a different number of readings per case.
+Both metrics count toward the selected row limit. Missing values or
+unmatched readings within the second outcome still prevent an interval.
+
+The top-level estimate, interval and coverage now describe the second
+outcome. The JSON `matrix` object retains `primary_metric`,
+`primary_estimate` and `primary_interval`. The check leaves the original
+selection and design unchanged. Treat this as exploratory. Intervals
+have no adjustment for testing multiple outcomes.
+
 | Status | Interpretation |
 | --- | --- |
 | `estimated` | At least two units and the requested checks passed. Review warnings, particularly with few units or no observed variation. |

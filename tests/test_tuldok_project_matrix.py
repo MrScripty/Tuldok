@@ -528,6 +528,56 @@ class Managed(BuildCase):
                     '--arm', 'wide', '--pair', 'a', 'b')
         self.assertEqual(mixed.returncode, 2)
 
+    def test_secondary_metric_keeps_the_primary_cases_and_reports_both_directions(self):
+        for name in ('dev', 'test'):
+            path = self.folder / f'benchmarks/{name}.json'
+            doc = json.loads(path.read_bytes())
+            doc.update(summary=dict(group_by=['future']))
+            for metric in ('response', 'shifted'):
+                doc['metrics'].append(dict(id=metric, title=metric, better='lower'))
+            path.write_text(json.dumps(doc))
+        self.write_code('score.py', SCORE.replace('doc = dict', """
+rows = [dict(row, group={'future': side}) for row in rows for side in ('continue', 'turn')]
+for i in range(6):
+    for metric in ('response', 'shifted'):
+        if metric == 'shifted' and i == 0:
+            continue
+        rows.append(dict(case=f'{split}-{i}', metric=metric, value=100 - p['width'] * p['seed']))
+doc = dict"""))
+        self.commit('Record one response for each pair of futures.')
+        self.build_matrix()
+        options = dict(matrix_design=self.design, arm='wide', unit='fit', interval_method='paired-t')
+        original = self.matrix(report=True)
+        with patch.object(study_runs, 'MAX_ROWS', 71), self.assertRaisesRegex(ProjectError, 'measurement rows'):
+            v1.uncertainty(self.folder, 'error', secondary_metric='response', **options)
+        for metric, problem in [('error', 'different'), ('unknown', 'declared'), ('shifted', 'cases')]:
+            with self.subTest(metric=metric), self.assertRaisesRegex(ProjectError, problem):
+                v1.uncertainty(self.folder, 'error', secondary_metric=metric, **options)
+        self.assertEqual(self.matrix(report=True), original)
+        with self.opened() as project:
+            project.save()
+        self.commit('Save validation.')
+        self.build_matrix(finalist='wide')
+        primary = self.matrix(report=True, finalist='wide')
+        check = v1.uncertainty(self.folder, 'error', secondary_metric='response', final=True, **options)
+        self.assertEqual(check['benchmark']['metric']['id'], 'response')
+        self.assertEqual(check['estimate']['difference'], -3.5)
+        self.assertEqual(check['matrix']['primary_metric'], 'error')
+        self.assertEqual(check['matrix']['primary_estimate'], primary['comparisons']['wide']['estimate'])
+        self.assertEqual(check['matrix']['selection'], primary['selection'])
+        self.assertEqual(check['pairs'][0]['paired'], 6)
+        self.assertEqual(primary['comparisons']['wide']['pairs'][0]['paired'], 12)
+        args = ('uncertainty', self.folder, 'error', '--matrix', self.file, '--arm', 'wide', '--final',
+                '--unit', 'fit', '--secondary-metric', 'response', '--interval-method', 'paired-t')
+        self.assertEqual(json.loads(run(*args, '--json').stdout), check)
+        output = run(*args).stdout
+        self.assertIn('Primary error', output)
+        self.assertIn('Secondary response', output)
+        self.assertIn('multiple comparisons', output)
+        self.assertEqual(self.matrix(report=True, finalist='wide'), primary)
+        with self.assertRaisesRegex(ProjectError, 'matrix'):
+            v1.uncertainty(self.folder, 'error', pairs=[('a', 'b')], unit='fit', secondary_metric='response')
+
     def test_scheduled_segments_require_one_global_cadence(self):
         self.design['recovery'] = 'effective-updates'
         ref = self.recover_twice(INTERRUPTED.replace('scheduled = False', 'scheduled = True'))

@@ -3994,6 +3994,96 @@ PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_plume_world test_
 ruff check --no-cache examples/plume-world tests/test_tuldok_plume_world.py
 ```
 
+## S5 · Does feature prediction help beyond knowing the commands?
+
+From a6b32336, compare action-conditioned JEPA with direct density
+prediction on CPU. Keep the 96 training and 12 validation families
+from the plume experiment. Reserve new families 120–167 for one
+locked test, predicting step 16 from step 8 and eight velocity fields.
+Fix seeds 71, 83, 97, 109, 127 and 139, width 16, batch 8, AdamW at
+0.001, smooth L1 and the shared backbone. Check initial weights and
+the first 687 sampled batches by digest. JEPA fits a frozen ridge
+readout on training features. Direct learns a scalar head end to end.
+Compare systems, since the objectives and readout procedures both vary.
+
+Match estimated training convolution work at 141,417,971,712 FLOPs per
+fit including two warmups, 687 JEPA or 698 direct updates. Exclude
+calibration, elementwise operations, optimizer and evaluation. Also
+score direct at update 687. Average endpoint relative L2 over both
+futures within each family then over families. Use a paired 95% t
+interval across fits for JEPA minus direct on this fixed panel.
+Call a practical win only if the interval excludes zero and the mean
+advantage exceeds one percentage point. Check response error on
+turn minus continue and command swaps as diagnostics. Preserve the
+projects, repeat in isolation and use the reporting experience to
+guide a focused Tuldok improvement with regression tests.
+
+### S5 results
+
+Protocol b945227e preceded training. The private project at d58646d
+used Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors
+0.8.0 with one thread and CUDA hidden. Training and validation arrays
+matched the preceding project exactly. The original held-out scenes
+were excluded. All six pairs shared the starting backbone and the
+first 5,496 window indices. With 400 encoder and 6,912 predictor
+MACs per cell, multiply 2 × 8 × 24² by 4 × 400 + 3 × 6,912 for
+JEPA or 3 × (400 + 6,912 + 16) for direct. The extra encoder
+forward is the frozen target. The 16 direct MACs are the scalar head.
+
+[Seed results and intervals](s5-objectives.json) use relative L2 error.
+The gap is JEPA minus direct in percentage points. Only the first row
+governs the decision.
+
+| Test outcome | Direct | JEPA | Gap | Paired 95% interval |
+| --- | ---: | ---: | ---: | ---: |
+| Endpoint at matched work | 14.48% | 20.56% | +6.08 | +1.16 to +11.01 |
+| Endpoint at 687 updates | 13.72% | 20.56% | +6.85 | +2.59 to +11.10 |
+| Change under a turn | 34.78% | 49.81% | +15.03 | +5.46 to +24.60 |
+| Swapped commands | 55.44% | 55.55% | +0.11 | −1.63 to +1.85 |
+
+Direct cleared the decision threshold, leading on five seeds and
+all 48 scenes when averaged over seeds. Seed 97 favored JEPA by
+0.25 points. Both beat persistence (42.28%) and degraded under
+command swaps on every seed. The extra updates did not explain
+the direct advantage. These intervals assume independent, normally
+distributed fit differences. Six seeds give limited evidence for
+that assumption. Replay checks reproducibility and adds no samples.
+
+In an exploratory validation check, decoding the teacher embedding
+of the *actual* future gave 2.92% mean error. Decoding the predicted
+embedding gave 22.26%. The former cannot serve as a forecast.
+Check prediction error along the frozen readout direction in a
+follow-up before changing the encoder. The present result compares
+two whole training procedures on a small simulator. It cannot isolate
+the effect of the loss or establish transfer to other tasks.
+
+### S5 verification
+
+The endpoint has two readings per scene and response has one.
+Rebuilding the fit pairs by hand lost the connection to the selected
+panel. At 430ff7d8, the following command reads both outcomes from
+the same verified products. Repeat with `matched` and `swapped`.
+
+```sh
+tu uncertainty project endpoint --matrix design.json --arm jepa --final \
+  --unit fit --interval-method paired-t --secondary-metric response
+```
+
+Checked original and fresh runs in separate local databases. Each
+produced 12 fits, 24 evaluations and one dataset. Recomputed all
+observations from the raw fields, compared every model tensor,
+checked pairing and reconstructed the intervals. The archived
+`jepa-objectives-2026-12-28` project includes both histories, a
+CPU replay script, the audit and an offline viewer. Verified 325
+files after extraction and 37 products per execution. Exercised
+all 2,304 viewer settings at 375 and 1,200 pixels. The two suites
+below passed 61 tests on disposable PostgreSQL, including missing
+cases, changed source groups and the combined reading limit.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_project_uncertainty test_tuldok_project_matrix
+```
+
 ## S2 · Full CUDA transport study
 
 From 28866785 own the plume example, tests/test_tuldok_plume_world.py,

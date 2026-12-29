@@ -673,6 +673,8 @@ def _parser(only=None):
                           help='benchmark run IDs or prefixes, repeat for paired fit seeds')
     evidence.add_argument('--matrix', metavar='DESIGN', help='check an interval on a verified matrix (JSON or -)')
     paired.add_argument('--arm', help='non-control matrix arm to compare with the control')
+    paired.add_argument('--secondary-metric', metavar='ID',
+                        help='check another benchmark outcome on the same matrix cases and fits')
     paired.add_argument('--final', action='store_true', help='check the saved final panel for this arm')
     paired.add_argument('--group-by', action='append', metavar='KEY',
                         help='benchmark group field, repeat from outermost source or session to innermost subgroup')
@@ -2338,12 +2340,20 @@ def _uncertainty(arguments, dsn):
     result = v1.uncertainty(arguments.folder, arguments.metric, arguments.pair, unit=arguments.unit,
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
+                            secondary_metric=arguments.secondary_metric,
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     interval = result['interval']
     if arguments.json:
         _json(result)
     else:
-        print(f"{result['benchmark']['reference']} · {arguments.metric} · {result['status']}")
+        label = arguments.metric
+        if arguments.secondary_metric is not None:
+            primary = result['matrix']
+            print(f"Primary {arguments.metric} · candidate minus baseline "
+                  f"{primary['primary_estimate']['difference']:+.6g}")
+            _paired_interval(primary['primary_interval'])
+            label = f'Secondary {arguments.secondary_metric}'
+        print(f"{result['benchmark']['reference']} · {label} · {result['status']}")
         if 'axes' in result:
             _crossed_units(result)
         else:
