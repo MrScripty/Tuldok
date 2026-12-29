@@ -9580,6 +9580,73 @@ each diagnosis to its original run and weights, verify against a second
 archive, measure CPU time with and without instrumentation and preserve
 all outputs. Use one CPU thread with CUDA hidden. No backbone updates.
 
+### M8 results
+
+The protocol at 130a9897 preceded calibration. [Per-seed errors,
+probe measurements and timings](m8-readouts.json) cover both
+archives. Each uses the same six frozen models. Only training
+features and labels enter the two new ridge fits. Each fit sees
+192 frames of 24 × 24 cells from 96 families. Each pair of test
+futures has a shared history up to step 8. Compute relative L2 on
+each future at step 16. For response, compare turn minus continue
+between forecast and truth.
+
+| Training input to the readout | Forecast error | Response error | Reconstruction from true future features |
+| --- | ---: | ---: | ---: |
+| Step 16 teacher features | 24.37% | 55.81% | 2.76% |
+| Step 16 predicted features | 16.88% | 42.96% | 7.71% |
+| Original step 8 teacher features | 22.38% | 52.13% | 2.63% |
+| Direct density model | 16.22% | 37.97% | — |
+
+Calibration on predicted features cleared the threshold. Compared
+with calibration on step 16 teacher features, it reduced forecast
+error by 7.49 percentage points (paired 95% interval 3.54 to 11.45).
+It improved all six seeds and every scene averaged over seeds. The
+direct comparison is exploratory. The difference from direct was
++0.65 points (−3.72 to +5.02), insufficient to claim equivalence
+or superiority. The t interval assumes independent, normally
+distributed paired differences, hard to assess with six seeds.
+
+The [probe](../../contracts/project-folder.md#trace-feature-errors-through-a-linear-readout)
+showed that the mean weight norm fell from 6.17 to 1.79 despite an
+increase in the fraction of residual energy along the weight
+direction. Projected MSE fell from 0.002340 to 0.001061. Reference
+MSE increased from 0.000038 to 0.000283 and the signed interaction
+changed from −0.000002 to −0.000214. This partial cancellation helped.
+The predictor stayed frozen. A follow-up should compare full refitting
+against changing only scale and offset before adding predictor capacity.
+
+### M8 verification
+
+Use Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors
+0.8.0. At 740fb155 with CUDA hidden, 32 tests passed, including
+the pinned decoder source regression and the tiny residual case
+where squaring before normalization had erased the direction.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest -v test_tuldok_probes test_tuldok_decoder_benchmark
+ruff check --no-cache tuldok_log/probes.py tests/test_tuldok_probes.py
+```
+
+The private jepa-readout-2026-12-28 archive retains the complete
+project at dd63797d, inputs, heads, arrays, timings and initial
+measurements. Verified 304 files after extraction. From the extracted
+Tuldok source, run `bash ../source/repeat.sh /absolute/path/to/python .. ../new-output`.
+It verifies 37 products from each earlier run and recalibrates both
+sets of heads. The arrays and head tensors matched exactly between
+runs. All forecast observations matched the saved results after
+restoration. NumPy checked each component of the 2,304 per-future
+diagnoses plus 18 whole panels against the raw fields in each run.
+No extra fit votes were assigned to replay. The offline report passed
+all seven selections at 375 and 1,200 CSS pixels.
+
+On logical CPU 4 of a Core Ultra 9 275HX, rotate three modes for 15
+warm repeats each on seed 71. Median elapsed time for 128 forecasts
+was 23.0 ms plain, 34.0 ms with a whole-panel probe and 36.0 ms with
+separate probes per future. Both diagnostic modes include a teacher
+forward. Predictions stayed identical. These are local inference
+costs. Training and GPU overhead remain open.
+
 ## M6 · Does a trained decoder use distant attention keys?
 
 Start `feat/decoder-context-probe` at `8c177015` on main. A paired
