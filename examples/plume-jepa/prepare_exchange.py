@@ -11,7 +11,7 @@ from prepare_commands import FULL
 from prepare_readouts import HERE, SIMULATOR, training_packages, v1, write
 
 
-def prepare(source, destination, quick):
+def prepare(source, destination, quick, offset):
     destination.mkdir()
     code = destination / 'code'
     project = destination / 'project'
@@ -42,11 +42,21 @@ def prepare(source, destination, quick):
     write(project/'steps/exchange.json', dict(format='tuldok_definition_v1', kind='step',
           title='Exchange encoder, predictor and readout within each seed', run=step))
 
+    if offset:
+        shutil.copyfile(HERE/'offset_control.py', code/'offset_control.py')
+        control = dict(step, command=['python', 'offset_control.py', '{output}'],
+                       sources=[*step['sources'], 'offset_control.py'],
+                       outputs=dict(scores=dict(path='offset.csv', role='file')))
+        write(project/'steps/offset.json', dict(format='tuldok_definition_v1', kind='step',
+              title='Test an additive offset against the full refit', run=control))
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
-    parser.add_argument('--quick', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--quick', action='store_true')
+    mode.add_argument('--offset', action='store_true', help='also include the exploratory intercept control')
     args = parser.parse_args()
-    prepare(args.source, args.destination, args.quick)
+    prepare(args.source, args.destination, args.quick, args.offset)
