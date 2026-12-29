@@ -114,6 +114,19 @@ project Tuldok automatically recognized a note edit in 0.344 seconds
 versus 0.857 with DVC. An evaluator change took 5.065 seconds versus
 4.426 with DVC and 3.459 with a manually selected Python command.
 
+## What happens if you undo an evaluation change?
+
+We tried four ways to return to a one-case report after expanding
+the list of worst cases. On the [three CPU studies](../plans/single-computer-ai-research/plan.md#b23-results-on-december-28-2026)
+all four produced identical scores, models and samples. DVC restored
+all 12 earlier reports without recomputation. The ordinary Tuldok
+build and Snakemake reran the evaluator every time. Direct Python
+was quickest when given the right saved folder. No tool retrained.
+On a new evaluator edit, Tuldok cleared the 10% time advantage over
+both automatic alternatives only on plume. These measurements exclude
+the time a person needs to find the right directory or verify a
+research conclusion.
+
 ## How does Tuldok compare on other research tasks?
 
 * [MLflow and a direct Python index](https://github.com/MrScripty/Tuldok/pull/358)

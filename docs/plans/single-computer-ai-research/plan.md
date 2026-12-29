@@ -6666,6 +6666,108 @@ PYTHONPATH="$PWD:$PWD/tests" TULDOK_TEST_WHEELS="$WHEELS" "$CPU" -m unittest \
   test_tuldok_research_profile test_tuldok_research_benchmark test_tuldok_project_environments
 ```
 
+## B23 · Recover an earlier evaluator after a research detour
+
+At 5a6bff42 the iteration comparisons cover edits in one direction.
+What happens when the researcher wants the earlier result back?
+The comparison owns scripts/benchmark_evaluator_reverts.py, focused
+tests, the evidence here and the study guide. Keep the tools optional.
+
+Use B1's three CPU projects, including the 50.56M reference decoder
+and the image and plume pilots, seed 17, one trainer thread, the same
+input bytes and fresh Git projects. Compare Tuldok, DVC 3.68.0,
+Snakemake 9.27.2 and a direct Python control. Use each tool's normal
+local storage. The direct control can keep its first result and manually
+select it again. Show its cost separately from automatic selection.
+Hide CUDA and use the same eight logical CPUs. Allow 600 seconds per
+command. Require 16 GiB free at startup, stop scheduling below 3 GiB
+and flag trainer RSS over 4 GiB or sustained rate below 90% of direct.
+Run quick profiles separately to verify the harness.
+
+First build data, train, save a checkpoint and report the single
+worst validation case. In four rounds commit a change to report
+two, four, eight and six cases respectively. After each change
+commit the original evaluator bytes and request the one-case result
+again. Rotate the four tools to occupy every position once per task
+and study. Require exactly one data build and fit, a new evaluation
+on each novel edit and zero additional upstream work after restoration.
+Count evaluation reruns on restoration as avoidable work. Require
+the exact cases in order, all measurements, sample artifacts, model
+tensors, training traces, checkpoint bytes and data to agree. Check
+the original upstream identities after edits. Retain the projects.
+
+Report setup separately, then measure from a fresh command through
+locating the output and checking its scores, generated artifacts and
+ranking. Record command time separately. Exclude shared preparation,
+Git edits, lock commits and the audit of producers and fit bytes.
+Use the four round medians. A competitive automatic win requires
+at least 10% less time than the faster of both other automatic tools
+with no extra executions relative to it. Compare against the manual
+control separately at the same threshold. Keep all failures visible.
+These are automated workflow measurements on one machine.
+
+### B23 results on December 28, 2026
+
+At bd374705 all 36 quick requests passed before the 108 larger
+requests. [Full measurements](b23-reverts.json) include preparation,
+setup, first result, command and answer times, trainer performance
+and fingerprints. Each cell gives median seconds through checking the
+answer on a new edit and then on returning to the original evaluator.
+
+| CPU study | Direct Python | DVC | Snakemake | Tuldok |
+| --- | ---: | ---: | ---: | ---: |
+| Decoder | 5.016 / 0.00036 | 6.699 / 1.555 | 7.021 / 6.749 | 6.634 / 7.735 |
+| Character flow | 2.011 / 0.00095 | 3.113 / 1.058 | 3.525 / 3.180 | 2.955 / 2.828 |
+| Plume | 1.530 / 0.00316 | 2.445 / 0.924 | 2.517 / 2.566 | 2.180 / 2.188 |
+
+Every workflow trained once per study. Tuldok beat the faster
+automatic control on a new edit by 1.0%, 5.1% and 10.8% respectively.
+Only plume cleared 10%. Tuldok and Snakemake ran all 12 returning
+evaluations again. DVC ran zero and won every automatic return.
+The direct control had the right directory supplied in advance.
+Its return times cover only selecting that directory and verifying
+the answer. No Tuldok task cleared the manual comparison threshold.
+
+Setup includes a project copy, Git and initial connections. Commands
+ran serially. Snakemake used directory outputs, four available cores
+and the greedy scheduler. DVC used local repro with its run cache.
+Both used the same shell commands. Tuldok used a running local database
+and a separate products query inside the answer timer. Direct Python
+used the trainer's bare option and kept the first output beside the
+edited report. We checked stage markers or committed run IDs, upstream
+paths, file identities, sizes and nanosecond modification times.
+Every panel agreed with the raw ranking. Scores, sample files, data,
+training traces, named tensors and checkpoint bytes matched across
+all four tools. Compared with the earlier B1 evidence, only the
+checkpoint hashes differed on all three projects. Cross-version
+checkpoint identity remains unverified.
+
+Tuldok sustained 96.6%, 132.5% and 92.5% of direct throughput.
+All trainers stayed below 1.19 GiB peak RSS. Image training missed
+90% for DVC (87.2%) and Snakemake (88.3%). One fit per engine,
+fluctuating host load and overlapping development checks on separate
+cores preclude a general training speed conclusion. Elapsed times
+exclude operator effort and tool installation.
+
+Repeat on Linux with a fresh private PostgreSQL 16 database, an empty
+parent outside Git, the B1 KMNIST inputs and separate installations
+of DVC and Snakemake. Use CPython 3.12.3, PyTorch 2.14.0+cpu,
+NumPy 2.3.5, safetensors 0.8.0 and Pillow 12.3.0. The host was a
+Core Ultra 9 275HX. Use absolute executable paths.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+args=(--kmnist "$KMNIST" --dvc "$DVC" --snakemake "$SNAKEMAKE")
+taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_evaluator_reverts "$BASE/quick" "${args[@]}" --quick
+taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_evaluator_reverts "$BASE/full" "${args[@]}"
+python -m unittest -q test_tuldok_evaluator_reverts test_tuldok_research_benchmark
+```
+
+All 19 focused tests passed. The next question is whether an earlier
+verified result can be found without running the evaluator or
+promoting a different result to current.
+
 ## B11 · Inspect only the requested benchmark subjects
 
 Profiling ten repeated Python comparisons of one plume pair found
