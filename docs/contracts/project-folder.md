@@ -5189,6 +5189,10 @@ queueing, environment checks and any time beyond the managed command.
     Even a false result leaves temporary files, settings, logs outside
     the product and free space to check. The launcher monitors the
     entire run directory.
+  - For rotating phases, `rotation_exceeds_disk` also includes a
+    [replacement allowance](#checkpoints-that-rotate-or-skip-the-last-update).
+    It uses the same target or time budget and is null when the
+    estimate is unavailable. Neither check changes the launch limits.
 - `fixed_output_bytes` repeats the observed total. `linear_output_bytes`
   scales it by target divided by measured units, rounding up.
   `budget_linear_output_bytes` uses the time budget's projected count.
@@ -5329,6 +5333,31 @@ Budgeting uses the mean size per retained item, capped at the declared
 count. Time still includes every write. Temporary space for a new payload
 before retiring the old one can be substantial. Scheduled output covers
 final retained bytes only.
+
+Check **Rotation reserve** in Train or `tu budget` before increasing
+the number of saves. For example, a pilot that kept one 600 MB state
+and 200 MB of other output used 800 MB. If the next run saves twice
+and still keeps one state, allow another 600 MB for the incoming
+state. The launcher can see both files before the writer retires the
+first. Review the pilot's `disk_gb` and check available space on the
+destination volume.
+
+For schedules with a retention limit the JSON `schedule` adds
+`target_rotation` and `budget_rotation`. For each horizon, consider
+only phases projected to write more items than they keep. Reserve one
+incoming item for the largest of these phases, using mean bytes per
+retained item in the pilot. Phases run serially. Equal means choose
+the first phase name in sorted order. Each object gives the `phase`,
+`extra_bytes` rounded up and `output_bytes` including this allowance
+plus the rounded scheduled output. A projection with no replacement
+has a null phase and zero extra bytes. Unavailable storage inputs or
+an absent horizon yield a null object. A total beyond the supported
+integer range yields null `output_bytes`.
+
+This scenario assumes stable payload sizes and prompt retirement.
+It may overstate usage when final outputs appear after rotation.
+Larger saves, manifests, deferred deletion or other temporary files
+can exceed it. Actual output errors still compare retained sizes.
 
 - `offset` is the number of earlier updates modulo `every`, including
   warmup or restored updates. It defaults to zero. Each measured step

@@ -356,6 +356,11 @@ class Observations(unittest.TestCase):
             self.assertEqual(scheduled['counts']['save']['target_kept'], min(2, saves))
             self.assertEqual(scheduled['target_output_bytes'], 23 + 50 * min(2, saves))
             self.assertEqual(scheduled['budget_output_bytes'], scheduled['target_output_bytes'])
+            extra = 50 if saves > 2 else 0
+            reserve = dict(phase='save' if extra else None, extra_bytes=extra,
+                           output_bytes=scheduled['target_output_bytes'] + extra)
+            self.assertEqual(scheduled['target_rotation'], reserve)
+            self.assertEqual(scheduled['budget_rotation'], reserve)
             self.assertEqual(work_budget._capacity(window, 2_000_000_000, (ns - 1) / 3.6e12), (steps - 1) * 5)
         for change in [dict(keep_last=0), dict(skip_last=0), dict(offset=4), dict(count=2), dict(extra=True)]:
             self.path.write_text(json.dumps(dict(window, phases={'save': dict(phase, **change)})))
@@ -363,6 +368,78 @@ class Observations(unittest.TestCase):
         self.path.write_text(json.dumps(dict(window, phases={'save': dict(phase, retained_bytes=None)})))
         row['work_report'] = self.capture()
         self.assertIsNone(work_budget._project(row, 1, 125)['schedule']['target_output_bytes'])
+        self.assertIsNone(work_budget._project(row, 1, 125)['schedule']['target_rotation'])
+        self.assertIsNone(work_budget._project(row, 1, 125)['pilot_limits']['rotation_exceeds_disk'])
+
+    def test_one_spare_item_for_the_largest_serial_replacement(self):
+        phase = dict(every=4, offset=0, skip_last=False, keep_last=2, count=3,
+                     elapsed_ns=50_000_000, retained_bytes=51)
+        phases = dict(save=phase, preview=dict(phase, every=3, count=4, keep_last=1, retained_bytes=21))
+        window = dict(self.window, format='tuldok_work_v4', phases=phases)
+        self.path.write_text(json.dumps(window))
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.capture(), memory_report=None, resources=dict(disk_gb=148e-9))
+        def project(units):
+            return work_budget._project(row, 1, units)
+
+        # At step eight, only preview replaces a live file. The third save is due at step twelve.
+        at_eight = project(40)
+        self.assertEqual(at_eight['schedule']['target_rotation'], dict(phase='preview', extra_bytes=21, output_bytes=144))
+        self.assertFalse(at_eight['pilot_limits']['rotation_exceeds_disk'])
+        for units in (56, None):
+            result = project(units)
+            key = 'target' if units else 'budget'
+            self.assertEqual(result['schedule'][key + '_rotation'], dict(phase='save', extra_bytes=26, output_bytes=149))
+            self.assertFalse(result['pilot_limits']['scheduled_output_exceeds_disk'])
+            self.assertTrue(result['pilot_limits']['rotation_exceeds_disk'])
+        row['resources']['disk_gb'] = 149e-9
+        self.assertFalse(project(60)['pilot_limits']['rotation_exceeds_disk'])
+
+    def test_rotation_preserves_byte_rounding_and_unavailable_limits(self):
+        phase = dict(every=4, offset=0, skip_last=False, keep_last=2, count=3,
+                     elapsed_ns=50_000_000, retained_bytes=51)
+        window = dict(self.window, format='tuldok_work_v5', phases={'save':phase, 'other':phase},
+                      step_output_bytes=1)
+        self.path.write_text(json.dumps(window))
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.capture(), memory_report=None)
+        scheduled = work_budget._project(row, 1, 65)['schedule']
+        self.assertEqual(scheduled['target_output_bytes'], 124)
+        self.assertEqual(scheduled['target_rotation'], dict(phase='other', extra_bytes=26, output_bytes=150))
+        row['work_report']['output_bytes'] = 2**53 - 2
+        large = work_budget._project(row, 1, 65)
+        self.assertEqual(large['schedule']['target_output_bytes'], 2**53 - 1)
+        self.assertIsNone(large['schedule']['target_rotation']['output_bytes'])
+        self.assertIsNone(large['pilot_limits']['rotation_exceeds_disk'])
+
+    def test_checkpoint_writer_needs_an_extra_payload_before_it_retires_the_prior_save(self):
+        from tuldok_log import checkpoints
+
+        writer = checkpoints.CheckpointWriter(self.folder, compatibility='rotation', keep_last=1)
+        payload = b'x' * 4096
+        first = writer.save(1, lambda f: f.write(payload))
+        phase = dict(every=12, offset=0, skip_last=False, keep_last=1, count=1,
+                     elapsed_ns=50_000_000, retained_bytes=first.size)
+        window = dict(self.window, format='tuldok_work_v4', phases={'checkpoint':phase})
+        self.path.write_text(json.dumps(window))
+        def total():
+            return sum(p.stat().st_size for p in self.folder.rglob('*') if p.is_file())
+
+        report = work_budget.capture(self.folder, 5, False, total)
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=report, memory_report=None, resources=dict(disk_gb=6144e-9))
+        projected = work_budget._project(row, 1, 120)
+        self.assertFalse(projected['pilot_limits']['scheduled_output_exceeds_disk'])
+        self.assertTrue(projected['pilot_limits']['rotation_exceeds_disk'])
+
+        def second(f):
+            f.write(payload)
+            f.flush()
+            self.assertEqual(total(), projected['schedule']['target_rotation']['output_bytes'])
+
+        writer.save(2, second)
+        self.assertLess(total(), 6144)
+        self.assertEqual([c.step for c in checkpoints.discover(self.folder)], [2])
 
     def test_scheduled_capacities_match_naive_simulation_at_every_boundary(self):
         ns = 10**9
@@ -761,6 +838,8 @@ meter.publish()"""))
         self.assertIn('offset 1 · skip final step · keep last 1', detail.stdout)
         shown = run('budget', self.folder, pilot, '--actual', actual)
         self.assertIn('3 (1 kept)', shown.stdout)
+        self.assertIn('Rotation reserve for save', shown.stdout)
+        self.assertIn('300 B extra', shown.stdout)
         self.assertIn('Scheduled output minus observed +0 B', shown.stdout)
 
     def test_append_only_trace_scales_independently_of_replaced_state(self):
