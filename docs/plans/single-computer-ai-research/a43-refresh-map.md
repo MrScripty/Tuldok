@@ -64,3 +64,20 @@ All 32 refresh and CLI tests passed with an isolated PostgreSQL cluster.
 Discovery itself needs no database. This covers checked-out recipe
 sets, without reconstructing Git history, missing design declarations,
 or runtime weight ancestry. Human discovery time remains unmeasured.
+
+## Follow-up protocol for step-only studies
+
+At 04cda94b scanning the retained W54 analysis alone returned status 1
+because there were no recipes. Two source inventories live alongside
+the arrays declared by the analysis step. The six-pair project has
+a later indexed revision. The twelve-pair project has two entries,
+only one of which matches the original product revision.
+
+Check discovery with the manually created analysis row removed from
+a copy. Preserve the curated row in the actual collection. Identify
+the exact revision when unambiguous. Label a unique project match
+separately. Never select between ambiguous revisions by scan order.
+Allow the sources to arrive after the analysis. No model, training
+run, or weight transfer is created. Ignore unrelated inventories,
+local edits and code-only changes. Check both archived builds on CPU,
+the saved guide and the workspace. Record limitations of the evidence.
