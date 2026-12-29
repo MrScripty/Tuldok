@@ -256,6 +256,15 @@ def _study(pairs, **cases):
 
 
 class Replication(unittest.TestCase):
+    def test_secondary_observations_must_keep_each_cases_declared_source(self):
+        def panel(site):
+            return _panel('a', {('c', (('site', site),)): (1, None)})
+
+        study = _study([(panel('north'), panel('north'))])
+        study.secondary = _study([(panel('north'), panel('south'))])
+        with self.assertRaisesRegex(ProjectError, 'declared groups'):
+            uncertainty.secondary_panel(study, ['site'])
+
     def test_paired_t_uses_every_seed_once_even_when_examples_are_truncated(self):
         effects = [-2, 0, 2, 4]
         study = _study([_pair(i, [d] * 400) for i, d in enumerate(effects)])

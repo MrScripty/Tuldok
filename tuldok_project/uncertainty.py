@@ -170,6 +170,18 @@ def _path(case, labels, fields):
     return (*path, case)
 
 
+def secondary_panel(study, fields):
+    """A second outcome may aggregate readings, but must retain every case under the same parents."""
+    def paths(panel):
+        return {_path(case, labels, fields) for case, labels in panel.rows}
+
+    for primary, secondary in zip(study.pairs, study.secondary.pairs, strict=True):
+        for original, other in zip(primary, secondary, strict=True):
+            if paths(original) != paths(other):
+                _invalid('The secondary metric must cover the same cases in the same declared groups as the primary.')
+    return study.secondary
+
+
 def _panel(left, right, fields, limit):
     """Account for the full union. Never impute a null, absent or failed observation."""
     rows = defaultdict(list)
