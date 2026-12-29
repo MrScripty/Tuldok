@@ -24,8 +24,10 @@ class Constraints(unittest.TestCase):
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent/'plume-world/code'), *sys.path]), patch.dict(sys.modules):
             for name in ('prepare', 'simulate', 'jepa', 'fit_readouts', 'readout_data', 'prepare_readouts',
                          'fit_constraints', 'constrained_readout', 'constraint_data', 'prepare_constraints',
-                         'verify', 'verify_readouts', 'verify_constraints', 'check_physics'):
+                         'verify', 'verify_readouts', 'verify_constraints', 'check_physics', 'add_physics'):
                 sys.modules.pop(name, None)
+            import add_physics
+            cls.extension = add_physics
             import constraint_data
             import constrained_readout
             import prepare_constraints
@@ -77,3 +79,17 @@ class Constraints(unittest.TestCase):
                 run = json.loads(path.read_bytes())['run']
                 self.assertNotIn('constrained_readout.py', run['sources'])
                 self.assertEqual({v['output'] for v in run['inputs'].values()}, {'train', 'validation'})
+
+    def test_extra_diagnostics_only_change_the_evaluator(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/"study"
+            self.prep.generate(root, True)
+            benchmark = root/'project/benchmarks/test.json'
+            before = {p: p.read_bytes() for p in root.rglob('*') if p.is_file() and p != benchmark}
+            self.extension.extend(root)
+            doc = json.loads(benchmark.read_bytes())
+            self.assertEqual(len(doc['metrics']), 15)
+            self.assertIn('score_physics.py', doc['run']['sources'])
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+            with self.assertRaises(ValueError):
+                self.extension.extend(root)

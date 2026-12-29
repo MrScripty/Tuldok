@@ -70,7 +70,7 @@ def forecasts(state, calibration, cases):
     return predictions
 
 
-def audit(folder, name, fields, truths, ids):
+def audit(folder, name, fields, truths, ids, physics):
     mode = name.split('-')[0]
     expected, summary = {}, {}
     with np.load(folder/'fields.npz') as saved:
@@ -80,9 +80,16 @@ def audit(folder, name, fields, truths, ids):
             field = fields[domain][mode]
             close(field, saved[domain])
             front = gradient(y)
+            scores = {}
             for metric, prediction, target in [('density', field, y), ('front', gradient(field), front),
                                                ('learned', fields[domain]['learned'], front)]:
-                values = np.sqrt(((prediction-target)**2).sum((1, 2))/(target**2).sum((1, 2)))
+                scores[metric] = np.sqrt(((prediction-target)**2).sum((1, 2))/(target**2).sum((1, 2)))
+            if physics:
+                # Use the verified stored field for signs at the zero boundary.
+                total = y.sum((1, 2))
+                scores['mass_error'] = np.abs(saved[domain].sum((1, 2))-total)/total
+                scores['negative_fraction'] = np.mean(saved[domain] < 0, axis=(1, 2))
+            for metric, values in scores.items():
                 key = domain+'_'+metric
                 summary[key] = float(values.mean())
                 for case, pair in zip(ids, values.reshape(-1, 2), strict=True):
@@ -108,7 +115,7 @@ def compare(rows, domain, arm, baseline, candidate):
 
 
 @torch.no_grad()
-def verify(directory, quick, replay=None):
+def verify(directory, quick, replay=None, physics=False):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     runs = products(directory)
@@ -156,7 +163,7 @@ def verify(directory, quick, replay=None):
             for mode in ('raw', 'positive', 'mass', 'joint', 'scaled'):
                 subject = mode+'-'+name
                 key = ('benchmarks/test', subject)
-                rows[subject] = audit(runs[key], subject, predictions, truths, ids)
+                rows[subject] = audit(runs[key], subject, predictions, truths, ids, physics)
                 if replay:
                     require(read(runs[key]/'results.json')['values'] == read(repeat[key]/'results.json')['values'],
                             'Replay scores changed.')
@@ -172,5 +179,6 @@ if __name__ == '__main__':
     parser.add_argument('outputs', type=Path)
     parser.add_argument('--quick', action='store_true')
     parser.add_argument('--replay', type=Path)
+    parser.add_argument('--physics', action='store_true', help='Require the six additional physical diagnostics.')
     args = parser.parse_args()
-    print(json.dumps(verify(args.outputs, args.quick, args.replay), indent=2, allow_nan=False))
+    print(json.dumps(verify(args.outputs, args.quick, args.replay, args.physics), indent=2, allow_nan=False))
