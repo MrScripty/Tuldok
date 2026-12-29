@@ -23,3 +23,20 @@ panels, null readings, nonfinite arithmetic and damaged products. Keep
 the existing two-factor interface working. Verify the CLI without a
 database, check against raw W37 observations and live comparisons, and
 repeat in an independent checkout. Keep workload and output bounded.
+
+## Evidence on December 28, 2026
+
+80 tests passed across saved conditions, saved cases, CLI, v1 and
+uncertainty. After adding arm levels 22 focused cases passed, including
+unequal reading counts, loss ranking in both directions and a small
+paired change hidden by subtracting rounded absolute levels.
+
+On the W37 three-arm study, 24 offline reports across two independent
+exports matched calculations from the raw products for every seed,
+case ranking, arm mean, run identity and omission range. The same 18
+contrasts from the live project matched all offline seed changes,
+and independently calculated paired t bounds matched the live
+intervals to 1e-9. Analysis left the run history byte-identical.
+For sharp response error, only three of 64 cases worsened on average
+under paired training versus base. Fourteen worsened under rotation.
+The report did not infer independence from the saved declarations.
