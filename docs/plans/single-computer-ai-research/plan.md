@@ -8367,6 +8367,29 @@ the wave test. It passed with CPU PyTorch. In Chromium,
 the second seed, showed both producer traces and retained the
 original ranked list's independent controls.
 
+## W20 · Does the JEPA ranking change survive a turn?
+
+Exploratory follow-up to the December 28 plume readout replication.
+The pooled effects are known. Before computing the branch results,
+fix the following diagnostic on both saved builds. Own this section,
+its evidence and the offline diagnostic. No changes to training.
+
+For each of the 12 paired seeds, 64 families and two plume widths,
+measure the JEPA minus direct gap in relative gradient error separately
+for continuing and turning. Use both magnitude prediction and the
+gradient of predicted density. Compute density gap minus magnitude
+gap in percentage points. Compare turn minus continue on this change,
+keeping both futures of every family together. Report direction counts
+and omit one seed or one family at a time. Check whether the two mean
+gaps have opposite signs for each width and future. No significance
+claims or extra independent fits from the replay.
+
+Verify the saved inventories. Reconstruct every score from forecast
+fields with NumPy and compare to the logged values within 1e-9.
+Reject missing or duplicate cells, mismatched targets, changed data
+and nonfinite values. Require identical diagnostics on the second copy.
+Record what the existing research tools could and could not do.
+
 ## W10a · Check how much one paired seed changes a result
 
 At `63aaa6f4` a matrix reports the full paired estimate and a few
