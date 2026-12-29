@@ -75,6 +75,9 @@ Negative gaps favor JEPA. Differences are computed before rounding.
 | 281 | −7.10 | +12.03 | +19.14 |
 | 293 | −0.91 | +4.57 | +5.48 |
 
+For a controlled follow-up on the two most different fits, see
+[initial weights, sampled windows and batch order](../../docs/research/jepa-crossed-seeds.md).
+
 ## Run the study
 
 Start at the Tuldok repository root. Use a [local project database](../../docs/research-projects.md),

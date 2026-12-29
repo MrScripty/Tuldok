@@ -26,7 +26,7 @@ class PlumeJEPA(unittest.TestCase):
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent / 'plume-world/code'), *sys.path]), patch.dict(sys.modules):
             for name in ('prepare', 'simulate', 'jepa', 'evaluate', 'fit_readouts', 'readout_data',
-                         'score_readouts', 'verify', 'prepare_readouts', 'verify_readouts'):
+                         'score_readouts', 'verify', 'prepare_readouts', 'verify_readouts', 'verify_crossed'):
                 sys.modules.pop(name, None)
             import evaluate
             import jepa
@@ -37,6 +37,8 @@ class PlumeJEPA(unittest.TestCase):
             import readout_data
             import score_readouts
             import verify_readouts
+            import verify_crossed
+            cls.crossed = verify_crossed
             cls.fitting, cls.replication, cls.data = fit_readouts, prepare_readouts, readout_data
             cls.scoring, cls.checker = score_readouts, verify_readouts
             cls.prep, cls.evaluation, cls.study, cls.sim = prepare, evaluate, jepa, simulate
@@ -57,6 +59,54 @@ class PlumeJEPA(unittest.TestCase):
                 seeds.add((cfg['objective'], cfg['seed']))
             self.assertEqual(totals, {687*205848576})
             self.assertEqual(seeds, {(a, s) for a in ('jepa', 'direct') for s in self.replication.SEEDS})
+
+    def test_crossed_order_keeps_each_batch_and_direct_only_tail(self):
+        cfg = dict(seed=233, stream=227, batch=8, order='original', paired_steps=687, steps=696)
+        rng = self.torch.Generator().manual_seed(228)
+        expected = [self.torch.randint(1728, (8,), generator=rng).tolist() for _ in range(698)]
+
+        def batches(**changes):
+            return [b.tolist() for b in self.study.sampled_batches(dict(cfg, **changes), 1728)]
+
+        self.assertEqual(batches(), expected)
+        self.assertEqual(batches(seed=227), expected)
+        self.assertNotEqual(batches(stream=233), expected)
+        reverse = batches(order='reverse')
+        self.assertEqual(reverse, expected[:687][::-1] + expected[687:])
+        self.assertEqual(reverse[:687], batches(order='reverse', steps=685))
+        for invalid in (dict(order='typo'), dict(paired_steps=0), dict(paired_steps=699)):
+            with self.assertRaises(ValueError):
+                batches(**invalid)
+
+    def test_crossed_effects_keep_the_other_factor_fixed_and_check_both_levels(self):
+        counts = {(i, w, order): values[i][w] for order, values in
+                  [('original', [[0, 5], [30, 34]]), ('reverse', [[30, 30], [60, 60]])]
+                  for i in range(2) for w in range(2)}
+        result = self.crossed.contrasts(counts, 0, 1)
+        self.assertEqual(result['original']['initialization'], [30, 29])
+        self.assertFalse(result['original']['initialization_pass'])
+        self.assertTrue(result['reverse']['initialization_pass'])
+        self.assertEqual(result['original']['stream'], [5, 4])
+        self.assertEqual(result['original']['interaction'], -1)
+        self.assertEqual(result['order'], [30, 25, 30, 26])
+        self.assertTrue(result['large_order_change'])
+
+    def test_experimental_cells_keep_the_replication_training_budget(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'crossed'
+            self.replication.prepare(root, False, crossed_seeds=True)
+            recipes = sorted((root/'project/recipes').glob('*.json'))
+            self.assertEqual(len(recipes), 16)
+            cells = set()
+            for recipe in recipes:
+                run = json.loads(recipe.read_bytes())['run']
+                self.assertEqual({s['output'] for s in run['inputs'].values()}, {'train', 'validation'})
+                cfg = run['settings']
+                self.assertEqual(cfg['paired_steps'], 687)
+                self.assertEqual(cfg['steps'] + 2, {'direct': 698, 'jepa': 687}[cfg['objective']])
+                cells.add((cfg['seed'], cfg['stream'], cfg['order'], cfg['objective']))
+            self.assertEqual(cells, {(i, w, order, arm) for i in (227, 233) for w in (227, 233)
+                                     for order in ('original', 'reverse') for arm in ('direct', 'jepa')})
 
     def test_frozen_readouts_reproduce_every_future_and_detect_damaged_scores(self):
         with tempfile.TemporaryDirectory() as folder:
