@@ -182,6 +182,10 @@ These are six returns per small CPU project, with edits already committed.
   Every restart matched uninterrupted training. No project met the
   separate goal of reducing time through the first resumed update by
   10% versus the fastest control.
+  That update repeated work. A [fresh comparison through the first new update](../plans/single-computer-ai-research/b33-restart-progress.md)
+  found that Tuldok took 14.2% less time on images, 1.1% more on the
+  decoder and 10.7% more on plume than the faster control. These are
+  three CPU rounds per project with considerable startup variation.
 * [Optuna and Tuldok](../plans/single-computer-ai-research/b14-halving.json)
   both chose 0.002 when adding a second learning rate to a saved CPU
   decoder search. With the stronger rate first, the median command took

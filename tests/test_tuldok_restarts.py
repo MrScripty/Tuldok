@@ -94,6 +94,38 @@ class RestartProtocol(unittest.TestCase):
                 self.assertNotEqual(interrupted, resumed)
                 self.assertEqual(restarts.summarize(rounds), study['summary'])
 
+    def test_time_to_new_work_preserves_the_original_training_comparison(self):
+        root = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
+        baseline = restarts.base.read(root / 'b12-restarts.json')
+        report = restarts.base.read(root / 'b33-restarts.json')
+        self.assertEqual(report.keys(), baseline.keys())
+        for name, study in report.items():
+            with self.subTest(name=name):
+                original = baseline[name]
+                for key in ('settings', 'control', 'trace', 'versions', 'trainer', 'data'):
+                    self.assertEqual(study[key], original[key], key)
+                checkpoint = study['settings']['save_every']
+                rounds = study['rounds']
+                self.assertEqual(len(rounds), 3)
+                for before, current in zip(original['rounds'], rounds, strict=True):
+                    self.assertEqual(current['order'], before['order'])
+                    for engine in before['order']:
+                        entry = current[engine]
+                        for key in ('interrupted', 'resumed', 'final'):
+                            self.assertEqual(entry[key], before[engine][key], key)
+                        self.assertTrue(entry['rejected_damage'])
+                        self.assertEqual(entry['interrupted_step'], checkpoint + 2)
+                        self.assertEqual(entry['first_new_step'], checkpoint + 3)
+                        self.assertGreater(min(entry['save'], entry['bytes'], *entry['peak_kib']), 0)
+                        self.assertTrue(0 < entry['restore'] < entry['first_update']
+                                        < entry['caught_up'] < entry['first_new_update'])
+                expected = {}
+                for field in ('save', 'restore', 'first_update', 'caught_up', 'first_new_update'):
+                    values = {e: median(row[e][field] for row in rounds) for e in restarts.ENGINES}
+                    expected[field] = dict(values, ratio=values['tuldok'] / min(values['accelerate'], values['pytorch']))
+                self.assertEqual(study['summary'], expected)
+                self.assertEqual(restarts.summarize(rounds), expected)
+
     def test_controls_bind_the_complete_folder_before_load(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

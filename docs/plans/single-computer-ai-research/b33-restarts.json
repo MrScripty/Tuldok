@@ -1,0 +1,295 @@
+{
+  "byte-decoder": {
+    "versions": {
+      "torch": "2.14.0+cpu",
+      "accelerate": "1.16.0",
+      "safetensors": "0.8.0",
+      "numpy": "2.3.5"
+    },
+    "settings": {
+      "width": 512,
+      "layers": 16,
+      "heads": 8,
+      "context": 128,
+      "window": 0,
+      "batch": 2,
+      "precision": "fp32",
+      "threads": 1,
+      "seed": 17,
+      "device": "cpu",
+      "steps": 46,
+      "lr": 0.0004,
+      "dropout": 0.1,
+      "save_every": 24
+    },
+    "trainer": "0356d3e222aca1692731dd8b82fb957abcbd964f8f1ad6ebe5eac48b4594c9c9",
+    "data": "2ffff77c45b6d0de954128b4869d6251052895e0a3638a1e0983b1165eb161e6",
+    "control": {
+      "model": "521ca6c410e2fae9d2f3afed81d98d69669c546c5dacfa46b4e6db9ce6ae6134",
+      "optimizer": "1fe820d5322a9621a9df28b1db9e07ab1777de970286aee9db90378f74a4ff52",
+      "scheduler": "f5c6c24304b9d7add9458f8f53a4ecad9ed02c236154d4cd97708e711addfa9c",
+      "rng": "530515e5182df6da816e2fa963a25ae9087ed946c22eda5abdd391cc9d33ad0b",
+      "step": "98010bd9270f9b100b6214a21754fd33bdc8d41b2bc9f9dd16ff54d3c34ffd71",
+      "key": "89d2a3f400c991da6fc91ee1baf1ad9342b0e42c6a98df930ae5f270baad0a51"
+    },
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "rounds": [
+      {
+        "order": [
+          "pytorch",
+          "accelerate",
+          "tuldok"
+        ],
+        "pytorch": {"save": 3.0720061140000325, "bytes": 606915248, "restore": 0.8862722910007506, "first_update": 5.38926973100024, "peak_kib": [1223380, 1243844], "rejected_damage": "state.pt", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 7.151239820999763, "first_new_update": 8.880947605999609},
+        "accelerate": {"save": 1.3553367020003861, "bytes": 606894450, "restore": 0.7217444810003144, "first_update": 5.8454273940005805, "peak_kib": [1230572, 1242540], "rejected_damage": "optimizer.bin", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 7.405205676000151, "first_new_update": 9.032081819000268},
+        "tuldok": {"save": 1.0827453299998524, "bytes": 606915301, "restore": 0.8743106000001717, "first_update": 5.154898924000008, "peak_kib": [1229764, 1220528], "rejected_damage": "state", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 6.765036886000416, "first_new_update": 8.594956197000101}
+      },
+      {
+        "order": [
+          "accelerate",
+          "tuldok",
+          "pytorch"
+        ],
+        "accelerate": {"save": 1.3408453259999078, "bytes": 606894514, "restore": 0.7392958979999094, "first_update": 5.22633253100048, "peak_kib": [1235612, 1239212], "rejected_damage": "optimizer.bin", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 6.91941889500049, "first_new_update": 8.49898202300028},
+        "tuldok": {"save": 1.255143839000084, "bytes": 606915301, "restore": 0.8583493180003643, "first_update": 5.708436053999321, "peak_kib": [1231192, 1224148], "rejected_damage": "state", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 7.000512992999575, "first_new_update": 8.244756952999523},
+        "pytorch": {"save": 1.0635139200003323, "bytes": 606915248, "restore": 1.0641377910005758, "first_update": 7.825798079999913, "peak_kib": [1219576, 1240728], "rejected_damage": "state.pt", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 9.946312718999252, "first_new_update": 13.181076277000102}
+      },
+      {
+        "order": [
+          "tuldok",
+          "pytorch",
+          "accelerate"
+        ],
+        "tuldok": {"save": 0.6380080319995614, "bytes": 606915301, "restore": 1.0077557679996971, "first_update": 5.696282517000327, "peak_kib": [1225692, 1233664], "rejected_damage": "state", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 7.371841384000618, "first_new_update": 9.38351773300019},
+        "pytorch": {"save": 0.7719169439997131, "bytes": 606915248, "restore": 0.9466230040006849, "first_update": 5.075824044000001, "peak_kib": [1222052, 1244980], "rejected_damage": "state.pt", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 6.865155554000012, "first_new_update": 8.67553055999997},
+        "accelerate": {"save": 0.7943576999996367, "bytes": 606894450, "restore": 0.6011067249992266, "first_update": 4.504854626999986, "peak_kib": [1233716, 1227316], "rejected_damage": "optimizer.bin", "interrupted": "644bc08843665888bc8c11ce8f22293c182ec75362d8ca8791c3da51b47147c2", "resumed": "33cef819e419bb12038a30e74f890ccdaf7d95082e19e7803a2716867a64bb08", "final": "a4bfeef3909bc9ab30cfdaf40fe33fcf4b369b1f83a8f5c5a402db5262d1189e", "interrupted_step": 26, "first_new_step": 27, "caught_up": 6.254129670000111, "first_new_update": 8.106793263000327}
+      }
+    ],
+    "summary": {
+      "save": {
+        "pytorch": 1.0635139200003323,
+        "accelerate": 1.3408453259999078,
+        "tuldok": 1.0827453299998524,
+        "ratio": 1.018082894485776
+      },
+      "restore": {
+        "pytorch": 0.9466230040006849,
+        "accelerate": 0.7217444810003144,
+        "tuldok": 0.8743106000001717,
+        "ratio": 1.2113852242948995
+      },
+      "first_update": {
+        "pytorch": 5.38926973100024,
+        "accelerate": 5.22633253100048,
+        "tuldok": 5.696282517000327,
+        "ratio": 1.089919648857453
+      },
+      "caught_up": {
+        "pytorch": 7.151239820999763,
+        "accelerate": 6.91941889500049,
+        "tuldok": 7.000512992999575,
+        "ratio": 1.0117197844543966
+      },
+      "first_new_update": {
+        "pytorch": 8.880947605999609,
+        "accelerate": 8.49898202300028,
+        "tuldok": 8.594956197000101,
+        "ratio": 1.0112924316983012
+      }
+    }
+  },
+  "character-flow": {
+    "versions": {
+      "torch": "2.14.0+cpu",
+      "accelerate": "1.16.0",
+      "safetensors": "0.8.0",
+      "numpy": "2.3.5"
+    },
+    "settings": {
+      "width": 256,
+      "depth": 3,
+      "gated": false,
+      "batch": 64,
+      "device": "cpu",
+      "precision": "fp32",
+      "lr": 0.001,
+      "decay": 0.99,
+      "seed": 17,
+      "steps": 1598,
+      "save_every": 800
+    },
+    "trainer": "96903abc015ce1c981dac18fbbb6ba83b0f1b5bfe44fcfc402099c750fc8e4db",
+    "data": "a4f2f257c8d07da8140b5096632160b45c3a31f419caedf5459e068426b66fc4",
+    "control": {
+      "model": "6e3b74dbaa82f41064e90cbf1d24eab5a9709a1b387b8730c636c43a5dc44b0b",
+      "optimizer": "b252737f580238490c43d25c08cfeffb8d36233727ee9ea5cc803d144e129c75",
+      "scheduler": "f7a1058e927bab7b2d3f4022af9e09ac7667644ca0be50021daeb56097e60c2c",
+      "rng": "eceac7e0de171a440003d50579c6d37177bcc4d24785a8cf45cdaf7dfb393f08",
+      "step": "b458944d9ec4322f9ff0de2885ce82d580341fcf0fd688422e9929b6e7ce3b2d",
+      "key": "b38019f2191bc8fd41f861f1fde364b0dafc9ba6b4bde30846cdb45afc6fa2cc",
+      "draws": "58478600f999a980f4e942adeeb5e671a988bcbd2ff1c43356bd80770cd6ec19",
+      "ema": "140f2e9f03ecf9327b2270f29992cebe4db32dc88951afb5406aa064c4f69b46"
+    },
+    "trace": "4859f70f7dcaab628d58d697e1c4995524f0bf9a64ef79717120a44bb14e3537",
+    "rounds": [
+      {
+        "order": [
+          "pytorch",
+          "accelerate",
+          "tuldok"
+        ],
+        "pytorch": {"save": 0.07153781299984985, "bytes": 22440158, "restore": 0.05474348799998552, "first_update": 2.7045510560001276, "peak_kib": [383924, 389220], "rejected_damage": "state.pt", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 2.727245321999362, "first_new_update": 2.74971835299948},
+        "accelerate": {"save": 0.1461651339996024, "bytes": 22446557, "restore": 0.12237488699975074, "first_update": 5.612562111999978, "peak_kib": [391688, 391912], "rejected_damage": "optimizer.bin", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 5.669110181999713, "first_new_update": 5.720465211999908},
+        "tuldok": {"save": 3.191762488999302, "bytes": 22440210, "restore": 0.04067597900029796, "first_update": 2.2621890039999926, "peak_kib": [384852, 389480], "rejected_damage": "state", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 2.278499744000328, "first_new_update": 2.2941191509999044}
+      },
+      {
+        "order": [
+          "accelerate",
+          "tuldok",
+          "pytorch"
+        ],
+        "accelerate": {"save": 0.09097344000019802, "bytes": 22446557, "restore": 0.04953616799957672, "first_update": 3.3021466549998877, "peak_kib": [392056, 391568], "rejected_damage": "optimizer.bin", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 3.328182922000451, "first_new_update": 3.353683508999893},
+        "tuldok": {"save": 0.05983760799972515, "bytes": 22440210, "restore": 0.04932378100056667, "first_update": 2.4240994689998843, "peak_kib": [384828, 389500], "rejected_damage": "state", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 2.4458679859999393, "first_new_update": 2.4659007979998933},
+        "pytorch": {"save": 0.06162809199940966, "bytes": 22440158, "restore": 0.055752715000380704, "first_update": 2.824382770999364, "peak_kib": [384472, 388940], "rejected_damage": "state.pt", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 2.8446844699992653, "first_new_update": 2.8675904409992654}
+      },
+      {
+        "order": [
+          "tuldok",
+          "pytorch",
+          "accelerate"
+        ],
+        "tuldok": {"save": 0.07289575400045578, "bytes": 22440210, "restore": 0.0499979420001182, "first_update": 2.423425376000523, "peak_kib": [384868, 389336], "rejected_damage": "state", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 2.4411016470003233, "first_new_update": 2.4606068190005317},
+        "pytorch": {"save": 0.06975788900035695, "bytes": 22440158, "restore": 0.0579558809995433, "first_update": 3.0699714769998536, "peak_kib": [384280, 389196], "rejected_damage": "state.pt", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 3.092249157999504, "first_new_update": 3.117166410000209},
+        "accelerate": {"save": 0.07589786099924822, "bytes": 22446557, "restore": 0.026424875999509823, "first_update": 1.6720634399998744, "peak_kib": [391996, 392184], "rejected_damage": "optimizer.bin", "interrupted": "bca16173ed91b2c25edc77d191667da0c83d0aa268e2daed7b3202c090104701", "resumed": "fab3c88bd69632e7592f5a11a72bddbf1da6bf0a670dd1a241070de494dba2cd", "final": "f4ad2eff2024fdb562b0ae1f70eeaa1be35c3f3bfa9d8aeca78ffe33dcf4433d", "interrupted_step": 802, "first_new_step": 803, "caught_up": 1.6842902369999138, "first_new_update": 1.695693886999834}
+      }
+    ],
+    "summary": {
+      "save": {
+        "pytorch": 0.06975788900035695,
+        "accelerate": 0.09097344000019802,
+        "tuldok": 0.07289575400045578,
+        "ratio": 1.0449822241622417
+      },
+      "restore": {
+        "pytorch": 0.055752715000380704,
+        "accelerate": 0.04953616799957672,
+        "tuldok": 0.04932378100056667,
+        "ratio": 0.9957124862986603
+      },
+      "first_update": {
+        "pytorch": 2.824382770999364,
+        "accelerate": 3.3021466549998877,
+        "tuldok": 2.423425376000523,
+        "ratio": 0.8580371615646953
+      },
+      "caught_up": {
+        "pytorch": 2.8446844699992653,
+        "accelerate": 3.328182922000451,
+        "tuldok": 2.4411016470003233,
+        "ratio": 0.8581273855658774
+      },
+      "first_new_update": {
+        "pytorch": 2.8675904409992654,
+        "accelerate": 3.353683508999893,
+        "tuldok": 2.4606068190005317,
+        "ratio": 0.8580747040512129
+      }
+    }
+  },
+  "plume-world": {
+    "versions": {
+      "torch": "2.14.0+cpu",
+      "accelerate": "1.16.0",
+      "safetensors": "0.8.0",
+      "numpy": "2.3.5"
+    },
+    "settings": {
+      "width": 48,
+      "horizon": 4,
+      "scatter": false,
+      "batch": 6,
+      "device": "cpu",
+      "precision": "fp32",
+      "lr": 0.004,
+      "seed": 17,
+      "steps": 1198,
+      "save_every": 600
+    },
+    "trainer": "d8cf4e6b92ac285da130b95543c7e0867491bea3cc51f2f2bf57eeacbd606ff0",
+    "data": "c7e9d780b3768d6bfaf8f9f6c46c90260f6dce03e5f12507286e30e4af6afe4d",
+    "control": {
+      "model": "d7d747b5321692c8999fe41d82fc735abd5726eef73f471eab0d77b7b5f9ea82",
+      "optimizer": "13deaba3d38134b0bf43520431e2a4da83cd0991492fda89cbbf421421145533",
+      "scheduler": "a99dfb37be6f526e26273c213eed4c10310db6669af207689cba35dadc48a0ae",
+      "rng": "20699f65405a2550dbf9eae176a0036c3ffcb3b9f6e87ba60a58ebe202374bea",
+      "step": "15197cf7214b58e67cae565e573ffd9aa44bcb81f8ee5d7185dfe8da0a16ef43",
+      "key": "0ab92c749de4d35c6a5d3b67789407ddfe0987cf6fdf29cd98e333b4da45e8c3",
+      "draws": "9e359211245b36db7fb1d0fe19a65d9d6ad31588e820e06e13193ff4669f2b0b"
+    },
+    "trace": "500657225db3add34cd0ff36bbcfca8727d50229125bf8a82dcc6085c4f26819",
+    "rounds": [
+      {
+        "order": [
+          "pytorch",
+          "accelerate",
+          "tuldok"
+        ],
+        "pytorch": {"save": 0.031780366000020877, "bytes": 54248, "restore": 0.00255918700077018, "first_update": 1.4430370400004904, "peak_kib": [385924, 385792], "rejected_damage": "state.pt", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 1.451306293000016, "first_new_update": 1.4592775440005425},
+        "accelerate": {"save": 0.04939758399996208, "bytes": 65712, "restore": 0.00447227600034239, "first_update": 1.6054694790000212, "peak_kib": [393680, 393868], "rejected_damage": "optimizer.bin", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 1.61386850100007, "first_new_update": 1.6214514320008675},
+        "tuldok": {"save": 0.039195440000185044, "bytes": 54297, "restore": 0.0030455940004685544, "first_update": 1.5856016090001503, "peak_kib": [386796, 386500], "rejected_damage": "state", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 1.5954536330000337, "first_new_update": 1.605458293999618}
+      },
+      {
+        "order": [
+          "accelerate",
+          "tuldok",
+          "pytorch"
+        ],
+        "accelerate": {"save": 0.04973388199960027, "bytes": 65776, "restore": 0.005172332000256574, "first_update": 2.2312516070005586, "peak_kib": [393644, 395072], "rejected_damage": "optimizer.bin", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 2.244735547000346, "first_new_update": 2.256985029000134},
+        "tuldok": {"save": 0.030277537000074517, "bytes": 54297, "restore": 0.004150083000240556, "first_update": 2.0825654959999156, "peak_kib": [385860, 386128], "rejected_damage": "state", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 2.0955593319995387, "first_new_update": 2.1081544419994316},
+        "pytorch": {"save": 0.030859554000016942, "bytes": 54248, "restore": 0.003661044000182301, "first_update": 2.0806947119999677, "peak_kib": [386296, 385924], "rejected_damage": "state.pt", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 2.093624567999541, "first_new_update": 2.1059061730002213}
+      },
+      {
+        "order": [
+          "tuldok",
+          "pytorch",
+          "accelerate"
+        ],
+        "tuldok": {"save": 0.031276890999833995, "bytes": 54297, "restore": 0.005463901999974041, "first_update": 2.5032462789995407, "peak_kib": [386172, 386548], "rejected_damage": "state", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 2.5202443219995985, "first_new_update": 2.5373903919999066},
+        "pytorch": {"save": 0.030706219000421697, "bytes": 54248, "restore": 0.0035832670000672806, "first_update": 2.4397643379998044, "peak_kib": [385504, 386380], "rejected_damage": "state.pt", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 2.455754775999594, "first_new_update": 2.4764828830002443},
+        "accelerate": {"save": 0.05372836100013956, "bytes": 65776, "restore": 0.005722616000639391, "first_update": 1.873504471999695, "peak_kib": [393728, 393768], "rejected_damage": "optimizer.bin", "interrupted": "2b5107a2794ede9e2ea14b1c6b5642eea94eaaba171ba94dc86eb8b909cbb193", "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818", "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0", "interrupted_step": 602, "first_new_step": 603, "caught_up": 1.8885773820002214, "first_new_update": 1.9036091449997912}
+      }
+    ],
+    "summary": {
+      "save": {
+        "pytorch": 0.030859554000016942,
+        "accelerate": 0.04973388199960027,
+        "tuldok": 0.031276890999833995,
+        "ratio": 1.013523753448181
+      },
+      "restore": {
+        "pytorch": 0.0035832670000672806,
+        "accelerate": 0.005172332000256574,
+        "tuldok": 0.004150083000240556,
+        "ratio": 1.1581841375936075
+      },
+      "first_update": {
+        "pytorch": 2.0806947119999677,
+        "accelerate": 1.873504471999695,
+        "tuldok": 2.0825654959999156,
+        "ratio": 1.1115882172285814
+      },
+      "caught_up": {
+        "pytorch": 2.093624567999541,
+        "accelerate": 1.8885773820002214,
+        "tuldok": 2.0955593319995387,
+        "ratio": 1.1095967536051392
+      },
+      "first_new_update": {
+        "pytorch": 2.1059061730002213,
+        "accelerate": 1.9036091449997912,
+        "tuldok": 2.1081544419994316,
+        "ratio": 1.107451310336956
+      }
+    }
+  }
+}
