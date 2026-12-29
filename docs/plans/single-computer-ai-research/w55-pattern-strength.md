@@ -55,3 +55,16 @@ The smaller learned comparison clears half the raw gap by less than
 decision, remove each paired fit in turn from each sharp panel and
 recalculate the pattern criterion. Report every omission that changes
 the conclusion. These overlapping panels are a sensitivity diagnostic.
+
+## Physical control prompted by the first family display
+
+The first sharp case for seed 71 shows negative values on the learned
+route. Before counting them, ask whether clipping learned magnitude
+at zero alone removes half or more of JEPA's mean advantage in either
+sharp cohort. Use the same 64 test families, both commands and every
+paired seed. Do not alter the original forecasts, readout, density
+route or component exchanges. Report the fraction of negative pixels
+and mean relative L2 error before and after clipping in both widths.
+Verify the change using the squared residual removed on negative
+pixels. This check was motivated by an observed case and uses no new
+data. It cannot tell us what nonnegative training would have learned.
