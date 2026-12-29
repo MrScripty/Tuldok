@@ -4474,7 +4474,7 @@ run's build is alive; use `cancel` for that.
 | `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
-| `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
+| `verify-products DIRECTORY [--file RUN PATH ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
@@ -4621,6 +4621,23 @@ and files outside the selected output trees require separate backups.
 This copy cannot register a run or resume a checkpoint on its own.
 You can [compare saved weights offline](#compare-saved-weights-offline).
 To use them in a different project, [adopt selected saved files](#reuse-saved-outputs).
+
+#### Check individual file origins
+
+Use this when copying a few weights into a new script. Keep the export
+stable. Each selector is a unique full reference or at least six leading
+characters of a saved run ID. Use a longer ID if the selection is ambiguous.
+
+```sh
+tu verify-products saved --file recipes/direct-s203 probe.safetensors --file recipes/jepa-s203 probe.safetensors --json
+```
+
+This checks the inventory and directory membership, then verifies
+every byte in each selected output tree once. It returns only requested
+file hashes and leaves other runs' contents unchecked. A missing file,
+a changed sibling in a selected tree or changed inventory during the
+walk prevents a report. Omit all file choices for full verification.
+The offline index requires a full check. See the [Python contract](script-v1.md#verify-files-in-a-saved-export).
 
 #### Take selected saved runs to a new analysis
 
