@@ -2225,6 +2225,47 @@ Direction counts describe these fits. They cannot establish a joint
 benefit. With `--require-interval`, either missing interval gives
 exit status 3.
 
+**What contributed to the change in a total?** Record each additive
+part as another benchmark metric with the same units, cases and group
+labels. For example, a spatial error can be divided among a uniform
+offset, a contrast error and the remaining pattern. With two readouts
+of each frozen fit, compare their error contributions in one pass.
+
+```bash
+tu uncertainty project sharp_field --unit within-fit --interval-method paired-t \
+    --pair-seeds test raw-jepa- both-jepa- \
+    --component sharp_field_offset --component sharp_field_contrast --component sharp_field_residual
+```
+
+```python
+from tuldok_project import v1
+
+pairs = v1.pair_seeds("test", "raw-jepa-", "both-jepa-")
+report = v1.uncertainty("project", "sharp_field", pairs, unit="within-fit",
+                        interval_method="paired-t", components=[
+                            "sharp_field_offset", "sharp_field_contrast", "sharp_field_residual"])
+for part in report["components"]:
+    print(part["metric"]["id"], part["estimate"]["difference"])
+```
+
+Select two to eight separate parts, excluding the total itself. Use
+explicit run pairs or paired seed groups. Leave out matrix selection,
+secondary matrix outcomes and tradeoff. Each reading must be present
+and finite. Signed contributions may cancel. Tuldok checks the sum
+on both sides of every reading, each paired difference and the overall
+change (relative tolerance 1e-12, absolute 1e-14). Keep unrounded
+observations and consistent units. The same byte and row limits cover
+all selected metrics together.
+
+The optional JSON `components` list preserves argument order and
+reports each metric, estimate, interval, issues and examples. The
+parent report supplies the common run records, units, weighting and
+truncation flag. Grouping, condition changes and the interval method
+apply to each part as well as the total. Each interval is pointwise.
+Do not add interval endpoints or infer a mechanism from the sum alone.
+The total keeps its own status. With `--require-interval` a missing
+interval for any part or the total gives exit status 3.
+
 Use `tu uncertainty` to compare means at a replication level chosen
 before looking at the results. Supply **benchmark run IDs**, in
 baseline then candidate order. Use `tu runs project benchmarks/NAME`
