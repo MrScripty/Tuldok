@@ -19,3 +19,26 @@ Verify a named and default saved study, a pending build, an original
 run, a repeat with identical bytes and a mixed selection, a changed
 checksum and a failed scientific criterion. Reuse the live steering
 project in private PostgreSQL and check that a read schedules no work.
+
+## Verification on December 29, 2026
+
+The 3e70d454 CLI refused the W43 steering check with exit 2.
+At bec1a7d1 the same study showed two files matched by bytes,
+with one cited run and one different run after rebuilding scale.
+The full default JSON remained byte identical in the mixed case.
+A named note, historical plans, mixed producer identities, a missing
+output, malformed options, a stale selection and a missed scientific
+objective are covered by 46 passing tests across paired history,
+offline notes and CLI on CPU with isolated PostgreSQL 16.
+
+Nine tests also passed in the paired history suite with the other
+pending changes combined locally. On that checkout the same check
+included the selected strength output reused by scale. The additional
+lineage evidence changed the full report digest. File coverage,
+producer counts and the run inventory stayed unchanged. The earlier
+branch lacks the selected input detection. Missing producer coverage
+on a partial build remains explicitly unknown there.
+
+The private agent-jepa-facts-2026-12-29 directory holds the two
+reports, input bundles, original refusal and test logs. This verifies
+command behavior. It does not prove faster or more accurate reading.

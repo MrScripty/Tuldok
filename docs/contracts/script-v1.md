@@ -1870,6 +1870,12 @@ may be unavailable on an incomplete check. Omitted assessments supply
 no conclusion. An exit status of zero means the check returned a
 report, even if files differ or objectives were missed.
 
+Input history compares a replacement run with the cited run it
+replaces. Shared input runs checks for common sources among the
+selected outputs. For example, two versions of one diagnostic can
+reuse a fit even when the current diagnostics have no recorded
+input in common. A missing history leaves overlap unknown.
+
 To check historical work, add `--from-plan ID` for each selected
 plan. Omit `--text` for the full JSON or to use `--view` on a saved
 CSV. Repeating the request checks local evidence again. To bind the
