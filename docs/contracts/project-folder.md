@@ -4275,6 +4275,7 @@ run's build is alive; use `cancel` for that.
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
+| `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
@@ -4421,6 +4422,42 @@ and files outside the selected output trees require separate backups.
 This copy cannot register a run or resume a checkpoint on its own.
 You can [compare saved weights offline](#compare-saved-weights-offline).
 To use them in a different project, [adopt selected saved files](#reuse-saved-outputs).
+
+#### Take selected saved runs to a new analysis
+
+To refit a readout on frozen models, copy all the saved recipe
+outputs or name specific runs. No live project or database is needed.
+
+```bash
+tu select-products saved --recipes --save-to frozen
+tu select-products saved --run recipes/direct-s203 --run recipes/jepa-s203 --save-to pair
+tu verify-products pair --index
+```
+
+```python
+from tuldok_project import v1
+inventory = v1.select_saved_products("saved", "frozen", recipes=True)
+pair = v1.select_saved_products("saved", "pair", runs=["recipes/direct-s203", "recipes/jepa-s203"])
+```
+
+Use one interface per new directory. Each selector is a full reference
+matching one product or a unique run ID prefix of at least six hexadecimal
+characters. Repeat `--run` for more runs. A benchmark with multiple
+subjects needs individual run IDs. Empty, duplicate and ambiguous
+selections fail. The recipe shortcut includes scratch and adopted
+outputs and preserves their flags. It includes all files in those
+runs, even hidden or private ones. Dependencies are not added.
+
+Keep the source stable and choose a new private directory outside the
+saved copy and local product storage. The command checks the inventory
+and directory membership, verifies the selected copies against the
+recorded tree digests and rechecks source metadata before publishing.
+It does not check unselected payloads. Use `verify-products` on the
+original to check every output. Inspect incomplete copies and retry
+in a fresh directory. The new inventory preserves project and run IDs,
+commits, subjects and digests. Python and CLI `--json` return that
+inventory. As with other saved products, protect the inventory and
+keep the complete project separately for reproduction.
 
 #### Command examples
 
