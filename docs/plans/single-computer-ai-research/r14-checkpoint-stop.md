@@ -25,3 +25,13 @@ Report request to exit and remaining work. Include any missed window
 or failed comparison. Keep the runs and evidence privately. This tests
 lost work on a planned interruption, not speed against a competing tool
 or protection from unplanned failures.
+
+## Follow-up after the audio study
+
+The audio trainer completed before requests from fresh CLI processes
+reached it. Repeat on the model-families policy gradient controller
+at seed 17 with its custom optimizer. Use a fresh CLI process after
+observing 210 of 360 updates, past the periodic save at 180. Use the
+same single CPU, memory cap and equality checks. Accept a missed
+window as a failure to demonstrate the stop, preserving the completed
+fit. Do not delay the trainer to make the window easier to hit.
