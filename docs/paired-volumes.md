@@ -4,6 +4,12 @@ Run `python -m tuldok_project run FOLDER RUN_ID --lineage` in the Tuldok environ
 
 This view follows recorded IDs even if a newer product occupies the same name. It reads metadata only. It does not verify current file contents. Only successful committed runs qualify. Missing, cyclic or inconsistent records yield unavailable history. Over 64 runs yields truncated history. Neither state publishes a partial graph. An unavailable trace doesn't establish independence.
 
+For a resumed fit, follow `checkpoint_history.selections` from the latest
+step back to earlier interrupted attempts. These attempts are separate
+from successful product inputs. Check the history's own state before
+assuming the list is complete. A recorded checkpoint identity alone
+cannot establish that the saved files are intact.
+
 ## Inspect a dataset in 3D
 
 Open **Data**, select **3D voxels only** and choose **View 3D voxels**.

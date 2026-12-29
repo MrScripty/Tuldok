@@ -1,7 +1,7 @@
 """Follow recorded input IDs within a single project inspection. Never search by newest product."""
 from graphlib import CycleError, TopologicalSorter
 
-from . import builds, documents
+from . import builds, continuation, documents
 
 MAX_RUNS = 64
 
@@ -92,16 +92,17 @@ def _walk(project, records, chains, *, historical=False):
         active = [chain for chain in active if chain.pending and chain.state != 'unavailable']
 
 
-def recorded_lineage(project, row):
+def recorded_lineage(project, row, *, checkpoints=False):
     """Follow exact run IDs even when a newer product now occupies a reference."""
     chain = _Chain(row['id'], row['reference'], row['subject'], row['commit'])
     records = {}
     _walk(project, records, [chain], historical=True)
     if chain.state != 'complete':
         return dict(state=chain.state, description=_MESSAGES[chain.state], runs=[])
-    return dict(state='complete', runs=[
-        dict(run=key, depth=depth, **records[key]) for key, depth in chain.depth.items()
-    ])
+    rows = [dict(run=key, depth=depth, **records[key]) for key, depth in chain.depth.items()]
+    if checkpoints:
+        continuation.describe_history(project, rows)
+    return dict(state='complete', runs=rows)
 
 
 class Lineage:
@@ -122,6 +123,7 @@ class Lineage:
         if chain.state == 'unavailable':
             return [], False
         rows = []
+        fresh = []
         for key in chain.depth:
             if key not in self._descriptions:
                 row = self.records[key]
@@ -130,7 +132,9 @@ class Lineage:
                     run=key, reference=row['reference'], commit=row['commit'], sources=block.get('sources', []),
                     settings=block.get('settings'), settings_file=block.get('settings_file'),
                     environment=block.get('environment'), inputs={k: v['run_id'] for k, v in row['inputs'].items()})
+                fresh.append(self._descriptions[key])
             rows.append(self._descriptions[key])
+        continuation.describe_history(self.project, fresh)
         return rows, chain.state == 'truncated'
 
     def receipt(self, files):

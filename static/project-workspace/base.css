@@ -1141,7 +1141,8 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .trace-scroll td, .trace-scroll th { padding: 6px; text-align: right; border-bottom: 1px solid var(--line); }
 .trace-source { margin-top: 14px; }
 .trace-source summary { cursor: pointer; margin-bottom: 8px; }
-.trace-source p { white-space: pre-wrap; font-size: 12px; }
+.trace-source p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.trace-source > strong { display: block; margin: 8px 0; }
 
 /* Research questions and the selected experiment */
 .studies { margin-bottom: 20px; }

@@ -58,7 +58,8 @@ window.LabCases = (() => {
   function openedCaseSource(data, run, side) {
     const lineage = side === 'subject' ? data.lineage
       : side === 'baseline' && !data.comparison?.reason ? data.comparison?.lineage : null;
-    return fullRun(run) && Array.isArray(lineage) && lineage.some(item => item?.run === run);
+    return fullRun(run) && Array.isArray(lineage) && lineage.some(item =>
+      item?.run === run || item?.checkpoint_history?.selections.some(selection => selection.run === run));
   }
 
   function caseProducers(data, benchmark, row, baseline) {
@@ -141,6 +142,19 @@ window.LabCases = (() => {
       const summary = [run.commit, run.environment, ...run.sources, run.settings_file,
         run.settings && JSON.stringify(run.settings), ...Object.entries(run.inputs).map(([key, id]) => key + ' ← ' + id)];
       box.append(source, h('p', 'mono', summary.filter(Boolean).join('\n')));
+      const history = run.checkpoint_history;
+      if (!history) continue;
+      box.appendChild(h('strong', null, 'Recorded checkpoint selections · latest first'));
+      for (const saved of history.selections) {
+        const label = 'Step ' + saved.step + ' · ' + saved.run.slice(0, 10);
+        const attempt = route ? action(label, side + ':run:' + saved.run, () => route(saved.run, side))
+          : h('strong', null, label);
+        box.append(attempt, h('p', 'mono', ['Attempt ' + saved.run, 'Commit ' + saved.commit,
+          'Checkpoint ' + saved.identity, 'Restoration ' + saved.restoration].join('\n')));
+      }
+      if (history.state !== 'complete') {
+        box.appendChild(h('p', 'note', 'Earlier checkpoint history ' + history.state + '.'));
+      }
     }
     if (data.truncated) box.appendChild(h('p', 'note', 'Showing the first 64 runs. Follow the input IDs for earlier steps.'));
     if (producerRun) {

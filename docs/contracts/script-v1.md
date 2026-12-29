@@ -253,8 +253,15 @@ The CLI refuses to rank changes if either producer cannot be checked
 or the metric lacks a direction. This ranks individual measurements.
 Use a multi-seed matrix report to examine variation across fits.
 
-Read lineage for producing runs and commits. Check truncated before
-assuming the list is complete. The comparison has its own lineage.
+Read `lineage` for producing runs and commits. Check `truncated` before
+assuming the list is complete. Inspect `comparison.lineage` separately.
+For resumed fits, read the optional `checkpoint_history` on the recipe
+row. Its `selections` run latest first, each with `run`, `commit`, `step`,
+`identity` and `restoration` (`confirmed` or `unrecorded`). Check the
+history's own `state`. Only `complete` reaches the start. An `unavailable`
+link or a `truncated` traversal can leave a shorter list or none at all.
+The reader checks up to 64 selections at a time across the requested fits.
+
 Exit 1 means no current page or an unavailable requested comparison.
 Inspect reason or comparison.reason, review the plan and rebuild stale
 inputs. A missing optional trace alone still exits 0 with rows and a

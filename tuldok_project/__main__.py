@@ -706,7 +706,7 @@ def _parser(only=None):
     showing_run.add_argument('--verify-checkpoints', action='store_true',
                              help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
     showing_run.add_argument('--lineage', action='store_true',
-                             help='follow named inputs to their original committed producer runs')
+                             help='follow original input runs and recorded checkpoint selections for successful fits')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
     watching = add('progress', [reading], "show a run's last progress event and the end of its logs")
     watching.add_argument('run', help='a run id, or at least its first six characters')
@@ -1314,10 +1314,24 @@ def _results(project, arguments):
     return 0
 
 
+def _checkpoint_sources(rows):
+    for row in rows:
+        history = row.get('checkpoint_history')
+        if not history:
+            continue
+        print(f"Recorded checkpoint selections for {row['reference']} · {row['run']} (latest first)")
+        for item in history['selections']:
+            print(f"  Step {item['step']} from {item['run']} at {item['commit']}")
+            print(f"  Checkpoint {item['identity']} · restoration {item['restoration']}")
+        if history['state'] != 'complete':
+            print(f"  Earlier checkpoint history {history['state']}.")
+
+
 def _case_producers(subject, result, trace_reason):
     print(f'{subject} producing runs')
     _columns([('reference', 'run', 'commit'),
               *((item['reference'], item['run'], item['commit']) for item in result['lineage'])])
+    _checkpoint_sources(result['lineage'])
     if result['truncated']:
         print('Only part of the input history is shown.')
     if trace_reason:
@@ -2335,7 +2349,7 @@ def _single_run(arguments, dsn):
             row = builds.run_details(project, arguments.run)
             if arguments.command == 'run' and arguments.lineage:
                 from .run_lineage import recorded_lineage
-                row['lineage'] = recorded_lineage(project, row)
+                row['lineage'] = recorded_lineage(project, row, checkpoints=True)
     if arguments.command == 'cancel':
         if arguments.json:
             _json(done)
@@ -2372,6 +2386,7 @@ def _single_run(arguments, dsn):
                                          for name, edge in sorted(run['inputs'].items()))
                         table.append((run['run'], run['reference'], run['commit'], uses or '-'))
                     _columns(table)
+                    _checkpoint_sources(lineage['runs'])
         if arguments.verify_checkpoints and row['checkpoint_check']['status'] != 'verified':
             return 1
         return 0
