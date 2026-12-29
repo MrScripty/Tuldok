@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from importlib import metadata
+import math
 import os
 from pathlib import Path
 import resource
@@ -170,7 +171,7 @@ class Trainer:
         raise ValueError('Accepted damaged state.')
 
 
-def worker(root, folder, engine, phase, started):
+def worker(root, folder, engine, phase, started, interrupted_step):
     sys.path.insert(0, str(root / 'template/code'))
     import torch
     import train
@@ -189,8 +190,14 @@ def worker(root, folder, engine, phase, started):
         start = perf_counter()
         run.restore(receipt)
         report['restore'] = perf_counter() - start
-        trace.append(fit.update(None))
-        report['first_update'] = perf_counter() - started
+        base.require(run.step + 1 < interrupted_step < fit.total, 'No distinct recovery boundaries.')
+        report['interrupted_step'] = interrupted_step
+        for name, target in [('first_update', run.step + 1), ('caught_up', interrupted_step),
+                             ('first_new_update', interrupted_step + 1)]:
+            while fit.step < target:
+                trace.append(fit.update(None))
+            report[name] = perf_counter() - started
+        report['first_new_step'] = fit.step
     else:
         for _ in range(run.step):
             trace.append(fit.update(None))
@@ -211,30 +218,53 @@ def worker(root, folder, engine, phase, started):
     base.write(folder / (phase + '.json'), report)
 
 
-def execute(root, folder, engine, phase):
+def execute(root, folder, engine, phase, interrupted_step=0):
     base.invoke(root, sys.executable, '-c',
                 'from scripts.benchmark_restarts import worker, Path, sys; '
-                'worker(Path.cwd(), Path(sys.argv[1]), *sys.argv[2:4], float(sys.argv[4]))',
-                folder, engine, phase, str(perf_counter()), app=True, variables={'HF_HUB_OFFLINE': '1'})
+                'worker(Path.cwd(), Path(sys.argv[1]), *sys.argv[2:4], float(sys.argv[4]), int(sys.argv[5]))',
+                folder, engine, phase, str(perf_counter()), str(interrupted_step),
+                app=True, variables={'HF_HUB_OFFLINE': '1'})
     return base.read(folder / (phase + '.json'))
+
+
+PROGRESS = ('interrupted_step', 'first_new_step', 'caught_up', 'first_new_update')
+
+
+def check_progress(entry, last):
+    base.require(type(last) is int and last > 0 and type(entry.get('interrupted_step')) is int
+                 and entry['interrupted_step'] == last and type(entry.get('first_new_step')) is int
+                 and entry['first_new_step'] == last + 1, 'Wrong recovery step.')
+    times = [entry.get(key) for key in ('restore', 'first_update', 'caught_up', 'first_new_update')]
+    base.require(all(type(t) in (float, int) and math.isfinite(t) for t in times)
+                 and 0 < times[0] < times[1] < times[2] < times[3], 'Incomplete or unordered recovery times.')
 
 
 def compare(control, saved, resumed, midpoint):
     rows = control['trace']
     base.require(len(rows) == 2 * midpoint and [row['step'] for row in rows] == list(range(1, len(rows) + 1)),
                  'Incomplete control.')
-    base.require(saved['trace'] == rows[:midpoint + 2], 'Interrupted trace diverged.')
+    base.require(midpoint + 2 < len(rows) and saved['trace'] == rows[:midpoint + 2],
+                 'Interrupted trace diverged or no new update remains.')
+    check_progress(resumed, saved['trace'][-1]['step'])
     base.require(resumed['trace'] == rows[midpoint:], 'Resumed trace diverged.')
     base.require(control['state'] == resumed['state'], 'Final state diverged.')
     return dict(save=saved['save'], bytes=saved['bytes'], restore=resumed['restore'],
                 first_update=resumed['first_update'], peak_kib=[saved['peak_kib'], resumed['peak_kib']],
                 rejected_damage=resumed['rejected_damage'], interrupted=base.digest(saved['trace']),
-                resumed=base.digest(resumed['trace']), final=base.digest(resumed['state']))
+                resumed=base.digest(resumed['trace']), final=base.digest(resumed['state']),
+                **{key: resumed[key] for key in PROGRESS})
 
 
 def summarize(rounds):
     result = {}
-    for metric in ('save', 'restore', 'first_update'):
+    metrics = ['save', 'restore', 'first_update']
+    # Archived B12 reports stopped at the first repeated update.
+    entries = [row[engine] for row in rounds for engine in ENGINES]
+    if any(key in entry for entry in entries for key in PROGRESS):
+        for entry in entries:
+            check_progress(entry, entries[0].get('interrupted_step'))
+        metrics.extend(['caught_up', 'first_new_update'])
+    for metric in metrics:
         values = {engine: median(row[engine][metric] for row in rounds) for engine in ENGINES}
         values['ratio'] = values['tuldok'] / min(values['pytorch'], values['accelerate'])
         result[metric] = values
@@ -269,8 +299,10 @@ def study(root, kmnist, quick):
             with tempfile.TemporaryDirectory(dir=root) as directory:
                 folder = Path(directory)
                 saved = execute(root, folder, engine, 'save')
-                resumed = execute(root, folder, engine, 'resume')
+                resumed = execute(root, folder, engine, 'resume', saved['trace'][-1]['step'])
                 row[engine] = compare(control, saved, resumed, config['save_every'])
+                for phase in ('save', 'resume'):
+                    (folder / (phase + '.json')).rename(root / f'{i+1}-{engine}-{phase}.json')
         rounds.append(row)
     return dict(settings=config, trainer=base.file_digest(template / 'code/train.py'),
                 data=base.file_digest(source / spec['data']), control=control['state'],

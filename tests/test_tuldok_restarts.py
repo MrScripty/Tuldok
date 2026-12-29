@@ -135,7 +135,18 @@ class RestartProtocol(unittest.TestCase):
         saved = dict(trace=rows[:6], save=1, bytes=17, peak_kib=10)
         resumed = dict(trace=rows[4:], state=dict(control['state']), restore=2, first_update=4, peak_kib=24,
                        rejected_damage='model')
-        restarts.compare(control, saved, resumed, 4)
+        resumed.update(interrupted_step=6, first_new_step=7, caught_up=5, first_new_update=6)
+        report = restarts.compare(control, saved, resumed, 4)
+        self.assertEqual(report['first_new_step'], 7)
+        self.assertEqual(report['first_new_update'], 6)
+        for changes in [dict(first_new_step=6), dict(interrupted_step=5), dict(first_new_step=7.0),
+                        dict(first_update=1), dict(caught_up=4), dict(first_new_update=5),
+                        dict(first_new_update=float('nan')), dict(caught_up=float('inf')), dict(restore=True)]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                restarts.compare(control, saved, dict(resumed, **changes), 4)
+        with self.assertRaises(ValueError):
+            restarts.compare(dict(control, trace=rows[:4]), dict(saved, trace=rows[:4]),
+                             dict(resumed, trace=rows[2:4], interrupted_step=4, first_new_step=5), 2)
         for change in [lambda p, r: p['trace'].pop(), lambda p, r: r['trace'].pop(0),
                        lambda p, r: r['trace'][0].update(batch=99), lambda p, r: p['trace'][5].update(loss=3),
                        lambda p, r: r['state'].update(rng='reset')]:
@@ -150,3 +161,19 @@ class RestartProtocol(unittest.TestCase):
                        tuldok=dict(save=x, restore=2, first_update=6)) for x in (9, 1, 0.5)]
         result = restarts.summarize(rounds)
         self.assertEqual([result[k]['ratio'] for k in ('save', 'restore', 'first_update')], [0.5, 1, 2])
+
+    def test_recovery_compares_each_boundary_and_rejects_partial_timing_reports(self):
+        def reading(first, caught, past):
+            return dict(save=1, restore=1, first_update=first, interrupted_step=10, first_new_step=11,
+                        caught_up=caught, first_new_update=past)
+        trial = dict(pytorch=reading(2, 5, 9), accelerate=reading(3, 4, 6), tuldok=reading(2, 3, 5))
+        report = restarts.summarize([trial])
+        self.assertEqual(report['first_update']['ratio'], 1)
+        self.assertEqual(report['caught_up']['ratio'], 3/4)
+        self.assertEqual(report['first_new_update']['ratio'], 5/6)
+        for change in (dict(interrupted_step=12, first_new_step=13), dict(first_new_update=2)):
+            with self.assertRaises(ValueError):
+                restarts.summarize([trial, dict(trial, tuldok=dict(trial['tuldok'], **change))])
+        del trial['pytorch']['first_new_update']
+        with self.assertRaises(ValueError):
+            restarts.summarize([trial])
