@@ -11482,6 +11482,99 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
+## A12 · Reuse selected saved weights in a different project
+
+From dd1d2393 own adoption, saved product selection, CLI, tests,
+contract and A12 evidence. Let a researcher choose saved files by
+run ID or reference. Check the source inventory and whole selected
+products before adopting anything, isolate the copies, verify staged
+bytes against the selected files and retain source identities. Keep
+adoption separate from native training history. Cover altered and
+missing files, links, invalid paths, replacement and preview.
+
+Exercise the handoff with a frozen JEPA transfer study. Predict the
+spatial gradient magnitude of step 16 density from step 8 and eight
+commands. Use periodic centered differences on the two axes. Fit
+pixelwise linear readouts with an intercept and 0.01 ridge penalty
+on frozen predicted features from JEPA and direct density training.
+Use both branches of calibration families 3000000–3000031 and
+lock families 3000032–3000095 for evaluation. No target features
+at inference. Keep untrained features with the same initialization
+and gradients of the direct density forecast as descriptive controls.
+
+Primary contrast is JEPA minus direct features at seeds 71, 83, 97,
+109, 127 and 139. Average relative L2 equally over both futures,
+then families, then paired seeds. Require a paired 95% t interval
+on this fixed panel excluding zero and an absolute mean difference
+above 0.01 for a practical advantage. No tuning. Use one CPU thread
+with CUDA hidden, repeat with independent saved outputs and local
+storage, recompute scores and keep the project and evidence.
+
+### A12 results
+
+The lower error depended on what we let the researcher reuse. For a
+linear readout, JEPA features won all six paired fits. To predict
+plume fronts here, use the known spatial derivative on the original
+direct model's density forecast. It gave the lowest error and needed
+no calibration.
+
+| Method | Mean relative L2 error |
+| --- | ---: |
+| Frozen JEPA features with a linear readout | 45.79% |
+| Frozen direct features with a linear readout | 50.35% |
+| Same readout on untrained features | 53.67% |
+| Gradient of predicted density | 20.98% |
+
+The planned difference was −4.57 percentage points, paired 95% t
+interval [−7.04, −2.10]. This cleared both criteria in `3c11027e`.
+The interval assumes independent, approximately normal seed differences
+conditional on the 64 fixed test scenes. The two controls are descriptive.
+Each pair reuses earlier models trained with similar estimated convolution
+work. The result concerns a single target on one simulator. Replaying the
+experiment adds no independent fits. See [paired errors and archive
+digest](a12-transfer.json).
+
+### A12 verification
+
+At `167f9825`, the CPU study imported 12 frozen weights by reference
+with `tu adopt --from-products` and repeated `--take` selections.
+Each destination declared that it could not rebuild the original
+weights. The dataset, 18 fits and 18 evaluations completed. A second
+plan required zero steps. The 49 saved runs include the adopted inputs.
+The first save produced no benchmark CSV and gave no explanation.
+The CLI now reports why the summary stays local. The archived script
+calculates the exploratory comparison from raw observations separately.
+An import receipt cannot establish native training history.
+
+Two separate projects used independent saved copies of the earlier
+training runs. The audit checked source run identities, copied bytes,
+frozen parameters, initializations, calibration inputs and ridge normal
+equations for each shared 16-channel readout with unpenalized intercept.
+The 96 new initial states had no digest overlap with the 156 earlier
+states. NumPy with periodic padding reproduced the fields and all case
+errors within absolute and relative tolerances of 1e-10. The two builds
+agreed exactly on tensors and measurements.
+
+The retained `jepa-transfer-2026-12-28` archive includes source, Git
+bundles, raw outputs, import receipts, analysis, viewer and Tuldok
+source. A fresh extraction verified 468 files and both sets of 37
+pretraining and 49 transfer products. From its root run
+
+```sh
+PYTHONPATH=study/source/code python audit.py study study/pretraining replay replay/pretraining
+```
+
+After extracting Tuldok and setting a fresh disposable database, running
+`bash ../repeat.sh /absolute/path/to/cpu/python` inside Tuldok reproduced
+the transfer tensors and scores exactly on the same host. It reused the
+pretrained weights. The third execution is retained separately in
+`jepa-transfer-retrain-2026-12-28`. The offline viewer passed checks
+across 768 scene, future and seed combinations at widths 375 and 1200.
+
+The saved products, adoption, integrity, CLI, store and assessment
+suites passed 155 tests including mutation, linked paths, preview,
+replacement and withheld summaries. Ruff and whitespace checks passed.
+
 ## A9 · Find models and evaluations in a saved copy
 
 At `63aaa6f4`, offline verification tells a recipient to look up a

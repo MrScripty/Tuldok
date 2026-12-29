@@ -231,7 +231,7 @@ def file_digest(path, *, info=None, ahead=None):
     return _files.get(path, _identity(info), ahead)
 
 
-def tree_digest(root, *, snapshot=False, ahead=None, on_file=None):
+def tree_digest(root, *, snapshot=False, ahead=None, on_file=None, expected_files=None):
     """Hash names, types, empty directories and all bytes reachable as a product.
 
     A consumer can request the entire directory even for a named output.
@@ -240,8 +240,13 @@ def tree_digest(root, *, snapshot=False, ahead=None, on_file=None):
     ReadAhead a caller shares between the trees it is about to verify.
     on_file receives relative names and sizes during the walk. Treat its
     observations as provisional until the entire digest has been checked.
+    expected_files pins the bytes of named regular files to their SHA256 hex digests.
     """
-    return _tree_digest(root, snapshot, {}, 0, ahead=ahead, on_file=on_file)
+    leaves = dict.fromkeys(expected_files) if expected_files else None
+    digest = _tree_digest(root, snapshot, {}, 0, leaves, ahead=ahead, on_file=on_file)
+    if leaves and (None in leaves.values() or leaves != expected_files):
+        raise OSError('Copied file content differs from the verified selection.')
+    return digest
 
 
 def verified_files(root, expected, paths, *, limit, digests=None, optional=False, total_limit=None):

@@ -391,6 +391,13 @@ Keep the copy private. Keep the original profile and Git project for
 history and continuation. [What gets saved](contracts/project-folder.md#saving-current-products)
 includes selection limits and recovery after a failed copy.
 
+To fit a new readout on a model from another project, you can
+[import selected weights](contracts/project-folder.md#reuse-saved-outputs)
+from this copy. Tuldok verifies the selected runs and copies the files.
+The new project treats those weights as adopted inputs. Keep the source
+project for training history. Results that depend on the import stay
+local as exploratory work.
+
 ### Return to an earlier evaluator
 
 After committing a return to earlier evaluation code, check whether

@@ -15,13 +15,14 @@ is ever written to a source file. Record the content digest at adoption. Adoptio
 from bisect import bisect_left
 import errno
 import os
+from pathlib import Path
 import shutil
 import stat
 import uuid
 
 from psycopg.types.json import Jsonb
 
-from . import builds, documents, integrity, local
+from . import builds, documents, folder, integrity, local, saved_products
 
 FORMAT = 'tuldok_adoption_v1'
 MANIFEST_LIMIT = 16 * 1024 * 1024
@@ -51,6 +52,49 @@ def read_manifest(path):
         return documents.decode(raw)
     except documents.DocumentError as exc:
         raise AdoptionError(f'The manifest {path} is not valid: {exc}') from None
+
+
+def saved_manifest(directory, choices):
+    """Verify saved inputs outside the project lock. Bind each destination to a single source run."""
+    root = Path(directory).absolute()
+    requests, targets = {}, {}
+    for selector, source, reference, path in choices:
+        if documents.relative_path_problem(source) or documents.relative_path_problem(path):
+            raise AdoptionError('Use normal relative file paths for both saved and destination files.')
+        requests.setdefault(selector, set()).add(source)
+        origin, files = targets.setdefault(reference, (selector, {}))
+        if origin != selector or path in files:
+            raise AdoptionError(f'Use one source selector and distinct destination paths for {reference}.')
+        files[path] = source
+        if len(files) > FILE_LIMIT or len(targets) > ENTRY_LIMIT:
+            raise AdoptionError(f'Choose at most {ENTRY_LIMIT} destinations and {FILE_LIMIT} files per destination.')
+    try:
+        checked = saved_products.selected_files(root, requests)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise AdoptionError(f'Cannot verify saved products in {root}. {exc}') from exc
+    entries, origins = [], {}
+    for reference, (selector, files) in targets.items():
+        row, hashes = checked[selector]
+        run = row['run_id']
+        kind = 'scratch' if row['scratch'] else 'adopted' if row['adopted'] else 'committed'
+        note = (f"Saved project {row['project_id']} · {kind} run {run} · "
+                f"revision {row['commit'] or 'unavailable'} · output SHA256 {row['content_sha256']}")
+        entries.append(dict(reference=reference, note=note,
+                            files={path: str(root / run / name) for path, name in files.items()}))
+        origins[reference] = row, files, hashes
+    return dict(format=FORMAT, products=entries), origins, root
+
+
+def make_saved_plan(project, saved, *, replace=False):
+    manifest, origins, root = saved
+    plan = make_plan(project, manifest, copy=True, replace=replace)
+    for entry in plan['entries']:
+        row, files, hashes = origins[entry['reference']]
+        entry.update(saved_product=row, saved_directory=str(root))
+        for item in entry['files']:
+            name = files[item['path']]
+            item.update(saved_path=name, saved_sha256=hashes[name])
+    return plan
 
 
 def _under(path, output):
@@ -212,6 +256,13 @@ def _place(source, target, how):
     return 'copy'
 
 
+def _copy_saved(entry, item, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    name = entry['saved_product']['run_id'] + '/' + item['saved_path']
+    with folder.relative_parent(entry['saved_directory'], name) as (fd, leaf):
+        saved_products.copy_file(fd, leaf, target, item['bytes'])
+
+
 def adopt(project, plan):
     """Do what plan (make_plan's result) says, entry by entry; return plan with run_id and directory per adopted entry.
 
@@ -228,13 +279,18 @@ def adopt(project, plan):
         run_id = uuid.uuid4().hex
         directory = os.path.join(runs, run_id)
         temporary = os.path.join(runs, f'.{run_id}.adopting')
-        for item in entry['files']:
-            item['how'] = _place(item['source'], os.path.join(temporary, builds.OUTPUT, item['path']), item['how'])
         try:
-            digest = integrity.tree_digest(os.path.join(temporary, builds.OUTPUT))
-        except (OSError, RecursionError) as exc:
-            shutil.rmtree(temporary)
-            raise AdoptionError(f'Cannot verify output content for {entry["reference"]}.') from exc
+            for item in entry['files']:
+                target = os.path.join(temporary, builds.OUTPUT, item['path'])
+                if 'saved_product' in entry:
+                    _copy_saved(entry, item, Path(target))
+                else:
+                    item['how'] = _place(item['source'], target, item['how'])
+            expected = {item['path']: item['saved_sha256'] for item in entry['files'] if 'saved_sha256' in item}
+            digest = integrity.tree_digest(os.path.join(temporary, builds.OUTPUT), expected_files=expected)
+        except (OSError, RecursionError, folder.Unsafe) as exc:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise AdoptionError(f'Cannot verify output content for {entry["reference"]}. {exc}') from exc
         os.rename(temporary, directory)
         output = os.path.join(directory, builds.OUTPUT)
         with project._connection.transaction():

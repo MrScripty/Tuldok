@@ -128,8 +128,9 @@ def read(directory_fd, name, limit):
         return b''.join(chunks)
 
 
-def read_relative(root, path, limit):
-    """Read a bounded leaf below root without following links in any component."""
+@contextmanager
+def relative_parent(root, path):
+    """Open the parent of a relative file beneath root, refusing links along the way."""
     if documents.relative_path_problem(path):
         raise Unsafe('Choose a relative file path under the product directory.')
     *parts, name = path.split('/')
@@ -139,9 +140,15 @@ def read_relative(root, path, limit):
             child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
             os.close(fd)
             fd = child
-        return read(fd, name, limit)
+        yield fd, name
     finally:
         os.close(fd)
+
+
+def read_relative(root, path, limit):
+    """Read a bounded leaf below root without following links in any component."""
+    with relative_parent(root, path) as (fd, name):
+        return read(fd, name, limit)
 
 
 _digests = Kept(65536)               # (device, inode) -> ((size, mtime, ctime), SHA-256) of files read before
