@@ -179,13 +179,13 @@ class Desktop(unittest.TestCase):
         probe.read.side_effect = [self.desktop_reading(4), self.desktop_reading(4, free=100)]
         observe = mock.Mock(return_value=None)
 
-        def launch(*, on_tick):
+        def launch(*, on_tick, directory):
             self.assertIsNone(on_tick(0.5))
             self.assertIs(on_tick(1.0), launcher.STOP)
             return launcher.Outcome('failed', 1, 1, 0, 0)
 
-        with mock.patch.object(launcher, 'run', side_effect=launch):
-            self.monitor.run(probe, dict(on_tick=observe))
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(launcher, 'run', side_effect=launch):
+            self.monitor.run(probe, dict(on_tick=observe, directory=directory))
         observe.assert_called_once_with(0.5)
         self.assertEqual(self.monitor.report['stop'], 'reserve')
 
@@ -306,6 +306,32 @@ class TrainerExit(unittest.TestCase):
             self.monitor.sample(self.probe, running=True)
         self.assertEqual(stop.exception.code, 'external')
         wait.assert_not_called()
+
+    def test_only_requested_cancellation_allows_a_slow_confirmed_exit(self):
+        # Model a driver row surviving the loss of /proc/environ. The custodian
+        # has its own cancellation loop and does not depend on the next tick.
+        for cancelled, exit_ms, expected in [(False, 350, 'ownership'), (True, 350, None),
+                                             (True, 600, 'ownership')]:
+            with self.subTest(cancelled=cancelled, exit_ms=exit_ms), tempfile.TemporaryDirectory() as directory:
+                monitor = gpu_guard.Monitor(self.budget, 'trial')
+                self.probe.read.return_value = gpu_guard.checked(reading(12000, compute=[[os.getpid(), 512]]))
+
+                def launch(*, on_tick, directory):
+                    self.assertIsNone(on_tick(1))
+                    if cancelled:
+                        Path(directory, launcher.CANCEL_FILE).touch()
+                    with mock.patch.object(gpu_guard.select, 'poll') as poll:
+                        poll.return_value.poll.side_effect = lambda ms: [(1, select.POLLIN)] if ms >= exit_ms else []
+                        self.assertIs(on_tick(2), launcher.STOP if expected else None)
+                        self.assertLessEqual(poll.return_value.poll.call_args.args[0], 500 if cancelled else 200)
+                    return launcher.Outcome('cancelled', -15, 2, 0, 0)
+
+                with mock.patch.object(launcher, 'carries_run', side_effect=[True, False]), \
+                        mock.patch.object(launcher, 'run', side_effect=launch):
+                    monitor.run(self.probe, dict(directory=directory))
+                self.assertEqual(monitor.report['stop'], expected)
+                self.assertEqual(monitor.report['peak_compute_bytes'], 512)
+                self.assertEqual(monitor.report['samples'], 2)
 
     def test_exiting_processes_share_one_wait_budget(self):
         pids = [os.getpid(), os.getppid()]

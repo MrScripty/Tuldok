@@ -19,6 +19,7 @@ BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
 IDLE_PCT = 10
 TRANSIENT_PCT = 20
 EXIT_WAIT_SECONDS = 0.2
+CANCEL_EXIT_WAIT_SECONDS = 0.5
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
@@ -224,6 +225,7 @@ class Monitor:
 
     def __init__(self, budget, run_id):
         self.run_id = run_id
+        self.cancel_path = None
         self.background = None
         self.jobs = {}
         self.report = dict(format='tuldok_gpu_v1', policy=budget, samples=0, total_bytes=None,
@@ -322,13 +324,18 @@ class Monitor:
         if limit and (report['peak_compute_bytes'] or 0) > limit:
             raise Stop('limit')
         if pending:
-            deadline = time.monotonic() + EXIT_WAIT_SECONDS
+            # The custodian enforces a requested cancellation independently.
+            # Give Linux one sampling period to finish teardown after SIGTERM.
+            cancelling = self.cancel_path is not None and os.path.lexists(self.cancel_path)
+            deadline = time.monotonic() + (CANCEL_EXIT_WAIT_SECONDS if cancelling else EXIT_WAIT_SECONDS)
             for pid, start in pending:
                 if not _confirmed_exit(pid, start, deadline):
                     raise Stop('ownership')
         return utilization
 
     def run(self, probe, arguments):
+        self.cancel_path = os.path.join(arguments['directory'], launcher.CANCEL_FILE)
+
         def tick(elapsed):
             try:
                 self.sample(probe, running=True)
@@ -339,7 +346,7 @@ class Monitor:
                 return observe(elapsed)
 
         outcome = launcher.run(**dict(arguments, on_tick=tick))
-        if outcome.state == 'cancelled' and os.path.lexists(os.path.join(arguments['directory'], launcher.CANCEL_FILE)):
+        if outcome.state == 'cancelled' and os.path.lexists(self.cancel_path):
             return outcome
         if self.report['stop'] and outcome.state != 'unknown':
             return replace(outcome, state='failed', problem=str(Stop(self.report['stop'])))

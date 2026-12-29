@@ -4335,7 +4335,10 @@ the job for one last sample only if it observed the same job process
 in the preceding sample and Linux confirms exit. Linux may release the
 environment before signaling exit. After checking for outside work and
 memory pressure, Tuldok waits up to 200 ms total per sample for these
-exit signals. A process that remains alive without its run identity
+exit signals. When the run's cancel file is present, the custodian is
+already responsible for stopping the trainer. The monitor allows up to
+500 ms total in that case because Linux may still be releasing memory.
+Cancellation alone never proves exit. A process that remains alive without its run identity
 triggers an `ownership` stop. A repeated stale
 reading or a new unrecognized process triggers an `external` stop.
 Graphics activity affects free memory and device utilization.
