@@ -139,7 +139,7 @@ class Lineage:
         _walk(self.project, self.records, list(selected.values()))
         result = {}
         if len(selected) > 1:
-            inputs = self._shared_inputs(selected.values())
+            inputs = self._shared_inputs(selected.values(), selected=selected)
             inputs['shared'].sort(key=lambda row: min(use['depth'] for use in row['consumers']))
             result['shared_inputs'] = inputs
         pairs = []
@@ -163,7 +163,7 @@ class Lineage:
             row.update(history_issue=issue, description=_HISTORY_ISSUES[issue] + ' Shared input runs are unknown.')
         return row
 
-    def _shared_inputs(self, chains):
+    def _shared_inputs(self, chains, *, selected=()):
         """Index by exact upstream ID, without comparing every pair of outputs."""
         consumers = {}
         empty = []
@@ -175,8 +175,14 @@ class Lineage:
             for run, depth in chain.depth.items():
                 if depth:
                     consumers.setdefault(run, []).append(dict(run=chain.root, depth=depth))
-        shared = [dict(run=run, reference=self.records[run]['reference'], consumers=uses)
-                  for run, uses in consumers.items() if len(uses) > 1]
+        shared = []
+        for run, uses in consumers.items():
+            # A selected result may itself feed another result. List only actual consumers.
+            if len(uses) > 1 or run in selected:
+                item = dict(run=run, reference=self.records[run]['reference'], consumers=uses)
+                if run in selected:
+                    item['selected'] = True
+                shared.append(item)
         state = 'shared' if shared else 'no-overlap' if consumers else 'no-input-runs'
         return dict(state=state, description=_MESSAGES[state], shared=shared, without_inputs=empty)
 

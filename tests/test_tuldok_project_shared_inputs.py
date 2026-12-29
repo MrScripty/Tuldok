@@ -16,6 +16,33 @@ DATA = 'datasets/numbers'
 
 
 class Selection(TestCase):
+    def test_selected_source_is_reuse_even_with_just_one_consumer(self):
+        def record(run, *inputs):
+            return dict(run_id=run, reference='steps/' + run, commit='rev', subject='', scratch=False,
+                        state='succeeded', inputs={k: dict(run_id=k, reference='steps/' + k) for k in inputs})
+
+        def check(*runs):
+            files = [dict(run=r, target='steps/' + r, commit='rev', subject='', producer='cited-run')
+                     for r in runs]
+            return run_lineage.receipt_inputs(inspection, files)['shared_inputs']
+
+        products = dict(a=record('a'), b=record('b', 'a'), c=record('c', 'b'))
+        inspection = SimpleNamespace(project=None, products=products)
+        for selected, depth in [(('a', 'b'), 1), (('c', 'a'), 2)]:
+            result = check(*selected)
+            self.assertEqual(result['state'], 'shared')
+            self.assertEqual(result['without_inputs'], ['a'])
+            self.assertEqual(result['shared'], [dict(run='a', reference='steps/a', selected=True,
+                                                     consumers=[dict(run='b' if depth == 1 else 'c', depth=depth)])])
+        shared = check('a', 'b', 'c', 'a')['shared']
+        self.assertEqual(len(shared), 2)
+        by_run = {r['run']: r for r in shared}
+        self.assertEqual(by_run['a']['consumers'], [dict(run='b', depth=1), dict(run='c', depth=2)])
+        self.assertEqual(by_run['b']['consumers'], [dict(run='c', depth=1)])
+        del products['b']
+        self.assertEqual(check('a', 'c')['state'], 'unavailable')
+        self.assertEqual(check('a', 'c')['shared'], [])
+
     def test_unavailable_local_input_history_does_not_request_the_cited_side(self):
         file = dict(run='selected', target=STEP, subject='', commit='rev', producer='different-run',
                     original=dict(run='original', commit='old'))

@@ -2827,6 +2827,7 @@
     for (const input of inputs.shared) {
       const group = h('section', 'file-evidence');
       group.append(h('strong', null, input.reference), h('p', 'mono', input.run));
+      if (input.selected) group.appendChild(h('p', 'small', 'Selected result used as input'));
       for (const use of input.consumers) group.appendChild(consumer(use.run, use.depth));
       const inspect = sharedRunAction?.(input);
       if (inspect) group.appendChild(inspect);

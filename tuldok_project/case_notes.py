@@ -230,6 +230,8 @@ def study_receipt(result, expected_report_sha256):
     )
     if shared := report.get('shared_inputs'):
         receipt['shared_inputs'] = dict(state=shared['state'], count=len(shared['shared']))
+        if selected := sum(1 for item in shared['shared'] if item.get('selected')):
+            receipt['shared_inputs']['selected_sources'] = selected
     return dict(path=result['path'], decision=None, receipt=receipt)
 
 
