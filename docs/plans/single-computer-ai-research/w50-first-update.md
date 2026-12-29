@@ -61,3 +61,42 @@ decisions against saved observations. Require exact tensor, forecast
 and decision agreement on a clean rebuild, then zero work on replan.
 Retain both projects and outputs. Stop a build on the first failed
 recipe or after 15 minutes. Use private PostgreSQL and local files.
+
+## Evidence on December 29, 2026
+
+The [results and interpretation](../../research/jepa-first-update.md)
+and [per-cell observations](../../research/jepa-first-update.csv) show
+that neither proposed explanation passed the rule. The backbone
+update recovered a majority in zero blocks. The head with its own
+moments did in three. Holding the head at 227, the sign of the
+backbone update effect changed with the initial backbone in both
+streams. The head and update effects did not add.
+
+Protocol 1379f2be preceded the trainer at 4a914a18. The first quick
+invocation declined the noninteractive prompt before launching any
+work. After review, the eight-update project c326d69f and the two
+full builds at 9aa329a0 recorded 65 successes each with disjoint run
+IDs. All three subsequent plans requested zero work. Build times
+were 107, 426 and 355 seconds, respectively. They include command
+launches and other work on the same host. The full and replay builds
+used separate databases, product stores and Git checkouts.
+
+The offline check reconstructed both first-update donors using the
+previous study's initial weights and an independently indexed first
+batch. It verified the selected state and next update with a separate
+AdamW instance, using the same PyTorch implementation. It checked
+the saved forecasts and observations against a second calibration
+solve. The eight unmixed controls reproduced the prior final tensors
+and forecasts. A separate standard-library calculation read every
+benchmark row, paired the futures by family, checked the reversal IDs
+against W48 and reproduced both decisions. Each full export supplied
+24,576 evaluation rows, including the change metrics. The clean replay
+matched the diagnostic tensors, final weights, forecasts, full numerical
+report and CSV exactly.
+
+Fifteen focused tests passed. On an integration with 02ce19a5, 26 tests
+passed including the earlier head and family-overlap studies. All 36
+project files under project/ had matching definitions after excluding
+the new project ID, and the integrated verifier returned the same
+report. The private jepa-first-update-2026-12-29 collection contains
+the Git bundles, logs, records, outputs and audit scripts.
