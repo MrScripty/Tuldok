@@ -45,12 +45,14 @@ class StudyFindings(Served):
         self.assertEqual(client.call('project.saved_case', args)['result'], result)
         receipt = result['receipt']
         facts = receipt['findings']
+        self.assertEqual(set(facts), v1.StudyFindings.__required_keys__)
         self.assertEqual(facts, dict(coverage='matched', producers='cited', producer_scope='checked',
                                      objectives='missed', interpretation='unchecked'))
         self.assertNotIn('Yes.', cli.stdout)
         for change in (dict(findings=dict(facts, objectives='met')), dict(findings=dict(facts, producers='mixed')),
                        dict(findings=dict(facts, interpretation='verified')), dict(producers={'unknown': 1}),
-                       dict(objectives={'unknown': 1}), dict(findings=None)):
+                       dict(objectives={'unknown': 1}), dict(findings=None), dict(producers={}),
+                       dict(pending_producers={'different-run': 1}), dict(producers={'cited-run': 1000})):
             reply = dict(result, receipt=dict(receipt, **change))
             with self.subTest(change=change), patch.object(client, '_request', return_value=dict(status=200, result=reply)):
                 with self.assertRaises(agent_api.AgentAPIError):

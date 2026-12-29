@@ -1860,22 +1860,47 @@ Request only the receipt when you need coverage and outcomes. For
 example, with an open `v1.Project` and a default study note, run
 
 ```python
-study = project.saved_case()["study"]
-selection = dict(check=study["checksum"])
+research = project.call("summary", research={})["research"]
+if research.get("kind") != "study":
+    raise ValueError("Select a saved validation study first")
+selection = research["verify"]
 receipt = project.saved_case(**selection, receipt_only=True)["receipt"]
+findings: v1.StudyFindings = receipt["findings"]
+print(findings)
 print(receipt["files_state"], receipt["coverage"], receipt["receipt_check"])
 print(receipt["count_checks"], receipt["reproduction"], receipt["objectives"])
 print(receipt["producers"], receipt.get("shared_inputs"), receipt["input_history"])
 ```
 
-For MCP, pass the study checksum as `check` and add
-`"receipt_only": true` to `project_saved_case` version 2.
+For MCP, pass the fields of `research.verify` from `project_summary`
+unchanged and add `"receipt_only": true` to `project_saved_case` version 2.
+The equivalent JSON command is
+`tu saved-case project --check CHECKSUM --receipt-only` with the full
+checksum from `tu saved-case project --summary` and the same optional
+`--note NAME.md`. Add `--from-plan ID` for each selected historical plan.
 Keep the same `note` for a named study. To check one historical
 selection include `from_plans` on every check. For a case note,
 follow-up, CSV view, history listing or comparison of two selections,
 use the ordinary full call.
 
-Read the receipt as separate checks.
+Read `receipt.findings` as separate statements about one validation
+selection. For example, a matched study with mixed producers and a
+missed objective reproduced a negative result using some new runs.
+
+| Field | Meaning |
+| --- | --- |
+| `coverage` | `matched` or `different` under the recorded comparison methods. `unchecked` means the complete panel could not be compared. |
+| `producer_scope` | `checked` covers the compared files. `available` covers only identifiable runs while the panel is incomplete. |
+| `producers` | `cited` means all identified runs are the originals, `different` means none are, and `mixed` means both kinds occur. `unknown` supplies no attribution. |
+| `objectives` | `undeclared` means no recorded objective rules. `unverified` means the files did not all match. With matching evidence, any miss gives `missed`, all rules met gives `met`, and remaining incomplete cases give `unevaluable`. |
+| `interpretation` | Always `unchecked`. Read the author's outcome separately. The checks cannot establish a mechanism, scientific independence or a criterion stated only in prose. |
+
+Older v2 servers may omit `findings`. A refused request has no
+findings. On a stale selection, reread the note and review what
+changed before checking again. For incomplete work, inspect the plan
+before deciding whether to run anything.
+
+Use the receipt counters for detail.
 
 * `files_state` can be `matched`, `different` or `needs-build`.
   Check `different_files` and `comparisons` for the split between
