@@ -50,3 +50,29 @@ weights. Repeat independently with the replay states. Compare every
 measurement, check the full error decomposition and direct forward
 calculation, verify a note-only change schedules zero work, and retain
 the runnable study and limitations. CPU only.
+
+## Additional control after the primary result
+
+Replacing the predictor alone increased sharp shared error by 0.017756
+while the response change interval included zero. Recalibrating the
+readout reduced the shared increase to 0.003401. Is an additive offset
+sufficient? This is an exploratory follow-up prompted by that result.
+
+On a new panel from 71000000 through 71000063 use the same scaled
+encoder and paired predictor. Compare the original scaled readout
+with two adjustments estimated exclusively on the same 32 ordinary
+calibration families. First hold its coefficients fixed and set only
+the intercept to center the residual across calibration cells. Then
+refit all coefficients and the intercept as in the main study. Keep
+the original scaled model as a reference. Use both domains.
+
+Test whether the intercept alone recovers more than half of the
+reduction from the full refit on sharp plumes. Require a positive
+lower 95% paired t endpoint for both original minus refit and original
+minus twice the intercept adjustment plus refit on the shared error
+scale. Report both even if the total reduction is uncertain. Check
+identity of the response contribution before and after adding a
+constant and of all centered midpoint errors. Verify by recomputing
+means and the least-squares readout independently. No new training
+seeds. Testing a new family panel leaves dependence on the earlier
+choice of trained models.
