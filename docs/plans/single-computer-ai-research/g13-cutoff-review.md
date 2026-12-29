@@ -40,3 +40,11 @@ the raw logged values. Require zero new trial launches on policy changes
 and unchanged run IDs, no claim about unobserved outcomes. Budget
 one hour, two GB disk and 3 GiB RAM per process group. Retain the
 reproducible project, all reports and the outcome on any miss.
+
+The implementation assigns trial names by position and settings.
+Reversing order changes that identity. Before reading new scores,
+give each order its own completed two-trial baseline. Require reuse
+for every policy change within an order. The trial scripts replay
+the five validation scores from each trajectory. They never train
+or access the test split. The recorded steps denote training updates
+in the original model. Replay timing cannot measure saved compute.
