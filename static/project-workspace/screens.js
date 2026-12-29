@@ -183,18 +183,25 @@ window.LabScreens = (() => {
     // Lineage: what it was derived from, what derives from it, what it takes as input.
     const lin = h('div', 'actions');
     const jump = (target, text) => { const b = h('button', 'btn sm ghost'); b.type = 'button'; b.appendChild(icon('branch')); b.appendChild(document.createTextNode(' ' + text)); b.addEventListener('click', () => act.select(target.id)); return b; };
-    if (m.parent) lin.appendChild(jump(g.byId.get(m.parent), 'From ' + Tree.refName(g.byId.get(m.parent))));
+    if (m.parent) {
+      const parent = g.byId.get(m.parent);
+      lin.appendChild(jump(parent, 'From ' + Tree.refName(parent) + (m.parentIsInput ? ' · also an input' : '')));
+    } else lin.appendChild(h('span', 'small faint', 'No design parent recorded'));
     const pg = m.parent && g.byId.get(m.parent).generation;
     if (pg && m.generation && pg !== m.generation) lin.appendChild(h('span', 'small faint gen-from', 'from a model of ' + pg));
-    else lin.appendChild(h('span', 'small faint', 'No recorded ancestry'));
     const kids = g.nodes.filter(n => n.parent === m.id);
-    if (kids.length === 1) lin.appendChild(jump(kids[0], Tree.refName(kids[0]) + ' derives from it'));
-    else if (kids.length) { const b = h('button', 'btn sm ghost', kids.length + ' models derive from it'); b.type = 'button'; b.addEventListener('click', () => act.select(kids[0].id)); lin.appendChild(b); }
     ins.appendChild(lin);
     const uses = g.edges.filter(e => e.kind === 'input' && e.to === m.id).map(e => g.byId.get(e.from));
     const usedBy = g.edges.filter(e => e.kind === 'input' && e.from === m.id).map(e => g.byId.get(e.to));
-    for (const [title, list] of [['Takes as input', uses], ['Is an input of', usedBy]]) if (list.length) {
-      const ul = h('ul', 'links'); for (const o of list) { const li = h('li'); const b = h('button'); b.type = 'button'; b.textContent = Tree.nameOf(o); b.addEventListener('click', () => act.select(o.id)); li.appendChild(b); ul.appendChild(li); }
+    for (const [title, list] of [['Branches from this model', kids], ['Takes as input', uses], ['Is an input of', usedBy]]) if (list.length) {
+      const ul = h('ul', 'links');
+      for (const o of list) {
+        const li = h('li'), b = h('button');
+        b.type = 'button'; b.dataset.model = o.id;
+        b.textContent = Tree.nameOf(o) + (list === kids && o.parentIsInput ? ' · uses this model as input' : '');
+        b.addEventListener('click', () => act.select(o.id));
+        li.appendChild(b); ul.appendChild(li);
+      }
       ins.appendChild(block(title, ul));
     }
     // The track value.

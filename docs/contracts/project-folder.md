@@ -4572,7 +4572,11 @@ A current product is **out of date** when:
   Use a local filesystem with reliable nanosecond change times. Keep products
   immutable while in use. The cache assumes trusted storage and writers.
 - the definition differs from the one its run used. Formatting, object key
-  order and the display title do not affect execution. Benchmarks also ignore
+  order and the display title do not affect execution. Local freshness
+  checks ignore a recipe's top-level `group`, `change`, `derived_from`,
+  `compared_with` and `labels`. You can record a design branch after
+  training. Changing `run.inputs` still requires a new build, and the
+  original run keeps its recorded definition. Benchmarks also ignore
   assessment changes, subject and metric titles, descriptions, evidence, card
   links and edits confined to other subjects. All command settings still count,
   including settings named `title`. Renaming a generated dataset sends no

@@ -911,6 +911,24 @@ class BuildsAsBefore(builds_base.BuildCase):
         with self.opened() as project:
             return build_requests.covers(project, made, [], every=True, scratch=False)['steps']
 
+    def test_recording_ancestry_after_training_keeps_products_current(self):
+        self.assertTrue(builds_base.builds.execute(self.folder, self.plan(every=True), confirm=lambda _plan: True)['ok'])
+        self.add_map_fields()
+        path = self.folder / 'recipes/fit-b.json'
+        doc = json.loads(path.read_bytes())
+        doc.update(change='refinement', labels={'short': 'Variant'})
+        path.write_text(json.dumps(doc, indent=2) + '\n')
+        self.commit('Describe the branch.')
+        self.assertEqual(self.plan(every=True)['counts']['build'], 0)
+        with self.opened() as project:
+            model = next(m for m in workspace.project_map(project)['models'] if m['reference'] == 'recipes/fit-b')
+            self.assertEqual((model['state'], model['derived_from'], model['short']),
+                             ('built', 'recipes/fit-a', 'Variant'))
+        doc['run'].setdefault('env', {})['VARIANT'] = 'different'
+        path.write_text(json.dumps(doc, indent=2) + '\n')
+        self.commit('Change the actual training command environment.')
+        self.assertEqual(self.states()['recipes/fit-b'], 'out-of-date')
+
     def test_first_failure_success_damage_and_recovery_keep_the_right_history(self):
         ref = 'recipes/fit-a'
 

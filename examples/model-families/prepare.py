@@ -17,6 +17,7 @@ def prepare(root, pilot=False):
     packages = {name: metadata.version(name) for name in ('torch', 'numpy', 'safetensors')}
     if not packages['torch'].endswith('+cpu'):
         raise ValueError('Use the CPU-only PyTorch environment.')
+    groups = {}
     for task, spec in specs.items():
         if not re.fullmatch('[a-z][a-z0-9-]{0,48}', task) or not re.fullmatch('[a-z][a-z0-9_]{0,31}', spec['module']):
             raise ValueError('Use a short task ID and local Python module name.')
@@ -25,11 +26,17 @@ def prepare(root, pilot=False):
                 raise ValueError(f"Add code/{spec['module']}{suffix} for {task}.")
         if spec.get('base') and spec['base'] not in list(specs)[:list(specs).index(task)]:
             raise ValueError('List base tasks before the tasks that use them.')
+        groups[task] = groups[spec['base']] if spec.get('base') else task
         if not re.fullmatch('[a-z][a-z0-9_-]*[.][a-z0-9]+', spec['artifact']):
             raise ValueError('Use a plain file name for the evaluation artifact.')
     root.mkdir()
     code, project = root / 'code', root / 'project'
     v1.initialize(project, 'Small research experiments', code_root='../code')
+    manifest = project / 'tuldok.json'
+    metadata_doc = json.loads(manifest.read_bytes())
+    metadata_doc['groups'] = [dict(id=task, title=spec.get('section', spec['title']))
+                              for task, spec in specs.items() if not spec.get('base')]
+    manifest.write_text(json.dumps(metadata_doc, indent=2) + '\n')
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc')
     shutil.copytree(HERE / 'code', code, ignore=ignore)
     shutil.copytree(HERE.parents[1] / 'tuldok_log', code / 'tuldok_log', ignore=ignore)
@@ -61,11 +68,15 @@ def prepare(root, pilot=False):
             fit['sources'].append('tuldok_log')
             fit['settings'] = dict(task=task, module=module, seed=seed, unit=spec['unit'], lr=spec['lr'],
                                    steps=spec['steps'] if pilot else 12, batch=spec['batch'])
+            branch = {}
             if spec.get('base'):
                 parent = f"recipes/{spec['base']}-s{seed}"
                 fit['inputs'] = {'base': {'from': parent, 'output': 'model'}}
                 fit['command'].extend(['--base', '{inputs.base}'])
-            define('recipe', name, f"{spec['title']} · seed {seed}", run=fit)
+                branch = dict(derived_from=parent, change='refinement')
+            label = spec.get('short', task)
+            define('recipe', name, f"{spec['title']} · seed {seed}", run=fit, group=groups[task],
+                   labels=dict(short=f'{label[:13]} {seed}'), **branch)
             subjects.append(dict(name=name, recipe='recipes/'+name, argument='{recipe}/model.safetensors'))
         score = command(['score.py', spec['module'], '{subject}', '{subject.name}', '{benchmark.name}', '{output}'],
                         spec['module'], dict(results=('results.json', 'results'), artifact=(spec['artifact'], 'file')))

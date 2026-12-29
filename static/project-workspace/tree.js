@@ -161,14 +161,22 @@ window.LabTree = (() => {
 
   // ---- Horizontal lane map, with the track beneath when asked ----------------
   const labelWidth = text => text.length * 7 + 24;   // 12px semibold section titles, with room
-  const nodeLabelWidth = text => text.length * 6.4;  // 10.5px mono
   function renderMap(container, graph, { selected = null, onSelect = () => {}, kinds = null, query = '', zoom = 1, track = false, generations = null } = {}) {
     container.textContent = '';
-    const dx = 30, left = 70, top = 44, laneH = 52, plotH = 120;
-    // Each section is as wide as its models or its title, whichever is wider.
-    const sx = []; let cursor = left - dx / 2;
-    for (const s of graph.sections) { sx.push(cursor); cursor += Math.max(s.count * dx, labelWidth(s.label)); }
-    const xOf = new Map(graph.nodes.map(m => [m.id, sx[m.section] + dx / 2 + (m.t - graph.sections[m.section].start) * dx]));
+    const top = 44, laneH = 52, plotH = 120;
+    // Reserve space for adjacent siblings even when the whole family is selected.
+    const sx = [], xOf = new Map(); let cursor = 55;
+    for (const s of graph.sections) {
+      const start = cursor;
+      sx.push(start);
+      for (let i = s.start; i <= s.end; i++) {
+        const m = graph.nodes[i], text = shortOf(m);
+        const width = text ? Math.max(30, text.length * 7 + 18) : 30;
+        xOf.set(m.id, cursor + width / 2);
+        cursor += width;
+      }
+      cursor = Math.max(cursor, start + labelWidth(s.label));
+    }
     const W = cursor + 60;
     const lanesH = top + 20 + graph.laneCount * laneH;
     const showTrack = track && graph.track && graph.scale;
@@ -191,7 +199,7 @@ window.LabTree = (() => {
     for (const e of graph.edges) { if (e.kind !== 'sequence') continue; const a = graph.byId.get(e.from), b = graph.byId.get(e.to); svg.appendChild(el('line', { x1: x(a), y1: y(a), x2: x(b), y2: y(b), class: 'seq' })); }
     for (const f of graph.families) {
       const p = graph.byId.get(f.parent), kids = f.children.map(id => graph.byId.get(id)), k = kids[0].kind, ly = y(kids[0]);
-      const x0 = x(p), forward = kids.some(c => x(c) > x0), xb = x0 + (forward ? 1 : -1) * dx * 1.6;
+      const x0 = x(p), forward = kids.some(c => x(c) > x0), xb = x0 + (forward ? 48 : -48);
       const xs = kids.map(x).concat([xb]), a = Math.min(...xs), b = Math.max(...xs);
       svg.appendChild(el('path', { d: `M${x0},${y(p)} C${x0 + (xb - x0) * 0.4},${y(p)} ${xb - (xb - x0) * 0.4},${ly} ${xb},${ly} M${a},${ly} L${b},${ly}`, class: 'der lk-' + k, 'data-family': f.parent }));
       svg.appendChild(el('text', { x: Math.max(xb, a) + 4, y: ly - 7, class: 'lanelabel' }, 'from ' + refName(p)));
@@ -225,26 +233,18 @@ window.LabTree = (() => {
       const [px, py] = at(ev); tip.show(px, py, rows);
     };
     const nodeEls = new Map();
-    // A node's short label is shown when it does not crowd the last label shown in its lane.
-    const laneLabelEnd = new Map(), labelled = new Set();
-    for (const m of graph.nodes) {
-      const text = shortOf(m); if (!text) continue;
-      const w = nodeLabelWidth(text), last = laneLabelEnd.get(m.lane);
-      if (last === undefined || x(m) - w / 2 >= last + 14) { labelled.add(m.id); laneLabelEnd.set(m.lane, x(m) + w / 2); }
-    }
     for (const m of graph.nodes) {
       const g = el('g', { class: 'node ' + m.kind + (m.planned ? ' planned' : '') + (m.draft ? ' draft' : '') + (visible(m) ? '' : ' dim'), tabindex: 0, role: 'button', 'aria-label': nameOf(m) + (m.draft ? ', a draft' : m.planned ? ', never built' : '') + (m.unsaved ? ', unsaved' : ''), 'data-id': m.id });
       g.appendChild(el('rect', { x: x(m) - 14, y: y(m) - 14, width: 28, height: 28, class: 'hitr' }));
       g.appendChild(el('circle', { cx: x(m), cy: y(m), r: 5.5 }));
       if (m.unsaved) { const u = el('circle', { cx: x(m) + 7, cy: y(m) - 7, r: 2.5, class: 'unsaved-dot' }); u.appendChild(el('title', {}, 'unsaved')); g.appendChild(u); }
       const text = shortOf(m);
-      const lbl = text ? el('text', { x: x(m), y: y(m) + 18, class: 'nl' + (labelled.has(m.id) || m.draft ? '' : ' off') }, text) : null;
-      if (lbl) g.appendChild(lbl);
+      if (text) g.appendChild(el('text', { x: x(m), y: y(m) + 18, class: 'nl' }, text));
       g.addEventListener('click', () => onSelect(m.id));
       g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSelect(m.id); } });
       g.addEventListener('pointerenter', ev => showTip(m, ev)); g.addEventListener('pointermove', ev => showTip(m, ev)); g.addEventListener('pointerleave', () => tip.hide());
       g.addEventListener('focus', () => { const r = g.getBoundingClientRect(); showTip(m, { clientX: r.left + 14, clientY: r.top + 14 }); }); g.addEventListener('blur', () => tip.hide());
-      svg.appendChild(g); nodeEls.set(m.id, { g, lbl });
+      svg.appendChild(g); nodeEls.set(m.id, { g });
     }
     inner.appendChild(svg); container.appendChild(inner);
     const mini = h('div', 'minimap'); mini.setAttribute('role', 'img'); mini.setAttribute('aria-label', 'Whole map; click to move');
@@ -265,7 +265,6 @@ window.LabTree = (() => {
           const m = graph.byId.get(mid), on = mid === id;
           n.g.classList.toggle('sel', on); n.g.querySelector('circle').setAttribute('r', on ? 7 : 5.5);
           const fam = !!sel && (m.parent === id || mid === sel.parent || (!!sel.parent && m.parent === sel.parent));
-          if (n.lbl) n.lbl.classList.toggle('off', !(on || fam || labelled.has(mid) || m.draft));
           n.g.classList.toggle('kin', fam && !on);
         }
         for (const p of svg.querySelectorAll('.der')) p.classList.toggle('hot', !!sel && (p.dataset.family === id || p.dataset.family === sel.parent));

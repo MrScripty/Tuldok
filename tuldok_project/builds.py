@@ -297,6 +297,12 @@ def _same_execution(text, recorded, subject, exact, settings):
         return True
     name = subject['name'] if subject else None
     current, earlier = documents.decode(text), documents.decode(recorded)
+    # A researcher may annotate a branch after a fit. Compare the two local
+    # definitions without changing any historical measurement fingerprints.
+    if current.get('kind') == earlier.get('kind') == 'recipe':
+        for field in ('group', 'change', 'derived_from', 'compared_with', 'labels'):
+            current.pop(field, None)
+            earlier.pop(field, None)
     return (documents.execution_digest(current, name) == documents.execution_digest(earlier, name)
             and exact == _exact_settings(earlier, recorded))
 

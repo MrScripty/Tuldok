@@ -3,7 +3,7 @@
 // browser, signed in with a credential that may only inspect. Tuldok runs with --project-folder on a copy of the
 // minimal fixture whose solver step declares the generation toy-solver-1 (so datasets/waves, stepper-k1 and
 // stepper-k2 inherit it), with a second solver step of toy-solver-2, a dataset made with it, and a recipe stepper-k3
-// trained on that dataset and derived from stepper-k2 (a cross-generation fine-tune).
+// based on stepper-k1's design and trained from stepper-k2 on that dataset.
 //   1. The Map's list shows each model's generation as a chip after its name (none for early-fit), k3's dashed.
 //   2. The Generation filter: a chip per generation and one for models without; pressing toy-solver-2 leaves only
 //      k3 in the list and makes the other nodes of the lane map faint; pressing it again shows them all.
@@ -87,7 +87,9 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   writeJson(path.join(folder, 'datasets', 'waves-new.json'), Object.assign({}, waves, { title: 'Wave scenes, new solver',
     run: Object.assign({}, waves.run, { inputs: { solver: { from: 'steps/solver-new', output: 'binary' } } }) }));
   const k2 = readJson(path.join(folder, 'recipes', 'stepper-k2.json'));
-  const k3 = Object.assign({}, k2, { title: 'Stepper fine-tuned on the new solver', labels: { short: 'K3' }, derived_from: 'recipes/stepper-k2' });
+  k2.labels.short = 'First adapter';
+  writeJson(path.join(folder, 'recipes', 'stepper-k2.json'), k2);
+  const k3 = Object.assign({}, k2, { title: 'Stepper fine-tuned on the new solver', labels: { short: 'Second adapter' }, derived_from: 'recipes/stepper-k1' });
   delete k3.compared_with;
   k3.run = Object.assign({}, k2.run, { inputs: { start: { from: 'recipes/stepper-k2', output: 'weights' }, training: 'datasets/waves-new' } });
   writeJson(path.join(folder, 'recipes', 'stepper-k3.json'), k3);
@@ -147,6 +149,23 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   await evaluate(`location.hash = '#map/' + encodeURIComponent('recipes/stepper-k3')`);
   const drawer = await until(() => evaluate(`(() => { const g = document.querySelector('#aside .ins-meta .gen'), f = document.querySelector('#aside .gen-from'); return g && f ? [g.textContent, f.textContent] : null; })()`), 'the drawer of k3');
   assert.deepEqual(drawer, ['toy-solver-2', 'from a model of toy-solver-1']);
+  const modelLink = id => '#aside button[data-model="recipes/stepper-' + id + '"]';
+  assert.ok(await press(modelLink('k2')), 'k3 takes k2 as an input');
+  const parent = '#aside .actions button';
+  await until(() => evaluate(`[...document.querySelectorAll('${parent}')].some(b => b.textContent.includes('From K1 · also an input'))`), 'k2 identifies both roles of k1');
+  assert.doesNotMatch(await evaluate("document.querySelector('#aside').textContent"), /No (recorded ancestry|design parent)/);
+  await evaluate(`[...document.querySelectorAll('${parent}')].find(b => b.textContent.includes('From K1')).click()`);
+  await until(() => evaluate(`!!document.querySelector('${modelLink('k3')}') && !!document.querySelector('${modelLink('k2')}')`), 'both branches');
+  assert.match(await evaluate(`document.querySelector('${modelLink('k2')}').textContent`), /uses this model as input/);
+  const [first, second] = await evaluate(`['k2','k3'].map(k => {
+    const box = document.querySelector('.tree-map [data-id="recipes/stepper-'+k+'"] .nl').getBoundingClientRect();
+    return [box.left, box.right];
+  })`);
+  assert.ok(first[0] < first[1] && first[1] < second[0] && second[0] < second[1], 'readable sibling labels');
+  assert.doesNotMatch(await evaluate(`document.querySelector('${modelLink('k3')}').textContent`), /uses this model as input/);
+  assert.ok(await press(modelLink('k3')));
+  await until(() => evaluate("!!document.querySelector('#aside .gen-from')"), 'open the second branch');
+  check('Both branches open independently and design ancestry stays distinct from training inputs');
   await shot('drawer-k3');
   check('k3\'s drawer: its generation and "from a model of toy-solver-1"');
 
