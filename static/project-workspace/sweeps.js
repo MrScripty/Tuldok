@@ -205,7 +205,18 @@
     }
     const now = a.trials.find(t => t.state === 'running');
     setText(p.running, now ? 'Trial ' + now.number + ' · step ' + shown(now.latest && now.latest.step) + a.objectives.map(o => ' · ' + title(o) + ' ' + shown(now.objectives && now.objectives[o.metric])).join('') : '—');
-    setText(p.best, a.best ? 'Trial ' + a.best.number + ' · ' + title(a.objectives[0]) + ' ' + fmt(a.best.value) : '—');
+    let best = a.best ? 'Trial ' + a.best.number + ' · ' + title(a.objectives[0]) + ' ' + fmt(a.best.value) : '—';
+    const review = run?.cutoff_review;
+    if (review) {
+      const e = review.example;
+      if (e) best += ' · Warning. ' + review.best_outside + ' of ' + review.best_count +
+        ' best completed trials fell outside a cutoff, including trial ' + e.number + ' at ' + (run.strategy.unit || 'step') + ' ' + e.at + '.';
+      else if (review.best_count && !review.best_compared) best += ' · No best completed trial faced a cutoff.';
+      best += ' · Cutoff review · ' + review.compared + ' of ' + review.scored +
+        ' scored completions faced a cutoff · ' + review.outside + ' outside';
+      if (run.trials > review.scored) best += ' · Other final rankings are unknown.';
+    }
+    setText(p.best, best);
   }
 
   // ---- Controls -----------------------------------------------------------------------------------------------------

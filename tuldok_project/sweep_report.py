@@ -75,6 +75,18 @@ def lines(report):
         yield f'Best completed on {_text(run["objectives"][0]["metric"])}  #{best["number"]}  {best["value"]}'
     else:
         yield 'No completed trial with a primary score.'
+    review = run.get('cutoff_review')
+    if review:
+        yield (f"Cutoff review · {review['compared']} of {review['scored']} scored completions faced a cutoff"
+               f" · {review['outside']} outside")
+        example = review['example']
+        if example:
+            yield (f"Warning · {review['best_outside']} of {review['best_count']} best completed trials fell "
+                   f"outside a cutoff, including #{example['number']} at {rule.get('unit', 'step')} {example['at']}.")
+        elif review['best_count'] and not review['best_compared']:
+            yield 'No best completed trial faced a cutoff.'
+        if run['trials'] > review['scored']:
+            yield 'Final rankings are unknown for trials without a completed primary score.'
     if report['frontier']:
         yield 'Frontier  ' + ', '.join(f'#{number}' for number in report['frontier'])
     for trial in report['trials']:

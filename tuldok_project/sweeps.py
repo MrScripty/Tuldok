@@ -798,6 +798,34 @@ def _best(trials, objective):
     return best
 
 
+def _cutoff_review(run, trials, best):
+    """Compare recorded decisions with known primary outcomes, including every tie."""
+    metric = run['objectives'][0]['metric']
+    factor = run['strategy'].get('factor', DEFAULT_FACTOR)
+    scored = compared = outside = best_count = best_compared = best_outside = 0
+    example = None
+    for trial in trials:
+        score = (trial['objectives'] or {}).get(metric)
+        if trial['state'] != 'completed' or score is None:
+            continue
+        scored += 1
+        winner = best is not None and score == best['value']
+        best_count += winner
+        eligible = [r for r in trial['rungs'] or [] if r['n'] >= factor]
+        if not eligible:
+            continue
+        compared += 1
+        best_compared += winner
+        rejection = next((r for r in eligible if not r['goes_on']), None)
+        if rejection:
+            outside += 1
+            best_outside += winner
+            if winner and example is None:
+                example = dict(number=trial['number'], rung=rejection['rung'], at=rejection['at'])
+    return dict(scored=scored, compared=compared, outside=outside, best_count=best_count,
+                best_compared=best_compared, best_outside=best_outside, example=example)
+
+
 def _frontier(trials, objectives):
     from . import charts
     if len(objectives) != 2:
@@ -942,6 +970,8 @@ def show(project, text, run=None):
     shown_run = None if chosen is None else {
         **_run_summary(chosen, trials), 'parameters': chosen['parameters'], 'problem': chosen['problem'],
         'seconds': seconds, 'trials': len(trials), 'request_id': chosen['request_id']}
+    if chosen and chosen['strategy']['kind'] == 'halving':
+        shown_run['cutoff_review'] = _cutoff_review(chosen, trials, shown_run['best'])
     return {'reference': reference, 'title': document.get('title'), 'description': document.get('description'),
             'recipe': document.get('recipe'), 'parameters': parameters, 'strategy': document.get('strategy'),
             'objectives': document.get('objectives') or [], 'budget': document.get('budget'), 'state': state,

@@ -666,6 +666,27 @@ class Planning(SweepCase):
 
 
 class DecisionText(unittest.TestCase):
+    def test_cutoff_review_counts_tied_winners_and_never_ranks_partial_scores(self):
+        rule = dict(Halving.STRATEGY, factor=2)
+        run = dict(strategy=rule, objectives=[dict(metric='quality', better='higher')])
+        def trial(number, value, state='completed', n=2, keep=False):
+            return dict(number=number, state=state, reference=f'recipes/f{number}', objectives={'quality': value},
+                        rungs=[dict(rung=0, n=n, at=2, goes_on=keep)] if n else [])
+
+        rows = [trial(1, 5, n=1, keep=True), trial(2, 5), trial(3, 3), trial(4, 1, n=0),
+                trial(5, 99, state='pruned'), trial(6, 98, state='running'), trial(7, 97, state='failed'),
+                trial(8, None), trial(9, 2, keep=True)]
+        result = sweeps._cutoff_review(run, rows, sweeps._best(rows, run['objectives'][0]))
+        self.assertEqual(result, dict(scored=5, compared=3, outside=2, best_count=2, best_compared=1,
+                                      best_outside=1, example=dict(number=2, rung=0, at=2)))
+        run['objectives'][0]['better'] = 'lower'
+        low = sweeps._cutoff_review(run, rows, sweeps._best(rows, run['objectives'][0]))
+        self.assertEqual((low['best_count'], low['best_compared'], low['best_outside']), (1, 0, 0))
+        self.assertIsNone(low['example'])
+        empty = sweeps._cutoff_review(run, rows[4:8], None)
+        self.assertEqual((empty['scored'], empty['best_count'], empty['compared']), (0, 0, 0))
+
+
     def test_report_measures_the_gap_from_crossing_only_for_confirmed_pruning(self):
         from tuldok_project import sweep_report
 
@@ -1112,6 +1133,9 @@ class Running(SweepCase):
         new, repeated = build(rule)
         self.assertEqual(repeated, [])
         self.assertEqual(new['run']['strategy'], rule)
+        review = new['run']['cutoff_review']
+        self.assertEqual((review['scored'], review['compared'], review['outside']), (2, 1, 1))
+        self.assertEqual(old['run']['cutoff_review']['outside'], 0)
         before, after = old['trials'], new['trials']
         self.assertTrue(all(t['reused'] and t['state'] == 'completed' for t in after))
         from tuldok_project import sweep_report
