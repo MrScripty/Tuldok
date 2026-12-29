@@ -26,7 +26,7 @@ class PlumeJEPA(unittest.TestCase):
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent / 'plume-world/code'), *sys.path]), patch.dict(sys.modules):
             for name in ('prepare', 'simulate', 'jepa', 'evaluate', 'fit_readouts', 'readout_data',
-                         'score_readouts', 'verify', 'prepare_readouts', 'verify_readouts'):
+                         'score_readouts', 'verify', 'prepare_readouts', 'verify_readouts', 'verify_crossed'):
                 sys.modules.pop(name, None)
             import evaluate
             import jepa
@@ -37,6 +37,8 @@ class PlumeJEPA(unittest.TestCase):
             import readout_data
             import score_readouts
             import verify_readouts
+            import verify_crossed
+            cls.crossed = verify_crossed
             cls.fitting, cls.replication, cls.data = fit_readouts, prepare_readouts, readout_data
             cls.scoring, cls.checker = score_readouts, verify_readouts
             cls.prep, cls.evaluation, cls.study, cls.sim = prepare, evaluate, jepa, simulate
@@ -75,6 +77,19 @@ class PlumeJEPA(unittest.TestCase):
         for invalid in (dict(order='typo'), dict(paired_steps=0), dict(paired_steps=699)):
             with self.assertRaises(ValueError):
                 batches(**invalid)
+
+    def test_crossed_effects_keep_the_other_factor_fixed_and_check_both_levels(self):
+        counts = {(i, w, order): values[i][w] for order, values in
+                  [('original', [[0, 5], [30, 34]]), ('reverse', [[30, 30], [60, 60]])]
+                  for i in range(2) for w in range(2)}
+        result = self.crossed.contrasts(counts, 0, 1)
+        self.assertEqual(result['original']['initialization'], [30, 29])
+        self.assertFalse(result['original']['initialization_pass'])
+        self.assertTrue(result['reverse']['initialization_pass'])
+        self.assertEqual(result['original']['stream'], [5, 4])
+        self.assertEqual(result['original']['interaction'], -1)
+        self.assertEqual(result['order'], [30, 25, 30, 26])
+        self.assertTrue(result['large_order_change'])
 
     def test_experimental_cells_keep_the_replication_training_budget(self):
         with tempfile.TemporaryDirectory() as folder:
