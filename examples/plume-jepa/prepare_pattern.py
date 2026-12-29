@@ -41,7 +41,7 @@ def capture(directory, cohort, target):
             shutil.copyfile(root/'probe.safetensors', target/f'{cohort}-{seed}-{arm}.safetensors')
         require(len(draws) == 1, 'Unmatched training draws.')
     require(products(directory) == runs and inventory.read_bytes() == original, 'Export changed during capture.')
-    (target/f'{cohort}.json').write_bytes(original)
+    (target/f'{cohort}-products.json').write_bytes(original)
     return families
 
 
