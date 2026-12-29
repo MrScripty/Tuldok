@@ -7,7 +7,7 @@ import numpy as np
 from safetensors.torch import save_file
 import torch
 
-from jepa import readout, train_backbone
+from jepa import WARMUP, readout, train_backbone
 
 
 def gradient(field):
@@ -24,6 +24,8 @@ def fields(model, panel, domain):
 def fit(data, calibration, settings, out):
     out.mkdir(exist_ok=True)
     cfg = json.loads(settings.read_bytes())
+    if 'updates' in cfg:
+        cfg['steps'] = cfg['updates'][cfg['objective']] - WARMUP
     model, _, report = train_backbone(data, cfg, out)
     state = model.state_dict()
     with np.load(calibration) as panel:

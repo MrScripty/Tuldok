@@ -11,7 +11,7 @@ COUNTS = dict(train=96, validation=32, test=64)
 QUICK = dict(train=4, validation=2, test=4)
 
 
-def build(out, quick):
+def build(out, quick, training_width=False):
     out.mkdir(exist_ok=True)
     ordinary, sharp = {}, {}
     start = 9_000_000 if quick else 6_000_000
@@ -21,7 +21,14 @@ def build(out, quick):
         frames, actions = simulate(ids)
         check(ids, frames, actions, ordinary)
         if split == 'train':
-            np.savez(out/'train.npz', ids=ids, frames=frames, actions=actions)
+            training = dict(ids=ids, frames=frames, actions=actions)
+            if training_width:
+                shifted, commands = simulate(ids, width_scale=0.5)
+                check(ids, shifted, commands, sharp)
+                if not np.array_equal(commands, actions):
+                    raise ValueError('Training commands changed with plume width.')
+                training['narrow'] = shifted
+            np.savez(out/'train.npz', **training)
             continue
         panel = dict(ids=ids, ordinary=frames[:, :, [FORK, FORK+8]], actions=actions[:, :, FORK:FORK+8])
         if split == 'test':
@@ -35,4 +42,4 @@ def build(out, quick):
 
 
 if __name__ == '__main__':
-    build(Path(sys.argv[2]), sys.argv[1] == 'quick')
+    build(Path(sys.argv[2]), sys.argv[1] == 'quick', sys.argv[3:] == ['training-width'])

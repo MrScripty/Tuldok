@@ -1,5 +1,6 @@
 """Create a local Tuldok project for the independent plume readout replication."""
 import argparse
+from itertools import product
 from pathlib import Path
 import shutil
 import sys
@@ -17,11 +18,12 @@ from readout_data import COUNTS, QUICK  # noqa: E402
 SEEDS = (203, 211, 223, 227, 233, 239, 251, 263, 269, 277, 281, 293)
 
 
-def prepare(root, quick):
+def prepare(root, quick, training_width=False):
     packages = training_packages(False)
     root.mkdir()
     project, code = root/'project', root/'code'
-    v1.initialize(project, 'Does the plume readout change the ranking?', code_root='../code')
+    title = 'Does training width affect the ranking?' if training_width else 'Does the plume readout change the ranking?'
+    v1.initialize(project, title, code_root='../code')
     code.mkdir()
     for name in ('readout_data.py', 'jepa.py', 'fit_readouts.py', 'score_readouts.py'):
         shutil.copy2(HERE/name, code)
@@ -46,14 +48,24 @@ def prepare(root, quick):
     counts = QUICK if quick else COUNTS
     files = {split: dict(path=split+'.npz', role='data') for split in counts}
     files['scenes'] = dict(path='scenes.json', role='report')
+    dataset = command('readout_data.py', ['quick' if quick else 'full'], [], files)
+    if training_width:
+        dataset['command'].append('training-width')
     define('dataset', 'plumes', title='Paired plume families', splits=counts,
-           run=command('readout_data.py', ['quick' if quick else 'full'], [], files))
+           run=dataset)
     subjects = []
+    widths = ('ordinary', 'narrow') if training_width else ('ordinary',)
+    schedule = dict(direct=8, jepa=8) if quick else dict(direct=698, jepa=687)
     for seed in ((307, 311) if quick else SEEDS):
-        for objective, updates in [('direct', 698), ('jepa', 687)]:
+        for width, objective in product(widths, schedule):
             name = f'{objective}-s{seed}'
-            settings = dict(width=16, steps=(8 if quick else updates)-WARMUP, batch=8, seed=seed,
-                            objective=objective, conditioned=True, paired_steps=8 if quick else 687)
+            settings = dict(width=16, batch=8, seed=seed, objective=objective, conditioned=True,
+                            paired_steps=schedule['jepa'])
+            if training_width:
+                name = f'{width}-{name}'
+                settings.update(training_width=width, updates=schedule)
+            else:
+                settings['steps'] = schedule[objective] - WARMUP
             outputs = dict(probe=dict(path='probe.safetensors', role='weights'), report=dict(path='fit.json', role='report'))
             run = command('fit_readouts.py', ['{inputs.data}', '{inputs.calibration}', '{settings}'],
                           ['jepa.py', 'tuldok_log'], outputs, settings=settings,
@@ -77,5 +89,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--quick', action='store_true')
+    parser.add_argument('--training-width', action='store_true', help='cross objective with ordinary and narrow training')
     args = parser.parse_args()
-    prepare(args.destination, args.quick)
+    prepare(args.destination, args.quick, args.training_width)
