@@ -650,6 +650,18 @@ def sample_sensitivity(directory, metric, pairs, *, field, samples, dsn=None, re
     return sensitivity.analyse(study, field, samples)
 
 
+def recipe_design(recipes, controls, *, change='training-policy', show_values=False):
+    """Copy recipes with same-seed design parents and comparisons. No files, runs or database.
+
+    Supply recipes/NAME keys and ordered control levels, either as a dictionary or a
+    function of seed. The last changed factor selects the parent. Set change once
+    or map each factor to its change kind. Only declared factors participate.
+    Enable show_values to publish those settings in explanations.
+    """
+    from .recipe_design import annotate
+    return annotate(recipes, controls, change=change, show_values=show_values)
+
+
 def matrix(directory, design, *, save=None, report=False, finalist=None, target_half_width=None, dsn=None):
     """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
     from . import builds, matrix as studies
@@ -952,6 +964,7 @@ def capabilities():
                        'requires_database': True, 'executes_project_code': False},
             'sweep': {'python': 'sweep', 'cli': 'tu sweep PROJECT NAME', 'operation': 'sweep',
                       'requires_database': True, 'executes_project_code': False},
+            'recipe_design': {'python': 'recipe_design', 'requires_database': False, 'writes_files': False},
             'factorial': {'format': 'tuldok_factorial_v1', 'python': 'factorial',
                           'cli': 'tu factorial', 'requires_database': True, 'executes_project_code': False},
             'sample_sensitivity': {'format': 'tuldok_sample_sensitivity_v1', 'python': 'sample_sensitivity',

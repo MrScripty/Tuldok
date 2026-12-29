@@ -26,39 +26,26 @@ def crossings(quick):
 
 def record_design(project, controls, short):
     """Declare one design path through each seed's grid and keep all its one-factor controls."""
-    cells = {}
+    recipes = {}
+    seeds = set()
     for path in sorted((project/'recipes').glob('*.json')):
         doc = json.loads(path.read_bytes())
         cfg = doc['run']['settings']
         seed = cfg['seed']
-        levels = tuple(cfg[key] for key in controls(seed))
-        if (seed, levels) in cells:
-            raise ValueError(f'A design factor is missing for {path.stem}')
-        cells[seed, levels] = path, doc
-
-    for (seed, levels), (path, doc) in cells.items():
-        cfg = doc['run']['settings']
+        seeds.add(seed)
         doc.update(group=f'seed-{seed}', labels=dict(short=short.format(**cfg)))
-        comparisons = []
-        for i, (key, base) in enumerate(controls(seed).items()):
-            if levels[i] == base:
-                continue
-            other = levels[:i] + (base,) + levels[i+1:]
-            if (seed, other) not in cells:
-                raise ValueError(f'Missing {key} control for {path.stem}')
-            control = cells[seed, other][0]
-            comparisons.append(dict(recipe='recipes/'+control.stem,
-                                    explanation=f'Vary {key} from {base} to {levels[i]} at seed {seed}.'))
-        if comparisons:
-            # Undo the last changed factor first. Every step removes one difference.
-            doc.update(derived_from=comparisons[-1]['recipe'], change='training-policy', compared_with=comparisons)
+        recipes['recipes/'+path.stem] = doc
+    try:
+        linked = v1.recipe_design(recipes, controls, show_values=True)
+    except v1.Error as error:
+        raise ValueError(str(error)) from error
 
     manifest = project/'tuldok.json'
     study = json.loads(manifest.read_bytes())
-    study['groups'] = [dict(id=f'seed-{seed}', title=f'Seed {seed}') for seed in sorted({s for s, _ in cells})]
+    study['groups'] = [dict(id=f'seed-{seed}', title=f'Seed {seed}') for seed in sorted(seeds)]
     manifest.write_text(json.dumps(study, indent=2)+'\n')
-    for path, doc in cells.values():
-        path.write_text(json.dumps(doc, indent=2)+'\n')
+    for ref, doc in linked.items():
+        (project/(ref+'.json')).write_text(json.dumps(doc, indent=2)+'\n')
 
 
 def prepare(root, quick, training_width=False, crossed_seeds=False):
