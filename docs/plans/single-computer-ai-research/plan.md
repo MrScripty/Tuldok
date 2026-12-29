@@ -10889,6 +10889,34 @@ Keep this result conditional on one installation and very short fits.
 Repeat on a fresh source panel and more seeds before drawing broader
 conclusions. This CPU check preceded the shared GPU studies.
 
+## A11 · Reuse selected saved weights in a different project
+
+From dd1d2393 own adoption, saved product selection, CLI, tests,
+contract and A11 evidence. Let a researcher choose saved files by
+run ID or reference. Check the source inventory and whole selected
+products before adopting anything, isolate the copies, verify staged
+bytes against the selected files and retain source identities. Keep
+adoption separate from native training history. Cover altered and
+missing files, links, invalid paths, replacement and preview.
+
+Exercise the handoff with a frozen JEPA transfer study. Predict the
+spatial gradient magnitude of step 16 density from step 8 and eight
+commands. Use periodic centered differences on the two axes. Fit
+pixelwise linear readouts with an intercept and 0.01 ridge penalty
+on frozen predicted features from JEPA and direct density training.
+Use both branches of calibration families 3000000–3000031 and
+lock families 3000032–3000095 for evaluation. No target features
+at inference. Keep untrained features with the same initialization
+and gradients of the direct density forecast as descriptive controls.
+
+Primary contrast is JEPA minus direct features at seeds 71, 83, 97,
+109, 127 and 139. Average relative L2 equally over both futures,
+then families, then paired seeds. Require a paired 95% t interval
+on this fixed panel excluding zero and an absolute mean difference
+above 0.01 for a practical advantage. No tuning. Use one CPU thread
+with CUDA hidden, repeat with independent saved outputs and local
+storage, recompute scores and keep the project and evidence.
+
 ## A9 · Find models and evaluations in a saved copy
 
 At `63aaa6f4`, offline verification tells a recipient to look up a
