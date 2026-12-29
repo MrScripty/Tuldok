@@ -15,10 +15,12 @@ def control(directory, args):
                         help='start, stop or inspect the local database, or open the desktop picker')
     parser.add_argument('--research-map', type=Path, metavar='FILE',
                         help='desktop only, show a shortcut to a trusted local HTML research map')
+    parser.add_argument('--research-library', type=Path, metavar='JSON',
+                        help='show a trusted saved collection on Map in the signed-in desktop')
     options = parser.parse_args(args)
     if options.action != 'desktop':
-        if options.research_map is not None:
-            parser.error('--research-map requires desktop')
+        if options.research_map is not None or options.research_library is not None:
+            parser.error('Saved maps require desktop')
         return service(directory, options.action)
     try:
         import tkinter
@@ -27,7 +29,7 @@ def control(directory, args):
         return 1
     from tuldok_project import desktop
     try:
-        desktop.main(research_map=options.research_map)
+        desktop.main(research_map=options.research_map, research_library=options.research_library)
     except tkinter.TclError:
         print('Cannot open Tk. Check your graphical session and display settings.', file=sys.stderr)
         return 1

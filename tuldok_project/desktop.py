@@ -1,5 +1,6 @@
 """Local-only project picker. Each window serves at most one authenticated project at a time."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import threading
@@ -27,9 +28,30 @@ def validate(project):
     return report.project
 
 
+def _library_snapshot(path):
+    """Capture only a launcher's explicit map, never a path from a request or a project."""
+    from . import research_collection
+
+    path = Path(path).absolute()
+    try:
+        raw = folder.read_relative(path.parent, path.name, research_collection.MAP_LIMIT)
+        data = research_collection._load(raw)
+        if not data['studies']:
+            raise ValueError('Empty library')
+        # Keep the map data. Offline report and source links have no meaning on the server.
+        for study in data['studies']:
+            study.pop('report', None)
+            for model in study['models']:
+                model.pop('source', None)
+                model.pop('fields', None)
+        return json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, folder.Unsafe):
+        return b''  # An unavailable library must not block opening the live project.
+
+
 class Workspace:
     """A private loopback server with the same access, project worker and handlers as app.py."""
-    def __init__(self, directory):
+    def __init__(self, directory, *, research_library=None):
         from app import ThreadingHTTPServer, make_handler
         from .host import ProjectHost
 
@@ -42,10 +64,13 @@ class Workspace:
         identity = hashlib.sha256(os.fsencode(self.directory)).hexdigest()
         catalog = home / 'desktop' / identity
         catalog.mkdir(parents=True, exist_ok=True, mode=0o700)
+        library = None if research_library is None else _library_snapshot(research_library)
         self.host = ProjectHost(catalog, self.directory)
         try:
-            self.server = ThreadingHTTPServer(('127.0.0.1', 0), make_handler(self.host))
+            self.server = ThreadingHTTPServer(('127.0.0.1', 0),
+                                              make_handler(self.host, desktop_library=library))
             self.url = f'http://127.0.0.1:{self.server.server_port}/'
+            self.start_page = self.url + ('?library=1#map' if library is not None else '#overview')
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()
         except BaseException:
@@ -68,10 +93,11 @@ class Workspace:
 
 
 class Picker:
-    def __init__(self, window, *, research_map=None):
+    def __init__(self, window, *, research_map=None, research_library=None):
         from tkinter import StringVar, filedialog, messagebox, simpledialog, ttk
 
         self.window, self.workspace = window, None
+        self.research_library = research_library
         self.research_map = Path(research_map).absolute() if research_map is not None else None
         self.files, self.dialog, self.questions = filedialog, messagebox, simpledialog
         window.title('Tuldok · Research projects')
@@ -140,10 +166,10 @@ class Picker:
             self.start(Path(path).parent)
 
     def start(self, project):
-        self.workspace = Workspace(project)
+        self.workspace = Workspace(project, research_library=self.research_library)
         self.title.set(self.workspace.document['name'])
         self.location.set(str(self.workspace.directory))
-        self.status.set('Workspace ready at ' + self.workspace.url + ' · Keep this window open while working.')
+        self.status.set('Workspace ready at ' + self.workspace.start_page + ' · Keep this window open while working.')
         self.refresh()
 
     def open_map(self):
@@ -155,8 +181,8 @@ class Picker:
             self.status.set(f'Open this saved map in your browser · {path}')
 
     def browser(self):
-        if not webbrowser.open(self.workspace.url + '#overview'):
-            self.status.set('Open ' + self.workspace.url + '#overview in your browser.')
+        if not webbrowser.open(self.workspace.start_page):
+            self.status.set('Open ' + self.workspace.start_page + ' in your browser.')
 
     def login(self):
         self.code.set(self.workspace.login_code())
@@ -244,10 +270,10 @@ class Picker:
             self.window.destroy()
 
 
-def main(*, research_map=None):
+def main(*, research_map=None, research_library=None):
     import tkinter
     window = tkinter.Tk()
-    Picker(window, research_map=research_map)
+    Picker(window, research_map=research_map, research_library=research_library)
     window.mainloop()
 
 

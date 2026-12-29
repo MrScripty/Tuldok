@@ -69,6 +69,38 @@ empty storage. To keep existing bindings and products use the original
 interpreter and configuration. Avoid mixing a database from one profile
 with storage from another.
 
+### Find other studies inside Map
+
+The main tree shows just the open project's recipes. For example, Small
+research experiments contains vision, two adapter families, control and
+sound. JEPA belongs to other projects. You can browse them in the same
+workspace. Supply the private collection when starting the desktop.
+
+```sh
+tu profile desktop --research-library "$HOME/Documents/Tuldok Research/Research comparisons.map.json"
+```
+
+Sign in as the local owner. Enter `JEPA` in the **Map** search box and
+choose **Search library** beside it. Or open **Research library** first
+and search there. A study can match by ID even when its title uses a
+different name. Choose **JEPA · forecast with or without actions** to
+see the design and its branches. Follow **Parents and inputs** for the
+selected model. **Earlier studies** describes research history. Only
+an explicit import identifies a transfer between saved projects.
+
+The library shows a read-only snapshot captured when you open the
+project. The project tree and its build commands still belong to
+the open project. Each saved diagram shows the whole study up to 256
+nodes. Use the list and relationship links for larger studies.
+Sign-out clears the browser's collection. Reopen the project to capture a
+refreshed file. Without this option you can use **Map → Research library
+→ Open maps** and select the JSON manually.
+
+Keep this JSON private. The desktop serves its map data to the local
+owner's browser session, including names, revisions, recorded inputs
+and comparisons. Choose a trusted regular file up to 8 MiB. The browser
+cannot specify a path or follow local report links through this reader.
+
 ### Open a saved research map alongside the project
 
 The workspace shows the active project. To explore branches across a saved

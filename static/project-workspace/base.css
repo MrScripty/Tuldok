@@ -1371,6 +1371,9 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 #research-library .failure { color: var(--serious); }
 #research-library .failure:empty { display: none; }
 #research-library input[type=search] { width: 100%; flex-shrink: 0; }
+.library-tree:empty, .library-tree .minimap { display: none; }
+.library-tree { flex: none; min-width: 0; }
+.library-tree .tree-map { max-height: min(25dvh, 240px); border-radius: 6px; }
 .library-grid { display: grid; grid-template-columns: 26fr 32fr 42fr; min-height: 0; flex: 1; gap: 12px; }
 .library-grid > div { overflow: auto; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
 .library-grid h3 { font-size: 15px; margin-bottom: 8px; }

@@ -205,6 +205,10 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   await until(() => evaluate("document.querySelectorAll('.library-studies button').length===2"), 'reopened snapshot');
   const selectAdapter = "Array.from(document.querySelectorAll('.library-models button')).find(b=>b.querySelector('small').textContent==='recipes/stepper-k2').click()";
   await evaluate(selectAdapter);
+  assert.equal(await evaluate("document.querySelectorAll('.library-tree .node').length"),saved.studies[0].models.length);
+  assert.ok(await evaluate("document.querySelector('.library-tree .node.sel').getAttribute('aria-label').length > 0"));
+  assert.ok(await evaluate("!!document.querySelector('.library-tree .cmp')"));
+  assert.ok(await evaluate("document.querySelector('.library-tree').scrollWidth<=document.querySelector('.library-tree').clientWidth"));
   const selected = () => evaluate("document.querySelector('.library-detail code').textContent");
   assert.ok(await press('.library-comparisons button'));
   assert.equal(await selected(), 'recipes/stepper-k1');
@@ -253,6 +257,7 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   const facts = await evaluate("document.querySelector('.library-detail').textContent");
   assert.ok(facts.includes('Inventory revision') && facts.includes('4'.repeat(40)) && facts.includes('9'.repeat(64)));
   assert.equal(await evaluate("document.querySelectorAll('.library-models button').length"),0);
+  assert.equal(await evaluate("document.querySelectorAll('.library-tree .node').length"),0);
   check('Analysis entries identify product inventories without creating model nodes');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');

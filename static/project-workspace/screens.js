@@ -112,7 +112,7 @@ window.LabScreens = (() => {
     function libraryButton() {
       const b = h('button', 'btn sm', 'Research library');
       b.type = 'button'; b.id = 'open-library';
-      b.addEventListener('click', () => window.LabLibrary.open(data, state.sel.map, act.go));
+      b.addEventListener('click', () => window.LabLibrary.open(data, state.sel.map, act.go, state.query || ''));
       return b;
     }
     const buildBar = () => {
@@ -130,12 +130,17 @@ window.LabScreens = (() => {
       if (g.track) { const tb = h('button', 'btn sm', 'Accuracy track'); tb.type = 'button'; tb.title = P.trackName(g.track) + ', ' + P.better(g.track); tb.setAttribute('aria-pressed', String(!!state.track)); tb.addEventListener('click', () => act.toggleTrack()); bar.appendChild(tb); }
       const z = h('div', 'zoomctl'); for (const [t, d, l] of [['−', -0.2, 'Zoom out'], ['+', 0.2, 'Zoom in']]) { const b = h('button', 'btn sm', t); b.type = 'button'; b.setAttribute('aria-label', l); b.addEventListener('click', () => act.zoom(d)); z.appendChild(b); } bar.appendChild(z);
       bar.appendChild(h('span', 'pop', g.nodes.length + ' models · ' + (g.track ? withValue + ' on the track' : 'no track')));
-      bar.appendChild(libraryButton());
+      const library = libraryButton();
+      if (window.LabLibrary.configured) q.after(library);
+      else bar.appendChild(library);
+      window.LabLibrary.label(library,state.query || '');
       return bar;
     };
     if (!g.nodes.length) {
       main._tree = null;
-      main.replaceChildren(h('p', 'empty', 'This project has no recipes, so there are no models to map.'), libraryButton());
+      const library = libraryButton();
+      window.LabLibrary.label(library,'');
+      main.replaceChildren(h('p', 'empty', 'This project has no recipes, so there are no models to map.'), library);
       aside.textContent = '';
       return false;
     }
