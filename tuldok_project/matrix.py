@@ -25,6 +25,38 @@ def _runs(project, matrix, finalist, selection):
     return runs
 
 
+def _group_losses(study, seeds):
+    """Find opposing changes among repeated readings for the same case and seed."""
+    sign = 1 if study.benchmark['metric']['better'] == 'lower' else -1
+    keys = defaultdict(list)
+    for key in study.pairs[0][0].rows:
+        keys[key[0]].append(key)
+    repeated = {case: group for case, group in keys.items() if len(group) > 1}
+    if not repeated:
+        return None
+    mixed = hidden = 0
+
+    def losses():
+        nonlocal mixed, hidden
+        for seed, (left, right) in zip(seeds, study.pairs, strict=True):
+            for case, group in repeated.items():
+                deltas = [right.rows[key][0] - left.rows[key][0] for key in group]
+                if not min(deltas) < 0 < max(deltas):
+                    continue
+                mixed += 1
+                mean = math.fsum(deltas) / len(group)
+                hidden += sign * mean <= 0
+                worst = min(range(len(group)), key=lambda i: (-sign * deltas[i], group[i]))
+                yield -sign * deltas[worst], case, seed, group[worst][1], mean, len(group)
+
+    examples = []
+    for rank, case, seed, labels, mean, count in heapq.nsmallest(5, losses()):
+        key = result_rows.group_key(labels)
+        examples.append(dict(case=case, seed=seed, group=key if len(key.encode('utf-8')) <= 1024 else None,
+                             difference=-sign * rank, mean=mean, readings=count))
+    return dict(repeated=len(repeated) * len(seeds), mixed=mixed, hidden=hidden, examples=examples)
+
+
 def _measurement_groups(examples, panel):
     # A matrix estimate requires identical case and group keys across every pair.
     # Bound navigation metadata independently of the rows used for the mean.
@@ -147,6 +179,8 @@ def _capture(project, matrix, finalist=None, *, validation=None, selection=None,
         if arm == retain:
             selected = study
         regressions[arm] = (_regressions(study, include_groups=report) if comparisons[arm]['estimate'] else None)
+        if report and regressions[arm] and regressions[arm]['cases'] < len(study.pairs[0][0].rows):
+            regressions[arm]['group_losses'] = _group_losses(study, matrix.seeds)
     evidence = dict(runs=runs, fits=work_budget.verify_matrix(fits),
                     comparisons=comparisons,
                     regressions=regressions,

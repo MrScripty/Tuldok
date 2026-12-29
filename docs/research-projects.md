@@ -261,6 +261,15 @@ and open the producing runs to check settings and inputs. Prediction
 traces appear when the evaluator recorded them. Check the matrix again
 after a rebuild.
 
+Look for **Groups moved in opposite directions** when a scene has
+several views or possible futures. **Inspect pair** there opens the
+worst reading for that scene and seed, even if the average improved.
+For this to work, keep the individual measurements. For example,
+declare `"summary": {"group_by": ["future"]}` and record two rows
+with the same case and metric but different groups,
+`{"future":"continue"}` and `{"future":"turn"}`. A saved average
+alone cannot recover those differences.
+
 If the design includes a final benchmark, save and commit validation
 results first. Check them again and expand **Choose a finalist**.
 Use your selection rule to pick one candidate. **Review final evaluation**

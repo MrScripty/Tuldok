@@ -2302,6 +2302,13 @@ def _matrix(arguments, dsn):
             if arguments.target_half_width is not None:
                 _followup(result['followup'][name])
             changes = result['regressions'][name]
+            if changes and (losses := changes.get('group_losses')):
+                print(f"Groups moved in opposite directions in {losses['mixed']} of {losses['repeated']} "
+                      f"case and seed pairs with multiple readings. Tied or better mean in {losses['hidden']}.")
+                for row in losses['examples']:
+                    group = repr(row['group']) if row['group'] is not None else '(group key too long)'
+                    print(f"  {row['case']!r}  seed {row['seed']}  {group}  {row['difference']:+.6g}  "
+                          f"mean over {row['readings']} readings {row['mean']:+.6g}")
             if changes:
                 print(f"Mean score worsened on {changes['worse']} of {changes['cases']} cases.")
                 for example in changes['examples']:
