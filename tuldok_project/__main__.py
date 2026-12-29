@@ -506,6 +506,8 @@ def _parser(only=None):
     selection.add_argument('--pair-seeds', nargs=2, metavar=('BASELINE_PREFIX', 'CANDIDATE_PREFIX'), action='append',
                            help='rank readings that regressed across all recorded fit seeds')
     cases.add_argument('--metric', required=True, help='the metric id, worst first when a direction is declared')
+    cases.add_argument('--also-metric', action='append', dest='also_metrics', metavar='ID',
+                       help='rank another metric on the same pair with --rank regression (repeat up to seven times)')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
     cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
     cases.add_argument('--rank', choices=('value', 'regression'),
@@ -1320,12 +1322,18 @@ def _case_producers(subject, result, trace_reason):
 
 def _case_table(page):
     if not page['rows']:
-        print(page['reason'])
+        print(f"{page['metric']} — {page['reason']}")
         return
     comparison = page.get('comparison', {})
     direction = 'smallest first' if page['better'] == 'higher' else 'largest first'
     if page['rank'] == 'regression':
         direction = f"worst change first against {page['baseline']} (difference = value minus baseline)"
+        if page['offset'] == 0:
+            first = page['rows'][0]['outcome']
+            if first == 'missing':
+                direction += '. No comparable cases'
+            elif first != 'worse':
+                direction += '. No paired cases got worse'
     start = page['offset'] + 1
     print(f"{page['subject']} by {page['metric']}, {direction}. "
           f"Rows {start}–{start + len(page['rows']) - 1} of {page['total']}.")
@@ -1360,6 +1368,8 @@ def _cases(project, arguments):
         raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
     if not 0 <= arguments.offset < 2**31:
         raise UsageError('Choose --offset between 0 and 2147483647.')
+    if arguments.also_metrics and (arguments.rank != 'regression' or arguments.pair_seeds):
+        raise UsageError('Use --also-metric with --subject, --baseline and --rank regression.')
     if arguments.pair_seeds:
         if len(arguments.pair_seeds) != 1 or arguments.baseline is not None or arguments.group or arguments.rank:
             raise UsageError('Use --pair-seeds once, without --baseline, --rank or --group.')
@@ -1386,16 +1396,19 @@ def _cases(project, arguments):
         raise UsageError('Choose --baseline SUBJECT to rank regressions.')
     page = case_inspection.inspect(project, arguments.benchmark, arguments.subject, arguments.metric,
                                    group=arguments.group, offset=arguments.offset, baseline=arguments.baseline,
-                                   rank=arguments.rank)
+                                   rank=arguments.rank, also_metrics=arguments.also_metrics)
     doc = project.definition_record('benchmarks/' + arguments.benchmark)['document']
-    metric = next(item for item in doc['metrics'] if item['id'] == arguments.metric)
-    page.update(benchmark=arguments.benchmark, subject=arguments.subject, metric=arguments.metric, rank=arguments.rank,
-                better=metric.get('better', 'none'), baseline=arguments.baseline, rows=page['rows'][:arguments.limit])
+    pages = {arguments.metric: page, **page.get('additional', {})}
+    for key, report in pages.items():
+        metric = next(item for item in doc['metrics'] if item['id'] == key)
+        report.update(benchmark=arguments.benchmark, subject=arguments.subject, metric=key, rank=arguments.rank,
+                      better=metric.get('better', 'none'), baseline=arguments.baseline, rows=report['rows'][:arguments.limit])
     if arguments.json:
         _json(page)
     else:
-        _case_table(page)
-    return 0 if page['rows'] and not page.get('comparison', {}).get('reason') else 1
+        for report in pages.values():
+            _case_table(report)
+    return 0 if all(p['rows'] and not p.get('comparison', {}).get('reason') for p in pages.values()) else 1
 
 
 def _values(project, arguments):

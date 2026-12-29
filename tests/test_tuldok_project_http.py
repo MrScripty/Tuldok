@@ -158,11 +158,21 @@ class Contracts(unittest.TestCase):
     def test_case_ranking_requires_a_comparison_and_version_two(self):
         from tuldok_project import v1
         key = 'project.inspect_cases'
-        schema = agent_api.contract(key, 2)['input_schema']
+        self.assertEqual(agent_api.contract(key, 2)['sha256'],
+                         'baa55a62e77a76bb34e859ba4f9f612d15f9d45afe560e9f70af55d2e641b6a9')
+        schema = agent_api.contract(key, 3)['input_schema']
         self.assertEqual(schema, v1.capabilities()['operations']['inspect_cases']['arguments'])
         args = dict(benchmark='score', subject='fit-a', metric='error', rank='regression')
         paired = dict(args, baseline='zero')
         agent_api.validate_arguments(key, paired, version=2)
+        multiple = dict(paired, also_metrics=['seconds'], limit=2)
+        agent_api.validate_arguments(key, multiple, version=3)
+        with self.assertRaises(agent_api.AgentAPIError):
+            agent_api.validate_arguments(key, multiple, version=2)
+        for change in (dict(rank='value'), dict(case='c'), dict(limit=0), dict(limit=51),
+                       dict(also_metrics=[]), dict(also_metrics=['x', 'x']), dict(also_metrics=list('abcdefgh'))):
+            with self.subTest(change=change), self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, dict(multiple, **change), version=3)
         agent_api.validate_arguments(key, dict(args, rank='value'), version=2)
         with self.assertRaises(agent_api.AgentAPIError):
             agent_api.validate_arguments(key, paired, version=1)
@@ -243,7 +253,7 @@ class Contracts(unittest.TestCase):
         for name, digest in RESEARCH_V1.items():
             key = 'project.' + name
             self.assertEqual(agent_api.contract(key, 1)['sha256'], digest, name)
-            self.assertEqual(latest[key], 3 if name in ('weights_compare', 'plan', 'request_build') else 2)
+            self.assertEqual(latest[key], 3 if name in ('weights_compare', 'plan', 'request_build', 'inspect_cases') else 2)
             row = next(row for row in value['operations'] if row['id'] == key)
             old, new = row['contracts'][:2]
             updated = operations.by_name(name, contract_version=2)
@@ -312,7 +322,7 @@ class Contracts(unittest.TestCase):
             with self.subTest(operation.name):
                 versions = published['project.' + operation.name]
                 expected = [1, 2] if operation.name in RESEARCH_V1 or operation.name == 'decision_review' else [1]
-                if operation.name in ('weights_compare', 'plan', 'request_build', 'decision_review'):
+                if operation.name in ('weights_compare', 'plan', 'request_build', 'decision_review', 'inspect_cases'):
                     expected.append(3)
                 self.assertEqual([contract['version'] for contract in versions], expected)
                 contract = versions[0]
@@ -810,6 +820,12 @@ class Clients(Served):
         self.assertEqual(detail['lineage'][0]['run'], query['run'])
         self.assertFalse(detail['trace'])
         self.assertIn('predictions.json', detail['reason'])
+        ranked = client.call('project.inspect_cases', dict(benchmark='score', subject='fit-a', baseline='zero',
+                             metric='error', rank='regression', also_metrics=['seconds'], limit=1))
+        self.assertEqual(ranked['status'], 200, ranked)
+        for page in (ranked['result'], ranked['result']['additional']['seconds']):
+            self.assertEqual(len(page['rows']), 1, page)
+            self.assertEqual(page['lineage'][0]['run'], query['run'])
         refused = client.call('project.inspect_cases', dict(query, run='0' * 32))
         self.assertEqual(refused['status'], 409, refused)
         self.assertEqual(refused['result']['code'], 'stale')

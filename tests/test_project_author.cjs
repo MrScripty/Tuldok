@@ -232,6 +232,25 @@ test('regression ordering cannot silently fall back to a legacy case page', asyn
     /inspect_cases version 2.*score order/);
 });
 
+test('ranking uses either supported contract and only sends additional metrics over v3', async () => {
+  for (const version of [2, 3]) {
+    const sent = [];
+    const window = {TuldokAuth: {fetch(url, options) {
+      if (url.endsWith('/capabilities')) return {ok: true, json: () => ({
+        operations: [{id: 'project.inspect_cases', contracts: [{version, sha256: 'sha'}]}]})};
+      sent.push(options.headers['Tuldok-Operation-Contract']);
+      return {ok: true, json: () => ({rows: []})};
+    }}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/project-workspace/adapter.js'), 'utf8'), {window});
+    const inspect = extra => window.TuldokProject.read('inspect_cases', {baseline:'zero', rank:'regression', ...extra});
+    await inspect({});
+    const more = inspect({also_metrics:['seconds'], limit:1});
+    if (version === 2) await assert.rejects(more, /version 3/);
+    else await more;
+    assert.deepEqual(sent, Array(version - 1).fill('project.inspect_cases/' + version + '/sha'));
+  }
+});
+
 test('only concurrent inspections share work and invalidation isolates a new request', async () => {
   const pending = [];
   let manifests = 0;

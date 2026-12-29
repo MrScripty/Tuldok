@@ -182,7 +182,7 @@ def _values(project, name, subject, metric, group, offset, order, run, case, cas
 
 
 def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None,
-            run=None, baseline_run=None, rank='value'):
+            run=None, baseline_run=None, rank='value', also_metrics=None, limit=None):
     name = documents.bare_name(benchmark, 'benchmarks')
     reference = 'benchmarks/' + name
     traces = _Predictions(reference, subject, baseline)
@@ -190,25 +190,53 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     doc = project._require_benchmark(name, subject, baseline, definitions=inspection.definitions)
     if baseline == subject:
         raise ProjectError('Choose a different baseline subject.', 'invalid')
-    spec = next((m for m in doc['metrics'] if m['id'] == metric), None)
-    if spec is None:
+    if also_metrics is not None or limit is not None:
+        if rank != 'regression' or case is not None:
+            raise ProjectError('Use rank=regression without a case for additional metrics or a row limit.', 'invalid')
+    if also_metrics is not None and not 1 <= len(also_metrics) <= 7:
+        raise ProjectError('Choose one to seven additional metrics.', 'invalid')
+    metrics = [metric, *(also_metrics or [])]
+    if len(set(metrics)) != len(metrics):
+        raise ProjectError('Choose each metric once.', 'invalid')
+    specs = {m['id']: m for m in doc['metrics']}
+    if any(key not in specs for key in metrics):
         raise ProjectError('Choose a metric declared by the benchmark.', 'not-found')
     if rank not in ('value', 'regression'):
         raise ProjectError('Choose value or regression ranking.', 'invalid')
-    if rank == 'regression' and (not baseline or run is not None or spec.get('better') not in ('lower', 'higher')):
+    if rank == 'regression' and (not baseline or run is not None or
+                                 any(specs[k].get('better') not in ('lower', 'higher') for k in metrics)):
         raise ProjectError('Rank regressions with a baseline and a metric declaring lower or higher as better.', 'invalid')
     if ';' in group or results._group_problems(group, doc.get('summary', {}).get('group_by', [])):
         raise ProjectError('Choose one declared key=value group or all groups.', 'invalid')
     if case_group is not None and case is None:
         raise ProjectError('A measurement group requires a case.', 'invalid')
+    subjects = (subject,) if baseline is None else (subject, baseline)
+    states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None,
+                           inspection=inspection, case_subjects=subjects)
+
+    def page(key):
+        result = _page(inspection, states, traces, doc, name, subject, specs[key],
+                       group=group, offset=offset, case=case, case_group=case_group, baseline=baseline,
+                       run=run, baseline_run=baseline_run, rank=rank)
+        if limit is not None:
+            result['rows'] = result['rows'][:limit]
+        return result
+
+    primary = page(metric)
+    if also_metrics:
+        primary['additional'] = {key: page(key) for key in also_metrics}
+    return primary
+
+
+def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset, case, case_group,
+          baseline, run, baseline_run, rank):
+    """Keep selection, missing pairs and traces local to this outcome."""
+    project, reference, metric = inspection.project, 'benchmarks/' + name, spec['id']
     rules = [r for r in doc.get('assessment', {}).get('objectives', [])
              if r['metric'] == metric and r['subject'] == subject]
     result = dict(group=group, summary=None, rows=[], total=0, offset=offset, rules=rules,
                   lineage=[], truncated=False,
                   selected=None, selected_group=None, trace=[], reason=None)
-    subjects = (subject,) if baseline is None else (subject, baseline)
-    states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None,
-                           inspection=inspection, case_subjects=subjects)
     entry = states.get(reference, {})
     item = (entry.get('subjects') or {}).get(subject, {})
     run_id = item.get('run_id')

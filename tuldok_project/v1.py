@@ -1215,7 +1215,7 @@ class Project:
         return self._service.call('inspect_cases', selection, self._actor)
 
     def compare(self, benchmark, subject, baseline, metric, **selection):
-        """Inspect paired cases. Pass rank='regression' for the largest declines across the full panel."""
+        """Rank declines with rank='regression'. Pass also_metrics and limit for independent, bounded pages."""
         return self.call('inspect_cases', benchmark=benchmark, subject=subject, baseline=baseline,
                          metric=metric, **selection)
 

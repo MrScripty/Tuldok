@@ -122,7 +122,7 @@ Review the [local checks and limits](project-folder.md#device-selection-for-ordi
 | assess | benchmark, commit or null, reproduction (Git summary comparison only, pending, unavailable, undeclared, different or matched), reason or null, statistics (names selected for comparison), metrics and objectives. Older versions omit statistics. |
 | assess.metrics[] | metric, absolute and relative limits, optional observations, comparisons, mismatches and up to ten difference examples with subject, group, field, published and local values. For a single comparison with no differences, optional `statistic` contains those five fields. Within tolerance the two values can differ. Always check `reproduction` for provenance. |
 | assess.objectives[] | rule, status (pending, incomplete, missed or met), passed count or null, cases, misses (null for incomplete or pending, absent in older versions) and up to ten examples with case, value and target. A complete one-case objective includes its measured value for either outcome. Check availability before interpreting a value. |
-| compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists |
+| compare | rows for the requested page, total, summary, selected case and trace when available. Inspect reason when no trace exists. With also_metrics, additional maps each extra metric ID to its own page |
 
 For a passing multi-case objective with a fixed target, look for
 `row.get("limiting_case")`. It contains the `maximum` for an upper
@@ -223,6 +223,23 @@ with v1.Project("project") as project:
     if page["reason"]:
         print(page["reason"])
 ```
+
+To check several outcomes on the same fits, repeat `--also-metric`
+up to seven times. Each metric needs a declared direction.
+
+```sh
+tu cases project plume-validation --subject plume-scatter-s17 \
+  --baseline plume-gather-s17 --rank regression --metric endpoint \
+  --also-metric mass --also-metric response --limit 3
+```
+
+In Python, pass `also_metrics=["mass", "response"], limit=3` to the
+corresponding regression comparison. Read `page["rows"]` for endpoint
+and `page["additional"]["response"]["rows"]` for response. Check
+`outcome` on each page. A first row marked `better` shows the smallest
+improvement among paired cases. The top cases may differ by metric.
+Each page has its own selected case, trace and missing counts. The CLI
+returns status 1 if any page has no rows or an unavailable comparison.
 
 The candidate row's `difference` is its value minus the baseline.
 A positive difference worsens a loss where lower is better. A negative

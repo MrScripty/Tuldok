@@ -106,6 +106,39 @@ for i in range(65):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def test_rank_multiple_metrics_with_one_checked_pair(self):
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][1].update(better='higher'))
+        self.git('add', 'project/benchmarks/score.json')
+        self.git('commit', '-m', 'Exercise both ranking directions')
+        self.build_all()
+        with v1.Project(self.folder) as project:
+            def read(metric, **options):
+                return project.compare('score', 'fit-a', 'zero', metric, rank='regression', **options)
+
+            error = read('error')
+            seconds = read('seconds')
+            with patch.object(snapshot, 'located', wraps=snapshot.located) as revision:
+                both = read('error', also_metrics=['seconds'])
+                self.assertEqual(revision.call_count, 1)
+            self.assertEqual(both.pop('additional'), {'seconds': seconds})
+            self.assertEqual(both, error)
+            for metrics in [[], ['error'], ['seconds', 'seconds'], ['unknown'], ['seconds'] * 8]:
+                with self.subTest(metrics=metrics), self.assertRaises(v1.Error):
+                    read('error', also_metrics=metrics)
+            args = ('--baseline', 'zero', '--rank', 'regression', '--also-metric', 'seconds', '--limit', '2')
+            answer = self.ranked(*args, '--json')
+            self.assertEqual(answer['rows'], error['rows'][:2])
+            self.assertEqual(answer['additional']['seconds']['rows'], seconds['rows'][:2])
+            text = self.ranked(*args)
+            self.assertIn('seconds', text)
+            self.assertEqual(text.count('No paired cases got worse'),
+                             sum(p['rows'][0]['outcome'] in ('equal', 'better') for p in (error, seconds)))
+            weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
+            weights.write_bytes(b'?' + weights.read_bytes()[1:])
+            damaged = read('error', also_metrics=['seconds'])
+            self.assertEqual(damaged['rows'], [])
+            self.assertEqual(damaged['additional']['seconds']['rows'], [])
+
     def test_each_comparison_reads_its_own_checkout_once(self):
         self.build_all()
         script = self.code / 'score.py'
