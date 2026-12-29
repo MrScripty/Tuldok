@@ -46,3 +46,76 @@ identical weights and forecasts across builds and independent probe and
 score agreement within 1e-8 absolute and relative tolerance. Retain
 the project and audit scripts. Check whether Tuldok can show a tradeoff
 across the same fits without treating the different probes as replicates.
+
+## Outcome
+
+**Equal weights failed the primary test.** On sharp plumes the density
+error changed by −0.40 percentage points (95% paired t interval −3.67
+to +2.87). Three of eight seeds improved. The interval remains compatible
+with a useful benefit or harm. The lighter weight is worth testing on
+new data. Selecting it here would use the test panel for tuning.
+
+| Sharp panel, lower is better | L | L + 0.1 D | L + D | D |
+| --- | ---: | ---: | ---: | ---: |
+| Density | 30.22% | 29.17% | 29.82% | 26.86% |
+| Front strength from local signed components | 43.80% | 43.75% | 47.81% | 65.53% |
+| Front strength from neighbor differences | 35.07% | 34.72% | 33.86% | 30.48% |
+| Front strength learned directly | 55.09% | 54.96% | 55.06% | 58.69% |
+
+Relative to L, D had worse local signed-component results for every
+seed, by 21.73 points on average (descriptive interval +18.66 to
++24.80). Six of those seeds also improved on density. They demonstrate
+a tradeoff under the same initialization, data, architecture, updates
+and probe procedure. Giving the probe neighboring differences changed
+the mean ranking again. This replicates the effect of spatial access
+when the loss coefficients are the only training intervention.
+
+Only two of eight L + D fits improved density while losing local front
+accuracy. One improved both. For L + 0.1 D, one improved density at
+the expense of local accuracy and four improved both. The evidence
+does not support an inevitable tradeoff for mixed training.
+
+## Why equal coefficients are hard to interpret
+
+At step 1, the norm of D's gradient at the predictor output was on
+average 8.56 times the norm for L. In the equal-weight arm, D had
+the larger norm in all eight seeds at each of the four measured
+steps. By step 687 the mean ratio was 2.42. A coefficient of 0.1
+produced a mean weighted ratio of 0.86 at step 1. These ratios average
+within-seed ratios, not the norms separately.
+
+In the equal-weight arm, the two gradients had negative cosine in
+five seeds at step 32 and none at step 128. Persistent opposition is
+a poor description of these snapshots. Their relative scale is a
+plausible contributor. The gradients through the network, the clipping
+threshold and AdamW can all change the effective balance. A stronger
+test would intervene on gradient scale before the optimizer and verify
+the effect on actual parameter updates.
+
+See [per-seed errors as fractions](jepa-density-seeds.csv) and
+[the unweighted gradient measurements](jepa-density-signals.csv).
+A zero-weight signal is diagnostic only. The head in L receives no
+supervised learning signal and the EMA in D supplies no loss gradient.
+
+## Verification and workflow
+
+On December 28, 2026 Tuldok 9d7f49ba built project 94ef520 in two
+isolated stores with CPU PyTorch 2.14.0. Each build recorded 65
+successful products and then scheduled zero additional work. All
+weights, forecast arrays, objective traces and gradient diagnostics
+matched. The audit checked 21,984 weighted losses per build, reproduced
+step 1 gradients using the closed-form derivatives and checked the
+original JEPA tensors against the
+[normalization study](https://github.com/MrScripty/Tuldok/pull/412).
+The independent probe calculation used augmented least squares and
+wrapped differences, sharing the model forward pass. It checked all
+32,768 individual errors and reproduced Tuldok's fit intervals for
+density and local signed gradients on sharp plumes.
+
+Both Git bundles, products, source, interactive paired results and
+audit are in the private jepa-density-loss-2026-12-28 collection.
+At 60a35dc0, the recorded seed selector recovered each outcome with
+a separate call. The matrix-only secondary outcome option refused the
+ordinary benchmark. Establishing which seeds improved both metrics
+needed a separate join, including checks for direction and matching
+evaluations. That is an opportunity for the paired report.
