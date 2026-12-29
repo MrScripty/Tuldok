@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import agent_api
+from test_agent_workflow import private_file
 from test_mcp_stdio import SDK_AVAILABLE, ROOT, initialize
 from test_tuldok_project_assessment import policy
 from test_tuldok_project_http import Served
@@ -32,10 +33,10 @@ class StudyHandoff(Served):
             note.write_text(project.handoff(['benchmarks/score'], study=AUTHOR))
 
         token = self.temporary / 'reader'
-        token.write_text(self.reader['token'])
-        token.chmod(0o600)
+        private_file(token, self.reader['token'].encode('ascii'))
         config = self.temporary / 'reader.json'
-        config.write_text(json.dumps(dict(token_file=str(token), endpoint=self.base_url, catalog_id=self.catalog_id)))
+        settings = dict(token_file=str(token), endpoint=self.base_url, catalog_id=self.catalog_id)
+        private_file(config, json.dumps(settings).encode())
         before = self.runs(), self.products()
         full, original = asyncio.run(self.session(config, scoped=False))
         scoped, selected = asyncio.run(self.session(config, scoped=True))
@@ -82,6 +83,7 @@ class StudyHandoff(Served):
             if 'id' not in message:
                 return
             line = await process.stdout.readline()
+            self.assertTrue(line, f'Agent bridge closed before replying to {stage}.')
             responses[stage] = len(line)
             reply = json.loads(line)
             self.assertEqual(reply['id'], message['id'])
