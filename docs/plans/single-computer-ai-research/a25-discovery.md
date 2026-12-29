@@ -47,3 +47,16 @@ unfamiliar human users and real client context costs remain separate.
 Before generating prompts, give the limited menu three available
 answers to avoid a panel where guessing unavailable always wins.
 Keep v1 case intervals and omit saved study verification and leakage.
+
+## Follow-up after seeing malformed Qwen lists
+
+Keep the original analysis intact. Ask a single question per independent
+request and repeat the same question on two different menus. Test the
+specific capability distinctions that motivated this change. Use the
+paired-seed question for current and limited inspect access, and the
+save question for current inspect and editor access. Use both models,
+both styles and the same engine settings. Do not use grammar constraints
+or repair replies. For each task count a distinction only if both
+positive and negative choices are correct. Count individual answers
+and new false availability too. This small diagnostic was added after
+viewing responses and has no adoption threshold.
