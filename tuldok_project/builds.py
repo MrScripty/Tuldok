@@ -1289,14 +1289,18 @@ def products(project, reference=None):
     return _products(project, reference, with_digest=False)
 
 
-def products_for_copy(project, reference, *, matching=False, from_plan=None):
+def products_for_copy(project, reference, *, matching=False, from_plan=None, with_lineage=False):
     """Capture the run IDs, locations and expected digests together before releasing the project."""
     if matching or from_plan is not None:
         from . import replay
         products = replay.matching_evaluations(project, reference, from_plan=from_plan)['products']
     else:
         products = _products(project, reference, with_digest=True)
-    return project.project_id, _code_root(project), products
+    selection = project.project_id, _code_root(project), products
+    if with_lineage:
+        from . import run_lineage
+        return *selection, run_lineage.export_inputs(project, products)
+    return selection
 
 
 def _products(project, reference, *, with_digest):

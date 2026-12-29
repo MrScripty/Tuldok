@@ -47,6 +47,56 @@ class Index(unittest.TestCase):
         self.inventory = dict(format=saved_products.FORMAT, project_id='e'*32, products=self.rows)
         (self.root / 'products.json').write_text(json.dumps(self.inventory))
 
+    def test_input_run_is_missing_even_when_its_replacement_is_here(self):
+        model, score, data = [row['run_id'] for row in self.rows]
+        previous = 'd'*32
+        edge = dict(reference='recipes/model', run_id=previous, output=None)
+        inputs = {model: None, score: {'{recipe}': edge}, data: None}
+        self.inventory.update(format='tuldok_saved_products_v2', inputs=inputs)
+        (self.root / 'products.json').write_text(json.dumps(self.inventory))
+        product_index.create(self.root)
+        html = self.page.read_text()
+        self.assertIn('outside this copy', html)
+        self.assertIn(previous, html)
+        self.assertNotIn('Used by <a', html)
+        self.assertFalse(any(link.startswith('#run-') for link in Page(html).links))
+
+    def test_guide_links_exact_runs_in_both_directions(self):
+        model, score, data = [row['run_id'] for row in self.rows]
+        edge = dict(reference='recipes/model', run_id=model, output=None)
+        inputs = {model: None, score: {'{recipe}': edge}, data: None}
+        self.inventory.update(format='tuldok_saved_products_v2', inputs=inputs)
+        (self.root / 'products.json').write_text(json.dumps(self.inventory))
+        product_index.create(self.root)
+        html = self.page.read_text()
+        self.assertIn(f'Subject model → <a href="#run-{model}">recipes/model</a>', html)
+        self.assertIn(f'Used by <a href="#run-{score}">benchmarks/test · model</a>', html)
+        self.assertEqual(html.count('Input history unavailable'), 2)
+        self.assertFalse({'script', 'img', 'iframe', 'object', 'base'} & set(Page(html).tags))
+
+    def test_bad_recorded_inputs_are_refused(self):
+        model, score, data = [row['run_id'] for row in self.rows]
+        edge = dict(reference='recipes/model', run_id=model, output=None)
+        inputs = {model: None, score: {'{recipe}': edge}, data: None}
+        self.inventory.update(format='tuldok_saved_products_v2', inputs=inputs)
+        path = self.root / 'products.json'
+        path.write_text(json.dumps(self.inventory))
+        self.assertEqual(saved_products.verify(self.root), self.inventory)
+        for bad in [{}, {**inputs, score: None}, {**inputs, data: {}},
+                    {**inputs, score: {'<img>': edge}}, {**inputs, score: {'{recipe}': dict(edge, run_id=data)}},
+                    {**inputs, score: {'{recipe}': dict(edge, output='weights')}},
+                    {**inputs, score: {'{recipe}': dict(edge, private='path')}},
+                    {**inputs, score: {'x': dict(edge, run_id='oops')}}]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                path.write_text(json.dumps(dict(self.inventory, inputs=bad)))
+                product_index.create(self.root)
+            self.assertFalse(self.page.exists())
+        self.rows[0].update(scratch=False, commit='b'*40)
+        inputs[model] = {'base': edge}
+        path.write_text(json.dumps(self.inventory))
+        with self.assertRaisesRegex(ValueError, 'cycle'):
+            saved_products.verify(self.root)
+
     def test_offline_index_moves_with_the_copy(self):
         result = run('verify-products', self.root, '--index', '--json', database=False)
         self.assertEqual(result.returncode, 0, result.stderr)

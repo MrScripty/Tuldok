@@ -2,6 +2,7 @@
 from graphlib import CycleError, TopologicalSorter
 
 from . import builds, documents
+from .errors import ProjectError
 
 MAX_RUNS = 64
 
@@ -77,6 +78,20 @@ def _read_missing(project, ids):
         if (commit and parsed and document.get('kind') == documents.KINDS[parsed[0]]
                 and isinstance(document.get('run'), dict) and builds.recorded_inputs(document, subject, inputs)):
             yield run, dict(reference=ref, subject=subject, commit=commit, inputs=inputs)
+
+
+def export_inputs(project, products):
+    """Capture only the selected producers' direct edges while the project is open."""
+    result = {row['run_id']: None for row in products}
+    committed = {row['run_id']: row for row in products if not (row['scratch'] or row['adopted'])}
+    records = dict(_read_missing(project, committed)) if committed else {}
+    for run, row in committed.items():
+        record = records.get(run)
+        if not record or any(record[key] != row[key] for key in ('reference', 'subject', 'commit')):
+            raise ProjectError(f'Cannot confirm the recorded inputs of {run}. Inspect the run with run --lineage '
+                               'or omit --with-lineage to save outputs alone.', 'unavailable')
+        result[run] = record['inputs']
+    return result
 
 
 def _walk(project, records, chains, *, historical=False):

@@ -165,6 +165,36 @@ class SaveFromProject(AdoptionCase):
         self.assertEqual(report, live)
         self.assertEqual(report['total']['difference_norm'], 1)
 
+    def test_guide_follows_recorded_inputs(self):
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        target = self.temporary / 'outputs'
+        result = run('products', self.folder, '--with-lineage')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--save-to', result.stderr)
+        result = run('products', self.folder, '--with-lineage', '--save-to', target, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = saved_products.verify(target)
+        self.assertEqual(report, json.loads(result.stdout))
+        self.assertEqual(report['format'], 'tuldok_saved_products_v2')
+        ids = {(r['reference'], r['subject']): r['run_id'] for r in report['products']}
+        score = ids['benchmarks/score', 'fit-a']
+        fit = ids['recipes/fit-a', '']
+        data = ids['datasets/numbers', '']
+        self.assertEqual(report['inputs'][score]['{recipe}'],
+                         dict(run_id=fit, reference='recipes/fit-a', output=None))
+        self.assertIn(data, {e['run_id'] for e in report['inputs'][fit].values()})
+        self.assertEqual(report['inputs'][data], {})
+        sub = self.temporary / 'selected'
+        kept = saved_products.select(target, sub, runs=[score])
+        self.assertEqual(kept['inputs'], {score: report['inputs'][score]})
+        result = run('verify-products', sub, '--index', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = sub.with_suffix('.html').read_text()
+        self.assertIn('outside this copy', page)
+        self.assertIn(fit, page)
+        self.assertNotIn(f'href="#run-{fit}"', page)
+        self.assertNotIn(str(self.temporary), page)
+
     def test_scratch_run_and_adopted_input_remain_labelled(self):
         self.adopt(self.numbers_entry())
         self.assertTrue(self.build('recipes/fit-a', scratch=True)['ok'])
@@ -176,6 +206,11 @@ class SaveFromProject(AdoptionCase):
         self.assertEqual(dataset['commit'], '')
         self.assertTrue(fit['scratch'])
         self.assertFalse(self.numbers.samefile(target / dataset['run_id'] / 'numbers.json'))
+
+        extra = self.temporary / 'with-inputs'
+        result = run('products', self.folder, '--save-to', extra, '--with-lineage')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(saved_products.verify(extra)['inputs'], {dataset['run_id']: None, fit['run_id']: None})
 
     def test_all_products_selected_once_and_verified_without_originals(self):
         self.assertTrue(self.build('benchmarks/score')['ok'])

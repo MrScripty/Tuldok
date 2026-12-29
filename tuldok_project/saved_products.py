@@ -9,7 +9,9 @@ import stat
 from . import documents, folder, integrity, local
 
 FORMAT = 'tuldok_saved_products_v1'
+WITH_INPUTS = 'tuldok_saved_products_v2'
 MANIFEST = 'products.json'
+_KEY = re.compile('[a-z][a-z0-9_]{0,31}')
 LIMIT = 16 * 1024 * 1024
 FIELDS = ('reference', 'subject', 'run_id', 'content_sha256', 'commit', 'scratch', 'adopted')
 
@@ -25,8 +27,50 @@ def _revision(item):
     return (item['scratch'] and commit == '') or _hex(commit, 40) or _hex(commit, 64)
 
 
+def _check_inputs(products, inputs):
+    from graphlib import CycleError, TopologicalSorter
+
+    references = {p['run_id']: p['reference'] for p in products}
+    if not isinstance(inputs, dict) or inputs.keys() != references.keys():
+        raise ValueError('Expected one input record per saved run.')
+    graph = TopologicalSorter()
+    for row in products:
+        run = row['run_id']
+        edges = inputs[run]
+        if row['adopted'] or row['scratch']:
+            if edges is not None:
+                raise ValueError('Working and adopted runs must mark input history unavailable.')
+            continue
+        if not isinstance(edges, dict) or len(edges) - ('{recipe}' in edges) > 32:
+            raise ValueError('Expected recorded inputs for a committed producer.')
+        for name, edge in edges.items():
+            if not isinstance(edge, dict) or set(edge) != {'run_id', 'reference', 'output'}:
+                raise ValueError('Invalid recorded input fields.')
+            source, ref, output = edge['run_id'], edge['reference'], edge['output']
+            if (not _hex(source, 32) or not documents.parse_reference(ref)
+                    or not ref.startswith(('recipes/', 'datasets/', 'steps/'))
+                    or references.setdefault(source, ref) != ref):
+                raise ValueError('Invalid or inconsistent recorded input identity.')
+            if name == '{recipe}':
+                if not (row['reference'].startswith('benchmarks/') and row['subject']
+                        and ref.startswith('recipes/') and output is None):
+                    raise ValueError('Invalid subject recipe input.')
+            elif (not _KEY.fullmatch(name)
+                  or output is not None and not (isinstance(output, str) and _KEY.fullmatch(output))):
+                raise ValueError('Invalid input or output key.')
+            graph.add(run, source)
+    try:
+        graph.prepare()
+    except CycleError as exc:
+        raise ValueError('Recorded input cycle in the saved inventory.') from exc
+
+
 def _check(inventory):
-    if (set(inventory) != {'format', 'project_id', 'products'} or inventory['format'] != FORMAT
+    keys = {'format', 'project_id', 'products'}
+    linked = inventory.get('format') == WITH_INPUTS
+    if linked:
+        keys.add('inputs')
+    if (set(inventory) != keys or inventory['format'] not in (FORMAT, WITH_INPUTS)
             or not _hex(inventory['project_id'], 32)
             or not isinstance(inventory['products'], list) or not inventory['products']):
         raise ValueError('Expected a saved product inventory with at least one run.')
@@ -43,6 +87,8 @@ def _check(inventory):
         subjects.add((item['reference'], item['subject']))
     if len(runs) != len(inventory['products']) or len(subjects) != len(runs):
         raise ValueError('Duplicate run or subject in the product inventory.')
+    if linked:
+        _check_inputs(inventory['products'], inventory['inputs'])
     return runs
 
 
@@ -88,16 +134,18 @@ def _checkout(directory):
     return next((p for p in (root, *root.parents) if (p / '.git').exists()), root)
 
 
-def save(destination, project, project_id, code_root, rows):
+def save(destination, project, project_id, code_root, rows, inputs=None):
     """The caller supplies one selection made under the project lock."""
     if not rows:
         raise ValueError('No current products selected. Check the reference and build status.')
-    return _publish(destination, project_id, rows, [_checkout(project), _checkout(code_root)])
+    return _publish(destination, project_id, rows, [_checkout(project), _checkout(code_root)], inputs=inputs)
 
 
-def _publish(destination, project_id, rows, protected, *, before_publish=None):
+def _publish(destination, project_id, rows, protected, *, inputs=None, before_publish=None):
     inventory = dict(format=FORMAT, project_id=project_id,
                      products=[{key: row[key] for key in FIELDS} for row in rows])
+    if inputs is not None:
+        inventory.update(format=WITH_INPUTS, inputs=inputs)
     _check(inventory)
     raw = (json.dumps(inventory, indent=2) + '\n').encode()
     if len(raw) > LIMIT:
@@ -196,7 +244,10 @@ def select(directory, destination, *, runs=None, recipes=False):
         if _inventory(root) != inventory:
             raise ValueError('Saved run metadata changed during the copy.')
 
-    return _publish(destination, inventory['project_id'], rows, [root.resolve()], before_publish=recheck)
+    inputs = None
+    if 'inputs' in inventory:
+        inputs = {row['run_id']: inventory['inputs'][row['run_id']] for row in rows}
+    return _publish(destination, inventory['project_id'], rows, [root.resolve()], inputs=inputs, before_publish=recheck)
 
 
 def selected(root, *selectors):
