@@ -644,13 +644,14 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 
 def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
-                dsn=None, rebind=False, on_conflict=None):
+                margins=None, dsn=None, rebind=False, on_conflict=None):
     """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
     fields = analysis.options(unit, group_by, limit, interval_method)
     if tradeoff is not None and (matrix_design is not None or secondary_metric is not None
-                                 or change is not None or unit != 'fit'):
-        raise Error('Use tradeoff with fit pairs, without a matrix, secondary_metric or change.', 'invalid')
+                                 or change is not None or unit not in ('fit', 'within-fit')):
+        raise Error('Use tradeoff with fit or within-fit pairs, without a matrix, secondary_metric or change.', 'invalid')
+    margins = analysis.margin_options(margins, tradeoff, interval_method)
     if matrix_design is None and secondary_metric is not None:
         raise Error('Use secondary_metric only with a matrix design.', 'invalid')
     if type(final) is not bool or (matrix_design is None and (arm is not None or final)):
@@ -664,7 +665,8 @@ def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20,
                                        secondary_metric=secondary_metric, change=change)
         study = study_runs.read(project, metric, pairs, secondary_metric=tradeoff)
     if tradeoff is not None:
-        return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method)
+        return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method,
+                                 unit=unit, margins=margins)
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method, change=change)
 
 

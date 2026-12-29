@@ -182,23 +182,23 @@ def _path(case, labels, fields):
     return (*path, case)
 
 
-def tradeoff(study, *, fields, limit, interval_method):
+def tradeoff(study, *, fields, limit, interval_method, unit='fit', margins=None):
     """Classify matched seed differences. Display limits never determine the counts."""
     other = study.secondary
     for pair, second in zip(study.pairs, other.pairs, strict=True):
         for left, right in zip(pair, second, strict=True):
             if left.evidence != right.evidence or left.rows.keys() != right.rows.keys():
                 _invalid('Both metrics need the same runs, cases and reading labels.')
-    if _shared(study.pairs):
+    if unit != 'within-fit' and _shared(study.pairs):
         _invalid('Shared training history prevents a comparison across independent seeds.')
-    issues = _fit_issues(study.pairs)
+    issues = _fit_issues(study.pairs, within=unit == 'within-fit')
     if issues:
         _invalid(' '.join(sorted(issues)))
 
     def report(panel):
         if panel.benchmark['metric'].get('better') not in ('lower', 'higher'):
             _invalid('Declare a better direction (higher or lower) for both metrics.')
-        result = analyse(panel, unit='fit', group_by=fields, limit=study_runs.MAX_PAIRS,
+        result = analyse(panel, unit=unit, group_by=fields, limit=study_runs.MAX_PAIRS,
                          interval_method=interval_method)
         if result['status'] == 'incomplete':
             _invalid(' '.join(result['issues']))
@@ -224,7 +224,40 @@ def tradeoff(study, *, fields, limit, interval_method):
                                rows=rows[:limit], counts=dict(counts))
     primary['warnings'].append('Seed directions are descriptive. Intervals are pointwise and do not adjust '
                                'for multiple comparisons or establish a joint benefit.')
+    if margins is not None:
+        primary['tradeoff']['margins'] = _assess_margins(primary, secondary, *margins)
     return primary
+
+
+def margin_options(margins, tradeoff, interval_method):
+    if margins is None:
+        return None
+    if tradeoff is None or interval_method != 'paired-t':
+        _invalid('Use margins with tradeoff and paired-t intervals on a fixed panel.')
+    try:
+        if (isinstance(margins, (tuple, list)) and len(margins) == 2
+                and all(type(x) in (float, int) and math.isfinite(x) and x >= 0 for x in margins)):
+            return tuple(margins)
+    except OverflowError:
+        pass
+    _invalid('Use two finite nonnegative margins in metric units, minimum improvement then maximum regression.')
+
+
+def _assess_margins(primary, secondary, minimum, maximum):
+    """Use the adverse endpoint for each outcome in its own recorded direction."""
+    def gain_lower(report):
+        interval = report['interval']
+        if not interval:
+            return None
+        return interval['low'] if report['benchmark']['metric']['better'] == 'higher' else -interval['high']
+
+    gain = gain_lower(primary)
+    protected = gain_lower(secondary)
+    loss = None if protected is None else -protected
+    status = 'unavailable'
+    if gain is not None and loss is not None:
+        status = 'met' if gain > minimum and loss < maximum else 'not_met'
+    return dict(status=status, min_gain=minimum, max_loss=maximum, gain_lower=gain, loss_upper=loss)
 
 
 def secondary_panel(study, fields):
