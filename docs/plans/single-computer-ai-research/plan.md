@@ -8049,6 +8049,75 @@ The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
 
+## W18 · Match current evaluation runs by recorded seed
+
+From 9d267962 own the selector, study reader, CLI, Python entry point,
+paired waves example, tests and guide. The JEPA readout study built
+twelve committed evaluations. Its comparison script had to query run
+history, index subjects and expand twelve IDs into six ordered pairs.
+Allow the researcher to specify the benchmark and two distinct subject
+prefixes. Resolve every selected current product together and pair
+by the integer seeds recorded in recipe runs. Keep explicit historical
+IDs and reviewed matrices available.
+
+Require numerical seed order, equality with explicit reports, no new
+runs, no partial pairing and no inference from subject suffixes.
+Exercise overlapping, absent, stale, skipped and damaged results,
+missing and repeated seeds, unequal seed sets and shared training.
+Test a fresh CPU build of the six JEPA pairs, paired waves and an
+integration tree with the pending comparison changes. Compare each
+report's evidence and estimates against explicit pairs. For the JEPA
+change also require agreement with the separate NumPy calculation
+within 1e-12. Compare the number of commands and run IDs supplied.
+Do not infer human effort or scientific replication from a replay.
+
+### W18 results on December 28, 2026
+
+Protocol 624d1e41 and implementation a002e2a0 cover the selector.
+From the built JEPA readout checkout at 13072ba, this command
+compared six paired seeds on sharp plumes.
+
+```bash
+tu uncertainty project sharp --unit fit --interval-method paired-t \
+  --pair-seeds test direct- jepa- --json
+```
+
+The original script queried run history, indexed the subjects and
+supplied twelve evaluation IDs in six pairs. The command above used
+one invocation, two literal prefixes and no run IDs. The grouping
+does not prove that a study included every intended seed. Compare
+the resulting list to the design. The updated paired waves example
+does this automatically for its four planned pairs.
+
+The [resolved IDs, estimates and report digests](w18-pairing.json)
+cover both plume panels. CLI JSON matched explicit pairs byte for byte
+and Python returned the same reports. With the pending changes together,
+adding `--change method magnitude density` also recovered the planned
++7.08 point change on sharp plumes. Without that option the mean gap
+averaged over both readouts was +0.97 points. These answer different
+questions. Both panels' changes, intervals, means and gaps matched
+the independent W17 calculation within 1e-12. The source array records
+main, PRs 399 through 403 in order and the selector. Both comparisons
+preserved the complete 26-run history and a zero-step plan.
+
+In separate PostgreSQL 16 databases on Linux, two CPU builds with
+Python 3.12.3, PyTorch 2.14.0+cpu and one trainer thread reproduced
+36 weight files byte for byte and 17 matching array collections.
+The local library entry `jepa-seed-pairs-2026-12-28` includes the
+six-pair viewer and both kinds of reports. Extracted the OrangeCream
+archive, verified 286 files, cloned and checked its project bundle,
+verified both product inventories and compared the arrays again.
+Run `repeat.sh` against the included combined source to repeat all
+four comparisons. These checks add no independent scientific samples.
+
+The seed, uncertainty and CLI suites passed 57 tests, including a
+CPU wave study. The combined tree passed 27 seed, change, sample
+sensitivity and restoration tests. The selector refused unequal
+coverage, duplicate seeds, unknown seeds, stale results, damage
+and a skipped subject. Deliberately reversed subject order still
+matched the correct pairs. Shared fits still blocked independent
+inference. No human timing or execution speed claim follows.
+
 ## W9 · Check independent sources on a single evaluation pair
 
 Starting at `2110f6b4`, the uncertainty reader owns this correction

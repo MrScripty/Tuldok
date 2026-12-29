@@ -36,6 +36,15 @@ The report checks the project plan, resolves subjects to local run IDs
 and checks their recorded seeds. Keep the report outside the working
 tree. Change the output name when preserving an earlier report.
 
+You can also see the subject and recorded seed for every pair in
+the terminal. The example report above additionally checks that the
+subjects and seeds match this study's design.
+
+```bash
+python -m tuldok_project uncertainty "$root/project" error --unit fit \
+  --pair-seeds held-out wave-0- wave-1-
+```
+
 Read `estimate.difference` and the four `examples`. Each example points
 to a zero-based entry in `pairs` with both benchmark and fit IDs.
 The interval measures variation across the four paired fits on this

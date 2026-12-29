@@ -1,0 +1,101 @@
+"""Current products can be matched without guessing a seed from the name."""
+import json
+from pathlib import Path
+
+from test_tuldok_project_builds import BuildCase
+from test_tuldok_project_cli import run
+from tuldok_project import v1
+from tuldok_project.errors import ProjectError
+
+
+class RecordedSeeds(BuildCase):
+    def prepare(self, right=(3, 17), shared=False, held=None):
+        subjects = []
+        for name, seed in zip(('base-a', 'base-b', 'try-a', 'try-b'), (17, 3, *right), strict=True):
+            template = json.loads((self.folder/'recipes/fit-a.json').read_text())
+            if name == held:
+                template['earlier_work'] = dict(rebuild='needs-work', reason='Awaiting review.')
+            command = template['run']
+            del command['settings_file']
+            command['settings'] = dict(steps=4, scale=2 if name.startswith('base') else 3)
+            if seed is not None:
+                command['settings']['seed'] = seed
+            (self.folder/'recipes'/f'{name}.json').write_text(json.dumps(template))
+            recipe = ('base-a' if seed == 17 else 'base-b') if shared else name
+            subjects.append(dict(name=name, recipe='recipes/'+recipe, argument='{recipe}/weights.json'))
+        self.edit('benchmarks/score', lambda doc: doc.update(subjects=subjects))
+        self.commit('Use opposite subject ordering for the same integer seeds.')
+        self.build_all()
+        return {row['subject']: row for row in self.products('benchmarks/score')}
+
+    def compare(self, left='base-', right='try-'):
+        return v1.uncertainty(self.folder, 'error', v1.pair_seeds('score', left, right), unit='fit')
+
+    def test_opposite_names_reproduce_explicit_pairs_without_running_anything(self):
+        products = self.prepare()
+        runs = self.runs()
+        pairs = [[products[k]['run_id'] for k in names]
+                 for names in [('base-b', 'try-a'), ('base-a', 'try-b')]]
+        explicit = v1.uncertainty(self.folder, 'error', pairs, unit='fit')
+        self.assertEqual(self.compare(), explicit)
+        self.assertEqual([row['baseline']['fit']['seed'] for row in explicit['pairs']], [3, 17])
+        args = ('uncertainty', self.folder, 'error', '--unit', 'fit', '--pair-seeds',
+                'benchmarks/score', 'base-', 'try-')
+        answer = run(*args, '--json')
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout), explicit)
+        self.assertIn('base-b', run(*args).stdout)
+        self.assertNotEqual(run(*args, '--pair', *pairs[0]).returncode, 0)
+        self.assertIn('once', run(*args, *args[-4:]).stderr)
+        self.assertEqual(self.runs(), runs)
+
+    def test_invalid_or_overlapping_selectors(self):
+        self.prepare()
+        for left, right in [('base', 'base-'), ('try-', 'try-'), ('', 'try-'), ('x', 'y'),
+                            ('base-a', 'try-'), (None, 'try-'), ('base*', 'try-')]:
+            with self.subTest(left=left, right=right), self.assertRaises(ProjectError):
+                self.compare(left, right)
+
+    def test_repeated_seed_is_ambiguous(self):
+        self.prepare((3, 3))
+        with self.assertRaisesRegex(ProjectError, 'repeats seed 3'):
+            self.compare()
+
+    def test_different_seed_sets_are_never_intersected(self):
+        self.prepare((3, 19))
+        with self.assertRaisesRegex(ProjectError, '17.*19'):
+            self.compare()
+
+    def test_unknown_seed_is_not_inferred(self):
+        self.prepare((None, 17))
+        with self.assertRaisesRegex(ProjectError, 'integer seed'):
+            self.compare()
+
+    def test_shared_training_is_still_reported(self):
+        self.prepare(shared=True)
+        report = self.compare()
+        self.assertEqual(len(report['shared_training_runs']), 2)
+        self.assertIsNone(report['interval'])
+
+    def test_held_subject_is_not_dropped(self):
+        products = self.prepare(held='try-b')
+        self.assertNotIn('try-b', products)
+        with self.assertRaisesRegex(ProjectError, 'try-b'):
+            self.compare()
+
+    def test_refuse_missing_stale_or_damaged_products(self):
+        with self.assertRaises(ProjectError):
+            self.compare('fit-', 'zero')
+        products = self.prepare()
+        path = self.code/'score.py'
+        original = path.read_bytes()
+        path.write_bytes(original+b'\n')
+        with self.assertRaisesRegex(ProjectError, 'built'):
+            self.compare()
+        path.write_bytes(original)
+        self.assertEqual(self.compare()['units'], 2)
+        damaged = Path(products['try-a']['directory'])/'values.json'
+        damaged.chmod(0o644)
+        damaged.write_bytes(b'{}')
+        with self.assertRaises(ProjectError):
+            self.compare()

@@ -683,6 +683,9 @@ def _parser(only=None):
     evidence = paired.add_mutually_exclusive_group(required=True)
     evidence.add_argument('--pair', nargs=2, metavar=('BASELINE', 'CANDIDATE'), action='append',
                           help='benchmark run IDs or prefixes, repeat for paired fit seeds')
+    evidence.add_argument('--pair-seeds', nargs=3, action='append',
+                          metavar=('BENCHMARK', 'BASELINE_PREFIX', 'CANDIDATE_PREFIX'),
+                          help='match current subjects with these literal prefixes by recorded recipe seed')
     evidence.add_argument('--matrix', metavar='DESIGN', help='check an interval on a verified matrix (JSON or -)')
     paired.add_argument('--arm', help='non-control matrix arm to compare with the control')
     paired.add_argument('--secondary-metric', metavar='ID',
@@ -2408,6 +2411,10 @@ def _matrix(arguments, dsn):
 def _uncertainty(arguments, dsn):
     from . import v1
 
+    if arguments.pair_seeds:
+        if len(arguments.pair_seeds) != 1:
+            raise UsageError('Use --pair-seeds once to select two groups in one benchmark.')
+        arguments.pair = v1.pair_seeds(*arguments.pair_seeds[0])
     design = None
     if arguments.matrix is not None:
         design = _read_object(arguments.matrix, 'matrix design', regular=True, preserve_numbers=True)
@@ -2429,6 +2436,10 @@ def _uncertainty(arguments, dsn):
             _paired_interval(primary['primary_interval'])
             label = f'Secondary {arguments.secondary_metric}'
         print(f"{result['benchmark']['reference']} · {label} · {result['status']}")
+        if arguments.pair_seeds:
+            _columns([('seed', 'baseline subject', 'candidate subject'),
+                      *((str(p['baseline']['fit']['seed']), p['baseline']['subject'], p['candidate']['subject'])
+                        for p in result['pairs'])])
         if 'axes' in result:
             _crossed_units(result)
         else:
