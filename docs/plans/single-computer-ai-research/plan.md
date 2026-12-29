@@ -5950,6 +5950,32 @@ taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_matching_evaluations "$NEW_DI
 python -m unittest test_tuldok_matching_evaluations test_tuldok_project_historical_publication
 ```
 
+## B26 · Locate differences between two saved builds
+
+From 4c7bca30 own offline comparison, integrity traversal, CLI,
+Python, tests, docs and benchmark evidence. Comparing the two
+JEPA replication builds needed custom indexing by reference and
+subject. Provide one command that verifies both entire exports,
+matches producers, records shared runs separately and identifies
+added, removed and changed paths. Include empty directories and
+timing files. Keep the report distinct from tensor or scientific
+equivalence. Refuse invalid copies and inconsistent run identities.
+Bound detail and never present an incomplete scan as a match.
+
+Compare the retained case replay and seed agreement exports for
+the three CPU reference projects and both builds of the new plume
+JEPA replication. Require identical path decisions and digests
+against an independent Python tree walk. Use the same walk with
+serial hashlib, eight Python workers and GNU sha256sum as controls.
+Measure fresh processes on Linux CPUs 0–7 with CUDA hidden, warm
+storage and an initial untimed round, then eight rounds rotating
+order. Include reading the two inventories, hashing all output bytes
+and returning the differences. Record elapsed time and peak RSS.
+Require median elapsed time at least 10% below the fastest control
+on each task for a speed advantage. No human time, training or
+model equivalence claims. Test tampering, skipped paths, renamed
+producers, same IDs, links, non-UTF8 names and unchanged copies.
+
 ## B20 · Diagnose case regressions from a saved study
 
 At `3f7797cf` the local Python comparison needs a live project
