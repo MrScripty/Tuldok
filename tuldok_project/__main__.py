@@ -648,6 +648,13 @@ def _parser(only=None):
     verify_products.add_argument('--json', action='store_true', help='print the verified inventory as JSON')
     verify_products.add_argument('--index', action='store_true',
                                  help='create a private DIRECTORY.html beside the verified copy')
+    subset = commands.add_parser('select-products', help='copy selected saved runs offline, including private files')
+    subset.add_argument('directory', help='directory made by products --save-to')
+    subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
+    subset.add_argument('--json', action='store_true', help='print the new verified inventory')
+    selection = subset.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
+    selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
     diff = commands.add_parser('compare-products', help='verify and compare two saved output directories offline')
     diff.add_argument('before')
     diff.add_argument('after')
@@ -1918,7 +1925,10 @@ def _saved_products(arguments, selection=None):
 
     index = None
     try:
-        if selection is None:
+        if arguments.command == 'select-products':
+            path = arguments.save_to
+            inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes)
+        elif selection is None:
             path = arguments.directory
             if arguments.index:
                 from . import product_index
@@ -1929,7 +1939,8 @@ def _saved_products(arguments, selection=None):
             path = arguments.save_to
             inventory = saved_products.save(path, arguments.folder, *selection)
     except (OSError, ValueError, RecursionError, folder_reader.Unsafe) as exc:
-        print(f'Cannot {"save" if selection else "verify"} products: {exc}', file=sys.stderr)
+        action = 'select' if arguments.command == 'select-products' else 'save' if selection else 'verify'
+        print(f'Cannot {action} products: {exc}', file=sys.stderr)
         return 1
     if arguments.json:
         _json(inventory)
@@ -4931,7 +4942,7 @@ def _decision_proposal(arguments):
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
     usage.note(name=arguments.command)
-    if arguments.command == 'verify-products':
+    if arguments.command in ('verify-products', 'select-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':
         return _compare_products(arguments)
