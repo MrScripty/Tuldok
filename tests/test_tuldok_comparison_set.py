@@ -107,6 +107,12 @@ class Comparisons(BuildCase):
             cli = run(*args, stdin=json.dumps(dict(DESIGN, **change)))
             self.assertNotEqual(cli.returncode, 0)
             self.assertEqual(cli.stdout, '')
+        code = self.code/'score.py'
+        original = code.read_bytes()
+        code.write_bytes(original+b'\n')
+        with self.assertRaisesRegex(ProjectError, 'built and current'):
+            v1.uncertainty(self.folder, comparisons=DESIGN, unit='within-fit')
+        code.write_bytes(original)
         with patch.object(study_runs, 'MAX_ROWS', 1), self.assertRaisesRegex(ProjectError, 'measurement rows'):
             v1.uncertainty(self.folder, comparisons=DESIGN, unit='within-fit')
         files = self.products('benchmarks/score')
@@ -115,6 +121,7 @@ class Comparisons(BuildCase):
             v1.uncertainty(self.folder, comparisons=DESIGN, unit='within-fit')
         product = files[-1]
         path = Path(product['directory'], product['outputs']['results']['path'])
+        path.chmod(0o644)
         path.write_bytes(path.read_bytes()+b' ')
         with self.assertRaises(ProjectError):
             v1.uncertainty(self.folder, comparisons=DESIGN, unit='within-fit')
