@@ -7,6 +7,8 @@ learn to tell those futures apart?
 For a separate experiment with fresh scenes and twelve matched
 training pairs, [replicate the readout comparison](REPLICATION.md).
 Its full project includes both direct density training and JEPA.
+See [why a discarded training head changed the comparison](../../docs/research/jepa-initial-head.md)
+and how the early ranking differed from the final one.
 
 ![Step 16 forecasts on the turn in scene 10, training seed 17](../../docs/plans/single-computer-ai-research/s4-jepa.png)
 
