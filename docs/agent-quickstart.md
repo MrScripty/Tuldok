@@ -343,6 +343,10 @@ finding. [Arguments, refusal codes and missing-history recovery](contracts/scrip
 
 ## Choose the route before the next run
 
+When generating a family of models in Python, [record its design](contracts/script-v1.md#record-the-design-of-a-recipe-family)
+before writing the recipes. Map will show the parent and comparison
+controls for each variant, keeping independent seeds separate.
+
 Use the [configured profile and owner approval](#connect-before-requesting-work)
 for these managed routes. Both keep ordinary code; choose based on what you
 need to learn, not a different standard of evidence.

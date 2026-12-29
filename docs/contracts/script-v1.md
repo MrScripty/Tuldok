@@ -412,6 +412,70 @@ of the project, and review the [folder contract](project-folder.md#the-run-direc
 for what is stored locally. Earlier clients can inspect the operation
 schema for `scratch` on `plan`. Use the same version to plan and submit.
 
+## Record the design of a recipe family
+
+Use `tu branch project recipes/base --title "My variant"` to draft a
+single child. For a Python generator, pass your final recipe definitions
+to `v1.recipe_design` before writing the project. For example, here are
+two seeds, two encoder choices and two data orders.
+
+```python
+from itertools import product
+from tuldok_project import v1
+
+recipes = {}
+for seed, encoder, order in product([17, 29], ["plain", "gated"], ["forward", "reverse"]):
+    name = f"{encoder}-{order}-s{seed}"
+    recipes["recipes/" + name] = dict(
+        format="tuldok_definition_v1", kind="recipe", title=name,
+        run=dict(command=["python", "fit.py", "{settings}", "{output}"],
+                 environment="environments/python", sources=["fit.py"],
+                 settings=dict(seed=seed, encoder=encoder, order=order),
+                 outputs={"model": {"path": "weights.pt", "role": "weights"}}))
+
+linked = v1.recipe_design(
+    recipes, dict(encoder="plain", order="forward"),
+    change=dict(encoder="architecture", order="training-policy"))
+variant = linked["recipes/gated-reverse-s17"]
+print(variant["derived_from"])
+print([c["recipe"] for c in variant["compared_with"]])
+```
+
+The parent is `recipes/gated-forward-s17`. The other control
+is `recipes/plain-reverse-s17`. It isolates the encoder choice among
+the declared factors. Seed 29 has its own tree. In **Map**, follow the
+parent to trace the design and **Compared with** to check another
+control. Any weight dependency still belongs in `run.inputs`.
+
+The function returns independent copies keyed by full recipe reference.
+It writes no files and needs no database. Use the returned definitions
+in your generator, keep the code, environment and other project files
+together and run `tu check project`. Check for `recipe_design` in
+`v1.capabilities()` when supporting older installations.
+
+- Each recipe needs an integer `run.settings.seed` and one scalar level
+  for each declared factor. Use 1 to 50 lowercase setting names other
+  than `seed`. Printable nonblank strings, finite numbers and booleans
+  are supported. As in `tu factorial`, true, 1 and 1.0 are distinct.
+- A dictionary sets the same controls for every seed. For a crossed
+  initialization and sampling design, use a function such as
+  `lambda seed: dict(stream=seed, order="forward")`. Keep factor names
+  and order fixed. Supply a control for every single change, keeping
+  the other declared factors fixed. The last differing factor selects
+  the parent. Duplicate cells or conflicting existing links raise
+  `v1.Error` before returning any copies.
+- `change` defaults to `training-policy`. Choose that, `architecture`,
+  `component` or `refinement` for the whole design or for each factor.
+  Explanations name the factor and seed. Use `show_values=True` only
+  for levels suitable for publication.
+- Check the rest of each recipe yourself. For example, a change in
+  architecture may coincide with a different compute schedule. These
+  links describe the intended comparisons. They cannot establish
+  independence, equal compute or causality.
+
+The [plume generator](../../examples/plume-jepa/prepare_readouts.py)
+also groups recipes by seed and adds short labels for Map.
+
 ## Preview the impact of an edit
 
 For a short first look before running project code, use
