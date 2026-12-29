@@ -85,6 +85,37 @@ class PlumeJEPA(unittest.TestCase):
                         self.checker.check_model(recipe, output, train, cases, calibration, tests)
             self.assertEqual(len(draws), 1)
 
+    def test_narrow_training_matches_replacing_the_frames_under_the_original_schedule(self):
+        import numpy as np
+        from safetensors.torch import load_file
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.replication.prepare(root/'study', True, training_width=True)
+            self.data.build(root, True, training_width=True)
+            with np.load(root/'train.npz') as data:
+                frames, actions = self.sim.simulate(data['ids'], width_scale=.5)
+                np.testing.assert_array_equal(actions, data['actions'])
+                np.testing.assert_array_equal(frames, data['narrow'])
+                self.assertFalse(np.array_equal(frames, data['frames']))
+                np.savez(root/'replacement.npz', frames=frames, actions=actions)
+            for arm in ('direct', 'jepa'):
+                recipe = root/'study/project/recipes'/f'narrow-{arm}-s307.json'
+                cfg = json.loads(recipe.read_bytes())['run']['settings']
+                original = dict(width=16, steps=8-self.study.WARMUP, batch=8, seed=307,
+                                objective=arm, conditioned=True, paired_steps=8)
+                states = []
+                for name, config in [('train', cfg), ('replacement', original)]:
+                    settings = root/'config.json'
+                    settings.write_text(json.dumps(config))
+                    out = root/(name+'-'+arm)
+                    self.fitting.fit(root/(name+'.npz'), root/'validation.npz', settings, out)
+                    states.append(load_file(out/'probe.safetensors'))
+                left, right = states
+                self.assertEqual(left.keys(), right.keys())
+                for key in left:
+                    self.assertTrue(self.torch.equal(left[key], right[key]), (arm, key))
+
     def test_window_boundaries_and_excluded_future(self):
         torch = self.torch
         frames = torch.arange(20).view(2, 10)
