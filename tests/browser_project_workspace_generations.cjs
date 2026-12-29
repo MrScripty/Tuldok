@@ -200,6 +200,11 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
     await evaluate("[...document.querySelectorAll('#aside button')].find(b=>b.textContent==='View recipes/stepper-k2').click()");
   }
   await until(() => evaluate("document.querySelectorAll('.model-evaluation').length===2"), 'back to model');
+  assert.ok(await press('#main .filters button[title]'));
+  const point = '.tree-map .tpt[data-track-model="recipes/stepper-k2"]';
+  await until(() => evaluate(`document.querySelector('${point}')?.getAttribute('aria-label').includes('k2-long')`), 'selected evaluation named on the track');
+  await shot('evaluation-track');
+  assert.ok(await press('#main .filters button[title]'));
   check('Both evaluation arguments open their own subject and return to the same recipe');
 
   // ---- 4. The Data tab ---------------------------------------------------------------------------------------------------

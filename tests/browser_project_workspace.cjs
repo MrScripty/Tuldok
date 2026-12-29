@@ -726,6 +726,15 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
       await press('#main .filters button[title]');
       await until(() => evaluate(`document.querySelectorAll('.tree-map .tpt').length`), 'the track');
       assert.equal(await evaluate(`document.querySelectorAll('.tree-map .tpt').length`), map.models.filter(m => m.value != null).length);
+      const aligned = await evaluate(`(() => {
+        const x = new Map(Array.from(document.querySelectorAll('.tree-map .node'), n =>
+          [n.dataset.id, n.querySelector('circle').cx.baseVal.value]));
+        const line = document.querySelector('.tree-map .tgrid');
+        return !!line && [...document.querySelectorAll('.tree-map .tpt')].every(p =>
+          p.cx.baseVal.value === x.get(p.dataset.trackModel) &&
+          p.cx.baseVal.value >= line.x1.baseVal.value && p.cx.baseVal.value <= line.x2.baseVal.value);
+      })()`);
+      assert.ok(aligned, 'Every score lies below its own model and inside the track grid');
       await evaluate(`document.querySelector('.tree-map').scrollTop = 1e6`);
       await shot(theme + '-map-track');
       await press('#main .filters button[title]');
