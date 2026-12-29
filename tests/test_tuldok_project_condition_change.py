@@ -40,19 +40,27 @@ class ConditionChange(unittest.TestCase):
         self.assertEqual([e['difference'] for e in result['examples']], [2, 4, 6])
         self.assertAlmostEqual(result['estimate']['baseline'], 2 + 1/6)
         self.assertAlmostEqual(result['estimate']['candidate'], 6 + 1/6)
+        levels = result['condition_estimates']
+        self.assertEqual(levels['before'], dict(baseline=15, candidate=15, difference=0))
+        self.assertAlmostEqual(levels['after']['baseline'], 17 + 1/6)
+        self.assertAlmostEqual(levels['after']['candidate'], 21 + 1/6)
+        self.assertEqual(levels['after']['difference'], 4)
         self.assertAlmostEqual(result['interval']['low'], 4 - 4.30265273*2/math.sqrt(3))
         reverse = uncertainty.analyse(original, unit='fit', change=['domain', 'shift', 'plain'],
                                       interval_method='paired-t')
         self.assertAlmostEqual(reverse['interval']['high'], -result['interval']['low'])
+        self.assertEqual(reverse['condition_estimates'], dict(before=levels['after'], after=levels['before']))
         unchanged = uncertainty.analyse(original, unit='fit')
         self.assertEqual(unchanged['estimate']['difference'], 2)
         self.assertNotIn('condition_change', unchanged)
+        self.assertNotIn('condition_estimates', unchanged)
 
     def test_preserve_nested_groups_and_shared_training_gate(self):
         data = study()
         result = uncertainty.analyse(data, unit='fit-source', group_by=['source'], change=CHANGE)
         self.assertEqual(result['axes']['panel_units'], 2)
         self.assertEqual(result['estimate']['baseline'], 2.125)
+        self.assertEqual(result['condition_estimates']['after']['baseline'], 17.125)
         data.pairs[0][0].evidence['training_runs'].append('left1')
         self.assertIsNone(uncertainty.analyse(data, unit='fit', change=CHANGE)['interval'])
 
@@ -69,6 +77,7 @@ class ConditionChange(unittest.TestCase):
             result = uncertainty.analyse(data, unit='fit', change=CHANGE, limit=1)
             self.assertEqual(result['status'], 'incomplete')
             self.assertIsNone(result['estimate'])
+            self.assertIsNone(result['condition_estimates'])
             self.assertIsNone(result['interval'])
             first = result['pairs'][0]['missing_examples'][0]
             self.assertIn('plain', first['baseline'])

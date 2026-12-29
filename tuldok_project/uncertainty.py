@@ -1,5 +1,6 @@
 """Paired candidate-minus-baseline estimates conditional on the declared independent units."""
 from collections import defaultdict
+from dataclasses import dataclass
 import math
 from operator import itemgetter
 import random
@@ -46,8 +47,8 @@ def _mean(values):
     return math.fsum(values) / len(values)
 
 
-def _means(triples):
-    return tuple(_mean(column) for column in zip(*triples))
+def _means(rows):
+    return tuple(_mean(column) for column in zip(*rows, strict=True))
 
 
 def _nested(rows):
@@ -182,6 +183,20 @@ def secondary_panel(study, fields):
     return study.secondary
 
 
+@dataclass(frozen=True, slots=True)
+class _Change:
+    before: float
+    after: float
+
+
+def _paired_values(a, b):
+    """Carry both levels through the same aggregation as the within-case change."""
+    if isinstance(a, _Change):
+        return (_paired_values(a.after - a.before, b.after - b.before)
+                + _paired_values(a.before, b.before) + _paired_values(a.after, b.after))
+    return a, b, b - a
+
+
 def _panel(left, right, fields, limit):
     """Account for the full union. Never impute a null, absent or failed observation."""
     rows = defaultdict(list)
@@ -201,7 +216,7 @@ def _panel(left, right, fields, limit):
             if len(missing) < limit:
                 missing.append(dict(case=case, group=dict(labels), baseline=why_a, candidate=why_b))
         else:
-            rows[path].append((a, b, b - a))
+            rows[path].append(_paired_values(a, b))
     coverage = dict(baseline=left.evidence, candidate=right.evidence, keys=len(keys),
                     cases=len({key[0] for key in keys}), paired=len(keys) - unmatched, missing=unmatched,
                     missing_examples=missing, missing_truncated=unmatched > len(missing))
@@ -288,7 +303,8 @@ def _analyse(study, unit, fields, limit, interval_method):
         for example in examples:
             fit = pairs[example['unit']][0].evidence['fit']
             example['baseline_seed'] = fit['seed'] if fit else None
-    estimate = describe(_means(values.values())) if values else None
+    means = _means(values.values()) if values else ()
+    estimate = describe(means) if means else None
     interval = None
     if not issues and paired_t:
         interval = _paired_t(differences, estimate['difference'])
@@ -308,6 +324,8 @@ def _analyse(study, unit, fields, limit, interval_method):
                   examples=examples, truncated=len(values) > limit, issues=sorted(issues), warnings=warnings)
     if paired_t:
         result['interval_method'] = interval_method
+    if len(means) > 3:
+        result['condition_estimates'] = dict(before=describe(means[3:6]), after=describe(means[6:]))
     if crossed:
         result['axes'] = dict(fits=len(rows), panel_unit='source' if fields else 'case',
                               panel_units=len(rows[0]) if rows else 0)
@@ -333,7 +351,7 @@ def _changes(panel, field, before, after):
         if missing:
             rows[key] = None, ', '.join(missing)
         else:
-            rows[key] = values[after][0] - values[before][0], None
+            rows[key] = _Change(values[before][0], values[after][0]), None
     return study_runs.Panel(panel.evidence, rows)
 
 
@@ -357,6 +375,7 @@ def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'
         if change is not None:
             result.update(contrast='candidate_change_minus_baseline_change',
                           condition_change=dict(field=change[0], before=change[1], after=change[2]))
+            result.setdefault('condition_estimates', None)
         return result
     except (OverflowError, ValueError) as error:
         raise ProjectError('Paired statistics exceed the supported numeric range. Rescale both sides.', 'invalid') from error

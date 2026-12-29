@@ -2098,6 +2098,18 @@ If the baseline error rises by 0.08 and the candidate error rises by
 means the candidate lost more ground. Compare the original errors too.
 The candidate could still have lower error in both conditions.
 
+The table shows the baseline mean, candidate mean and candidate minus
+baseline for each condition. Look for a sign change in the last
+column to spot a reversal in the mean ranking. The interval below
+the table applies to the change in that gap. It does not establish
+which model wins under either condition alone.
+
+In JSON, `condition_estimates.before` and `condition_estimates.after`
+use the same fields as `estimate`. They use the same complete pairs
+and nested weights as the change. When measurements are incomplete
+both `condition_estimates` and `estimate` are null. The changes use
+unrounded differences within each case.
+
 The report records `condition_change` in subtraction order with
 `before` and `after` labels. The contrast is
 `candidate_change_minus_baseline_change`. Counts and missing examples

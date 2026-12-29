@@ -8174,6 +8174,18 @@ intervals, repeat from a fresh database and keep both projects.
 
 ### W15 results
 
+In the subsequent JEPA readout experiment, the change alone obscured
+a reversal in the model ranking. The command now reports the two
+condition means per model and both gaps. On the sharp panel it showed
+−2.57 points for learned gradient strength and +4.51 for density
+followed by the known gradient. The change remained +7.08 points.
+Across ordinary and sharp panels all 12 displayed quantities before
+rounding agreed with the separate NumPy audit within 1e-12. Removing
+the new `condition_estimates` field recovered the original JSON on
+both panels, including the intervals and all evidence.
+
+#### Original width comparison
+
 The mean ranking reversed with four calibration families. The
 change in the gap was **+5.90 percentage points**, paired 95% t
 interval **[−1.49, +13.29]**. This missed the declared criterion.

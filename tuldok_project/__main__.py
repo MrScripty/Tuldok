@@ -2364,6 +2364,10 @@ def _uncertainty(arguments, dsn):
         if 'condition_change' in result:
             order = result['condition_change']
             print(f"Change in each model for {order['field']} = {order['after']} minus {order['before']}")
+            if levels := result['condition_estimates']:
+                _columns([('condition', 'baseline', 'candidate', 'candidate minus baseline'),
+                          *((order[key], f"{row['baseline']:.6g}", f"{row['candidate']:.6g}",
+                             f"{row['difference']:+.6g}") for key, row in levels.items())])
         _columns([('baseline', 'candidate', 'paired changes' if arguments.change else 'paired rows', 'missing'),
                   *((pair['baseline']['run'][:12], pair['candidate']['run'][:12], pair['paired'], pair['missing'])
                     for pair in result['pairs'])])
