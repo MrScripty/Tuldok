@@ -216,8 +216,9 @@ const buttonText = text => `[...document.querySelectorAll('#main .sw-controls bu
   assert.equal(states.length, TRIALS); assert.ok(states.includes('pruned'), 'halving pruned some trials: ' + states);
   const review = answer.run.cutoff_review;
   assert.equal(review.scored, completed);
-  const stateText = await evaluate(`document.querySelector('#main .sw-state').textContent`);
-  assert.ok(stateText.includes('Cutoff review · ' + review.compared + ' of ' + completed + ' scored completions'));
+  const stateText = await evaluate(`document.querySelector('#main .sw-state .sw-cutoff:not([hidden])').textContent`);
+  assert.ok(stateText.includes(review.compared + ' of ' + completed + ' scored completions'));
+  assert.ok(!(await stateOf()).best.includes('cutoff'));
   assert.ok(stateText.includes('Other final rankings are unknown.'));
   const table = await rows();
   assert.equal(await evaluate(`document.querySelector('#main .sw-trials .sect .sum').textContent`), TRIALS + ' trials of this run');

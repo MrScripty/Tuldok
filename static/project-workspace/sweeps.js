@@ -159,6 +159,9 @@
     meter('Budget, time', 'minutesMeter');
     { const [dd, t] = text('mono'); p.running = t; row('Running', dd); }
     { const [dd, t] = text(); p.best = t; row('Best so far', dd); }
+    const [review, message] = text('sw-cutoff');
+    p.cutoff = { label: h('dt', null, 'Cutoff review'), review, message };
+    dl.append(p.cutoff.label, review);
     sec.appendChild(dl);
     p.recorded = h('p', 'small sw-what');
     sec.appendChild(p.recorded);
@@ -205,21 +208,25 @@
     }
     const now = a.trials.find(t => t.state === 'running');
     setText(p.running, now ? 'Trial ' + now.number + ' · step ' + shown(now.latest && now.latest.step) + a.objectives.map(o => ' · ' + title(o) + ' ' + shown(now.objectives && now.objectives[o.metric])).join('') : '—');
-    let best = a.best ? 'Trial ' + a.best.number + ' · ' + title(a.objectives[0]) + ' ' + fmt(a.best.value) : '—';
+    setText(p.best, a.best ? 'Trial ' + a.best.number + ' · ' + title(a.objectives[0]) + ' ' + fmt(a.best.value) : '—');
     const review = run?.cutoff_review;
-    if (review) {
-      const e = review.example;
-      if (e) {
-        const target = (run.strategy.unit || 'step') + ' ' + e.at;
-        best += review.best_count === 1
-          ? ' · Warning. This trial fell outside the cutoff for ' + target + '.'
-          : ' · Warning. ' + review.best_outside + ' of ' + review.best_count + ' tied winners fell outside a cutoff, including trial ' + e.number + ' for ' + target + '.';
-      } else if (review.best_count && !review.best_compared) best += ' · No best completed trial faced a cutoff.';
-      best += ' · Cutoff review · ' + review.compared + ' of ' + review.scored +
-        ' scored completions faced a cutoff · ' + review.outside + ' outside';
-      if (run.trials > review.scored) best += ' · Other final rankings are unknown.';
-    }
-    setText(p.best, best);
+    if (p.cutoff.label.hidden !== !review) p.cutoff.label.hidden = p.cutoff.review.hidden = !review;
+    if (review) setText(p.cutoff.message, cutoffText(run, review));
+  }
+
+  function cutoffText(run, review) {
+    if (!review.scored) return 'No completed scores yet.';
+    const parts = [], e = review.example;
+    if (e) {
+      const target = (run.strategy.unit || 'step') + ' ' + e.at;
+      parts.push(review.best_count === 1
+        ? 'Warning. Best trial ' + e.number + ' fell outside the cutoff for ' + target + '.'
+        : review.best_outside + ' of ' + review.best_count + ' tied winners fell outside a cutoff, including trial ' + e.number + ' for ' + target + '.');
+    } else if (review.compared && !review.best_compared) parts.push('No top trial faced a cutoff.');
+    parts.push(review.compared + ' of ' + review.scored + ' scored completions faced a cutoff' +
+      (review.compared ? ' · ' + review.outside + ' outside.' : '.'));
+    if (run.trials > review.scored) parts.push('Other final rankings are unknown.');
+    return parts.join(' ');
   }
 
   // ---- Controls -----------------------------------------------------------------------------------------------------
