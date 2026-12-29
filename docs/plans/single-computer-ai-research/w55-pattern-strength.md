@@ -47,3 +47,11 @@ using real trigonometric functions, check scales and each error at 1e-9
 absolute and relative tolerance. Keep per-family results, source IDs,
 project bundles, outputs and a linked report. Test that an evaluator
 edit reuses forecasts and note changes schedule no work.
+
+## Sensitivity check after the first summary
+
+The smaller learned comparison clears half the raw gap by less than
+0.1 percentage point in one order. Without changing the primary
+decision, remove each paired fit in turn from each sharp panel and
+recalculate the pattern criterion. Report every omission that changes
+the conclusion. These overlapping panels are a sensitivity diagnostic.
