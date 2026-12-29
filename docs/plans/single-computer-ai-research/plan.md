@@ -8034,6 +8034,43 @@ For this target the known operator on the direct density prediction
 again gave the best result. [Per-fit results](w15-shift.json) also
 include the gradient of the original JEPA density readout.
 
+### W15 exploratory calibration check
+
+Only the planned group of four showed a mean ranking reversal. After
+seeing the primary result, we divided the same 32 calibration families
+into eight consecutive groups of four, with both futures kept together.
+We refit the readouts on each group and retained the same frozen
+backbones and 64 test families. Group 1 is the planned comparison.
+The entries are JEPA minus direct in percentage points. The change
+column subtracts the ordinary gap from the sharp gap.
+
+| Group | Ordinary gap | Sharp gap | Change |
+| --- | ---: | ---: | ---: |
+| 1 | -3.44 | +2.46 | +5.90 |
+| 2 | -3.74 | -8.02 | -4.28 |
+| 3 | -5.97 | -5.57 | +0.40 |
+| 4 | -2.07 | -6.99 | -4.92 |
+| 5 | -5.72 | -4.67 | +1.06 |
+| 6 | -4.73 | -4.03 | +0.71 |
+| 7 | -5.05 | -6.41 | -1.36 |
+| 8 | -5.02 | -8.31 | -3.29 |
+
+Averaged across the eight groups, the gap was −4.47 points for ordinary
+plumes and −5.19 for sharp plumes. This describes sensitivity to the
+choice of calibration examples. It supplies no new independent model
+fits and leaves the original interval unchanged. Studies of label
+efficiency should predeclare multiple calibration samples and retain
+their identities separately from fit seeds and test families.
+
+Both executions reproduced the first group's fields exactly. The
+companion `jepa-shift-blocks-2026-12-28` at `d913ddcd` preserves
+all 96 readouts per execution. NumPy least squares on the reference
+models reproduced all 24,576 measurements per copy within 1e-9
+absolute and relative tolerances. Checksums, Git history, the
+audit and a fresh calculation from restored inputs passed. The
+companion archive SHA256 is
+`256bb6573ad137d976c8d866841a148a12da079b556b75d41e076a12d6a5bec7`.
+
 ### W15 verification
 
 At `e6df8146` each CPU build produced two datasets, 12 fits and 12
