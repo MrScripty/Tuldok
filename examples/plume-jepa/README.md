@@ -124,3 +124,6 @@ readout replication and schedules no backbone training.
 
 [Exchange frozen components within each training seed](../../docs/research/jepa-exchange.md)
 to test how the predictor and density readout work together.
+
+[Separate the first backbone update from the training head](../../docs/research/jepa-first-update.md)
+to see when the direct comparator changes the apparent JEPA ranking.
