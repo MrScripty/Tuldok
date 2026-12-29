@@ -1,0 +1,72 @@
+{
+  "project": "1a70e51459415f7ab01442ead92f4211ed23bfc4",
+  "platform": "167f9825",
+  "protocol": "3c11027e",
+  "archive_sha256": "921d90c6385b210441b144223ebbb45f9b76b561d9f5d1e5723a3cd454efc124",
+  "calibration_scene_range_inclusive": [
+    3000000,
+    3000031
+  ],
+  "test_scene_range_inclusive": [
+    3000032,
+    3000095
+  ],
+  "metric": "mean relative L2 error as a fraction, lower is better",
+  "primary": "jepa_minus_direct",
+  "interval": "paired 95% t over training seeds conditional on fixed cases",
+  "rows": [
+    {
+      "seed": 71,
+      "direct": 0.48217722170279215,
+      "derived": 0.18422315628416724,
+      "jepa": 0.4454148099088237,
+      "random": 0.5420867657943846
+    },
+    {
+      "seed": 83,
+      "direct": 0.5156434608628897,
+      "derived": 0.1883159899538683,
+      "jepa": 0.48942796919805887,
+      "random": 0.5218367667117125
+    },
+    {
+      "seed": 97,
+      "direct": 0.5215945710519804,
+      "derived": 0.2098136102598877,
+      "jepa": 0.43022793071350673,
+      "random": 0.5106333076667771
+    },
+    {
+      "seed": 109,
+      "direct": 0.49457453010739405,
+      "derived": 0.2231956377324217,
+      "jepa": 0.4503149022423003,
+      "random": 0.5540741213876487
+    },
+    {
+      "seed": 127,
+      "direct": 0.5012490036362565,
+      "derived": 0.19618472615778285,
+      "jepa": 0.47042599514961425,
+      "random": 0.5361021574502283
+    },
+    {
+      "seed": 139,
+      "direct": 0.5059744594217896,
+      "derived": 0.2572303596201351,
+      "jepa": 0.46141758503847874,
+      "random": 0.5556935760813755
+    }
+  ],
+  "means": {
+    "direct": 0.503535541130517,
+    "derived": 0.2098272466680438,
+    "jepa": 0.4578715320417971,
+    "random": 0.5367377825153544
+  },
+  "jepa_minus_direct": {
+    "mean": -0.04566400908871996,
+    "low": -0.07036330613143735,
+    "high": -0.020964712046002566
+  }
+}
