@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 
-from score import score
+from score import collect
 from single import single
 
 
@@ -17,30 +17,21 @@ def compare(new):
     old = [json.loads(s) for s in Path(__file__).with_name('single.jsonl').read_text().splitlines()]
     old_inputs, old_keys = single()
     inputs, keys = prepare()
-    original = score(old_inputs, iter(old), old_keys)
-    current = score(inputs, iter(new), keys, styles=('after', 'compact'))
-    for key, results in original['details'].items():
-        if key.endswith(' after'):
-            current['details'][key] = results
-    counts, false = {}, []
-    for model in ('qwen', 'gemma'):
-        for style in ('after', 'compact'):
-            group = [r for r in old + new if r['model'] == model and r['style'] == style]
-            assert len(group) == len(keys)
-            outcomes = {k: current['details'][f'{model} {k} {style}'][0] for k in keys}
-            counts[model, style] = dict(correct=sum(v == 'correct' for v in outcomes.values()),
-                                        tokens=sum(r['usage']['prompt_tokens'] for r in group),
-                                        cached=sum(r['usage']['prompt_tokens_details']['cached_tokens'] for r in group),
-                                        outcomes=outcomes)
-        for k in keys:
-            if (counts[model, 'compact']['outcomes'][k] == 'unavailable'
-                    and counts[model, 'after']['outcomes'][k] != 'unavailable'):
-                false.append((model, k))
-    totals = {s: sum(row['tokens'] for (m, style), row in counts.items() if style == s)
-              for s in ('after', 'compact')}
-    favorable = (not false and totals['compact'] < totals['after'] and not any(r['cached'] for r in counts.values())
-                 and all(counts[m, 'compact']['correct'] >= counts[m, 'after']['correct'] for m in ('qwen','gemma')))
-    return dict(counts={' '.join(k): v for k, v in counts.items()}, new_false=false, tokens=totals, favorable=favorable)
+    previous, controls = collect(old_inputs, iter(old), old_keys)
+    totals, details = collect(inputs, iter(new), keys)
+    for (model, style), counts in previous.items():
+        if style == 'after':
+            totals[model, style].update(counts)
+    details.update({key: value for key, value in controls.items() if key[2] == 'after'})
+    models = ('qwen', 'gemma')
+    false = [(m, k) for m in models for k in keys
+             if details[m, k, 'compact'] == ['unavailable'] and details[m, k, 'after'] != ['unavailable']]
+    tokens = {s: sum(totals[m, s]['tokens'] for m in models) for s in ('after', 'compact')}
+    favorable = (not false and tokens['compact'] < tokens['after']
+                 and not any(t['cached'] or t['missing_usage'] for t in totals.values())
+                 and all(totals[m, 'compact']['correct'] >= totals[m, 'after']['correct'] for m in models))
+    return dict(counts={' '.join(k): v for k, v in totals.items()}, new_false=false, tokens=tokens,
+                outcomes={' '.join(k): v[0] for k, v in details.items()}, favorable=favorable)
 
 
 if __name__ == '__main__':

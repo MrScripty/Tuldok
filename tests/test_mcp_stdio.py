@@ -179,19 +179,24 @@ class SDKProcessTests(unittest.TestCase):
             entries = dict(line.split(' — ') for line in menu['description'].splitlines()[1:])
             self.assertEqual(list(entries), menu['inputSchema']['properties']['group']['enum'])
             self.assertIn('paired training seeds', entries['statistics'])
-            for group, text in entries.items():
-                listed = ['project_' + label.split(' ')[0] for label in text.split(', ')]
-                self.assertEqual(listed, profile.add(group))
+            self.assertEqual('Inspect only' in menu['description'], scopes == ['inspect'])
             self.assertEqual('save' in entries['definitions'].split(', '), 'edit' in scopes)
-            self.assertEqual('cancel_run' in entries['training'], 'cancel' in scopes)
+            self.assertEqual('cancel runs' in entries['training'], 'cancel' in scopes)
+            for group in profile.offered:
+                profile.add(group)
             self.assertNotIn('approve_build', entries['setup'])
             self.assertEqual(next(t for t in profile.definitions() if t['name'] == ADD_TOOLS), menu)
 
         old = ProjectTools({'project.summary': 1, 'project.intervals': 1, 'project.save': 1},
                            dict(kind='agent', scopes=['inspect']), ['research'])
         menu = next(t for t in old.definitions() if t['name'] == ADD_TOOLS)
-        self.assertEqual(menu['description'].splitlines()[1:], ['statistics — intervals (cases only)'])
+        self.assertEqual(menu['description'].splitlines()[1:], ['statistics — case intervals only'])
         self.assertEqual(old.add('statistics'), ['project_intervals'])
+
+        partial = ProjectTools({'project.summary': 1, 'project.graph': 1, 'project.training_budget': 1},
+                               dict(kind='agent', scopes=['inspect', 'edit', 'cancel']), ['research'])
+        menu = next(t for t in partial.definitions() if t['name'] == ADD_TOOLS)
+        self.assertEqual(menu['description'].splitlines()[1:], ['definitions — graph', 'training — budgets'])
 
     def test_project_groups_cover_exact_negotiated_operations_and_filter_authority(self):
         import agent_api as api

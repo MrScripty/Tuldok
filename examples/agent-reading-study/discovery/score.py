@@ -20,7 +20,7 @@ def grade(row, panel):
             for truth, choice in zip(expected, choices, strict=True)]
 
 
-def score(inputs, rows, panels, styles=('before', 'after')):
+def collect(inputs, rows, panels):
     totals = defaultdict(Counter)
     details = {}
     for model, seed in [('qwen', 218), ('gemma', 219)]:
@@ -45,6 +45,12 @@ def score(inputs, rows, panels, styles=('before', 'after')):
                 counts['missing_usage'] += 1
     if next(rows, None) is not None:
         raise ValueError('Extra predictions')
+    return totals, details
+
+
+def score(inputs, rows, panels):
+    totals, details = collect(inputs, rows, panels)
+    styles = ('before', 'after')
     before, after = [sum((t for (_, k), t in totals.items() if k == style), Counter())
                      for style in styles]
     new_false = [(m, p, i+1) for (m, p, s), results in details.items() if s == styles[1]

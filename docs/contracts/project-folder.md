@@ -5498,6 +5498,13 @@ it holds at startup. Execution requests require execute access. Individual
 arguments can still require additional authority. Each HTTP call retains
 the server's current permission and approval checks.
 
+The specialist menu gives examples for the negotiated operations
+available at startup. An inspect-only agent cannot gain permission
+to edit, save, cancel or request a build by loading a group. For a
+study handoff, preload `--project-tools evidence` to include the
+research tools and `project_saved_case` in the first listing when
+available. See [how to check the selected study](script-v1.md#open-a-project-with-its-research-question).
+
 To add specialists, call `tuldok_add_tools` with one available group,
 for example `{"group":"statistics"}`. This local call returns the group
 and newly added tool names. On change the bridge sends the
@@ -5513,7 +5520,7 @@ parameters before HTTP dispatch.
 | workspace | Refresh a workspace, inspect activity and the map |
 | training | Review budgets, requests, run detail and training logs |
 | evaluation | Inspect benchmark evidence, charts, tables and reports |
-| statistics | Check within-fit case intervals, study matrices and sweeps |
+| statistics | Check case intervals, paired fits where supported, matrices and sweeps |
 | evidence | Review decisions, verify evidence, resume and hand off |
 | data | Inspect records, embeddings and leakage |
 | models | Compare model graphs, parameters and weights |
@@ -5522,10 +5529,12 @@ parameters before HTTP dispatch.
 | serving | Inspect sessions or use a served model |
 | setup | Inspect environments and endpoints |
 
-For example, `project_intervals` resamples cases within a subject.
-To quantify variation across independent fits, inspect the study design
-and pairing first. Use a compatible matrix report or a local paired
-analysis for that question.
+With just a benchmark, `project_intervals` resamples cases within
+a subject. For variation across independent fits, check the design
+and pairing first. When the negotiated input schema includes `unit`,
+use `fit` with the paired subject prefixes and metric on a fixed
+panel. Older versions only support case intervals. For those servers,
+use a compatible matrix report or local paired analysis.
 
 With clients that load tools only once, choose groups at startup.
 Research is always included. To start with definitions and training use

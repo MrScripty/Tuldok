@@ -57,7 +57,10 @@ def prompts(before, after):
 
 
 if __name__ == '__main__':
-    result = profiles()
-    if len(sys.argv) == 2:
-        result = prompts(json.loads(Path(sys.argv[1]).read_bytes()), result)
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if len(sys.argv) == 1:
+        print('[\n' + ',\n'.join(json.dumps(p, ensure_ascii=False, separators=(',', ':')) for p in profiles()) + '\n]')
+    elif len(sys.argv) == 3:
+        result = prompts(*(json.loads(Path(f).read_bytes()) for f in sys.argv[1:]))
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        raise SystemExit('Supply two menu captures to generate paired prompts, or no arguments for a new capture.')
