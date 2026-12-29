@@ -37,3 +37,12 @@ improvement on a real task and at most 25% more aggregate prompt tokens.
 Keep failures visible. Even a pass would only support this particular
 scripted evidence format. Neither time to a human decision nor success
 on autonomous discovery can be inferred.
+
+## Result
+
+[The exact-answer screen failed](../../../examples/agent-reading-study/rates/README.md).
+Both views had three correct answers out of twelve. Checks fixed
+a real decoder answer but introduced a false pass on missing data.
+Ten fenced responses and two timeouts are retained as failures.
+All four grading tests passed. The secondary formatting analysis
+preserves the original grading and does not affect the decision.
