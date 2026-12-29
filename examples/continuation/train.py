@@ -122,8 +122,8 @@ def main():
         with (args.output / 'continuation.json').open('x') as handle:
             json.dump(report, handle, allow_nan=False)
     writer = checkpoints.CheckpointWriter(args.output, compatibility=fit.key, parent=fit.parent, keep_last=2)
-    stop = CheckpointStop()
-    with Logger(args.output) as log, (args.output / 'trace.jsonl').open('x') as trace:
+    with (Logger(args.output) as log, (args.output / 'trace.jsonl').open('x') as trace,
+          CheckpointStop() as stop):
         while fit.step < args.stop_after:
             row = fit.advance()
             print(json.dumps(row, allow_nan=False), file=trace, flush=True)

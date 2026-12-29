@@ -134,6 +134,33 @@ class ModelFamilies(unittest.TestCase):
                 self.assertNotIn('derived_from', doc)
         self.assertEqual(len(labels), 10)
 
+    def test_planned_stop_past_midpoint_preserves_every_update(self):
+        study = self.root/'study'
+        self.prep.prepare(study)
+        cfg = self.verify.read(study/'project/recipes/sound-s17.json')['run']['settings']
+        control, parent, child = (self.root/name for name in ('control', 'parent', 'child'))
+        self.train.train(cfg, control, bare=True)
+        update = self.train.Fit.update
+
+        def interrupt(fit):
+            row = update(fit)
+            if fit.step == 9:
+                (self.root/'checkpoint-request').touch()
+            return row
+
+        with (patch.dict(os.environ, TULDOK_CHECKPOINT_STOP=str(self.root), TULDOK_RUN_ID='a'*32),
+              patch.object(self.train.Fit, 'update', interrupt), self.assertRaises(SystemExit) as stopped):
+            self.train.train(cfg, parent)
+        self.assertEqual(stopped.exception.code, 75)
+        self.assertFalse((self.root/'checkpoint-ready').exists())
+        self.assertFalse((parent/'model.safetensors').exists())
+        receipt = json.loads((self.root/'checkpoint-stopped').read_bytes())
+        self.assertEqual(receipt['step'], 9)
+        self.train.train(cfg, child, resume=(parent, 9, receipt['identity']))
+        self.assertEqual((parent/'trace.jsonl').read_bytes() + (child/'trace.jsonl').read_bytes(),
+                         (control/'trace.jsonl').read_bytes())
+        self.assertEqual(self.verify.read(child/'fit.json')['weights'], self.verify.read(control/'fit.json')['weights'])
+
     def test_all_families_restore_moments_and_draws(self):
         study = self.root/'study'
         self.prep.prepare(study)

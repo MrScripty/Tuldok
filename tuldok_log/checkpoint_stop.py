@@ -13,12 +13,17 @@ EXIT_STATUS = 75
 class CheckpointStop:
     """Register once in the training process. Outside a managed recipe requests stay off."""
 
-    def __init__(self):
+    def __enter__(self):
         directory = os.environ.get(VARIABLE)
         self._directory = Path(directory) if directory else None
         if self._directory:
             with (self._directory / READY).open('xb') as ready:
                 ready.write(os.environ['TULDOK_RUN_ID'].encode('ascii'))
+        return self
+
+    def __exit__(self, *exc):
+        if self._directory:
+            (self._directory / READY).unlink(missing_ok=True)
 
     def requested(self):
         """Check after a recoverable update, before the ordinary save decision."""

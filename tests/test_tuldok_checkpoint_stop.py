@@ -8,7 +8,7 @@ from unittest import mock
 
 from test_tuldok_project_build_requests import REPOSITORY, RequestCase
 from tuldok_log import checkpoints
-from tuldok_project import builds, launcher
+from tuldok_project import builds, launcher, v1
 from tuldok_project.errors import ProjectError
 
 FIT = 'recipes/fit-a'
@@ -20,20 +20,20 @@ sys.path.insert(0, {str(REPOSITORY)!r})
 from tuldok_log import checkpoints, checkpoint_stop
 
 out = Path(sys.argv[sys.argv.index('--out') + 1])
-stop = checkpoint_stop.CheckpointStop()
-deadline = time.monotonic() + 15
-while not (out / 'release').exists():
-    if time.monotonic() > deadline:
-        raise TimeoutError
-    time.sleep(.01)
-assert stop.requested()
-item = checkpoints.publish(out, 7, lambda stream: stream.write(b'weights'), compatibility='test')
+with checkpoint_stop.CheckpointStop() as stop:
+    deadline = time.monotonic() + 15
+    while not (out / 'release').exists():
+        if time.monotonic() > deadline:
+            raise TimeoutError
+        time.sleep(.01)
+    assert stop.requested()
+    item = checkpoints.publish(out, 7, lambda stream: stream.write(b'weights'), compatibility='test')
 """
 
 
 class CheckpointStop(RequestCase):
     def exercise(self, ending, expected):
-        self.write_code('train.py', TRAINER + ending)
+        self.write_code('train.py', TRAINER + '    ' + ending.replace('\n', '\n    '))
         self.commit('Opt in at a safe boundary')
         launch = launcher.run
         requests = []
@@ -46,12 +46,12 @@ class CheckpointStop(RequestCase):
                     if requests or not (directory / 'checkpoint-ready').exists():
                         return
                     try:
-                        for _ in range(2):
-                            result = subprocess.run([sys.executable, '-m', 'tuldok_project', 'cancel', self.folder,
-                                                     kwargs['run_id'], '--checkpoint', '--json'],
-                                                    capture_output=True, text=True, timeout=10)
-                            self.assertEqual(result.returncode, 0, result.stderr)
-                            requests.append(json.loads(result.stdout))
+                        result = subprocess.run([sys.executable, '-m', 'tuldok_project', 'cancel', self.folder,
+                                                 kwargs['run_id'], '--checkpoint', '--json'],
+                                                capture_output=True, text=True, timeout=10)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        requests.append(json.loads(result.stdout))
+                        requests.append(v1.request_checkpoint_stop(self.folder, kwargs['run_id']))
                     finally:
                         (directory / 'output' / 'release').touch()
                 kwargs['on_tick'] = tick

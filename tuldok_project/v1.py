@@ -616,6 +616,14 @@ def sweeps(directory, *, dsn=None):
         return project.call('sweeps')
 
 
+def request_checkpoint_stop(directory, run, *, dsn=None, rebind=False, on_conflict=None):
+    """Ask a participating live recipe to save and stop. Check the final run separately."""
+    from . import builds
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        return builds.cancel(project, run, checkpoint=True)
+
+
 def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=None):
     """Hash recent state files of an interrupted committed recipe without restoring or selecting any."""
     from . import builds, continuation

@@ -1,9 +1,10 @@
 """Handle an opt-in stop independently of the launcher's immediate cancel flag."""
+from dataclasses import replace
 import os
 
 from tuldok_log import checkpoint_stop as protocol, checkpoints
 
-from . import documents, folder, launcher
+from . import documents, folder
 from .errors import ProjectError
 
 
@@ -51,7 +52,5 @@ def check_exit(outcome, directory, output, run_id):
         with checkpoints.open_checkpoint(output, item.step, identity=item.identity, compatibility=item.compatibility):
             pass
     except (OSError, folder.Unsafe, ValueError, checkpoints.CheckpointError) as exc:
-        return launcher.Outcome('failed', outcome.exit_status, outcome.seconds, outcome.strays, outcome.bytes,
-                                problem=f'Could not verify the requested checkpoint stop. {exc}')
-    return launcher.Outcome('cancelled', outcome.exit_status, outcome.seconds, outcome.strays, outcome.bytes,
-                            problem=f'Verified the requested checkpoint at step {item.step}.')
+        return replace(outcome, problem=f'Could not verify the requested checkpoint stop. {exc}')
+    return replace(outcome, state='cancelled', problem=f'Verified the requested checkpoint at step {item.step}.')

@@ -1900,6 +1900,8 @@ class _Build:
                 for key in ('JAX_PLATFORM_NAME', 'JAX_CUDA_VISIBLE_DEVICES', 'JAX_DEFAULT_DEVICE'):
                     if key in env:
                         raise StepProblem(f'Remove {key} and select CUDA_VISIBLE_DEVICES before starting Tuldok.')
+            if checkpoint_stop.protocol.VARIABLE in env:
+                raise StepProblem(f'{checkpoint_stop.protocol.VARIABLE} is reserved for checkpoint stops.')
             for key in (work_budget.VARIABLE, work_budget.MEMORY_VARIABLE):
                 if key in env:
                     raise StepProblem(f'{key} is reserved for private work measurements.')
@@ -2824,7 +2826,8 @@ def cancel(project, text, *, checkpoint=False):
     """Ask a queued or running run to stop by creating its cancel file; its builder's launcher does the stopping.
 
     Raises ProjectError (not-active) for a run in any other state. Does not
-    wait. Returns {id, reference, subject, state, cancel_file, already_asked}.
+    wait. With checkpoint=True, require an opted-in trainer and return
+    checkpoint_requested instead of cancel_file. Never fall back to an immediate stop.
     """
     row = run_details(project, text)
     if row['state'] not in ACTIVE:
