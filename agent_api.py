@@ -1379,6 +1379,13 @@ def _check_study_receipt(arguments, value):
         counts = receipt.get(key)
         require(isinstance(counts, dict) and all(type(n) is int and n > 0 for n in counts.values()))
     require(sum(receipt['comparisons'].values()) == receipt['file_count'])
+    if state == 'needs-build':
+        require(receipt['file_count'] == 0 and not receipt['producers'])
+    if 'pending_producers' in receipt:
+        pending = receipt['pending_producers']
+        require(state == 'needs-build' and isinstance(pending, dict))
+        require(set(pending) <= {'cited-run', 'different-run'})
+        require(all(type(n) is int and n > 0 for n in pending.values()))
 
 
 def validate_registry(*, checkpoint=None):

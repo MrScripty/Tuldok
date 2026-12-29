@@ -6,7 +6,7 @@ from unittest.mock import patch
 from test_tuldok_project_assessment import policy
 from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_cli import run
-from tuldok_project import integrity, run_lineage, snapshot, store, v1
+from tuldok_project import case_notes, integrity, replay, run_lineage, snapshot, store, v1
 
 STEP, CONTROL, SCORE = 'steps/gpu-one', 'steps/gpu-two', 'benchmarks/score'
 STUDY = dict(question='Did the output repeat?', outcome='Check both.', evidence='Compare reports.',
@@ -114,6 +114,53 @@ pathlib.Path(sys.argv[2], 'times.json').write_text(os.environ.get('VALUE', 'orig
         self.assertIn('same run', shown.stdout)
         self.assertIn(cited, run(*cmd, '--history', '--text').stdout)
         self.assertEqual(before, (self.runs(), self.products()))
+
+    def test_pending_producers_do_not_count_as_checked_files(self):
+        self.steps()
+        choice = dict(check=self.key, receipt_only=True)
+        self.assertNotIn('pending_producers', self.client.saved_case(**choice)['receipt'])
+        Path(self.products(CONTROL)[0]['directory'], 'times.json').unlink()
+        with patch('tuldok_project.builds.build_history', side_effect=AssertionError):
+            pending = self.client.saved_case(**choice)['receipt']
+        self.assertEqual(pending['pending_producers'], {'cited-run': 1})
+        self.assertEqual((pending['producers'], pending['file_count']), ({}, 0))
+        self.assertEqual(pending['coverage']['validation'], 'unchecked')
+        self.assertFalse(pending['receipt_check']['all_files_matched'])
+        self.repeat('original')
+        with self.assertRaisesRegex(v1.Error, 'report changed'):
+            self.client.saved_case(check=self.key, expected_report_sha256=pending['report_sha256'])
+        current = self.client.saved_case(**choice)['receipt']
+        self.assertEqual(current['pending_producers'], {'different-run': 1})
+        report = self.client.saved_case(check=self.key, expected_report_sha256=current['report_sha256'])
+        comparison = report['study']['comparison']
+        self.assertEqual((comparison['state'], comparison['files']), ('needs-build', []))
+        product, = self.products(STEP)
+        self.assertEqual(comparison['pending_producers'], {
+            STEP: dict(run=product['run_id'], commit=product['commit'], producer='different-run')})
+        Path(product['directory'], 'times.json').write_text('broken')
+        self.assertEqual(self.client.saved_case(**choice)['receipt']['pending_producers'], {})
+
+    def test_partial_study_refuses_conflicting_commit_for_available_product(self):
+        self.steps()
+        saved = self.client.evidence([STEP, CONTROL])
+        saved['runs'][STEP]['commit'] = '0' * 40
+        entry = case_notes._entry(saved, STUDY)
+        note = self.folder / 'notes/validation-case.md'
+        note.write_text(replay.block(case_notes.STUDY_FENCE, entry) + replay.block(replay.FENCE, saved))
+        Path(self.products(CONTROL)[0]['directory'], 'times.json').unlink()
+        with self.assertRaisesRegex(v1.Error, 'different commit'):
+            self.client.saved_case(check=entry['checksum'], receipt_only=True)
+
+    def test_pending_benchmark_keeps_only_built_subjects_and_omits_upstream_inputs(self):
+        self.build_all()
+        self.save(SCORE)
+        first, second = self.products(SCORE)
+        output = next(iter(first['outputs'].values()))
+        Path(first['directory'], output['path']).unlink()
+        result = self.client.saved_case(check=self.key)['study']['comparison']
+        self.assertEqual(result['files'], [])
+        self.assertEqual(result['pending_producers'], {
+            SCORE + '#' + second['subject']: dict(run=second['run_id'], commit=second['commit'], producer='cited-run')})
 
     def test_matching_files_from_other_runs_still_change_the_receipt(self):
         cited, control = self.steps()
