@@ -21,6 +21,30 @@ def discover(directory, project_id, *, note=None, include_handoff=False, summary
     return result
 
 
+def research_summary(directory, project_id, *, note=None):
+    """Read a single unchecked decision, leaving product inspection to a pinned saved_case call."""
+    found = discover(directory, project_id, note=note, summary_hints=True)
+    study = found.get('study')
+    record = study or found['decision']
+    if record is None:
+        return dict(path=found['path'], state='absent')
+    result = dict(path=found['path'], state='unchecked', validation=record['validation'],
+                  verify=dict(note=found['path'], check=record['checksum']))
+    if study:
+        result.update(kind='study', cited_run_count=len(study['cited_runs']),
+                      author={key: study[key] for key in operations.STUDY_NOTE['required']})
+        if 'study_citation_problem' in found:
+            result['study_citation_problem'] = found['study_citation_problem']
+    else:
+        selection = record['selection']
+        reports = record['followups']
+        result.update(kind='case', observation=record['observation'], followup_count=len(reports),
+                      author={key: selection[key] for key in ('case', 'reasoning', 'limitation', 'next_experiment')})
+        if reports:
+            result['latest_followup'] = {key: reports[-1][key] for key in operations.CASE_FOLLOWUP['required']}
+    return result
+
+
 def _code_root(revision, raw, project_id):
     project = documents.decode(raw)
     if documents.schema_problems('project', project) or project['id'] != project_id:

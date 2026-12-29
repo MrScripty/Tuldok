@@ -46,6 +46,8 @@ PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATI
 RESEARCH_V1 = {
     # Exported at 6b25742b before workspace capture.
     'draft_script': 'a1d687210d848b989b9d8c47831e4100842187c9473e395a1cba95875efbd475',
+    # Captured at c678081e before opt-in study discovery.
+    'summary': '8df25eb20d38ae8794ae1f2034ea7688c75bf3c4fe6df5a9897787c9e81c2d28',
     # Unchanged through 7a2eec50, before full-panel ordering in the workspace.
     'inspect_cases': 'bade130be09b30f348da0fee5d4ae9eaa1c23856e9f42ab3120ba7e405ed9cd2',
     'embedding_leakage': '1d4ad293e17dad51878e2cc5abef953c16147c8942a2a6fdb1e61c389bab31c9',
@@ -246,6 +248,10 @@ class Contracts(unittest.TestCase):
             if name == 'draft_script':
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
                                  {'preview', 'device'})
+                self.assertEqual(new['output_schema'], old['output_schema'])
+            elif name == 'summary':
+                self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
+                                 {'research'})
                 self.assertEqual(new['output_schema'], old['output_schema'])
             elif name == 'inspect_cases':
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
@@ -958,6 +964,15 @@ class Clients(Served):
         self.assertEqual(linked['status'], 200, linked)
         self.assertEqual(linked['result']['state'], 'matched')
         self.assertEqual(linked['result']['citation']['runs'], draft_link['result']['runs'])
+        path.write_text(note['result']['markdown'])
+        case = client.call('project.summary', dict(research={}))['result']['research']
+        self.assertEqual((case['kind'], case['state'], case['followup_count']), ('case', 'unchecked', 0))
+        self.assertEqual(case['author']['limitation'], 'One case.')
+        path.write_text(update['result']['markdown'])
+        changed = client.call('project.summary', dict(research={}))['result']['research']
+        self.assertNotEqual(changed['verify'], case['verify'])
+        self.assertEqual(changed['author'], case['author'])
+        self.assertEqual(changed['latest_followup']['limitation'], 'Two cases.')
         path.write_text(note['result']['markdown'])
         self.commit('Share the validation decision.')
         saved = client.call('project.saved_case', {})
