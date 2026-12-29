@@ -32,6 +32,25 @@ class DecisionReview(unittest.TestCase):
         self.assertEqual(result['retained']['output']['verification'], 'not-read')
         self.assertEqual(result['proposed_next_step']['state'], 'authored')
 
+    def test_recipe_requires_matching_subjectless_metadata_and_a_named_file_or_weights(self):
+        ref = 'recipes/model'
+        retained = dict(product(), reference=ref)
+        attempt = dict(run(), reference=ref)
+        for role in ('file', 'weights'):
+            retained['outputs']['cases']['role'] = role
+            result = d.compose(ref, [retained], [attempt], output='cases')
+            self.assertEqual(result['retained']['output'], dict(name='cases', verification='not-read'))
+            self.assertNotIn('secret', json.dumps(result))
+        for p, r in ((dict(retained, subject='a'), attempt), (retained, dict(attempt, subject='a')),
+                     (product(), attempt), (retained, run())):
+            with self.assertRaises(d.Refused):
+                d.compose(ref, [p], [r])
+        with self.assertRaisesRegex(d.Refused, 'output-not-found'):
+            d.compose(REF, [dict(retained, reference=REF)], [run()], output='cases')
+        retained['outputs']['cases']['role'] = 'directory'
+        with self.assertRaisesRegex(d.Refused, 'output-not-found'):
+            d.compose(ref, [retained], [attempt], output='cases')
+
     def test_absence_and_same_attempt_are_not_success_claims(self):
         self.assertEqual(d.compose(REF, [], [])['relation'], 'no-product')
         self.assertEqual(d.compose(REF, [product()], [])['relation'], 'unknown')

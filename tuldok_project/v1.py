@@ -989,7 +989,7 @@ class Project:
 
     def decision_review(self, reference, *, output=None, input_check=None, next_step=None,
                         expected_producer=None, expected_latest=None):
-        """Read local producer, latest attempt and explicitly selected input checks together.
+        """Read the retained producer and latest attempt for steps/NAME or recipes/NAME.
 
         This read-only view does not approve work, verify scientific claims or export logs.
         A refused or unavailable input check remains distinct from a checked result.
@@ -1001,6 +1001,9 @@ class Project:
                                         expected_latest=expected_latest)
         except decision_review.Refused as exc:
             if exc.code == 'output-not-found':
+                if reference.startswith('recipes/'):
+                    raise Error('Select a retained recipe file or weights output, or omit the output name '
+                                'to review run metadata.', exc.code) from None
                 raise Error('No retained file output matches that selection. Check the recorded output name, '
                             'or omit the output selector to review run metadata.', exc.code) from None
             raise Error('Decision review refused. Inspect the selected reference and expected run IDs.',

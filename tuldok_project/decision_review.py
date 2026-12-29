@@ -55,13 +55,14 @@ def _flag(value):
 def _selection(reference, output, next_step):
     from . import documents
     parsed = documents.parse_reference(reference) if isinstance(reference, str) else None
-    if not parsed or parsed[0] != 'steps':
+    if not parsed or parsed[0] not in ('steps', 'recipes'):
         raise Refused('invalid-reference')
     _text(reference, 300)
     if output is not None:
         _text(output, 120)
     if next_step is not None:
         _text(next_step)
+    return parsed[0]
 
 
 def compose(reference, products, runs, *, output=None, next_step=None,
@@ -71,7 +72,7 @@ def compose(reference, products, runs, *, output=None, next_step=None,
     Products/runs must come from the selected profile's authoritative reads.
     This pure helper is for those adapters and tests, not saved report admission.
     """
-    _selection(reference, output, next_step)
+    kind = _selection(reference, output, next_step)
     if not isinstance(products, list) or len(products) > 1 or not isinstance(runs, list) or len(runs) > 1:
         raise Refused('ambiguous-metadata')
     retained = {'state': 'absent', 'producer': None, 'output': None}
@@ -84,7 +85,8 @@ def compose(reference, products, runs, *, output=None, next_step=None,
         declared_output = None
         if output is not None:
             spec = p.get('outputs', {}).get(output)
-            if not isinstance(spec, dict) or spec.get('role') != 'file':
+            roles = ('file', 'weights') if kind == 'recipes' else ('file',)
+            if not isinstance(spec, dict) or spec.get('role') not in roles:
                 raise Refused('output-not-found')
             declared_output = {'name': output, 'verification': 'not-read'}
         scratch, adopted = _flag(p.get('scratch')), _flag(p.get('adopted'))
@@ -99,7 +101,8 @@ def compose(reference, products, runs, *, output=None, next_step=None,
     latest_id = None
     if runs:
         r = runs[0]
-        if not isinstance(r, dict) or r.get('reference') != reference or r.get('state') not in run_states.PERSISTED:
+        if (not isinstance(r, dict) or r.get('reference') != reference or r.get('subject', '') != ''
+                or r.get('state') not in run_states.PERSISTED):
             raise Refused('invalid-metadata')
         latest_id = _run_id(r.get('id'))
         exit_status = r.get('exit_status')
@@ -133,7 +136,7 @@ def compose(reference, products, runs, *, output=None, next_step=None,
 
 def _observe(call, reference):
     products = call('products', reference=reference)['products']
-    # Product listing may include benchmarks; explicit step references have no subjects.
+    # Product listing may include benchmarks; steps and recipes have no subjects.
     runs = call('runs', reference=reference, limit=1)['runs']
     return copy.deepcopy(products), copy.deepcopy(runs)
 

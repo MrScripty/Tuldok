@@ -621,8 +621,8 @@ def _parser(only=None):
     decision = add('decision-review', [database],
                    'read retained evidence and the latest attempt together; never run or approve work')
     decision.add_argument('--json', action='store_true', help='print the complete read-only review as JSON')
-    decision.add_argument('reference', help='steps/NAME, or bare NAME for that exact step')
-    decision.add_argument('--output', help='optional named output to cite')
+    decision.add_argument('reference', help='steps/NAME or recipes/NAME. Bare NAME always selects a step')
+    decision.add_argument('--output', help='cite a retained file or recipe weights output without reading it')
     decision.add_argument('--next-step', help='authored proposal, not an approved or verified recommendation')
     decision.add_argument('--expected-producer', help='optional full producer run ID to guard against changed selection')
     decision.add_argument('--expected-latest', help='optional full latest attempt ID to guard against changed selection')
