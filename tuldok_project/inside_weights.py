@@ -461,6 +461,9 @@ def _compare(product, path, other, other_path, select_layers, sample_per_tensor,
                 'select_layers': select_layers, 'sample_per_tensor': sample_per_tensor,
                 'sampled_tensors': sampled, 'selection_complete': covered,
                 'complete': covered and len(rows) == len(all_here) == len(all_there)}
+    # Both engines compare in float64. Adjacent 64-bit integers can round to the same value.
+    if any(t.header.kind in ('i', 'u') and t.header.itemsize == 8 for pair in compared for t in pair):
+        coverage['wide_integers'] = True
     source = {'run': product.run_id, 'path': path, 'other_run': other.run_id, 'other_path': other_path}
     return {'tensors': rows, 'total': total, 'coverage': coverage, 'source': source,
             'only_here': [tensor.name for tensor in here if tensor.name not in there],

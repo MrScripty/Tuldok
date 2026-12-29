@@ -6033,6 +6033,81 @@ taskset --cpu-list 0-7 "$CPU" -m scripts.benchmark_matching_evaluations "$NEW_DI
 python -m unittest test_tuldok_matching_evaluations test_tuldok_project_historical_publication
 ```
 
+## B26 · Locate differences between two saved builds
+
+From 4c7bca30 own offline comparison, integrity traversal, CLI,
+Python, tests, docs and benchmark evidence. Comparing the two
+JEPA replication builds needed custom indexing by reference and
+subject. Provide one command that verifies both entire exports,
+matches producers, records shared runs separately and identifies
+added, removed and changed paths. Include empty directories and
+timing files. Keep the report distinct from tensor or scientific
+equivalence. Refuse invalid copies and inconsistent run identities.
+Bound detail and never present an incomplete scan as a match.
+
+Compare the retained case replay and seed agreement exports for
+the three CPU reference projects and both builds of the new plume
+JEPA replication. Require identical path decisions and digests
+against an independent Python tree walk. Use the same walk with
+serial hashlib, eight Python workers and GNU sha256sum as controls.
+Measure fresh processes on Linux CPUs 0–7 with CUDA hidden, warm
+storage and an initial untimed round, then eight rounds rotating
+order. Include reading the two inventories, hashing all output bytes
+and returning the differences. Record elapsed time and peak RSS.
+Require median elapsed time at least 10% below the fastest control
+on each task for a speed advantage. No human time, training or
+model equivalence claims. Test tampering, skipped paths, renamed
+producers, same IDs, links, non-UTF8 names and unchanged copies.
+
+### B26 results on December 28, 2026
+
+The [offline comparison](../../contracts/project-folder.md#compare-two-saved-builds)
+at 693ce87d reproduced every path decision, count and digest on the four
+retained pairs. See [measurements](b26-comparison.json) and the
+[timing script](../../../scripts/benchmark_product_comparison.py).
+Each row below gives median elapsed milliseconds. Timings include
+process startup and exclude optional numerical scans.
+
+| CPU project | Products | Paths changed | Serial | Eight workers | GNU | Tuldok |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plume JEPA | 49 | 48 / 196 | 116.12 | 78.04 | 116.79 | 171.19 |
+| Byte decoder | 9 | 24 / 63 | 47.12 | 41.53 | 47.81 | 138.47 |
+| Character flow | 9 | 36 / 81 | 73.92 | 56.11 | 75.60 | 149.65 |
+| Plume world | 9 | 31 / 268 | 97.99 | 82.34 | 97.78 | 160.34 |
+
+Zero pairs shared run IDs. In the plume JEPA replay only
+`training/metrics.jsonl` and `training/training.json` differed across
+24 fits. The same seeds, datasets and evaluation files cannot supply
+additional independent observations. The other three comparisons
+span revisions. Eight flow and three plume SafeTensors files differed
+in header serialization. We checked parsed header equality, identical
+payload bytes and PyTorch equality independently. The NumPy scans
+agreed on all 162 tensors and 1,989,167 values. Byte identity still
+fails. No synthesis of training effects follows from these checks.
+
+Sharing hashing workers across groups of eight products brought
+JEPA from 216.99 ms in the first development run to 171.19 ms.
+**No speed advantage** on any task. Peak RSS reached 47,836 KiB for
+Tuldok and 22,684 KiB across the controls. The controls assume matched
+valid inventories. Tuldok additionally checks identities, validates
+inventory structure, handles one-sided products and returns provenance.
+The timing study cannot isolate the price of any one difference.
+
+To repeat on retained copies, set `before` and `after` to each pair
+of output directories. Use a fresh results path for each comparison.
+
+```bash
+CUDA_VISIBLE_DEVICES='' taskset --cpu-list 0-7 python scripts/benchmark_product_comparison.py \
+  "$results" "$before" "$after"
+tu compare-products "$before" "$after" --check-weights numpy --limit 10000 --json
+```
+
+On Linux Python 3.12.3, 101 tests passed across product comparison,
+integrity, product index, saved products, weights and CLI using an
+isolated PostgreSQL instance. The private `jepa-replay-audit-2026-12-28`
+companion includes raw runs, scans, source and independent checks.
+All 570 files verified after extraction. Original projects remain intact.
+
 ## B20 · Diagnose case regressions from a saved study
 
 At `3f7797cf` the local Python comparison needs a live project

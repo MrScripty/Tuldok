@@ -404,6 +404,23 @@ The new project treats those weights as adopted inputs. Keep the source
 project for training history. Results that depend on the import stay
 local as exploratory work.
 
+### Did the replay change the model?
+
+Save each build to its own directory. Compare the copies offline.
+
+```bash
+tu compare-products first/outputs replay/outputs
+tu compare-products first/outputs replay/outputs --check-weights python --limit 500
+```
+
+Start with the changed paths. In the plume JEPA replication, 24 training
+runs produced different logs while all saved model and evaluation files
+matched byte for byte. In other studies even a changed SafeTensors file
+could contain the same values. The second command scans changed SafeTensors
+files shown in the report. Increase the limit if paths were omitted.
+Check for shared runs and use the [full report](contracts/project-folder.md#compare-two-saved-builds)
+to inspect commits before treating this as an independent replay.
+
 ### Return to an earlier evaluator
 
 After committing a return to earlier evaluation code, check whether

@@ -4172,6 +4172,7 @@ run's build is alive; use `cancel` for that.
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
+| [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
@@ -5846,6 +5847,48 @@ returns a report with `complete` false for incomplete coverage.
 Keys absent from both files can escape detection. Missing history,
 changed outputs, an invalid selection or invalid values fail with
 exit 1 and no report. No training or evaluation code runs.
+
+#### Compare two saved builds
+
+Use two private, stationary [exports](#saving-current-products) from the
+same project. No database, training code or original checkout is needed.
+
+```bash
+tu compare-products "$before" "$after"
+tu compare-products "$before" "$after" --limit 500 --check-weights python --json
+```
+
+Python exposes `v1.compare_saved_products(before, after, limit=50, check_weights=None)`.
+The `tuldok_product_diff_v1` report pairs products by reference and subject,
+in sorted order. Each product has both inventory rows (null for an absent
+side), `same_run`, a state of added, removed, changed or unchanged, path
+and difference counts, and a list of changes. Each change gives a relative
+path and before and after SHA256 digests, `directory` for a directory or
+null for absence. A renamed producer counts as removal and addition, even
+with no files. The report counts shared run IDs separately. A reused ID
+with contradictory inventory data fails verification.
+
+`identical` requires the same producers, relative paths, entry types and
+file bytes. It ignores run IDs and revisions. Check origins before inferring
+whether a build actually reran. The default exit is 0 after a successful
+comparison. Add `--require-identical` for exit 3 on differences. Invalid
+exports or failed scans exit 1 without a report.
+
+`--limit` (1–10000, default 50) caps path details globally. Even when
+`truncated` is true, both exports must verify in full and counts cover
+all paths, including empty directories. Comparison supports up to 50,000
+entries and 8 MiB of encoded relative names per product per side.
+
+`--check-weights python` or `--check-weights numpy` also runs a
+[local numerical scan](#compare-saved-weights-offline) on each **displayed**
+changed `.safetensors` file present on both sides. Check `weight_scans`.
+A byte change may reflect header formatting alone. `values_equal` compares
+finite values by tensor name and shape, ignoring metadata. It is null
+for incomplete coverage, nonfinite inputs or an unknown maximum change.
+A zero difference involving 64-bit integer tensors is also inconclusive
+because float64 can round distinct integers together. Scan results never
+override byte differences. For sharded models, compare the indexes with
+`compare-saved-weights` to account for tensors moving between files.
 
 #### Compare saved weights offline
 
