@@ -7031,6 +7031,39 @@ results and incompatible shapes raise `ValueError`. These are squared
 ratios. They differ from averaging relative L2 errors of separate
 forecasts. [See the controlled JEPA experiment](../plans/single-computer-ai-research/m10-paired-errors.md).
 
+### Measure movement across periodic boundaries
+
+For two scalar fields on the same periodic grid, estimate how far the
+center moved along each axis. A peak moving from cell 7 to cell 1 of an
+eight-cell ring travels two cells in the positive direction.
+
+```python
+import torch
+from tuldok_log.probes import periodic_displacement
+
+pair = torch.zeros(2, 8)
+pair[0, 7] = pair[1, 1] = 1
+axis = periodic_displacement(pair, min_concentration=0.15)['axes'][0]
+assert axis['state'] == 'measured' and abs(axis['cells'] - 2) < 1e-10
+```
+
+Use a dense floating tensor of shape `(2, *sites)`, one to three spatial
+axes of at least three cells each, at most 4,194,304 finite values total.
+The probe detaches and reduces in FP64 on the input device. It returns
+ordinary values in tensor axis order. Each axis has its size, two
+concentrations, state and displacement in cells from field 0 to field 1.
+Only the shortest signed shift is identifiable. Larger shifts wrap.
+
+Concentration is the magnitude of the first circular moment divided by
+the sum of absolute field values. Choose a minimum from 1e-12 to 1 for
+the application. An axis returns `cells=None` if either field is zero
+(`empty`, with missing concentration for that field), either concentration
+falls below the minimum (`weak`), or the direction is ambiguous within
+1e-12 radians of a half turn (`half-period`). Multiple peaks can cancel.
+Negative values retain their signs, so the resulting phase can differ
+from the center of a physical density. Check sensitivity to that choice
+as in the [steering study](../research/jepa-command-strength.md).
+
 ### Trace feature errors through a linear readout
 
 If a model predicts features, check how their errors affect a
