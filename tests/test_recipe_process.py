@@ -244,23 +244,54 @@ class CustodyTests(unittest.TestCase):
         self.assertTrue(receipt['drained']);self.assertEqual(receipt['outcome'],'cancelled')
         self.assertFalse(Path(f'/proc/{pid}').exists())
 
-    def test_controller_eof_while_announcing_start_drains_escaped_child(self):
-        # Hold STARTED until the controller sees the escaped child and
-        # closes its socket. Exercise the real send and drain on Linux.
+    def delayed_notification(self,event,marker):
+        # Force a real peer close before one status send. For verification
+        # exercise the inventory callback without requiring a torch runtime.
         injected=b"""
 _original_packet = _packet
+_original_verify = verify_captures
+def verify_captures(*args, **kwargs):
+    if _event == 'verifying' and kwargs.get('on_torch_inventory'):
+        kwargs['on_torch_inventory']()
+    return _original_verify(*args, **kwargs)
 def _packet(channel, value):
-    if value['type'] == 'started':
+    if value['type'] == _event:
         import select
+        Path(_marker).touch()
         select.select([channel], [], [], 8)
     return _original_packet(channel, value)
-
 """
+        injected+=f'_event={event!r}\n_marker={str(marker)!r}\n'.encode()
         entry=b"if __name__=='__main__':"
         source=custody.SOURCE.replace(entry,injected+entry)
         self.assertNotEqual(source,custody.SOURCE)
+        return patch.object(custody,'SOURCE',source)
+
+    def test_disconnect_before_ready_or_during_verification_never_launches(self):
+        for event in ('ready','verifying'):
+            with self.subTest(event=event):
+                marker=self.root/event
+                spec=self.spec()
+                with self.delayed_notification(event,marker):
+                    handle=custody.launch(spec,self.root/('custody-'+spec['attempt_id']))
+                self.handles.append(handle)
+                if event=='verifying':
+                    self.until(handle,lambda:handle.ready is not None)
+                    handle.go(handle.ready)
+                self.until(handle,marker.exists)
+                expected=dict(handle.expected_identity,helper=custody.identity(handle.process.pid))
+                result=handle.close_control()
+                if event=='ready':
+                    self.assertEqual(result['outcome'],'unknown')  # the owner has no READY identity
+                receipt=custody.load_receipt(handle.directory/'receipt.json',expected)
+                self.assertEqual((receipt['reason'],receipt['outcome']),('controller_lost','cancelled'))
+                self.assertEqual(receipt['go_received'],event=='verifying')
+                self.assertIsNone(receipt['leader_returncode'])
+                self.assertTrue(receipt['drained'])
+
+    def test_controller_eof_while_announcing_start_drains_escaped_child(self):
         marker=self.root/'before-started.pid'
-        with patch.object(custody,'SOURCE',source):
+        with self.delayed_notification('started',self.root/'started'):
             handle=self.start(self.spec('escape',marker))
         handle.go(handle.ready)
         events=self.until(handle,marker.exists)

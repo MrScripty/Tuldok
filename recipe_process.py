@@ -1171,6 +1171,16 @@ def _helper(control_fd,spec_fd,exe_fd,directory_fd):
             drain_span=timing.begin('drain','descendants');timing_write()
     class PreparationStopped(Exception):
         pass
+    def notify(message):
+        # The controller may close after a recipe has already begun but
+        # before STARTED reaches it. Use the same drain path as read EOF.
+        try:
+            _packet(channel, message)
+        except (BrokenPipeError, ConnectionResetError):
+            selector.unregister(channel)
+            stop('controller_lost')
+            if message['type'] == 'verifying':
+                raise PreparationStopped() from None
     def preparation_checkpoint():
         if verification_deadline is not None and time.monotonic() >= verification_deadline:
             stop('verification_timeout')
@@ -1200,7 +1210,7 @@ def _helper(control_fd,spec_fd,exe_fd,directory_fd):
         else:
             wait_span=timing.begin('go_wait','owner_go');timing_write()
             deadline=time.monotonic()+GO_WAIT_SECONDS
-            _packet(channel,dict(common,type='ready',helper=who))
+            notify(dict(common,type='ready',helper=who))
         while True:
             now=time.monotonic()
             if stopping is None and now>=deadline:stop('wall_timeout' if go else 'ready_timeout')
@@ -1247,7 +1257,7 @@ def _helper(control_fd,spec_fd,exe_fd,directory_fd):
                     try:
                         verification_deadline=time.monotonic()+verification_seconds(spec)
                         verify_captures(spec, checkpoint=preparation_checkpoint if verification_seconds(spec) else None,
-                            on_torch_inventory=lambda: _packet(channel,dict(common,type='verifying')))
+                            on_torch_inventory=lambda: notify(dict(common,type='verifying')))
                     except PreparationStopped:
                         continue
                     timing.finish(verify_span)
@@ -1278,7 +1288,7 @@ def _helper(control_fd,spec_fd,exe_fd,directory_fd):
                     for name,(read_fd,write_fd) in pipes.items():
                         os.close(write_fd);os.set_blocking(read_fd,False);selector.register(read_fd,selectors.EVENT_READ,name)
                     timing_write()
-                    _packet(channel,dict(common,type='started',leader=identity(leader)))
+                    notify(dict(common,type='started',leader=identity(leader)))
                 else:
                     data=os.read(key.fd,65536)
                     if not data:selector.unregister(key.fd);os.close(key.fd);continue
