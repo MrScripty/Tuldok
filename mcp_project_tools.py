@@ -75,9 +75,14 @@ class ProjectTools:
         self._active = common | set(GROUPS['research'])
         self.offered = [group for group, names in GROUPS.items()
                         if group != 'research' and any(name in allowed for name in names)]
-        for group in groups:
-            if group != 'research':
-                self.add(group)
+        # Match exact MCP names only after negotiation and scope filtering.
+        # The session loader still accepts whole groups exclusively.
+        by_name = {tool['name']: key for key, tool in self._tools.items() if key.startswith('project.')}
+        for choice in groups:
+            if choice in by_name:
+                self._active.add(by_name[choice])
+            elif choice != 'research':
+                self.add(choice)
 
     def add(self, group):
         if group not in self.offered:
