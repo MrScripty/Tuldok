@@ -96,6 +96,11 @@ and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.htm
   compared software agents using saved comparisons with agents reading
   ordinary files. Neither route produced a passing answer in three
   attempts. The result tells us nothing about human usability.
+* [Does the plume readout effect replicate?](../../examples/plume-jepa/REPLICATION.md)
+  On new data and twelve new training pairs the gap moved 9.21 percentage
+  points toward direct training when both models used a known gradient
+  calculation. The 95% paired interval was +5.44 to +12.98 points.
+  The example includes project preparation and an offline verifier.
 * [JAX rotation experiment](https://github.com/MrScripty/Tuldok/pull/360)
   tested whether a six-coefficient model could learn clockwise and
   counterclockwise turns. Adding signed coordinates made the correct

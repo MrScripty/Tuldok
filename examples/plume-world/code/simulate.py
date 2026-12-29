@@ -13,7 +13,7 @@ COUNTS = {'train': 96, 'validation': 12, 'test': 12}
 SEED = 43119
 
 
-def setup(scene):
+def setup(scene, width_scale=1.0):
     """Random density and two commanded velocity sequences. The first eight commands are shared."""
     rng = np.random.default_rng(np.random.SeedSequence([SEED, scene]))
     y, x = np.indices((SIZE, SIZE))
@@ -22,7 +22,7 @@ def setup(scene):
         cx, cy = rng.uniform(0, SIZE, 2)
         dx = (x - cx + SIZE/2) % SIZE - SIZE/2
         dy = (y - cy + SIZE/2) % SIZE - SIZE/2
-        sigma = rng.uniform(1, 3)
+        sigma = width_scale * rng.uniform(1, 3)
         initial += rng.uniform(0.3, 1) * np.exp(-(dx*dx + dy*dy) / (2*sigma**2))
     initial /= initial.max()
     phase = rng.uniform(0, 2*np.pi, 6)
@@ -49,8 +49,8 @@ def step(rho, velocity):
     return result
 
 
-def simulate(scenes):
-    inputs = [setup(int(scene)) for scene in scenes]
+def simulate(scenes, width_scale=1.0):
+    inputs = [setup(int(scene), width_scale) for scene in scenes]
     initial, actions = map(np.stack, zip(*inputs, strict=True))
     density = np.broadcast_to(initial[:, None], (len(scenes), 2, SIZE, SIZE))
     frames = [density]

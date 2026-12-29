@@ -25,13 +25,65 @@ class PlumeJEPA(unittest.TestCase):
         cls.addClassCleanup(torch.set_num_threads, torch.get_num_threads())
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent / 'plume-world/code'), *sys.path]), patch.dict(sys.modules):
-            for name in ('prepare', 'simulate', 'jepa', 'evaluate'):
+            for name in ('prepare', 'simulate', 'jepa', 'evaluate', 'fit_readouts', 'readout_data',
+                         'score_readouts', 'verify', 'prepare_readouts', 'verify_readouts'):
                 sys.modules.pop(name, None)
             import evaluate
             import jepa
             import prepare
             import simulate
+            import fit_readouts
+            import prepare_readouts
+            import readout_data
+            import score_readouts
+            import verify_readouts
+            cls.fitting, cls.replication, cls.data = fit_readouts, prepare_readouts, readout_data
+            cls.scoring, cls.checker = score_readouts, verify_readouts
             cls.prep, cls.evaluation, cls.study, cls.sim = prepare, evaluate, jepa, simulate
+
+    def test_readout_study_pairs_compute_and_separates_test_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)/'readouts'
+            self.replication.prepare(root, False)
+            recipes = sorted((root/'project/recipes').glob('*.json'))
+            self.assertEqual(len(recipes), 24)
+            totals, seeds = set(), set()
+            for recipe in recipes:
+                cmd = json.loads(recipe.read_bytes())['run']
+                self.assertEqual({s['output'] for s in cmd['inputs'].values()}, {'train', 'validation'})
+                self.assertNotIn('score_readouts.py', cmd['sources'])
+                cfg = cmd['settings']
+                totals.add((cfg['steps'] + self.study.WARMUP)*self.study.cost(cfg))
+                seeds.add((cfg['objective'], cfg['seed']))
+            self.assertEqual(totals, {687*205848576})
+            self.assertEqual(seeds, {(a, s) for a in ('jepa', 'direct') for s in self.replication.SEEDS})
+
+    def test_frozen_readouts_reproduce_every_future_and_detect_damaged_scores(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.data.build(root, True)
+            calibration, tests = range(10000000, 10000002), range(11000000, 11000004)
+            train = self.checker.panel(root, 'validation', calibration, 'ordinary')
+            cases = {name: self.checker.panel(root, 'test', tests, name) for name in ('sharp', 'ordinary')}
+            settings = root/'config.json'
+            draws = set()
+            for arm in ('jepa', 'direct'):
+                recipe, output = root/arm, root/(arm+'-output')
+                settings.write_text(json.dumps(dict(steps=2, batch=8, seed=307, conditioned=True,
+                                                    objective=arm, width=16, paired_steps=4)))
+                self.fitting.fit(root/'train.npz', root/'validation.npz', settings, recipe)
+                info = json.loads((recipe/'fit.json').read_bytes())
+                draws.add((info['initial_sha256'], info['prefix_sha256']))
+                self.scoring.score(root/'test.npz', recipe/'probe.safetensors', arm, 'test', output)
+                with self.torch.no_grad():
+                    self.checker.check_model(recipe, output, train, cases, calibration, tests)
+                    path = output/'results.json'
+                    report = json.loads(path.read_bytes())
+                    report['values'][-1]['value'] += 1
+                    path.write_text(json.dumps(report))
+                    with self.assertRaises(AssertionError):
+                        self.checker.check_model(recipe, output, train, cases, calibration, tests)
+            self.assertEqual(len(draws), 1)
 
     def test_window_boundaries_and_excluded_future(self):
         torch = self.torch
