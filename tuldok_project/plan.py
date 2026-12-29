@@ -593,6 +593,14 @@ def launch_totals(steps):
 
 def launch_summary(steps):
     """Explain expanded workloads without changing the stored per-definition totals."""
+    # A request preview can omit the trial or subject detail needed for a total.
+    # A sweep's own time budget cannot stand in for a per-trial limit.
+    for step in steps:
+        if step['action'] != 'build':
+            continue
+        if ((step['kind'] == 'sweep' and (step.get('trials') is None or step.get('trial_resources') is None))
+                or (step['kind'] == 'benchmark' and (step.get('subjects') or {}).get('run') is None)):
+            return 'Combined launch limits are unavailable without the trial or evaluation details.'
     if not any((count > 1 or step['kind'] == 'sweep') and
                (resources['wall_hours'] is not None or resources['disk_gb'] is not None)
                for step, resources, count in _pending_launches(steps)):

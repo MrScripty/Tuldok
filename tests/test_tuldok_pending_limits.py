@@ -39,5 +39,14 @@ class PendingLimits(unittest.TestCase):
         steps[1]['subjects']['run'].pop()
         self.assertEqual(plan.launch_totals(steps)['disk_gb'], 2.5)
 
+    def test_partial_preview_never_sums_a_subset_or_multiplies_the_sweep_budget(self):
+        for kind, key in [('benchmark', 'subjects'), ('sweep', 'trials'), ('sweep', 'trial_resources')]:
+            partial = step(kind, 2, 3, 5)
+            del partial[key]
+            with self.subTest(key=key):
+                text = plan.launch_summary([step('benchmark', .5, 1, 2), partial])
+                self.assertIn('unavailable', text)
+                self.assertNotIn('sum to', text)
+
     def test_no_pending_runs(self):
         self.assertEqual(plan.launch_totals([step('benchmark', count=0)])['launches'], 0)

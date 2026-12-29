@@ -24,3 +24,17 @@ The new plan showed one benchmark step, 120 pending evaluations,
 
 36 tests passed in a local combined checkout with the concurrent
 recipe, three-factor, error breakdown and paired margin changes.
+
+## Preview compatibility on December 29, 2026
+
+CI exposed a request preview with a sweep but no trial details. The
+combined limit calculation tried to read absent trial resources before
+rendering the existing approval advisory. Reproduced locally. For such a
+preview, report the combined figure as unavailable and retain step totals.
+The same applies to missing benchmark subject selections. A partial sum
+could understate the cost. Full plans retain the original calculation.
+
+176 tests passed across build request status surfaces, pending limits,
+plans, sweeps, build requests, request status and CLI with a private
+PostgreSQL 16 instance. These include the original failing preview and
+a mixed workload with a known benchmark and incomplete second step.
