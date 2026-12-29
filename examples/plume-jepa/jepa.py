@@ -24,6 +24,8 @@ def cost(cfg):
     width = cfg['width']
     encoder = 9 * width + width * width
     predictor = 9 * (width + 2 * HORIZON) * width + 9 * width * width
+    if cfg.get('objective') == 'direct':
+        return 2 * SIZE**2 * cfg['batch'] * 3 * (encoder + predictor + width)
     return 2 * SIZE**2 * cfg['batch'] * (4 * encoder + 3 * predictor)
 
 
@@ -77,21 +79,26 @@ def readout(features, frames):
     return weights, ym - xm @ weights
 
 
-def train(data, settings, out):
+def train_backbone(data, cfg, out):
     from tuldok_log import Logger, TrainingCost, WorkMeter
 
-    cfg = json.loads(settings.read_bytes())
     batch, steps = cfg['batch'], cfg['steps']
     torch.manual_seed(cfg['seed'])
     generator = torch.Generator().manual_seed(cfg['seed'] + 1)
     model = JEPA(cfg['width'])
+    initial = hashlib.sha256(nn.utils.parameters_to_vector(model.parameters()).detach().numpy().tobytes())
+    direct = cfg.get('objective') == 'direct'
+    if direct:
+        model.head = nn.Conv2d(cfg['width'], 1, 1)
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=0.001, foreach=False)
     with np.load(data) as archive:
         frames, actions = (torch.from_numpy(archive[k]).flatten(0, 1) for k in ('frames', 'actions'))
-    variant = 'action' if cfg['conditioned'] else 'blind'
+    variant = cfg.get('objective', 'action' if cfg['conditioned'] else 'blind')
+    convention = 'plume-objective-conv-v1' if 'objective' in cfg else CONVENTION
     meter = WorkMeter('plume-jepa', 'windows', batch_size=batch, precision='fp32', measured_steps=steps,
-                      training=TrainingCost(CONVENTION, variant, cost(cfg), WARMUP))
+                      training=TrainingCost(convention, variant, cost(cfg), WARMUP))
     stream = hashlib.sha256()
+    prefix = None
     with Logger(out) as logger:
         for step in range(1, steps + WARMUP + 1):
             with meter.step() if step > WARMUP else nullcontext() as timing:
@@ -101,16 +108,33 @@ def train(data, settings, out):
                     timing.compute(batch)
                 optimizer.zero_grad(set_to_none=True)
                 prediction = model(frame, commands, cfg['conditioned'])
-                target = model.encode_target(future)
+                if direct:
+                    prediction = model.head(prediction).squeeze(1)
+                    target = future
+                else:
+                    target = model.encode_target(future)
                 loss = F.smooth_l1_loss(prediction, target)
                 loss.backward()
                 norm = nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
                 optimizer.step()
-                model.update_target()
+                if not direct:
+                    model.update_target()
             stream.update(indices.numpy().astype('<i8', copy=False).tobytes())
+            if step == cfg.get('paired_steps'):
+                prefix = stream.hexdigest()
             logger.log(step, loss=loss.item(), grad=norm.item())
     meter.publish()
     model.requires_grad_(False).eval()
+    report = dict(windows_sha256=stream.hexdigest(), steps=steps + WARMUP,
+                  flops_per_step=cost(cfg), last_loss=loss.item(), config=cfg)
+    if 'objective' in cfg:
+        report.update(initial_sha256=initial.hexdigest(), prefix_sha256=prefix)
+    return model, frames, report
+
+
+def train(data, settings, out):
+    cfg = json.loads(settings.read_bytes())
+    model, frames, report = train_backbone(data, cfg, out)
     # At the fork each family has a single shared state. Use each once.
     calibration = frames[::2, FORK]
     features = model.encode_target(calibration)
@@ -118,8 +142,7 @@ def train(data, settings, out):
     spread = features.std(dim=(0, 2, 3)).mean().item()
     save_file(dict(**model.state_dict(), readout=weights, bias=bias,
                    conditioned=torch.tensor(cfg['conditioned'])), out / 'model.safetensors')
-    report = dict(windows_sha256=stream.hexdigest(), target_std=spread, steps=steps + WARMUP,
-                  flops_per_step=cost(cfg), last_loss=loss.item(), config=cfg)
+    report['target_std'] = spread
     (out / 'fit.json').write_text(json.dumps(report, indent=2, allow_nan=False))
 
 

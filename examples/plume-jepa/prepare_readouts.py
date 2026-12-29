@@ -1,0 +1,81 @@
+"""Create a local Tuldok project for the independent plume readout replication."""
+import argparse
+from pathlib import Path
+import shutil
+import sys
+
+from tuldok_project import v1
+
+HERE = Path(__file__).resolve().parent
+SIMULATOR = HERE.parent / 'plume-world' / 'code'
+sys.path[:0] = [str(HERE.parent), str(SIMULATOR)]
+from study_runtime import training_packages  # noqa: E402
+from jepa import WARMUP  # noqa: E402
+from prepare import write  # noqa: E402
+from readout_data import COUNTS, QUICK  # noqa: E402
+
+SEEDS = (203, 211, 223, 227, 233, 239, 251, 263, 269, 277, 281, 293)
+
+
+def prepare(root, quick):
+    packages = training_packages(False)
+    root.mkdir()
+    project, code = root/'project', root/'code'
+    v1.initialize(project, 'Does the plume readout change the ranking?', code_root='../code')
+    code.mkdir()
+    for name in ('readout_data.py', 'jepa.py', 'fit_readouts.py', 'score_readouts.py'):
+        shutil.copy2(HERE/name, code)
+    shutil.copy2(SIMULATOR/'simulate.py', code)
+    shutil.copytree(HERE.parents[1]/'tuldok_log', code/'tuldok_log',
+                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+
+    def define(kind, name, **fields):
+        write(project/(kind+'s')/(name+'.json'), dict(format='tuldok_definition_v1', kind=kind, **fields))
+
+    def command(script, args, sources, outputs, **fields):
+        return dict(command=['python', script, *args, '{output}'], environment='environments/python',
+                    sources=[script, 'simulate.py', *sources], outputs=outputs,
+                    env=dict(OMP_NUM_THREADS='1', MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1'),
+                    resources=dict(cpu_threads=1, wall_hours=0.1666, disk_gb=0.25), **fields)
+
+    def data(split):
+        return {'from': 'datasets/plumes', 'output': split}
+
+    define('environment', 'python', title='CPU PyTorch', device='cpu', packages=packages,
+           python=f'{sys.version_info.major}.{sys.version_info.minor}')
+    counts = QUICK if quick else COUNTS
+    files = {split: dict(path=split+'.npz', role='data') for split in counts}
+    files['scenes'] = dict(path='scenes.json', role='report')
+    define('dataset', 'plumes', title='Paired plume families', splits=counts,
+           run=command('readout_data.py', ['quick' if quick else 'full'], [], files))
+    subjects = []
+    for seed in ((307, 311) if quick else SEEDS):
+        for objective, updates in [('direct', 698), ('jepa', 687)]:
+            name = f'{objective}-s{seed}'
+            settings = dict(width=16, steps=(8 if quick else updates)-WARMUP, batch=8, seed=seed,
+                            objective=objective, conditioned=True, paired_steps=8 if quick else 687)
+            outputs = dict(probe=dict(path='probe.safetensors', role='weights'), report=dict(path='fit.json', role='report'))
+            run = command('fit_readouts.py', ['{inputs.data}', '{inputs.calibration}', '{settings}'],
+                          ['jepa.py', 'tuldok_log'], outputs, settings=settings,
+                          inputs=dict(data=data('train'), calibration=data('validation')))
+            define('recipe', name, title=name, run=run)
+            subjects.append(dict(name=name, recipe='recipes/'+name, argument='{recipe}/probe.safetensors'))
+    metrics = []
+    for domain in ('ordinary', 'sharp'):
+        metrics.append(dict(id=domain, title=domain.title()+' relative error', better='lower'))
+        metrics.append(dict(id=domain+'_change', title=domain.title()+' change in error', better='lower'))
+    run = command('score_readouts.py', ['{inputs.data}', '{subject}', '{subject.name}', '{benchmark.name}'],
+                  ['fit_readouts.py', 'jepa.py'], dict(results=dict(path='results.json', role='results'),
+                                                      fields=dict(path='fields.npz', role='report')),
+                  inputs=dict(data=data('test')))
+    define('benchmark', 'test', title='Plume fronts', subjects=subjects, run=run, metrics=metrics,
+           summary=dict(group_by=['method', 'future']), cases=dict(dataset='datasets/plumes', split='test',
+                                                                  count=counts['test']))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', type=Path)
+    parser.add_argument('--quick', action='store_true')
+    args = parser.parse_args()
+    prepare(args.destination, args.quick)
