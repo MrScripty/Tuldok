@@ -83,6 +83,16 @@ class UsageError(Exception):
 # ------------------------------------------------------------- arguments
 
 class _ProjectParser(argparse.ArgumentParser):
+    def parse_known_args(self, args=None, namespace=None):
+        parsed, extra = super().parse_known_args(args, namespace)
+        # argparse can consume an optional positional as absent before an intervening option.
+        # Preserve 'uncertainty project --unit fit metric --pair ...' for existing callers.
+        if (getattr(parsed, 'command', None) == 'uncertainty' and parsed.metric is None
+                and not parsed.comparisons and len(extra) == 1 and not extra[0].startswith('-')):
+            parsed.metric = extra[0]
+            return parsed, []
+        return parsed, extra
+
     def parse_args(self, args=None, namespace=None):
         words = list(sys.argv[1:] if args is None else args)
         if not words or words[0] not in ('sources', 'capture', 'script', 'trial') or words.count('--') < 2:

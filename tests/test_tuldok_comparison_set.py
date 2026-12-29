@@ -26,6 +26,18 @@ def expand(result):
 
 
 class Selection(unittest.TestCase):
+    def test_existing_metric_can_follow_options(self):
+        from tuldok_project.__main__ import _parse
+
+        args = ['uncertainty', 'project', '--unit', 'fit', '--pair', 'aa', 'bb']
+        for position in (2, 4, len(args)):
+            parsed = _parse([*args[:position], 'error', *args[position:]])
+            self.assertEqual((parsed.folder, parsed.metric, parsed.pair), ('project', 'error', [['aa', 'bb']]))
+        extra = run(*args, 'error', 'seconds', database=False)
+        self.assertEqual(extra.returncode, 2)
+        self.assertIn('unrecognized arguments', extra.stderr)
+
+
     def test_closed_and_bounded_before_project_access(self):
         for change in [dict(extra=1), dict(benchmark=['x']), dict(contrasts=[]),
                        dict(contrasts=[['left', 'right']]*2), dict(contrasts=[['x', 'x']]),

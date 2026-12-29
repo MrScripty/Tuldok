@@ -102,3 +102,10 @@ Passed 67 tests in the comparison set, recorded seeds, paired margins,
 tradeoff, factorial, uncertainty and v1 suites. The new tests exercise
 shared reads, CLI status, missing intervals, invalid combinations,
 stale subjects, combined limits and a damaged product.
+
+A subsequent compatibility check found that making the metric optional
+broke earlier commands that put the metric after an option. The new
+regression test failed before the parser fix and passed afterward.
+Eleven checks passed across the updated set, offline CLI and plan tests.
+Placing sharp_density after --pair-seeds reproduced the individual
+sharp JEPA report exactly. The complete CLI output remained unchanged.
