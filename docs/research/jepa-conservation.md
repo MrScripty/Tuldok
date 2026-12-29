@@ -1,5 +1,7 @@
 # Do physical constraints improve density without damaging fronts?
 
+Follow-up study · [Can moving each forecast correct the density error?](jepa-spatial-phase.md)
+
 ## What we learned about JEPA
 
 **The readout explains why the winner can flip. The density gap
