@@ -510,6 +510,27 @@ can still start afterwards. The optional `output` selects a recorded file
 or recipe weights by name. This read neither verifies the bytes nor
 certifies a finding or approves execution.
 
+## Check recent training checkpoints
+
+For an interrupted committed recipe with no remaining processes,
+check the recent state files before reviewing a continuation.
+
+```python
+check = v1.verify_checkpoints('project', run_id)
+print(check['status'], check['omitted'])
+for item in check['checkpoints']:
+    print(item['step'], item['status'], item.get('identity'))
+```
+
+Use the full ID or an unambiguous prefix of at least six characters.
+The local call opens the database briefly, then checks up to eight
+slots and 8 GiB without executing project code. An incomplete report
+can contain both verified and failed steps. Failure to get a reliable
+inventory raises `v1.Error`. See the [status meanings and review
+procedure](project-folder.md#continuing-training-from-a-checkpoint).
+Pass the selected step, its verified identity and the returned full
+run ID together when planning. No choice is made for you.
+
 ## Local export review
 
 Local export uses the desktop's review and Git checks. Read the

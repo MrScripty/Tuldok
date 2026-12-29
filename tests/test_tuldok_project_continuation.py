@@ -130,6 +130,44 @@ class Continuation(RequestCase):
         self.assertFalse(Path(done['steps'][0]['directory'], 'output', 'weights.json').exists())
         self.assertEqual(self.products(FIT), [])
 
+    def test_audit_pins_only_intact_saves_and_never_starts_a_build(self):
+        self.interrupt()
+        run = self.selection['run']
+        before = self.runs(FIT)
+        latest = checkpoints.inspect_checkpoint(self.source, 4)
+        self.assertEqual(v1.verify_checkpoints(self.folder, run)['status'], 'verified')
+        (self.source / latest.path).write_bytes(b'X')
+        ordinary = self.cli('run', self.folder, run, '--json')
+        self.assertEqual(json.loads(ordinary.stdout)['recovery']['status'], 'listed')
+        self.assertNotIn('checkpoint_check', json.loads(ordinary.stdout))
+        args = ('run', self.folder, run[:10], '--verify-checkpoints')
+        result = self.cli(*args, '--json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        row = json.loads(result.stdout)
+        self.assertNotIn('recovery', row)
+        report = v1.verify_checkpoints(self.folder, run[:10])
+        self.assertEqual(row['checkpoint_check'], report)
+        self.assertEqual(v1.capabilities()['verify_checkpoints']['format'], report['format'])
+        self.assertEqual(report['run'], run)
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['checkpoints'][0], dict(step=4, status='invalid'))
+        self.assertEqual(report['checkpoints'][1]['identity'], self.selection['identity'])
+        text = self.cli(*args)
+        self.assertEqual(text.returncode, 1)
+        self.assertNotIn(latest.identity, text.stdout)
+        self.assertNotIn('--continue-at', text.stdout)
+        preview, = [shlex.split(line) for line in text.stdout.splitlines() if line.startswith('tu plan ')]
+        self.assertEqual(preview[-4:], ['--continue-from', run, '2', self.selection['identity']])
+        self.assertEqual(self.cli(*preview[1:]).returncode, 0)
+        self.assertEqual(self.runs(FIT), before)
+        review = self.review()
+        self.payload.write_bytes(b'Z')
+        self.assertNotIn('tu plan ', self.cli(*args).stdout)
+        failed = builds.execute(self.folder, review, confirm=lambda _: True)
+        self.assertIn('digest', failed['steps'][0]['problem'])
+        self.assertFalse(failed['ok'])
+        self.assertFalse(self.products(FIT))
+
     def test_python_preview_and_submission_keep_the_same_selection(self):
         self.interrupt()
         with v1.Project(self.folder, request=True) as client:
@@ -225,6 +263,10 @@ sys.exit(9)
         self.assertRegex(shown.stdout, r'restoration +confirmed\n')
         self.assertNotIn('--continue-at', shown.stdout)
         self.assertIn('No listed checkpoint is later than the restored step.', shown.stdout)
+        checked = self.cli('run', self.folder, child['run_id'], '--verify-checkpoints')
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertNotIn('tu plan ', checked.stdout)
+        self.assertIn('Inspect the earlier attempt', checked.stdout)
 
     def test_wrong_confirmation_cannot_be_continued_again(self):
         self.interrupt(TRAINER.replace('restored_step=step', 'restored_step=True') +

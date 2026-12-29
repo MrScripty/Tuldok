@@ -33,6 +33,20 @@ def _inspect(output, step):
         raise ProjectError(f'Cannot inspect the selected checkpoint. {exc}', 'stale') from None
 
 
+def verify_checkpoints(row):
+    """Read only a stopped recipe's files, after closing the project."""
+    from . import builds
+
+    if (not row['reference'].startswith('recipes/') or row['scratch'] or not row['commit']
+            or row['state'] not in (*builds.ENDED_BADLY, 'cancelled') or not row['directory']
+            or launcher.strays(row['id'])):
+        raise ProjectError('Choose an interrupted committed recipe run with no processes left.', 'invalid')
+    try:
+        return checkpoints.verify_recent(os.path.join(row['directory'], builds.OUTPUT), row['id'])
+    except (OSError, checkpoints.CheckpointError) as exc:
+        raise ProjectError('Cannot list the checkpoint slots. Check the run output and try again.', 'stale') from exc
+
+
 def select_step(project, text, step):
     """Resolve a planning request. The normal review rechecks the exact returned identity."""
     from . import builds
