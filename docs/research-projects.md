@@ -246,6 +246,13 @@ the candidate minus control difference, interval, warnings and worst
 cases. A positive loss difference means the candidate did worse.
 Individual cases and repeated seeds answer different questions.
 
+Check how many cases got worse on every seed. A second list shows
+**Regressions despite a tied or better mean** when results go in
+opposite directions. For example, a loss change of −6 on one seed
+and +5 on another averages −0.5. The list selects the +5 seed so
+you can investigate what went wrong. These counts describe the
+observed seeds. Keep the full comparison and interval.
+
 To investigate a regression, choose a seed under the case and click
 **Inspect pair**. For repeated measurements, select the full group
 as well. The seed value averages all its groups. The opened measurement

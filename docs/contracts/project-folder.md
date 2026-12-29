@@ -2538,6 +2538,18 @@ estimate this field for the arm is null. Use `pairs` for exact
 benchmark and fit IDs. To inspect the current subject rows, use
 `tu values project curves-validation --subject curves-wide-s3 --metric mae`.
 
+In a report, `regressions[arm].seed_agreement` counts cases strictly
+worse on every observed seed (`worse_every_seed`) and cases with both
+an improvement and a regression (`mixed`). A tie alone contributes to
+neither direction. Of the mixed cases, `hidden` counts those with
+a tied or better mean. Its `examples` list shows up to five of these
+cases, ordered by the largest single-seed regression, then case ID.
+Each keeps the usual differences and measurement groups. The zero-based
+`worst_index` selects the first most adverse difference in design seed
+order. These are descriptive counts on the fixed panel. They have no
+confidence level and do not estimate the chance of another regression.
+Preview and save omit this diagnostic so the review stays unchanged.
+
 A missing measurement or inconsistent lineage can withhold an interval.
 A completed report without all intervals exits 3. A refused report,
 for instance a mismatched training cost, exits 1. `complete` describes

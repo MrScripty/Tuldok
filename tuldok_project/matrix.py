@@ -1,5 +1,6 @@
 """Review, save or verify a single predeclared multi-seed ablation."""
 from collections import defaultdict
+import heapq
 import math
 import re
 import statistics
@@ -61,6 +62,25 @@ def _seed_sensitivity(comparison):
                 omissions=omissions)
 
 
+def _seed_agreement(by_case, means, sign):
+    """Separate unanimous losses from sign changes on the observed seeds."""
+    unanimous = mixed = 0
+    hidden = {}
+    for case, deltas in by_case.items():
+        low, high = min(deltas), max(deltas)
+        unanimous += low > 0 if sign == 1 else high < 0
+        if low < 0 < high:
+            mixed += 1
+            if sign * means[case] <= 0:
+                hidden[case] = high if sign == 1 else low
+    examples = []
+    for case in heapq.nsmallest(5, hidden, key=lambda c: (-sign * hidden[c], c)):
+        deltas = by_case[case]
+        examples.append(dict(case=case, difference=means[case], paired_differences=deltas,
+                             worst_index=deltas.index(hidden[case])))
+    return dict(worse_every_seed=unanimous, mixed=mixed, hidden=len(hidden), examples=examples)
+
+
 def _regressions(study, *, include_groups=False):
     """Describe the worst changes on this fixed panel. Repeated groups share one case vote per seed."""
     better = study.benchmark['metric'].get('better')
@@ -80,9 +100,14 @@ def _regressions(study, *, include_groups=False):
         raise ProjectError('Rescale both sides before comparing the per-case changes.', 'invalid') from error
     worse = sorted((case for case, d in means.items() if d * sign > 0), key=lambda c: (-sign * means[c], c))
     examples = [dict(case=case, difference=means[case], paired_differences=by_case[case]) for case in worse[:5]]
-    if include_groups and examples:
-        _measurement_groups(examples, study.pairs[0][0])
-    return dict(cases=len(by_case), worse=len(worse), examples=examples)
+    result = dict(cases=len(by_case), worse=len(worse), examples=examples)
+    if include_groups:
+        agreement = _seed_agreement(by_case, means, sign)
+        result['seed_agreement'] = agreement
+        shown = examples + agreement['examples']
+        if shown:
+            _measurement_groups(shown, study.pairs[0][0])
+    return result
 
 
 def _capture(project, matrix, finalist=None, *, validation=None, selection=None, retain=None, report=False):

@@ -7779,6 +7779,95 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W12 · Find case regressions hidden by averaging seeds
+
+At b9d3a54a the matrix reader only lists cases with a worse mean.
+Show how many cases got worse for every seed and how many changed
+direction. Separately rank up to five cases with at least one worse
+seed despite a tied or improved mean, by greatest single-seed harm.
+Keep signed differences, measurement groups and exact run navigation.
+The matrix reader owns report data, CLI, workspace, contract, tests
+and the evidence below. Leave reviews, selections, intervals and
+existing rankings unchanged. Describe the observed fits only.
+
+Before acceptance check ties, reversed metric direction, several
+groups per case, limits and navigation in both panels. Rebuild the
+three B10 quick CPU studies from their preserved bundles in private
+storage. Compare every per-seed value with its earlier saved output,
+calculate counts and both rankings directly, and check the drill-down
+against raw rows. Require exact case IDs, order, values and producers,
+zero new builds during inspection and unchanged primary estimates.
+Retain projects and measurements. Exercise desktop and phone widths
+in a real browser. No GPU or human usability claims.
+
+### W12 results on December 28, 2026
+
+The original reader at b9d3a54a listed five of the 14 decoder
+cases that regressed on average. None of those five could show
+that local attention improved the mean on `asyncio/subprocess.py@679`
+while worsening loss by 0.001221 on seed 17. Seed 29 improved by
+0.002642. At 90ada084 this case opens on seed 17 in a separate list.
+
+| Candidate vs control | Cases | Worse mean | Worse both seeds | Opposite directions | Of those, tied or better mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Local vs full attention | 32 | 14 | 2 | 24 | 12 |
+| Gate vs additive conditioning | 10 | 10 | 6 | 4 | 0 |
+| Scatter vs gather | 12 | 0 | 0 | 0 | 0 |
+
+These [quick CPU validation checks](w12-cases.json) used seeds
+17 and 29. They measure observed changes in negative log likelihood,
+energy and endpoint error. They cannot estimate recurrence on new
+seeds. The panels and model sizes differ from the GPU studies.
+Each CLI report matched the original JSON after removing the new
+`seed_agreement` entry. The [independent check](../../../tests/check_matrix_agreement.py)
+matched all 696 raw values from the earlier saved evaluations,
+checked both rankings and verified all 30 displayed case and seed
+pairs against the scores and producer IDs. Reading left the run
+history unchanged. The plume reader correctly offered no regression
+examples. The private collection has the three Git bundles, all
+27 new outputs and the before and after reports. Restoring the archive
+passed all 453 checksums, Git history checks and offline product checks.
+
+Use the B10 quick validation bundles and outputs under `SAVED`,
+an empty `BASE`, a private PostgreSQL 16 database and fresh storage.
+Use CPython 3.12.3 and PyTorch 2.14.0+cpu as in B22. From the checkout,
+build each panel at b9d3a54a and keep its `matrix --report --json`
+output. Repeat the report on the same products at 90ada084. Run the
+test script from the checkout containing this record.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for name in byte-decoder character-flow plume-world; do
+    root="$BASE/$name"
+    git clone "$SAVED/$name/study.bundle" "$root"
+    target=$(basename "$root"/project/benchmarks/*-validation.json .json)
+    "$CPU" -m tuldok_project connect "$root/project" python "$CPU"
+    "$CPU" -m tuldok_project build "$root/project" "benchmarks/$target" --yes
+    "$CPU" -m tuldok_project matrix "$root/project" "$root/design.json" --report --json > "$BASE/$name-before.json"
+done
+```
+
+From the checkout containing the diagnostic and test, keep the same
+database, storage and CPU environment.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests"
+for name in byte-decoder character-flow plume-world; do
+    root="$BASE/$name"
+    "$CPU" -m tuldok_project matrix "$root/project" "$root/design.json" --report --json > "$BASE/$name-after.json"
+done
+"$CPU" tests/check_matrix_agreement.py "$BASE" "$SAVED"
+```
+
+The matrix, uncertainty and CLI unittest modules passed all 84
+tests across the two environments. The default environment skipped
+the wave test. It passed with CPU PyTorch. In Chromium,
+`python tests/browser_project_matrix.py` exercised both panels at
+1440 and 390 pixels. The sample with differences −6 and +5 opened
+the second seed, showed both producer traces and retained the
+original ranked list's independent controls.
+
 ## W10a · Check how much one paired seed changes a result
 
 At `63aaa6f4` a matrix reports the full paired estimate and a few

@@ -133,7 +133,10 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
     const text = await evaluate("document.querySelector('.matrix-review').innerText");
     assert.ok(text.includes(panel === 'final' ? 'Final evaluation' : 'Validation'), text);
     for (const finding of ['wide minus base', '+3.5', 'lower is better', '2 fit pairs', '95% paired bootstrap',
-                            'Worse on 6 of 6 cases', 'By seed in order · +2, +5']) assert.ok(text.includes(finding), text);
+                            'Worse on 5 of 6 cases', 'By seed in order · +2, +5', 'Worse on every seed · 5',
+                            'Better on some seeds and worse on others · 1',
+                            'Regressions despite a tied or better mean · 1', 'By seed in order · -6, +5'])
+      assert.ok(text.includes(finding), text);
     assert.ok(text.includes(panel === 'final' ? 'test-0' : 'validation-0'), text);
     assert.ok(!text.includes(panel === 'final' ? 'validation-0' : 'test-0'));
     assert.ok(text.includes('Candidate scores by seed · 0 lower · 0 tied · 2 higher'), text);
@@ -163,7 +166,16 @@ module.exports = async function matrixJourney({open, settled, send, evaluate, ch
     } else assert.ok(await evaluate("!document.querySelector('.matrix-followup')"));
     await inspect(theme + ' matrix');
     await shot(theme + '-matrix');
-    const first = box + ' article li:first-child';
+    const hidden = box + ' article ol:last-of-type li';
+    assert.equal(await evaluate(`document.querySelector('${hidden} select').value`), '5');
+    await enter(hidden + ' button');
+    await until(() => evaluate(`document.querySelectorAll('${hidden} table').length === 2`), 'hidden loss producers');
+    const loss = await evaluate(`document.querySelector('${hidden} .checked-case').innerText`);
+    assert.ok(loss.includes('study-wide-s5 · error ' + (panel === 'validation' ? 19 : 20) + ' · run'), loss);
+    assert.ok(loss.includes('Baseline · study-base-s5 · error 15 · run'), loss);
+    await inspect(theme + ' hidden loss');
+    await shot(theme + '-hidden');
+    const first = box + ' article ol:first-of-type li:nth-child(2)';
     const button = first + ' button', evidence = first + ' .checked-case';
     await enter(button);
     await until(() => evaluate(`document.querySelector('${evidence} table') !== null`), 'first paired trace');
