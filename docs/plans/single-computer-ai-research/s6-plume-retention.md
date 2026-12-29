@@ -32,3 +32,25 @@ local environment details. Verify products offline. Restore into an
 empty database and check the same runs, verified measurements and
 zero new builds for both panels. Report which dependencies are still
 external. This tests same-host recovery, not hardware loss.
+
+## First restoration checks on December 29
+
+At a20d493d the isolated plume and GPU guard suites passed 56 tests.
+The CPU quick study produced 13 runs. Store the project Git bundle,
+the complete project home, a schema dump and a separate export of the
+current products. Restore the dump into a new database and use the same
+project and product paths. All 13 IDs and states matched. The example
+verifier returned identical JSON, both panels planned zero builds and
+offline product verification passed. A second restore into a private
+local service opened in the desktop picker. The Python API returned
+the same 13 runs there. This does not test moving the original paths.
+
+The two CUDA sizing fits at seed 17 passed. Gather took 8.010 s with
+a 780 MiB sampled peak and 89.41 s forecast. Scatter took 8.511 s with
+a 778 MiB peak and 95.76 s forecast. The first full command stopped
+after the requested cancellation. It also recorded an ownership stop,
+so the sequence halted. The 54.482 s attempt logged 2,583 updates.
+Both the 2,000 and 2,500 checkpoints verified. A separate restore of
+the in-progress study's database into an empty database returned the
+same run and checkpoint report byte for byte. Keep these records and
+the guard stop visible even if a later continuation succeeds.
