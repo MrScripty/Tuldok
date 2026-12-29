@@ -7089,6 +7089,34 @@ of the two targets. The ratio is dimensionless.
 | `gain` | Predicted response projected onto the true response divided by its squared norm. One reproduces that component |
 | `off_axis` | Part of response error perpendicular to the true response, with the same normalization as total |
 
+To see which sites contributed, pass `regions` as a dense int64 tensor
+on the same device. Supply one label from 0 through 15 per site with
+exact shape `target.shape[1:]`. Both outcomes use the same labels.
+For instance, a false response can occur entirely in empty space.
+
+```python
+import torch
+from tuldok_log.probes import paired_error
+
+target = torch.tensor([[1., 0.], [2., 0.]])
+forecast = torch.tensor([[1., 1.], [2., -1.]])
+row = paired_error(forecast, target, regions=torch.tensor([0, 1]))
+empty = row['regions'][1]
+assert empty['signal'] == 0 and empty['response'] == row['response']
+```
+
+The optional `regions` list has one row per observed `region` in ascending
+label order. Read the label from the row since unused labels are omitted.
+The `sites`, `shared`, `response` and `total` values sum to the respective
+whole-field values up to rounding. All regions use the same whole-field
+denominator, even when one has zero target energy. Each region's `signal`
+is its squared true response divided by that denominator. Divide it by
+the sum of regional signals to obtain its share when the sum is positive.
+A region can dominate the error simply because it contains most of the
+change. [The plume example](../research/jepa-response-regions.md) tests
+for that distinction. Region reductions use extra temporary storage and
+device synchronization. Sample cases when running inside a trainer.
+
 When the targets coincide, gain and off-axis error are undefined
 (`None`). The full response error still measures any spurious change.
 Zero total target energy, a target response lost to underflow, nonfinite
