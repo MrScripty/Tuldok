@@ -9553,6 +9553,33 @@ whitespace checks passed.
 PYTHONPATH=tests:. python -m unittest -v test_tuldok_project_{saved_products,weights,cli,v1,integrity}
 ```
 
+## M8 · Where does a feature prediction error enter the forecast?
+
+Start from a6b32336 and the retained objective comparison. Work in
+tuldok_log/probes.py, CPU probe tests, contract and M8 evidence.
+Freeze the six existing JEPA models. Test one change to calibration.
+Use 96 training families with both branches at step 16. Fit the
+same scalar ridge readout (0.01 penalty, free intercept) on either
+teacher embeddings of the true frame or embeddings predicted from
+step 8 and eight commands. Only training labels enter calibration.
+Keep the original step 8 teacher readout and direct fits as context.
+
+Reserve families 1000000 through 1000063 for this test. Use relative
+L2 averaged equally across branches, then scenes, then paired seeds.
+Use a paired 95% t interval across the six differences conditional
+on this panel. Require a mean reduction over one percentage point
+and an interval excluding zero for a practical win. Inspect errors
+in the response to a turn separately. No changes based on test results.
+
+Add a bounded eager PyTorch probe for scalar linear readouts. Check
+feature residual energy along the readout, reconstruction and projected
+errors, their signed interaction and actual output error. Compare with
+independent FP64 calculations to 1e-10 absolute or relative tolerance.
+Cover mixed dtypes, invalid inputs, degeneracy and cancellation. Tie
+each diagnosis to its original run and weights, verify against a second
+archive, measure CPU time with and without instrumentation and preserve
+all outputs. Use one CPU thread with CUDA hidden. No backbone updates.
+
 ## M6 · Does a trained decoder use distant attention keys?
 
 Start `feat/decoder-context-probe` at `8c177015` on main. A paired
