@@ -1,5 +1,6 @@
 """Replay B31 on the four retained, previously checksum-verified archives."""
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -28,7 +29,12 @@ def tasks(clones, cases, replication):
         yield name, [(project, root, benchmark, a, b, directions) for a, b in pairs]
 
 
-def control(project, root, benchmark, left, right, directions):
+@lru_cache(maxsize=16384)
+def auxiliary_digest(path, identity):
+    return hashlib.sha256(path.read_bytes()).digest()
+
+
+def control(project, root, benchmark, left, right, directions, *, reuse=False):
     # Independent reader for these trusted, static, flat and fully observed exports only.
     inventory = json.loads((root / 'products.json').read_bytes())
     subjects = {r['subject']: r for r in inventory['products'] if r['reference'] == 'benchmarks/' + benchmark}
@@ -38,8 +44,13 @@ def control(project, root, benchmark, left, right, directions):
         digest = hashlib.sha256(b'tuldok-output-v1\0')
         scores = {m: {} for m in directions}
         for path in sorted((root / item['run_id']).iterdir()):
-            data = path.read_bytes()
-            digest.update(b'f' + path.name.encode() + b'\0' + hashlib.sha256(data).digest())
+            if reuse and path.name != 'results.json':
+                st = path.stat()
+                leaf = auxiliary_digest(path, (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+            else:
+                data = path.read_bytes()
+                leaf = hashlib.sha256(data).digest()
+            digest.update(b'f' + path.name.encode() + b'\0' + leaf)
             if path.name == 'results.json':
                 values = json.loads(data)
                 assert values['subject'] == subject and values['benchmark'] == benchmark
@@ -66,6 +77,10 @@ def control(project, root, benchmark, left, right, directions):
     return reports
 
 
+def cached(*task):
+    return control(*task, reuse=True)
+
+
 def serial(*task):
     return [v1.compare_saved_cases(*task[:-1], metric) for metric in task[-1]]
 
@@ -83,9 +98,11 @@ def expand(report):
     return [dict(format='tuldok_saved_cases_v1', **shared, **m) for m in report['metrics']]
 
 
-def replay(name, panel, output, before):
+def replay(name, panel, output, before, reuse):
     saved = output / (name + '.json')
     if before:
+        if saved.exists():
+            raise FileExistsError(saved)
         expected = [serial(*task) for task in panel]
         saved.write_text(json.dumps(expected))
     else:
@@ -97,6 +114,8 @@ def replay(name, panel, output, before):
             data = subprocess.check_output([*cli, first, *flags, '--json'])
             assert expand(json.loads(data)) == reports
     readers = [control, serial] if before else [control, serial, combined]
+    if reuse:
+        readers = [cached, combined]
     trials = {fn.__name__: [] for fn in readers}
     sizes = {}
     for i in range(7):
@@ -108,7 +127,7 @@ def replay(name, panel, output, before):
             ms = (time.perf_counter_ns() - start) / 1e6
             assert sizes.setdefault(fn.__name__, size) == size
             for answer, original in zip(answers, expected, strict=True):
-                if fn is control:
+                if fn in (control, cached):
                     for actual, full in zip(answer, original, strict=True):
                         assert full['complete'] and actual == {k: full[k] for k in actual}
                 else:
@@ -122,9 +141,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ('clones', 'cases', 'replication', 'output'):
         parser.add_argument(arg, type=Path)
-    parser.add_argument('--before', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--before', action='store_true')
+    mode.add_argument('--reuse-digests', action='store_true')
     args = parser.parse_args()
     if not __debug__:
         raise SystemExit('Run with assertions enabled.')
     for name, panel in tasks(args.clones, args.cases, args.replication):
-        print(json.dumps({name: replay(name, panel, args.output, args.before)}), flush=True)
+        print(json.dumps({name: replay(name, panel, args.output, args.before, args.reuse_digests)}), flush=True)

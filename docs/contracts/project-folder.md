@@ -6469,6 +6469,26 @@ Keys absent from both files can escape detection. Missing history,
 changed outputs, an invalid selection or invalid values fail with
 exit 1 and no report. No training or evaluation code runs.
 
+To see whether the worst predictions also lost mass accuracy, add
+`--also mass` to the example above. Repeat `--also METRIC` or give
+Python a list or tuple such as `also=["mass", "response"]`. Choose
+up to 16 distinct metrics in total. Each must declare a better
+direction and have measurements on both sides.
+
+With additional metrics the `tuldok_saved_case_metrics_v1` report
+shares both evaluations and the historical benchmark. Read
+`metrics` in request order. Each item has its own direction, ranking,
+limit, counts, gaps and completeness. Check case and group keys
+before comparing rows across rankings. Even complete rankings can
+describe different groups. Exit 3 means at least one incomplete
+metric. Invalid requests produce no partial answer. To recover the
+original reports in Python, use
+
+```python
+shared = {k: v for k, v in report.items() if k not in ("format", "metrics")}
+reports = [dict(format="tuldok_saved_cases_v1", **shared, **m) for m in report["metrics"]]
+```
+
 #### Compare two saved builds
 
 Use two private, stationary [exports](#saving-current-products) from the
