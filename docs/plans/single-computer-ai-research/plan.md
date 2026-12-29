@@ -8390,6 +8390,56 @@ Reject missing or duplicate cells, mismatched targets, changed data
 and nonfinite values. Require identical diagnostics on the second copy.
 Record what the existing research tools could and could not do.
 
+### W20 results on December 28, 2026
+
+The ranking reversed in all four panels. Entries are JEPA minus
+direct training in percentage points of relative gradient error.
+Negative values favor JEPA. Each column reads the same frozen
+forecasts differently. The final column counts paired seeds with
+a positive shift from the first readout to the second.
+
+| Width | Command | Predict magnitude | Predict density then take gradient magnitude | Shift | Positive |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Sharp | Continue | −4.41 | +4.97 | +9.38 | 12/12 |
+| Sharp | Turn | −4.15 | +4.89 | +9.04 | 12/12 |
+| Ordinary | Continue | −3.77 | +6.24 | +10.01 | 12/12 |
+| Ordinary | Turn | −3.40 | +5.74 | +9.14 | 12/12 |
+
+The mean rankings survived dropping any one seed or any one family.
+Individual rankings still varied. On sharp turns two seeds favored
+direct training even for magnitude. Three favored JEPA for density.
+The readout shift was 0.34 points smaller on turns for sharp plumes
+and 0.87 points smaller for ordinary ones, calculated before rounding.
+Six and three seeds respectively moved the other way. These exploratory
+differences cannot establish a general effect of turning. The simulator
+reverses the commanded component after eight shared frames.
+
+[Results by seed and omission ranges](w20-futures.json) use the
+[offline diagnostic](w20_futures.py) at 81d9ecd0. Both copies matched
+on all 18,432 logged observations per build, within 1e-9 of the fields,
+and produced identical diagnostics. The [four checks](w20_check.py)
+also recovered all 24 pooled seed contrasts, compared omission ranges
+to explicit deletion and rejected missing, repeated or altered scores,
+mismatched targets and nonfinite predictions. Reproduce with Python
+3.12, NumPy and the private `jepa-replication-2026-12-28` directory.
+The [replication project](https://github.com/MrScripty/Tuldok/pull/405)
+can produce fresh full-profile inputs for the diagnostic.
+
+```bash
+export PYTHONPATH="$PWD"
+plan=docs/plans/single-computer-ai-research
+python "$plan/w20_futures.py" "$replication/study/outputs"
+python "$plan/w20_check.py" "$replication" -v
+```
+
+**Workflow gap.** The replication's paired report keeps both readouts
+and their pooled change. To see whether a second factor changed that
+result we still had to reshape the verified scores ourselves. A useful
+extension would present the same paired contrast per future alongside
+the pooled result, refuse incomplete combinations, and show whether
+one training seed or one family can reverse a ranking. Treat futures
+as repeated observations within a family.
+
 ## W10a · Check how much one paired seed changes a result
 
 At `63aaa6f4` a matrix reports the full paired estimate and a few
