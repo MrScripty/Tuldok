@@ -296,7 +296,7 @@ class Contracts(unittest.TestCase):
             with self.subTest(operation.name):
                 versions = published['project.' + operation.name]
                 expected = [1, 2] if operation.name in RESEARCH_V1 or operation.name == 'decision_review' else [1]
-                if operation.name in ('weights_compare', 'plan', 'request_build'):
+                if operation.name in ('weights_compare', 'plan', 'request_build', 'decision_review'):
                     expected.append(3)
                 self.assertEqual([contract['version'] for contract in versions], expected)
                 contract = versions[0]
@@ -407,6 +407,49 @@ class Routes(Served):
         self.assertEqual(status, 200, value)
         self.assertEqual(value['folder'], os.path.realpath(self.folder))
 
+    def test_failed_recipe_keeps_weights_and_names_the_attempt_without_logs(self):
+        from tuldok_project import v1
+
+        ref = 'recipes/fit-a'
+        self.assertEqual(self.ran(self.build(ref))[-1], (ref, '', 'succeeded'))
+        producer = self.runs(ref)[0]['id']
+        self.write_code('train.py', 'raise ValueError("missing private calibration")\n')
+        self.commit('Break the recipe after publishing weights.')
+        self.assertEqual(self.ran(self.build(ref))[-1], (ref, '', 'failed'))
+        failed = self.runs(ref)[0]['id']
+        original = self.products(ref)
+        token = self.reader['token']
+        name, path = 'project.decision_review', '/api/project/decision_review'
+        args = dict(reference=ref, output='weights')
+        for version in (1, 2):
+            status, error = self.http(path, args, token, contract=agent_api.selected_header(name, version))
+            self.assertEqual((status, error['code']), (400, 'invalid'))
+        client = agent_api.AgentClient(self.base_url, token, self.catalog_id)
+        report = client.call('project_decision_review', args)
+        self.assertEqual(report['status'], 200, report)
+        row = report['result']
+        self.assertEqual(row['relation'], 'different-attempt')
+        self.assertEqual(row['retained']['producer']['run'], producer)
+        self.assertEqual(row['retained']['output'], dict(name='weights', verification='not-read'))
+        self.assertEqual(row['latest_attempt']['run'], failed)
+        self.assertEqual(row['latest_attempt']['state'], 'failed')
+        self.assertFalse(row['scientific_verification'])
+        for private in ('missing private calibration', 'train.py', 'weights.json', str(self.temporary)):
+            self.assertNotIn(private, json.dumps(row))
+        detail = client.call('project.progress', dict(run=row['latest_attempt']['run']))
+        self.assertIn('missing private calibration', json.dumps(detail['result']))
+        pins = dict(args, expected_producer=producer, expected_latest=failed)
+        self.assertEqual(client.call(name, pins), report)
+        for bad in (dict(pins, expected_latest=producer), dict(pins, expected_producer=failed)):
+            denied = client.call(name, bad)
+            self.assertEqual((denied['status'], denied['result']['code']), (409, 'stale'))
+        with v1.Project(self.folder) as project:
+            self.assertEqual(project.decision_review(**pins), row)
+            self.assertEqual(project.call('decision_review', **pins), row)
+        self.assertEqual(self.products(ref), original)
+        self.assertEqual([r['id'] for r in self.runs(ref)], [failed, producer])
+        self.assertFalse(self.activity())
+
     def test_negotiated_decision_review_rechecks_the_exact_interrupted_attempt_read_only(self):
         from access import AccessError
         from tuldok_project import builds
@@ -418,7 +461,7 @@ class Routes(Served):
         pins = dict(base, expected_latest=L, expected_producer=P)
         token = self.reader['token']
         client = agent_api.AgentClient(self.base_url, token, self.catalog_id)
-        self.assertEqual(client.selected_contracts()[name], 2)
+        self.assertEqual(client.selected_contracts()[name], 3)
         with (mock.patch.object(self.host.service, '_open', return_value=nullcontext(object())) as opened,
               mock.patch.object(builds, 'products', return_value=[product()]) as retained,
               mock.patch.object(builds, 'runs', return_value=[run(state='cancelled')]) as attempts,

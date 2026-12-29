@@ -86,10 +86,16 @@ window.TuldokDecisionReview = (() => {
   }
   function mount(definitions, call, state = {}, isCurrent = () => true, openRun, runGuards, guardScope = isCurrent) {
     const root = el('section', null, 'decision-review'); root.append(el('h2', 'Decision review'), el('p', 'Read the retained result and latest attempt together before deciding what to try next.', 'note'));
-    const choices = definitions.filter(d => !d.removed && d.kind === 'step');
-    if (!choices.length) { root.append(el('p', 'Declare a step or model to review its attempts. No run is needed to create a definition.', 'empty')); return root; }
+    const choices = ['step', 'recipe'].flatMap(kind => definitions.filter(d => !d.removed && d.kind === kind));
+    if (!choices.length) { root.append(el('p', 'Declare a step or recipe to review its attempts. No run is needed to create a definition.', 'empty')); return root; }
     const select = el('select'); select.setAttribute('aria-label', 'Target to review');
-    for (const d of choices) { const ref = d.reference || d.kind + 's/' + d.name; if (!ref || ref.endsWith('/undefined')) continue; const o = el('option', d.title || d.name || ref); o.value = ref; select.append(o); }
+    for (const d of choices) {
+      const ref = d.reference || (d.name && d.kind + 's/' + d.name);
+      if (!ref) continue;
+      const option = el('option', d.title ? d.title + ' (' + ref + ')' : ref);
+      option.value = ref;
+      select.append(option);
+    }
     if (state.reference) select.value = state.reference;
     const next = el('textarea'); next.maxLength = 2000; next.rows = 2; next.value = state.next || ''; next.setAttribute('aria-label', 'Proposed next step (author supplied, not approved)'); next.placeholder = 'Optional: proposed next step. This does not approve or launch work.';
     const read = el('button', 'Read decision', 'btn sm'); read.type = 'button';
@@ -194,6 +200,8 @@ window.TuldokDecisionReview = (() => {
         if (!current()) return;
         if (error.code === 'stale') {
           delete state.value; state.stale = true; pending.finish();
+        } else if (error.code === 'recipe-review-unavailable') {
+          pending.finish('Recipe review requires decision_review version 3. Check the project server version.');
         } else if (error.code === 'run-guards-unavailable') {
           guardsAvailable = false; delete state.value; pending.finish(guardUnavailable);
         } else pending.finish('Review unavailable. ' + (error.code ? 'Reason: ' + error.code + '.' : 'Try reading again; no result is being certified.'));

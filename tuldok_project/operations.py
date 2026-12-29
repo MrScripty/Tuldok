@@ -863,6 +863,15 @@ RESEARCH_V2 = {
 V2 = {'decision_review': _DECISION_REVIEW_V2, **RESEARCH_V2}
 _WEIGHTS = V2['weights_compare']
 V3 = {
+    'decision_review': replace(
+        _DECISION_REVIEW_V2,
+        summary="Read a step or recipe's retained producer and latest attempt together. "
+                "Check optional full run IDs. Use progress with latest_attempt.run for logs. No approval.",
+        arguments={**_DECISION_REVIEW_V2.arguments, 'properties': {
+            **_DECISION_REVIEW_V2.arguments['properties'],
+            'reference': {'type': 'string', 'pattern': r'^(?:steps|recipes)/[a-z0-9][a-z0-9._-]{0,119}(?![\s\S])'},
+        }},
+    ),
     'plan': _with_continuation('plan', _CONTINUATION_V3),
     'request_build': _with_continuation('request_build', _CONTINUATION_V3),
     'weights_compare': replace(

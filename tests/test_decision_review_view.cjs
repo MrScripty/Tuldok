@@ -227,7 +227,8 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
   // Production adapter plus renderer; the injected responses are inert, and
   // the independent Python suite proves these registered contract hashes.
   const headers = {1:'a0a3c8048e23f149e399cffd5234cf9c0ec0ed9624378e3332726cb62603fa8d',
-    2:'ca014259be661a7b2af6e1a0a152b304a2aca98e5d6af01607aa22166905c67b'};
+    2:'ca014259be661a7b2af6e1a0a152b304a2aca98e5d6af01607aa22166905c67b',
+    3:'038aaf8669251c3d2bed2057c6f990c3c83ebe8885ff811988f33556bd5bdba5',4:'e'.repeat(64)};
   const ref='steps/test', a='a'.repeat(32), b='b'.repeat(32), c='c'.repeat(32);
   const old={...record,reference:ref,retained:{...record.retained,producer:{run:a,commit:producer.commit,scratch:false,adopted:false}},
     latest_attempt:{run:b,commit:record.latest_attempt.commit,state:'failed',same_as_producer:false,exit_status:17},
@@ -252,7 +253,8 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
      fs.readFileSync(path.join(__dirname,'../static/project-workspace',file),'utf8'),env);
    const P=env.window.TuldokProject, V=env.window.TuldokDecisionReview;
    const nav=[];
-   const mount=(state={reference:ref})=>V.mount([{kind:'step',reference:ref}],P.call,state,()=>true,run=>nav.push(run),
+   const mount=(state={reference:ref})=>V.mount([{kind:'recipe',name:'test'}, {kind:'step',reference:ref},
+     {kind:'recipe',name:'gone',removed:true}, {kind:'benchmark',name:'other'}],P.call,state,()=>true,run=>nav.push(run),
      P.decisionReviewRunGuards);
    return {P,calls,nav,mount,change:next=>{versions=next},answer:value=>{result=value},fail:code=>{failure=code}};
   }
@@ -263,6 +265,29 @@ for (const latest of [{same_as_producer:false},{same_as_producer:'true'},{run:'e
     .find(node=>node.dataset.key==='decision-review-expected_'+role);
   const contentOf=card=>card.children.at(-1);
   const choose=(box,role,value)=>{const field=input(box,role);field.value=value;field.listeners.input();};
+  const recipe='recipes/test';
+  const modern=transport([1,2,3],{...old,reference:recipe});
+  await modern.P.call('summary');
+  const recipeCard=modern.mount({reference:recipe});
+  await tick();
+  const targets=recipeCard.children.find(node=>node.tagName==='select');
+  assert.deepEqual(targets.children.map(node=>node.value),[ref,recipe]);
+  assert.match(targets.children[1].text,/recipes\/test/);
+  choose(folded(recipeCard),'producer',a);
+  choose(folded(recipeCard),'latest',b);
+  await inspect(recipeCard).listeners.click();
+  assert.deepEqual(modern.calls.at(-1),['/api/project/decision_review','project.decision_review/3/'+headers[3],
+    {reference:recipe,expected_producer:a,expected_latest:b}]);
+  assert.match(contentOf(recipeCard).text,/Latest attempt failed/);
+  for (const version of [1,2,4]) {
+    const server=transport([version]);
+    await server.P.call('summary');
+    const unsupported=server.mount({reference:recipe});
+    await tick();
+    await inspect(unsupported).listeners.click();
+    assert.match(unsupported.text,/Recipe review requires/);
+    assert.equal(server.calls.length,2,'Never post a recipe under an incompatible contract.');
+  }
   const transport2=transport([1,2]);
   const empty=transport2.mount();
   await tick();

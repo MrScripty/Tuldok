@@ -401,6 +401,29 @@ files and problems. Consult capabilities()["remedies"] for common
 refusals. A stale review needs a new comparison. A decline should
 remain declined. Do not ask again automatically.
 
+## Diagnose a failed retry
+
+Use `Project.decision_review("recipes/fit-a")` or pass an explicit
+`steps/NAME`. In the workspace, open Decision review on Overview.
+For an agent, use `project.decision_review` with inspect authority.
+Contract v3 accepts either target. Versions 1 and 2 accept steps only.
+On older servers use filtered `runs` and `products` for recipes and
+recheck both IDs if work could have changed between calls.
+
+* `latest_attempt.run` identifies the attempt. When present, use it
+  with `project.progress` to request logs separately.
+* `retained.producer.run` identifies the run behind a surviving product.
+  The producer can be null, including after a failed first build.
+  A relation of `different-attempt` means these IDs differ.
+* To recheck a selection, supply full 32-character lowercase hex
+  `expected_producer` and `expected_latest` IDs where supported (v2
+  onwards). A stale response calls for a new inspection.
+
+The review reads metadata twice and checks for changes. Another build
+can still start afterwards. The optional `output` selects a recorded file
+or recipe weights by name. This read neither verifies the bytes nor
+certifies a finding or approves execution.
+
 ## Local export review
 
 Local export uses the desktop's review and Git checks. Read the
