@@ -2666,6 +2666,8 @@ def _compare_saved_seeds(arguments):
         return 0
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
     print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, fit lineage unverified")
+    for arm, level in report['levels'].items():
+        print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
         print(f"{row['candidate']} minus {report['arms'][1]} · mean {row['mean']:+.6g}")
         for axis in ('seed', 'case'):

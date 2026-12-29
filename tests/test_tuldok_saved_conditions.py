@@ -280,3 +280,27 @@ class Conditions(unittest.TestCase):
         self.save()
         with self.assertRaises(v1.Error):
             self.seeds()
+
+    def test_compare_seed_levels_and_higher_direction(self):
+        doc = json.loads(self.definition.read_bytes())
+        for metric in doc['metrics']:
+            if metric['id'] == 'error':
+                metric['better'] = 'higher'
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+        report = self.seeds(arms=['arm', 'y', 'x'])
+        self.assertEqual(report['levels']['x'], dict(mean=150., by_seed=[150., 150.]))
+        self.assertEqual(report['levels']['y']['by_seed'], [150.375, 152.125])
+        self.assertEqual(report['comparisons'][0]['regressions'][0]['case'], '2')
+        self.assertEqual(report['comparisons'][0]['regressions'][0]['worse'], 2)
+
+    def test_small_paired_change_survives_large_case_scores(self):
+        for doc in self.files:
+            for row in doc['values']:
+                if row['case'] == '1':
+                    row['value'] = 1e25
+        self.save()
+        report = self.seeds()
+        self.assertEqual(report['levels']['x']['mean'], report['levels']['y']['mean'])
+        self.assertEqual(report['comparisons'][0]['mean'], .6875)

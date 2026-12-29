@@ -203,11 +203,11 @@ def _study(project, root, benchmark, metric, arms, seed_key):
         raise ValueError('Saved evaluation identities changed during comparison.')
 
 
-def _case_gaps(left, right):
+def _case_means(right, left=None):
     # Subtract before averaging to retain small changes beside large readings.
     by_case = {}
-    for key in sorted(left):
-        by_case.setdefault(key[0], []).append(right[key]-left[key])
+    for key in sorted(right):
+        by_case.setdefault(key[0], []).append(right[key] if left is None else right[key]-left[key])
     return [_mean(group) for group in by_case.values()]
 
 
@@ -234,6 +234,7 @@ def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit):
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
     _, baseline, *candidates = arms
+    levels = {label: [] for label in arms[1:]}
     gaps = {label: [] for label in candidates}
     with _study(project, root, benchmark, metric, arms, seed_key) as (context, roster, read):
         labels = None
@@ -244,12 +245,15 @@ def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit):
                 cases = sorted({key[0] for key in labels})
                 if len(cases) != context['cases']:
                     raise ValueError('Case count differs from the benchmark declaration.')
+            levels[baseline].append(_mean(_case_means(left)))
             for label in candidates:
                 right = _readings(group[label], read, labels)
-                gaps[label].append(_case_gaps(left, right))
+                levels[label].append(_mean(_case_means(right)))
+                gaps[label].append(_case_means(right, left))
     comparisons = [dict(candidate=label, **_summary(matrix),
                         **_regressions(cases, matrix, context['better'], limit)) for label, matrix in gaps.items()]
     return dict(format='tuldok_saved_seeds_v1', **context, readings_per_run=len(labels),
+                levels={k: dict(by_seed=v, mean=_mean(v)) for k, v in levels.items()},
                 runs=[dict(seed=seed, arms=group) for seed, group in roster.items()], comparisons=comparisons)
 
 
