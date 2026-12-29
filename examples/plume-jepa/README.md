@@ -4,6 +4,10 @@ Two futures share the same density field through step 8. One flow
 continues and the other turns. Can a model trained to predict *features*
 learn to tell those futures apart?
 
+For a separate experiment with fresh scenes and twelve matched
+training pairs, [replicate the readout comparison](REPLICATION.md).
+Its full project includes both direct density training and JEPA.
+
 ![Step 16 forecasts on the turn in scene 10, training seed 17](../../docs/plans/single-computer-ai-research/s4-jepa.png)
 
 This is a small action-conditioned joint embedding predictive architecture
