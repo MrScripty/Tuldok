@@ -58,3 +58,21 @@ Check the smooth L1 regime and gradient vectors on all 128 updates of
 the balanced trajectories. Compare with the paired gradient direction
 at those same states. Restore the saved AdamW and model tensors at step
 559 and verify the subsequent states. Treat this as exploratory.
+
+## Exploratory control for step length
+
+Mean parameter displacement per update differed between paired (0.00964)
+and scaled (0.00786) even after gradient matching. From the same saved
+fork, use scaled gradients and AdamW moments. At each of the 128 updates,
+also take a disposable paired step from the same local state. Rescale
+the online parameter displacement of the scaled branch to match that
+step's length including decay. Keep the scaled moments, then update EMA
+once. Require relative length error below 0.001. This matches local
+length, allowing trajectories and the lengths along them to diverge.
+
+Refit the same readout, evaluate only step 687 for this new branch,
+paired and scaled on 64 new ordinary and sharp families starting at
+68000000. Compare paired minus each control. Does matching local step
+length remove the average midpoint penalty? Report the response and
+total too. Keep this descriptive given the prior findings and reused
+seeds. Check the replay against the independent archive.
