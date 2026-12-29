@@ -880,7 +880,7 @@ def _parser(only=None):
                        help='with --check verify a study against a local plan from --history (repeat for split builds)')
     saved.add_argument('--against-plan', metavar='ID', action='append',
                        help='compare --from-plan to a second selection (repeat for split builds)')
-    saved.add_argument('--text', action='store_true', help='print --history or --against-plan for reading')
+    saved.add_argument('--text', action='store_true', help='read a checked study, its history or a pair of plans as text')
     saved.add_argument('--followup', type=int, metavar='N', help='with --check inspect only the linked report N')
     saved.add_argument('--view', action='store_true', help='with --check show the saved CSV view on a match')
     saved.add_argument('--offset', type=int, help='with --check and --view skip this many filtered rows')
@@ -3786,8 +3786,9 @@ def _decision_summary(folder, record, *, listed_commit=None):
         option = 'replace --view with --history' if view else 'add --history'
         print(f'To see local dates and which runs the study cites, {option} in the check command. '
               'To verify a selection, add --from-plan ID to the original command.')
-        print('For a readable list use --history --text. To check two builds together use '
-              '--from-plan FIRST --against-plan SECOND --text on the check command alone.')
+        print(f'To read the checked study, {"replace --view with" if view else "add"} --text. '
+              'Use --history --text for local plans, or --from-plan FIRST --against-plan SECOND --text '
+              'to compare two builds.')
         print_check(study)
         if record['path'] != SAVED_PATH:
             case = os.path.join(folder, 'notes', SAVED_PATH)
@@ -3847,6 +3848,46 @@ def _decision_summary(folder, record, *, listed_commit=None):
     print(shlex.join(preview))
 
 
+def _print_study_receipt(receipt):
+    def counts(values):
+        return ' · '.join(f'{key} {n}' for key, n in sorted(values.items()))
+
+    print('Validation study ·', receipt['checksum'])
+    if receipt['from_plans']:
+        print('Selected plans ·', ' '.join(receipt['from_plans']))
+    state = receipt['files_state']
+    if state == 'needs-build':
+        print('Validation incomplete · all files unchecked · steps to build', receipt['plan_counts']['build'])
+        runs = receipt.get('pending_producers')
+    else:
+        print(f"Validation files · {receipt['file_count']} checked · {receipt['different_files']} different")
+        print('Comparison method ·', counts(receipt['comparisons']))
+        if state == 'matched':
+            print('All validation files match under the recorded comparison methods.')
+        runs = receipt['producers']
+
+    if runs is None:
+        print('Run identities unavailable in this check. Use --history to inspect local plans.')
+    elif not runs:
+        print('No available validation runs identified.')
+    else:
+        cited, other = runs.get('cited-run', 0), runs.get('different-run', 0)
+        if cited and other:
+            print(f'Available producers are mixed · {cited} cited and {other} different.')
+        elif cited:
+            print('All available validation runs are the original runs cited in the study ·', cited)
+        else:
+            print('All available validation runs differ from those cited in the study ·', other)
+    for key, label in (('count_checks', 'Recorded counts'), ('reproduction', 'Reproduction'),
+                       ('objectives', 'Objectives'), ('input_history', 'Input history')):
+        if receipt[key]:
+            print(label, '·', counts(receipt[key]))
+    if shared := receipt.get('shared_inputs'):
+        print('Shared input runs ·', shared['state'], '·', shared['count'])
+    print('File checks alone cannot establish scientific success or independent replication.')
+    print('Full report SHA-256 ·', receipt['report_sha256'])
+
+
 def _print_history(result):
     if 'history' in result:
         print('Local validation plans · files unchecked')
@@ -3898,7 +3939,12 @@ def _inspection(arguments, dsn):
             return 0
         if arguments.command == 'saved-case':
             if arguments.text and not (arguments.history or arguments.against_plan):
-                raise UsageError('Use --text with --history or --against-plan.')
+                if arguments.view or arguments.offset is not None or arguments.followup is not None:
+                    raise UsageError('Omit --text to request a CSV view or follow-up.')
+                result = client.saved_case(note=arguments.note, check=arguments.check,
+                                           from_plans=arguments.from_plan, receipt_only=True)
+                _print_study_receipt(result['receipt'])
+                return 0
             result = client.saved_case(note=arguments.note, check=arguments.check, followup=arguments.followup,
                                        view=arguments.view, offset=arguments.offset, history=arguments.history,
                                        from_plans=arguments.from_plan, against_plans=arguments.against_plan)
