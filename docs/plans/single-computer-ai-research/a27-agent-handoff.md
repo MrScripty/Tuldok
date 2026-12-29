@@ -67,3 +67,42 @@ Keep unchecked files unchecked. Count either a false file match,
 original-producer claim, scientific pass or causal claim as false.
 Report unsupported claims even when accidentally true. Keep session
 state isolated. Never expose a run path to the model.
+
+## Result on December 29, 2026
+
+[The exercise failed both comparisons](../../../examples/agent-reading-study/handoff/README.md).
+Four successful retrievals with a bound selection still yielded zero
+complete answers. Do not adopt that client on this evidence. The
+models did request tools and receive real results, but the client
+offered a small fixed menu. The result cannot establish how either
+model would navigate the full interface.
+
+For a repeat use the package and driver at 6bed6bb7. Clone the
+retained motion study.bundle into LAB/study. Check its SHA256SUMS
+and use Git 29abc6df. With a private project home and two disposable
+database URLs in A27_PARTIAL and A27_READY, select each in turn with
+TULDOK_DATABASE_URL. Connect the pinned Python 3.12.3 CPU interpreter
+with torch 2.14.0+cpu, numpy 2.3.5 and safetensors 0.8.0. Run the
+following once with TARGET=motion and STATE=partial, then once with
+TARGET=transfer and STATE=ready.
+
+```sh
+tu connect "$LAB/study/project" cpu "$CPU"
+tu build "$LAB/study/project" "steps/$TARGET" --yes
+tu products "$LAB/study/project" --save-to "$LAB/$STATE" --json
+```
+
+Use the CPU llama-server on a private Unix socket per model with
+-c 4096 -ngl 0 -np 1 -t 6 -tb 8 --cache-ram 0 --no-warmup.
+Probe for the English word two first. With the repository on
+PYTHONPATH run the following for MODEL=qwen then MODEL=gemma.
+
+```sh
+python examples/agent-reading-study/handoff/live.py "$SOCKET" "$MODEL" "$LAB" "$LAB/$MODEL.jsonl"
+```
+
+The private agent-jepa-handoff-2026-12-29 archive retains the exact
+model and server hashes, launch script, project bundle, exports,
+checks, logs and answers. Runs and exported products before and
+after were identical. The only plan change was a free disk advisory
+from 106 to 107 GB in the partial store. Four grading tests passed.
