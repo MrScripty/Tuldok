@@ -5,6 +5,8 @@ points less error when a linear readout learned gradient strength
 directly. When the readout predicted density and we calculated the
 gradient, the direct model had 4.51 points less error. Both models
 improved substantially with the known calculation.
+See the [motion correction test](jepa-command-motion.md) on these same trained pairs and the twelve-pair replication.
+
 
 | Plumes | What the readout learned | JEPA | Direct | JEPA minus direct |
 | --- | --- | ---: | ---: | ---: |
