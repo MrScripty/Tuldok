@@ -331,6 +331,24 @@ and confirm. The separate `--recover` option plans a rebuild from
 the beginning. See the [continuation rules](contracts/project-folder.md)
 for verification and failure handling.
 
+## Keep exploratory results before recovery
+
+When a benchmark reuses an adopted file or a scratch run, keep its
+outputs and input receipts privately. To see what a verified handoff
+could cost, preview recovery on the benchmark. For example, the plume
+readout follow-up reused 24 frozen models. Recovery would train all
+24 again.
+
+```bash
+tu products "$PROJECT" --save-to "$copy"
+tu plan "$PROJECT" benchmarks/fronts --recover
+```
+
+Use a new output directory and substitute your own benchmark.
+The preview runs no training. If you need verified evidence, review
+the work and available resources before running a recovery build.
+A local export preserves the files without establishing training history.
+
 ## Add your own PyTorch model
 
 The [model family walkthrough](../examples/model-families/) shows how

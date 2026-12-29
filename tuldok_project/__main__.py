@@ -3309,9 +3309,18 @@ def _build(arguments, dsn):
         return 0 if done['ok'] else 1
     ran = len(done['steps'])
     if done['ok']:
-        if not arguments.scratch and any(ref.startswith('benchmarks/') for ref in made['targets']):
-            print('Use tu handoff to let others verify every unrounded observation and measured count in HANDOFF.md. '
-                  'Select --validation and any frozen --final targets. See tu handoff --help.')
+        benchmarks = [ref for ref in made['targets'] if ref.startswith('benchmarks/')]
+        if benchmarks and not arguments.scratch:
+            if plan.reuses_exploratory_work(made):
+                import shlex
+                folder = _positional_path(arguments.folder) if arguments.folder.isprintable() else 'PROJECT'
+                print('Keep these exploratory outputs privately with',
+                      shlex.join(['tu', 'products', folder, '--save-to', 'NEW_DIRECTORY']))
+                print('Verified evidence may require retraining. Preview the work before spending compute with',
+                      shlex.join(['tu', 'plan', folder, *benchmarks, '--recover']))
+            else:
+                print('Use tu handoff to let others verify every unrounded observation and measured count in HANDOFF.md. '
+                      'Select --validation and any frozen --final targets. See tu handoff --help.')
         if nothing:
             print('Nothing was run: everything asked for is built.')
         else:

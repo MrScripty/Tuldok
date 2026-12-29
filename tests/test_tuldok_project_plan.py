@@ -62,6 +62,19 @@ class PlanCase(unittest.TestCase):
 class Closure(PlanCase):
     """Which definitions enter a plan: section 2."""
 
+    def test_a_partial_benchmark_can_reuse_one_scratch_subject(self):
+        ref = 'benchmarks/rollout'
+        name = _step(self.make(ref), ref)['subjects']['run'][0]
+        item = dict(state='built', scratch=True)
+        current = {ref: dict(scratch=True, subjects={name: item})}
+        made = plan.make_plan(self.documents, [ref], built=current)
+        self.assertTrue(plan.reuses_exploratory_work(made))
+        self.assertNotIn(name, _step(made, ref)['subjects']['run'])
+        item['state'] = 'out-of-date'
+        replacing = plan.make_plan(self.documents, [ref], built=current)
+        self.assertFalse(plan.reuses_exploratory_work(replacing))
+        self.assertIn(name, _step(replacing, ref)['subjects']['run'])
+
     def test_inputs_and_environments_are_followed_models_are_not(self):
         made = self.make('recipes/stepper-k2')
         self.assertEqual(sorted(_references(made)), ['datasets/waves', 'environments/lab-cpu', 'recipes/stepper-k1',

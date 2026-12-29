@@ -294,6 +294,9 @@ def make_plan(definitions, targets, *, every=False, eligible=False, local=None, 
                 step['action'] = action = actions[reference] = 'blocked'
             # Describe the exact work the worker will request approval for.
             current = (built or {}).get(reference, {}).get('subjects') or {}
+            if action == 'build' and any(current.get(name, {}).get('state') == 'built' and current[name].get('scratch')
+                                         for name in step['subjects']['run']):
+                step['subjects']['reuses_scratch'] = True
             step['subjects']['run'] = [name for name in step['subjects']['run']
                                        if action == 'build' and current.get(name, {}).get('state') != 'built']
         if provided in ('freeze', 'annotate'):
@@ -604,6 +607,13 @@ def _storage_advice(steps, free):
     return ' '.join(parts)
 
 
+def reuses_exploratory_work(made):
+    # Scratch and adoption describe the current products. A recovery build
+    # can replace them. A partial evaluation may retain a scratch subject.
+    return any((step['action'] == 'built' and (step.get('scratch') or step.get('adopted')))
+               or step.get('subjects', {}).get('reuses_scratch') for step in made['steps'])
+
+
 def add_advice(project, made):
     """Explain a fresh plan without generating another approval token."""
     if made['counts']['build']:
@@ -618,7 +628,7 @@ def add_advice(project, made):
                                  'Git worktree to keep the remaining plan runnable.')
     if made.get('scratch'):
         made['notes'].append('Using working files, including uncommitted changes. Avoid editing them during this run.')
-    if any(step['action'] == 'built' and (step.get('scratch') or step.get('adopted')) for step in made['steps']):
+    if reuses_exploratory_work(made):
         made['notes'].append('Reusing exploratory work. To rebuild from committed inputs, select a step or '
                              'benchmark and plan with recover enabled (CLI --recover).')
     return made

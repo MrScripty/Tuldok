@@ -391,7 +391,8 @@ def capture_evidence(project, validation, final, *, table=None, trials=(), revie
     capture = table_capture(validation, table) if table is not None else None
     checked = _review(project, validation, final, True, capture=capture)
     if checked.plan['counts']['build']:
-        raise ProjectError('Plan and build the selected steps with recovery before recording evidence.', 'not-ready')
+        raise ProjectError('Plan and build the selected steps with recovery before recording evidence. '
+                           'Preview with tu plan PROJECT TARGET --recover. Recovery may repeat training.', 'not-ready')
     runs, _ = _files(checked.inspection, checked.plan, checked.expected)
     page = output_tables.captured(checked.inspection, capture.selected, table, validate_all=True) if capture else None
     saved = _receipt(project, validation, final, checked.validation_inputs, checked.selected_inputs, runs)
