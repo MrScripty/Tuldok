@@ -34,7 +34,7 @@ def generate(root, quick):
     doc['run']['command'][1] = 'score_commands.py'
     doc['run']['sources'].remove('score_readouts.py')
     doc['run']['sources'].append('score_commands.py')
-    doc['metrics'] = [dict(id=d+'_'+m, title=d+' '+m, **({} if m == 'gain' else dict(better='lower')))
+    doc['metrics'] = [dict(id=d+'_'+m, title=d+' '+m, better='none' if m == 'gain' else 'lower')
                       for d in ('ordinary', 'sharp') for m in ('density', 'response', 'gain', 'magnitude')]
     for source, seed in zip((307, 311) if quick else SEEDS, SHORT if quick else FULL, strict=True):
         template = project/f'recipes/jepa-s{source}.json'
