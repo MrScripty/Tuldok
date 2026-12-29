@@ -104,6 +104,66 @@ class Repository(unittest.TestCase):
 
 
 class CommittedFiles(Repository):
+    def test_required_batches_unique_contents_in_request_order(self):
+        payload = b'\0binary\n\n'
+        (self.repo / 'lab/binary').write_bytes(payload)
+        self.write('lab/copy', 'top\n')
+        self.write('lab/empty', '')
+        self.commit('duplicate, binary and empty')
+        docs = snapshot.ProjectDocuments(self.repo / 'lab')
+        local = {'binary': 50, 'copy': 4, 'empty': 0, 'train.py': None}
+        root = {'README.md': 4, 'configs/k1.json': 3}
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            for _ in range(2):
+                self.assertEqual(list(docs.required(local, root)), [payload, b'top\n', b'', None, b'top\n', b'{}\n'])
+            reads = [c for c in git.call_args_list if 'cat-file' in c.args]
+            self.assertEqual(len(reads), 2)
+            for call in reads:
+                self.assertIn('--batch', call.args)
+                self.assertEqual(len(call.kwargs['input_data'].splitlines()), 4)
+
+    def test_required_checks_all_paths_before_reading_any_body(self):
+        docs = snapshot.ProjectDocuments(self.repo / 'lab')
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            for path in ('link.py', 'missing'):
+                self.assertIsNone(docs.required({'train.py': 50, path: 50}, {}))
+            with self.assertRaisesRegex(SnapshotError, 'at most 3'):
+                docs.required({'train.py': 50}, {'README.md': 3})
+            self.assertEqual(list(docs.required({'train.py': None}, {})), [None])
+            self.assertFalse(any('cat-file' in c.args for c in git.call_args_list))
+
+    def test_required_bounds_prefetch_by_count_and_bytes(self):
+        paths = {f'n{i}': 10 for i in range(65)}
+        for path in paths:
+            self.write(path, path)
+        self.write('big', 'x' * (1 << 20))
+        self.commit('more than one batch')
+        docs = snapshot.ProjectDocuments(self.repo)
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            data = docs.required(paths, {})
+            self.assertEqual(next(data), b'n0')
+            reads = [c for c in git.call_args_list if 'cat-file' in c.args]
+            self.assertEqual(len(reads), 1)
+            self.assertEqual(len(reads[0].kwargs['input_data'].splitlines()), 64)
+            self.assertEqual(list(data), [p.encode() for p in list(paths)[1:]])
+            git.reset_mock()
+            data = docs.required({'README.md': 4, 'big': 1 << 20}, {})
+            self.assertEqual(next(data), b'top\n')
+            reads = [c for c in git.call_args_list if 'cat-file' in c.args]
+            self.assertEqual(len(reads), 1)
+            self.assertIn('blob', reads[0].args)
+            self.assertEqual(next(data), b'x' * (1 << 20))
+
+    def test_required_rejects_damaged_batch_before_first_result(self):
+        docs = snapshot.ProjectDocuments(self.repo)
+        for damage in (lambda b: b[:-1], lambda b: b + b'\n', lambda b: b[:-1] + b'x',
+                       lambda b: b.replace(b'{}\n', b'[]\n')):
+            data = docs.required({'README.md': 4, 'configs/k1.json': 3}, {})
+            git = snapshot._git
+            with mock.patch.object(snapshot, '_git', side_effect=lambda *a, **kw: damage(git(*a, **kw))):
+                with self.assertRaises(SnapshotError):
+                    next(data)
+
     def test_regular_blob_lookup_excludes_git_symlinks(self):
         root = self.repo / 'lab'
         (root / 'receipt.json').symlink_to('train.py')
