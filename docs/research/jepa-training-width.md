@@ -38,3 +38,16 @@ weights and the independent solution for every forecast and score
 within 1e-9. Repeat from a clean clone and empty storage. Require exact
 learned tensors and score agreement. Retain both projects and inspect
 whether the native paired analysis recovers the interaction.
+
+## Execution comparison
+
+Measure the complete build after environment connection from empty
+storage. Use one CPU thread per command, up to four evaluations,
+zero GPUs. Compare the present serial recipe launches with a fresh
+replay allowing at most four simultaneous independent CPU recipes.
+Require at least 10% lower elapsed time with identical products by
+the above scientific checks. Include startup, dataset construction,
+training, evaluation and publication. Exclude export and verification.
+Record CPU and memory observations and any failed attempts. This
+single paired measurement on a shared workstation tests workflow cost.
+It cannot establish sustained speed or relative GPU efficiency.

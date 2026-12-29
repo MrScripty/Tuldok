@@ -92,7 +92,8 @@ def train_backbone(data, cfg, out):
         model.head = nn.Conv2d(cfg['width'], 1, 1)
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=0.001, foreach=False)
     with np.load(data) as archive:
-        frames, actions = (torch.from_numpy(archive[k]).flatten(0, 1) for k in ('frames', 'actions'))
+        key = {'ordinary': 'frames', 'narrow': 'narrow'}[cfg.get('training_width', 'ordinary')]
+        frames, actions = (torch.from_numpy(archive[k]).flatten(0, 1) for k in (key, 'actions'))
     variant = cfg.get('objective', 'action' if cfg['conditioned'] else 'blind')
     convention = 'plume-objective-conv-v1' if 'objective' in cfg else CONVENTION
     meter = WorkMeter('plume-jepa', 'windows', batch_size=batch, precision='fp32', measured_steps=steps,
