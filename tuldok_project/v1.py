@@ -11,6 +11,12 @@ from .scripts import Experiment as Experiment
 VERSION = 1
 
 
+def pair_seeds(benchmark, baseline_prefix, candidate_prefix):
+    """Select current evaluations for uncertainty by subject prefix and recorded fit seed."""
+    from .study_runs import SeedPairs
+    return SeedPairs(benchmark, baseline_prefix, candidate_prefix)
+
+
 def initialize(directory, name, *, code_root='..'):
     """Make a new manifest. A project subdirectory defaults to using its parent as code root."""
     try:

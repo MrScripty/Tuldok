@@ -2049,6 +2049,35 @@ multiple comparisons.
 
 ### Paired experimental units
 
+For current evaluations, select two groups by the beginnings of
+their subject names. In the paired wave example, `wave-0-` selects
+the baseline and `wave-1-` selects the candidate.
+
+```bash
+tu uncertainty project error --unit fit --pair-seeds held-out wave-0- wave-1-
+```
+
+```python
+from tuldok_project import v1
+
+pairs = v1.pair_seeds("held-out", "wave-0-", "wave-1-")
+report = v1.uncertainty("project", "error", pairs, unit="fit")
+```
+
+Both prefixes are literal and must select nonempty, disjoint groups.
+Only the selected subjects enter this comparison. Tuldok checks
+that every selected evaluation is built and current. It matches the
+integer `seed` from each recorded recipe, regardless of how you name
+or order the subjects. Both groups must cover the same seeds exactly
+once. A missing result, skipped subject or ambiguous seed stops the
+comparison. Existing checks for shared fits, differing experiments
+and incomplete observations still apply.
+
+The selector resolves when you call `uncertainty`. Check the printed
+subjects and seeds against the planned study. Save `--json` to keep
+the resolved run IDs in numerical seed order. Use explicit pairs for
+historical runs or to repeat that selection after new builds.
+
 Use `tu uncertainty` to compare means at a replication level chosen
 before looking at the results. Supply **benchmark run IDs**, in
 baseline then candidate order. Use `tu runs project benchmarks/NAME`

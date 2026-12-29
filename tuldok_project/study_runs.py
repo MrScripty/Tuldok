@@ -24,6 +24,57 @@ class Study:
     secondary: 'Study | None' = None
 
 
+@dataclass(frozen=True)
+class SeedPairs:
+    benchmark: str
+    baseline: str
+    candidate: str
+
+
+def _current_groups(project, selection):
+    """Select both complete groups under the same lock as result verification."""
+    name = documents.bare_name(selection.benchmark, 'benchmarks')
+    prefixes = selection.baseline, selection.candidate
+    if not all(documents.is_name(item) for item in (name, *prefixes)):
+        _invalid('Choose one benchmark and two nonempty literal subject prefixes.')
+    reference = 'benchmarks/' + name
+    doc = project._require_benchmark(name)
+    groups = [{s['name'] for s in doc['subjects'] if s['name'].startswith(prefix)} for prefix in prefixes]
+    left, right = groups
+    if left & right:
+        _invalid('Choose non-overlapping subject prefixes for the two sides.')
+    if not left or len(left) != len(right) or len(left) > MAX_PAIRS:
+        _invalid(f'Choose equal groups of 1 to {MAX_PAIRS} subjects. Found {len(left)} and {len(right)}.')
+    states = builds.status(project, reproduction_targets=[reference], recover=True, case_subjects=left | right)
+    subjects = states.get(reference, {}).get('subjects') or {}
+    for subject in sorted(left | right):
+        entry = subjects.get(subject, {})
+        if entry.get('state') != 'built' or not entry.get('run_id'):
+            _invalid(f'{reference} subject {subject} must be built and current. Check the plan or use explicit run IDs.')
+    return [[subjects[subject]['run_id'] for subject in sorted(group)] for group in groups]
+
+
+def _match_seeds(groups, panels, metric):
+    sides = []
+    for runs in groups:
+        by_seed = {}
+        for run in runs:
+            evidence = panels[run][metric].evidence
+            fit = evidence['fit']
+            if not fit or fit['seed'] is None:
+                _invalid(f"Subject {evidence['subject']} needs a recorded integer seed in its recipe settings.")
+            seed = fit['seed']
+            if seed in by_seed:
+                _invalid(f"Subject {evidence['subject']} repeats seed {seed} on the same side. Check the recipes.")
+            by_seed[seed] = run
+        sides.append(by_seed)
+    left, right = sides
+    if left.keys() != right.keys():
+        _invalid(f'Seed sets differ. Baseline only: {sorted(left.keys() - right.keys())}. '
+                 f'Candidate only: {sorted(right.keys() - left.keys())}.')
+    return [(left[seed], right[seed]) for seed in sorted(left)]
+
+
 def _invalid(message):
     raise ProjectError(message, 'invalid')
 
@@ -113,6 +164,10 @@ def read(project, metric, pairs, *, secondary_metric=None):
     """Hold the project lock only for verified capture. Never consult the current summary cache."""
     if not isinstance(metric, str) or not metric:
         _invalid('Choose a benchmark metric.')
+    groups = _current_groups(project, pairs) if isinstance(pairs, SeedPairs) else None
+    if groups:
+        # Batch the reads only. Seed matching needs the verified execution evidence below.
+        pairs = list(zip(*groups, strict=True))
     if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= MAX_PAIRS:
         _invalid(f'Choose 1 to {MAX_PAIRS} baseline and candidate run pairs.')
     metrics = [metric]
@@ -150,6 +205,9 @@ def read(project, metric, pairs, *, secondary_metric=None):
         if total > MAX_ROWS:
             _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows across the selected metrics.')
         resolved.append(ids)
+
+    if groups:
+        resolved = _match_seeds(groups, panels, metric)
 
     def paired(key):
         return [tuple(panels[run][key] for run in ids) for ids in resolved]

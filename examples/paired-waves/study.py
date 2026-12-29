@@ -69,21 +69,19 @@ def prepare(directory):
 
 
 def report(directory, *, unit='fit', interval_method='bootstrap'):
-    """Find the benchmark products, then pin their exact IDs for the analysis."""
+    """Match the two learning rates on the four planned training seeds."""
     project = directory / 'project'
     with v1.Project(project) as client:
         plan = client.plan(TARGET)
         if any(item['kind'] != 'environment' and item['action'] != 'built' for item in plan['steps']):
             raise SystemExit('Review the benchmark plan and build the outstanding work first.')
-        rows = client.call('products', reference=TARGET)['products']
-    runs = {row['subject']: row['run_id'] for row in rows}
-    if runs.keys() != {f'wave-{side}-{seed}' for seed in SEEDS for side in (0, 1)}:
-        raise SystemExit('Expected both wave subjects for each planned seed. Check the project and build.')
-    pairs = [[runs[f'wave-{side}-{seed}'] for side in (0, 1)] for seed in SEEDS]
+    pairs = v1.pair_seeds(TARGET, 'wave-0-', 'wave-1-')
     result = v1.uncertainty(project, 'error', pairs, unit=unit, interval_method=interval_method)
+    if len(result['pairs']) != len(SEEDS):
+        raise SystemExit('Expected both wave subjects for each planned seed. Check the project and build.')
     for seed, pair in zip(SEEDS, result['pairs'], strict=True):
-        for side in ('baseline', 'candidate'):
-            if not pair[side]['fit'] or pair[side]['fit']['seed'] != seed:
+        for index, side in enumerate(('baseline', 'candidate')):
+            if pair[side]['subject'] != f'wave-{index}-{seed}' or pair[side]['fit']['seed'] != seed:
                 raise SystemExit('Recorded seeds differ from the study. Review the recipe settings.')
     return result
 
