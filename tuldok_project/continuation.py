@@ -13,6 +13,7 @@ from . import documents, folder, launcher, snapshot
 from .errors import ProjectError
 
 _FLAGS = ('--resume-from', '--step', '--identity')
+MAX_SELECTIONS = 64
 
 
 def _validate(choice):
@@ -24,6 +25,67 @@ def _validate(choice):
     if 'parent_commit' in choice and (not isinstance(choice['parent_commit'], str)
                                       or not re.fullmatch('[0-9a-f]{40}(?:[0-9a-f]{24})?', choice['parent_commit'])):
         raise ProjectError('Choose the full commit ID of the interrupted run from tu run --json.', 'invalid')
+
+
+def describe_history(project, producers):
+    """Attach recorded restoration paths to scored fits, separately from their product inputs.
+
+    The caller holds the project read. Look up one generation at a time, without
+    reading checkpoint files or fetching a trainer's environment or output.
+    """
+    from . import builds
+
+    pending = [(row, row['run']) for row in producers if row['reference'].startswith('recipes/')]
+    remaining = MAX_SELECTIONS
+    while pending:
+        records = project._execute("""
+            SELECT c.id, c.continuation, c.restoration ->> 'status', c.restoration IS NULL,
+                   p.commit, p.state, p.continuation IS NOT NULL OR p.restoration IS NOT NULL
+            FROM {schema}.runs c LEFT JOIN {schema}.runs p
+              ON p.id = c.continuation ->> 'run' AND p.reference = c.reference
+             AND p.subject = '' AND NOT p.scratch AND p.definition = c.definition AND p.inputs = c.inputs
+             AND (c.restoration -> 'checkpoint_work' IS NULL
+                  OR c.restoration -> 'checkpoint_work' @>
+                     CASE WHEN jsonb_typeof(c.continuation) = 'object' THEN c.continuation - 'parent_commit' END)
+            WHERE c.id = ANY(%s) AND (c.continuation IS NOT NULL OR c.restoration IS NOT NULL)""",
+                                   (sorted({child for _, child in pending}),))
+        by_child = {child: fields for child, *fields in records}
+        layer, pending = pending, []
+        for row, child in layer:
+            if child not in by_child and child == row['run']:
+                continue
+            history = row.setdefault('checkpoint_history', dict(state='complete', selections=[]))
+            path = history['selections']
+            if child not in by_child:
+                history['state'] = 'unavailable'
+                continue
+            if not remaining:
+                history['state'] = 'truncated'
+                continue
+            remaining -= 1
+            choice, status, absent, commit, state, more = by_child[child]
+            try:
+                _validate(choice)
+            except ProjectError:
+                history['state'] = 'unavailable'
+                continue
+            # An interrupted builder can lose its restoration report. A later
+            # continuation can still be approved from the retained staged copy.
+            if absent and path:
+                status = 'unrecorded'
+            elif status != 'confirmed':
+                history['state'] = 'unavailable'
+                continue
+            if (not commit or choice.get('parent_commit', commit) != commit
+                    or state not in (*builds.ENDED_BADLY, 'cancelled')
+                    or choice['run'] == row['run'] or any(s['run'] == choice['run'] for s in path)
+                    or (path and choice['step'] >= path[-1]['step'])):
+                history['state'] = 'unavailable'
+                continue
+            path.append(dict(run=choice['run'], commit=commit, step=choice['step'],
+                             identity=choice['identity'], restoration=status))
+            if more:
+                pending.append((row, choice['run']))
 
 
 def _inspect(output, step):

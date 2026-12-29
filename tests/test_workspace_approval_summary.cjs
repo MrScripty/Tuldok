@@ -1630,6 +1630,10 @@ async function currentBenchmarkRoute() {
   const metric=fixture.metrics[0], subjects=fixture.subjects.map(s=>({...s,key:'subject:'+s.name}));
   const source=run=>({run,reference:ref,commit,environment:'environments/test-python',sources:['score.py'],inputs:{}});
   const row={case:'case-2',group:'region=east',value:6,baseline:2};
+  const parentAttempt = 'e'.repeat(32);
+  const resumed = {...source('d'.repeat(32)),reference:'recipes/fit-a',checkpoint_history:{
+    state:'truncated', selections:[{run:parentAttempt,step:16,identity:'f'.repeat(64),
+      commit:'a'.repeat(40),restoration:'confirmed'}]}};
   P.call = noChange;
   P.read = async (name,args) => {
     reads.push([name,args && JSON.parse(JSON.stringify(args))]);
@@ -1640,7 +1644,7 @@ async function currentBenchmarkRoute() {
     }
     if (name==='inspect_cases') return {rows:[row],selected:row.case,selected_group:row.group,offset:0,total:1,rules:[],trace:[],
       summary:{median:6,min:6,p10:6,p90:6,max:6,count:1,unavailable:0},lineage:[source(currentRuns[0])],
-      comparison:{counts:{higher:1,lower:0,equal:0,missing:0},lineage:[source(currentRuns[1])],trace:[]}};
+      comparison:{counts:{higher:1,lower:0,equal:0,missing:0},lineage:[source(currentRuns[1]),resumed],trace:[]}};
     return {environments:{environments:[]},runs:{runs:[]},build_requests:{requests:[answer]}}[name] ?? assert.fail(name);
   };
   const idle=()=>new Promise(ok=>setImmediate(ok));
@@ -1674,6 +1678,9 @@ async function currentBenchmarkRoute() {
     group:'',offset:0,baseline:'zero'}]]);
   assert.ok(panel.text.includes('Local run '+currentRuns[0]));
   assert.ok(panel.buttons.some(button=>button.dataset.key==='cases:baseline:run:'+currentRuns[1]));
+  assert.ok(panel.buttons.some(button=>button.dataset.key==='cases:baseline:run:'+parentAttempt));
+  assert.ok(panel.text.includes('Checkpoint '+'f'.repeat(64)));
+  assert.match(panel.text,/Step 16.*Restoration confirmed.*Earlier checkpoint history truncated/s);
   assert.match(panel.text,/case-2 region=east 2 6 4 Regressed/);
   assert.ok(requestRuns.every(run=>!panel.text.includes(run)));
   // A previously valid next page can disappear when a current producer has fewer rows.

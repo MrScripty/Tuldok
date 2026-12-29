@@ -309,6 +309,89 @@ if step == 2:
                              self.options['continuation'])
             self.assertEqual(builds.run_details(project, failed['run_id'])['continuation'], self.selection)
 
+    def score_after_two_stops(self):
+        trainer = TRAINER.replace('str(stream.read()[0])', "json.dumps({'constant': stream.read()[0]})")
+        self.interrupt(trainer + """
+if step == 2:
+    checkpoints.publish(out, 6, lambda f: f.write(b'\\x06'), compatibility='test', parent=item)
+    sys.exit(9)
+""")
+        middle = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        checkpoint = checkpoints.inspect_checkpoint(Path(middle['directory']) / 'output', 6)
+        later = dict(run=middle['run_id'], step=6, identity=checkpoint.identity)
+        self.options['continuation'] = later
+        last = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
+        self.assertEqual(last['state'], 'succeeded', last)
+        self.build_all()
+        return middle['run_id'], later, last['run_id']
+
+    def test_scored_cases_follow_both_checkpoint_selections(self):
+        _, later, finished = self.score_after_two_stops()
+        before = self.runs()
+        self.payload.unlink()  # Reading history must not depend on retained payloads.
+        with v1.Project(self.folder) as project:
+            page = project.compare('score', 'zero', 'fit-a', 'error')
+        fit = next(r for r in page['comparison']['lineage'] if r['reference'] == FIT)
+        self.assertEqual(fit['run'], finished)
+        history = fit['checkpoint_history']
+        self.assertEqual(history['state'], 'complete')
+        self.assertEqual([{k: s[k] for k in self.selection} for s in history['selections']], [later, self.selection])
+        self.assertEqual([s['restoration'] for s in history['selections']], ['confirmed', 'confirmed'])
+        self.assertTrue(all('checkpoint_history' not in r for r in page['lineage']))
+        scored = page['comparison']['lineage'][0]['run']
+        args = ('run', self.folder, scored, '--lineage')
+        result = json.loads(self.cli(*args, '--json').stdout)
+        rows = result['lineage']['runs']
+        self.assertEqual(next(r for r in rows if r['reference'] == FIT)['checkpoint_history'], history)
+        self.assertFalse({later['run'], self.selection['run']} & {r['run'] for r in rows})
+        cases = self.cli('cases', self.folder, 'score', '--subject', 'fit-a', '--metric', 'error')
+        for output in (cases, self.cli(*args)):
+            self.assertEqual(output.returncode, 0, output.stderr)
+            for selection in (later, self.selection):
+                self.assertIn(selection['run'], output.stdout)
+                self.assertIn(selection['identity'], output.stdout)
+        self.assertEqual(self.runs(), before)
+
+        self.write_code('train.py', TRAINER.split("if '--resume-from'")[0] +
+                        """(out / 'weights.json').write_text('{"constant": 0}')""")
+        self.commit('Replace the fit with an uninterrupted trainer.')
+        self.build_all()
+        with v1.Project(self.folder) as project:
+            current = project.compare('score', 'fit-a', 'zero', 'error')
+        self.assertNotEqual(current['lineage'][0]['run'], scored)
+        self.assertTrue(all('checkpoint_history' not in r for r in current['lineage']))
+        historical = json.loads(self.cli(*args, '--json').stdout)
+        self.assertEqual(historical['lineage'], result['lineage'])
+
+    def test_history_bounds_and_inconsistent_selections(self):
+        middle, later, finished = self.score_after_two_stops()
+        with self.opened() as project:
+            def inspect():
+                producer = dict(run=finished, reference=FIT)
+                continuation.describe_history(project, [producer])
+                return producer['checkpoint_history']
+
+            history = inspect()
+            with mock.patch.object(continuation, 'MAX_SELECTIONS', 1):
+                self.assertEqual(inspect(), dict(state='truncated', selections=history['selections'][:1]))
+            project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (middle,))
+            self.assertEqual(inspect()['selections'][1]['restoration'], 'unrecorded')
+            for bad in [dict(self.selection, run='0' * 32), dict(self.selection, run=finished),
+                        dict(self.selection, run=middle), dict(self.selection, step=6),
+                        dict(self.selection, identity='malformed'), dict(self.selection, parent_commit='0' * 40)]:
+                with self.subTest(bad=bad):
+                    project._execute('UPDATE {schema}.runs SET continuation = %s::jsonb WHERE id = %s',
+                                     (json.dumps(bad), middle))
+                    self.assertEqual(inspect(), dict(state='unavailable', selections=history['selections'][:1]))
+            for report in [None, dict(status='damaged'), dict(status='unconfirmed'),
+                           dict(status='confirmed', checkpoint_work=dict(later, identity='0' * 64))]:
+                with self.subTest(report=report):
+                    project._execute('UPDATE {schema}.runs SET restoration = %s::jsonb WHERE id = %s',
+                                     (json.dumps(report) if report else None, finished))
+                    self.assertEqual(inspect(), dict(state='unavailable', selections=[]))
+            project._execute("UPDATE {schema}.runs SET continuation = '42'::jsonb WHERE id = %s", (finished,))
+            self.assertEqual(inspect(), dict(state='unavailable', selections=[]))
+
     def test_disk_exhaustion_during_staging_is_retryable(self):
         self.interrupt()
         for code, overlap in ((errno.ENOSPC, False), (errno.EDQUOT, False), (errno.ENOSPC, True)):

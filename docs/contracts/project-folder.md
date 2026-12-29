@@ -4380,6 +4380,19 @@ when checking specific run IDs. See the [Python and CLI examples](script-v1.md#r
 
 **Code, settings and inputs** follows recorded input
 run IDs to their Git revisions. Select a run for its command and logs.
+For a resumed fit, expand this section on either side of a comparison.
+Under **Recorded checkpoint selections**, choose a step to open the
+interrupted attempt that supplied it. **Back to case** returns to the
+measurement. Read selections from the latest checkpoint back to the
+earliest. A confirmed restoration records the trainer's acknowledgement.
+An intermediate attempt may have lost its report after selecting a
+checkpoint. Its restoration is then marked `unrecorded`.
+
+`tu cases` and `tu run FOLDER RUN_ID --lineage` show the same history.
+Each selection includes the supplying run, Git commit, step and checkpoint
+identity. These reads use recorded metadata. They cannot tell you whether
+the files are still present or intact.
+
 A file-only summary cannot supply individual measurements. Connect the
 runtime and choose **Review committed rebuild** to reconstruct them.
 
