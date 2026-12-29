@@ -75,3 +75,16 @@ calls. The measurements used Linux, Python 3.12.3, CPU torch
 2.14.0, one math thread and PostgreSQL 16 with CUDA hidden.
 See [the local contract](../../contracts/script-v1.md#preview-the-impact-of-an-edit)
 and the retained jepa-plan-impact-2026-12-29 projects and verifier.
+
+The 72 tests below passed in 198.669 seconds. The three impact tests
+also passed after adding a direct check that submitting the summary
+fails locally without making another service call.
+
+```sh
+python -m unittest test_tuldok_plan_impact test_tuldok_pending_limits \
+  test_tuldok_project_plan test_tuldok_project_v1 test_tuldok_project_cli
+```
+
+Use a disposable local TULDOK_DATABASE_URL and include the repository
+and its tests directory on PYTHONPATH. For the archived comparison
+run verify.py with the retained inventories and NumPy installed.
