@@ -240,6 +240,31 @@ shows every parent even when the tree groups a child under just one.
 Recipe IDs are local to one study. Counts include templates and can
 include the same model in several revisions.
 
+To trace copies between projects, add an `imports` list to the
+receiving study. Each entry names a supplier study and three local
+paths. For example, a transfer study using the vision project above
+could contain the following entry.
+
+```json
+{"study":"vision", "receipt":"transfer/adoption.json",
+ "source_products":"vision/saved", "products":"transfer/saved"}
+```
+
+Keep the completed `tu adopt --from-products --json` receipt and both
+`tu products --save-to` exports. Save the receiving products before
+replacing them. Include only recipe transfers, up to 256 file pairs per
+receipt. The generator checks the project, recipe and run identities,
+verifies both output trees and compares the copied files with the
+receipt. Select **Imported from** or **Copied to** to follow a transfer
+in either direction. Search by either run ID to find the import.
+The page embeds run IDs and source metadata. Keep the original receipt
+private because it can include absolute paths.
+
+The check establishes matching bytes given trusted inventories and
+receipts. It cannot authenticate authorship. Review the indexed recipe
+against the source run revision and check each consumer's recorded
+inputs before drawing conclusions about training.
+
 For an explicit fork outside a project, a study can list `checkpoints`.
 Give each an `id`, `title`, relative file `path`, expected `sha256` and
 optional `parent` ID within the study. The generator verifies those

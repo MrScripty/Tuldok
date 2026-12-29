@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from scripts.research_map import collect, render
+from tuldok_project import integrity, saved_products
 
 
 class LibraryMap(unittest.TestCase):
@@ -62,6 +63,52 @@ class LibraryMap(unittest.TestCase):
         path.write_bytes(b'modified')
         with self.assertRaisesRegex(ValueError, 'Changed checkpoint'):
             collect(self.root, [entry])
+
+    def test_import_checks_both_saved_trees_and_ignores_private_receipt_paths(self):
+        source, target = 'recipes/early-fit', 'recipes/stepper-k1'
+        project = json.loads((self.project/'tuldok.json').read_bytes())['id']
+
+        def product(name, ref, run, filename, adopted):
+            folder = self.root/name/run
+            folder.mkdir(parents=True)
+            (folder/filename).write_bytes(b'weights')
+            row = dict(reference=ref, run_id=run, content_sha256=integrity.tree_digest(folder),
+                       adopted=adopted, scratch=False, commit='' if adopted else 'c'*40, subject='')
+            data = dict(format=saved_products.FORMAT, project_id=project, products=[row])
+            (folder.parent/'products.json').write_text(json.dumps(data))
+            return dict(row, project_id=project)
+
+        original = product('src', source, 'a'*32, 'model', False)
+        dest = product('dst', target, 'b'*32, 'copy', True)
+        digest = hashlib.sha256(b'weights').hexdigest()
+        file = dict(saved_path='model', path='copy', saved_sha256=digest, source='private/path')
+        row = dict(action='adopt', saved_product=original, reference=target, run_id=dest['run_id'], files=[file])
+        receipt = self.root/'receipt.json'
+        receipt.write_text(json.dumps(dict(entries=[row])))
+        evidence = dict(study='first', receipt='receipt.json', source_products='src', products='dst')
+        second = dict(self.study, id='second', imports=[evidence])
+        studies = collect(self.root, [second, self.study])
+        model = next(m for m in studies[0]['models'] if m['id'] == target)
+        self.assertEqual(model['origin']['study'], 'first')
+        self.assertEqual(model['origin']['run_id'], original['run_id'])
+        self.assertEqual(model['origin']['import_run_id'], dest['run_id'])
+        self.assertNotIn('private/path', render(studies))
+        for changed in [dict(row, saved_product=dict(original, commit='d'*40)), dict(row, run_id='b'*6),
+                        dict(row, files=[file, file]), dict(row, reference=source)]:
+            receipt.write_text(json.dumps(dict(entries=[changed])))
+            with self.assertRaises(ValueError):
+                collect(self.root, [second, self.study])
+        for key, value in [('saved_sha256', '0'*64), ('path', 'missing')]:
+            changed = dict(row, files=[dict(file, **{key: value})])
+            receipt.write_text(json.dumps(dict(entries=[changed])))
+            with self.assertRaises(ValueError):
+                collect(self.root, [second, self.study])
+        receipt.write_text(json.dumps(dict(entries=[row])))
+        for path in (self.root/'src'/original['run_id']/'model', self.root/'dst'/dest['run_id']/'copy'):
+            path.write_bytes(b'changed')
+            with self.assertRaises((ValueError, OSError)):
+                collect(self.root, [second, self.study])
+            path.write_bytes(b'weights')
 
     def test_local_reports_and_inert_payload(self):
         for name in ('missing.md', str(Path(__file__).resolve()), 'sample/recipes'):

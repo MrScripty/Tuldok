@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from urllib.parse import quote
 
-from tuldok_project import documents
+from tuldok_project import documents, saved_products
 
 
 def _file(root, relative):
@@ -61,6 +61,52 @@ def _check_links(nodes):
     TopologicalSorter({key: row['links'] for key, row in index.items()}).prepare()
 
 
+def _imports(root, studies, target, evidence):
+    """Follow only completed imports backed by both local saved inventories."""
+    source = studies.get(evidence['study'])
+    if not source or source is target or 'project' not in source or 'project' not in target:
+        raise ValueError('Choose distinct source and destination project entries.')
+    parents = {m['id'] for m in source['models']}
+    models = {m['id']: m for m in target['models']}
+    receipt = documents.decode(_file(root, evidence['receipt']).read_bytes())
+    entries = [row for row in receipt['entries'] if row['action'] == 'adopt']
+    if not entries:
+        raise ValueError('Expected a completed saved-product adoption.')
+    for row in entries:
+        saved = row.get('saved_product', {})
+        if (not saved.get('reference', '').startswith('recipes/') or saved['reference'] not in parents
+                or not row['reference'].startswith('recipes/') or row['reference'] not in models
+                or not row.get('run_id') or not row['files']):
+            raise ValueError('Expected completed recipe imports with both models in the map.')
+
+    def check(key, project, requests):
+        folder = _file(root, Path(evidence[key]) / saved_products.MANIFEST).parent
+        result = saved_products.verify_files(folder, requests)
+        if result['project_id'] != project:
+            raise ValueError('Saved products belong to another project.')
+        return {item['run_id']: item for item in result['products']}
+
+    originals = check('source_products', source['project'], [
+        (row['saved_product']['run_id'], f['saved_path']) for row in entries for f in row['files']])
+    copies = check('products', target['project'], [
+        (row['run_id'], f['path']) for row in entries for f in row['files']])
+    for row in entries:
+        saved = row['saved_product']
+        original = originals.get(saved['run_id'])
+        copy = copies.get(row['run_id'])
+        model = models[row['reference']]
+        if (not original or not copy or not copy['adopted'] or copy['reference'] != model['id']
+                or 'origin' in model or len({f['path'] for f in row['files']}) != len(row['files'])):
+            raise ValueError('Ambiguous or mismatched import identity.')
+        expected = {k: original[k] for k in saved_products.FIELDS}
+        if saved != dict(expected, project_id=source['project']):
+            raise ValueError('Source identity differs from the adoption receipt.')
+        for item in row['files']:
+            if not (original['files'][item['saved_path']] == item['saved_sha256'] == copy['files'][item['path']]):
+                raise ValueError('File digests disagree with the adoption receipt.')
+        model['origin'] = dict(saved, study=source['id'], import_run_id=row['run_id'], file_count=len(row['files']))
+
+
 def collect(root, entries):
     """Read only listed projects. Keep names local to each project and revision."""
     root = root.resolve()
@@ -91,6 +137,10 @@ def collect(root, entries):
     if not studies:
         raise ValueError('Choose at least one study.')
     _check_links(studies)
+    index = {s['id']: s for s in studies}
+    for item in entries:
+        for evidence in item.get('imports', []):
+            _imports(root, index, index[item['id']], evidence)
     return studies
 
 

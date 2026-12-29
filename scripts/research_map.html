@@ -67,8 +67,10 @@ const find = (items,id) => items.find(x => x.id === id);
 const children = (items,id) => items.filter(x => Object.hasOwn(x.links,id));
 const checkpoint = m => !m.id.startsWith('recipes/');
 const all = studies.flatMap(s => s.models);
+const transfers = studies.flatMap(s => s.models.filter(m => m.origin).map(m => ({s,m})));
 el('counts').textContent = studies.length+' studies and analyses · '+all.filter(m => !checkpoint(m)).length+
-  ' recipe entries · '+all.filter(checkpoint).length+' checkpoints';
+  ' recipe entries · '+all.filter(checkpoint).length+' checkpoints'+
+  (transfers.length ? ' · '+transfers.length+' imports' : '');
 function add(box,tag,text) {
   const item = document.createElement(tag);
   if (text) item.textContent = text;
@@ -84,7 +86,8 @@ function button(box,text,action,selected=false) {
 let study = studies[0], model = null;
 function render() {
   const query = el('search').value.trim().toLowerCase();
-  const matches = item => (item.title+' '+item.id+(item.seed==null?'':' seed '+item.seed)).toLowerCase().includes(query);
+  const matches = item => [item.title,item.id,item.seed==null?'':'seed '+item.seed,
+    item.origin?.reference,item.origin?.run_id,item.origin?.import_run_id].join(' ').toLowerCase().includes(query);
   const visible = s => matches(s) ? s.models : s.models.filter(matches);
   const options = studies.filter(s => matches(s) || visible(s).length);
   for (const id of ['studies','back','models','next','details']) el(id).replaceChildren();
@@ -104,7 +107,7 @@ function render() {
     box.tabIndex = -1; box.focus({preventScroll:true});
     box.scrollTop = 0;
     el('studies').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
-    el('models').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+    el('models').querySelector('[aria-current]')?.scrollIntoView({block:m ? 'center' : 'nearest'});
     if (innerWidth<=960) box.scrollIntoView({block:'start'});
   }
   for (const s of options) {
@@ -123,7 +126,7 @@ function render() {
   el('nextTitle').hidden = !next.length;
   for (const s of next) studyLink(el('next'),s);
   const listed = visible(study);
-  const branches = listed.filter(m => Object.keys(m.links).length);
+  const branches = listed.filter(m => Object.keys(m.links).length || m.origin);
   el('guide').textContent = !listed.length ? 'This entry links to an analysis. No separate model is indexed here.' :
     branches.length ? 'Choose a model to trace its parents and branches. Design links describe an idea. Inputs identify declared dependencies.' :
     'No parent is shown for these entries. A shared seed or similar name cannot establish ancestry.';
@@ -132,6 +135,7 @@ function render() {
   function show(box,m) {
     const b = button(box,'',()=>select(study,m),model===m);
     const links = Object.values(m.links).flat();
+    if (m.origin) links.push('Imported from '+find(studies,m.origin.study).title);
     if (links.length) add(b,'small',links.join(' + '));
     add(b,'strong',m.title);
     if (m.title!==m.id.replace(/^recipes\//,'')) add(b,'code',m.id);
@@ -150,10 +154,26 @@ function render() {
     detail.className='related';
     add(detail,'h3','Parents');
     for (const [id,kinds] of Object.entries(model.links)) link(find(study.models,id),kinds.join(' + '));
-    if (!Object.keys(model.links).length) add(detail,'p','No parent recorded in this selection.');
+    const origin = model.origin;
+    if (origin) {
+      const supplier = find(studies,origin.study);
+      const parent = find(supplier.models,origin.reference);
+      button(detail,'Imported from '+supplier.title+' · '+parent.title,()=>select(supplier,parent));
+    }
+    if (!origin && !Object.keys(model.links).length) add(detail,'p','No parent recorded in this selection.');
     const kids = children(study.models,model.id);
-    if (kids.length) add(detail,'h3','Branches and uses');
+    const copies = transfers.filter(({m})=>m.origin.study===study.id && m.origin.reference===model.id);
+    if (kids.length || copies.length) add(detail,'h3','Branches and uses');
     for (const child of kids) link(child,child.links[model.id].join(' + '));
+    for (const {s,m} of copies) button(detail,'Copied to '+s.title+' · '+m.title,()=>select(s,m));
+    if (origin) {
+      add(detail,'h3','Verified file copies · '+origin.file_count);
+      const kind = origin.adopted ? 'Adopted' : origin.scratch ? 'Scratch' : 'Committed';
+      add(detail,'p',kind+' source run'); add(detail,'code',origin.run_id);
+      if (origin.commit) {add(detail,'p','Source run revision'); add(detail,'code',origin.commit)}
+      add(detail,'p','Import run'); add(detail,'code',origin.import_run_id);
+      add(detail,'p','Source product SHA-256'); add(detail,'code',origin.content_sha256);
+    }
     if (model.seed!=null) add(detail,'p','Training seed '+model.seed);
     if (model.fields && Object.keys(model.fields).length) {
       const fields = add(detail,'dl');
@@ -166,7 +186,7 @@ function render() {
     add(detail,'h3',checkpoint(model)?'Checkpoint SHA-256':'Recipe SHA-256');
     add(detail,'code',model.sha256);
     if (study.project) {
-      add(detail,'h3','Project ID and source revision');
+      add(detail,'h3','Project ID and indexed revision');
       add(detail,'code',study.project); add(detail,'code',study.revision);
     }
   }
