@@ -8188,6 +8188,32 @@ on [0, 10]. The largest endpoint difference was below 1.6e-18.
 This verifies the calculation. Normality remains uncertain with four
 pairs. The held-out interval still includes zero.
 
+## W16 · Check sensitivity to calibration samples
+
+From `f1aa8006` own the verified sample comparison, Python and CLI
+entry points, tests, contract and W16 evidence. The JEPA width study
+needed a separate analysis script to distinguish changes in the
+ranking across calibration samples from changes across training seeds.
+
+Check a complete crossing of declared sample labels, paired fits and
+test cases. Match every remaining reading label within each case.
+Give each case, sample and fit equal weight. Show all sample gaps and
+whether their signs disagree. Separate variation by axis and retain
+interactions. Estimate uncertainty across fits conditional on the
+fixed calibration samples and evaluation panel. Preserve provenance
+and the existing restrictions on fit inference. Test missing, null,
+repeated, mismatched and shared observations, scale and direction.
+
+Use the existing JEPA experiment as a known-answer test. Rebuild
+the two objectives and evaluate eight readouts on each of the same
+64 ordinary and sharp scenes with both futures. Keep calibration
+data out of the evaluator. Require all weights and errors to match
+the retained arrays, all sample means to agree within 1e-9 and the
+single sharp-panel reversal to be found without manual filtering.
+Check the decomposition and intervals independently, repeat on CPU
+in fresh storage, and verify an evaluator-only revision reuses all
+12 fits. No new scientific hypothesis or independent sample.
+
 ## W12 · Find case regressions hidden by averaging seeds
 
 At b9d3a54a the matrix reader only lists cases with a worse mean.
