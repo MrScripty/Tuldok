@@ -323,7 +323,9 @@ window.TuldokProject = (() => {
     const comparisons = raw.comparisons.filter(c => byId.has(c.from) && byId.has(c.to));
     const track = raw.track;
     const trackScale = track ? window.LabCharts.scale(models.map(m => m.value), track.metric.better) : null;
-    return { sections, models: sections.flatMap(s => s.models), byId, inputs, comparisons, track, trackScale, groups: raw.groups };
+    // Keep all recorded edges for library snapshots, even where two share a line.
+    return { sections, models: sections.flatMap(s => s.models), byId, inputs, comparisons, track, trackScale,
+      groups: raw.groups, edges: raw.edges };
   }
   /**
    * One section's models in the map's order, except that a model without a

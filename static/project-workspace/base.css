@@ -1353,3 +1353,46 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
   .volume-body .viewer { grid-row: 1; }
   .volume-body .rec-grid { max-height: 35vh; }
 }
+
+/* The research library is a read-only view over the open project and local files. */
+#research-library {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong);
+  padding: 20px; border-radius: 10px; width: min(1160px, 96vw); height: min(820px, 93dvh);
+  font: 14px/1.45 var(--font); overflow-wrap: anywhere;
+}
+#research-library[open] { display: flex; flex-direction: column; gap: 10px; }
+#research-library::backdrop { background: rgb(15 19 23 / 52%); }
+.library-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.library-head h2 { margin-right: auto; font-size: 20px; }
+#research-library p { color: var(--ink-2); }
+#research-library .failure { color: var(--serious); }
+#research-library .failure:empty { display: none; }
+#research-library input[type=search] { width: 100%; flex-shrink: 0; }
+.library-grid { display: grid; grid-template-columns: 26fr 32fr 42fr; min-height: 0; flex: 1; gap: 12px; }
+.library-grid > div { overflow: auto; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.library-grid h3 { font-size: 15px; margin-bottom: 8px; }
+.library-grid .library-row {
+  display: block; width: 100%; background: transparent; color: var(--ink); text-align: left; font: inherit;
+  padding: 8px; border: 0; border-radius: 4px; overflow-wrap: anywhere; cursor: pointer;
+}
+.library-grid .library-row:hover { background: var(--surface-2); }
+.library-grid .library-branch {
+  margin-left: calc(14px * var(--depth)); width: calc(100% - 14px * var(--depth));
+  border-left: 2px solid var(--line-strong); border-radius: 0 4px 4px 0;
+}
+.library-branch::before { content: "↳ "; color: var(--accent); }
+.library-grid .library-row[aria-current] { background: var(--accent-wash); box-shadow: inset 3px 0 var(--accent); font-weight: 600; }
+.library-grid small, .library-grid code { display: block; color: var(--ink-2); font-size: 12px; }
+.library-grid .library-detail h3 { font-size: 20px; margin: 4px 0; }
+.library-detail h4 { margin: 15px 0 4px; color: var(--ink-2); font-size: 13px; }
+.library-detail .library-row { color: var(--accent); border: 1px solid var(--line); margin-bottom: 5px; }
+.library-detail p, .library-current { margin-top: 12px; }
+@media(max-width:759px) {
+  #research-library { padding: 12px; }
+  #research-library[open] { display: block; }
+  #research-library > * + * { margin-top: 10px; }
+  .library-head h2 { width: 100%; }
+  .library-grid { grid-template-columns: minmax(0, 1fr); }
+  .library-grid > div { max-height: 36dvh; }
+  .library-grid > .library-detail { max-height: 75dvh; }
+}

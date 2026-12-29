@@ -91,6 +91,12 @@ window.LabScreens = (() => {
     const withValue = g.nodes.filter(m => m.value != null).length;
     const named = [...new Set(g.nodes.map(m => m.generation).filter(Boolean))].sort();
     const gens = named.length ? named.concat(g.nodes.some(m => !m.generation) ? [''] : []) : [];
+    function libraryButton() {
+      const b = h('button', 'btn sm', 'Research library');
+      b.type = 'button'; b.id = 'open-library';
+      b.addEventListener('click', () => window.LabLibrary.open(data, state.sel.map, act.go));
+      return b;
+    }
     const buildBar = () => {
       const bar = h('div', 'filters');
       const q = h('input'); q.type = 'search'; q.placeholder = 'Find a model'; q.value = state.query || ''; q.setAttribute('aria-label', 'Find a model'); q.addEventListener('input', () => act.setQuery(q.value)); bar.appendChild(q);
@@ -106,9 +112,15 @@ window.LabScreens = (() => {
       if (g.track) { const tb = h('button', 'btn sm', 'Accuracy track'); tb.type = 'button'; tb.title = P.trackName(g.track) + ', ' + P.better(g.track); tb.setAttribute('aria-pressed', String(!!state.track)); tb.addEventListener('click', () => act.toggleTrack()); bar.appendChild(tb); }
       const z = h('div', 'zoomctl'); for (const [t, d, l] of [['−', -0.2, 'Zoom out'], ['+', 0.2, 'Zoom in']]) { const b = h('button', 'btn sm', t); b.type = 'button'; b.setAttribute('aria-label', l); b.addEventListener('click', () => act.zoom(d)); z.appendChild(b); } bar.appendChild(z);
       bar.appendChild(h('span', 'pop', g.nodes.length + ' models · ' + (g.track ? withValue + ' on the track' : 'no track')));
+      bar.appendChild(libraryButton());
       return bar;
     };
-    if (!g.nodes.length) { main.textContent = ''; main._tree = null; main.appendChild(h('p', 'empty', 'This project has no recipes, so there are no models to map.')); aside.textContent = ''; return false; }
+    if (!g.nodes.length) {
+      main._tree = null;
+      main.replaceChildren(h('p', 'empty', 'This project has no recipes, so there are no models to map.'), libraryButton());
+      aside.textContent = '';
+      return false;
+    }
     const sig = JSON.stringify([state.kinds ? [...state.kinds] : null, state.query || '', state.zoom || 1, !!state.track, state.generations ? [...state.generations] : null]);
     const prev = main._tree;
     // While a parent is being picked (editor.js), the next model pressed is the parent instead.

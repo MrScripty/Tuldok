@@ -1,0 +1,285 @@
+'use strict';
+// Browser-only snapshots. Each file has its own namespace for study IDs.
+// A recipe reference is meaningful only inside one study.
+window.LabLibrary = (() => {
+  const format = 'tuldok_research_map_v1', marker = '<script id="data" type="application/json">';
+  let saved = [], dialog;
+  function clear() {
+    saved = [];
+    dialog?.close();
+  }
+  window.addEventListener('tuldok-session', clear);
+  window.addEventListener('tuldok-session-ended', clear);
+
+  function snapshot({summary, map}) {
+    const rows = new Map();
+    for (const m of map.models) {
+      if (!m.draft) rows.set(m.id, {id:m.id, title:m.title, links:{}, unsaved:m.unsaved, savedOrigin:m.savedOrigin});
+    }
+    for (const {from,to,kind} of map.edges) {
+      if (rows.has(from) && rows.has(to)) (rows.get(from).links[to] ??= []).push(kind === 'derived' ? 'Design' : 'Input');
+    }
+    return {id:summary.project_id, project:summary.project_id, title:summary.name,
+      captured:new Date().toISOString(), links:{}, models:[...rows.values()]};
+  }
+
+  function index(rows, filename) {
+    function require(value) { if (!value) throw Error('Incomplete map'); }
+    function text(s) { return typeof s === 'string' && s.length > 0; }
+    function named(items) {
+      require(Array.isArray(items));
+      const byId = new Map();
+      for (const item of items) {
+        require(text(item.id) && text(item.title) && !byId.has(item.id));
+        byId.set(item.id, {...item, parents:[], children:[]});
+      }
+      return byId;
+    }
+    function link(parent, child, label, reverse = label) {
+      require(parent && parent !== child);
+      child.parents.push({other:parent, label});
+      parent.children.push({other:child, label:reverse});
+    }
+    function local(items) {
+      for (const item of items.values()) {
+        for (const [id,kinds] of Object.entries(item.links)) {
+          require(Array.isArray(kinds) && kinds.length && kinds.every(text));
+          link(items.get(id), item, kinds.join(' + '));
+        }
+      }
+    }
+    const studies = named(rows);
+    require(studies.size);
+    local(studies);
+    for (const study of studies.values()) {
+      study.filename = filename;
+      study.models = named(study.models);
+      local(study.models);
+      for (const model of study.models.values()) model.study = study;
+    }
+    for (const study of studies.values()) for (const m of study.models.values()) {
+      const src = m.origin;
+      if (!src) continue;
+      const supplier = studies.get(src.study);
+      require(supplier && text(src.project_id) && supplier.project === src.project_id &&
+        text(src.run_id) && text(src.import_run_id));
+      link(supplier.models.get(src.reference), m, 'Imported from', 'Copied to');
+    }
+    return [...studies.values()];
+  }
+
+  async function read(file) {
+    // Read the data block as plain text. Never parse markup, follow paths or execute the page.
+    const raw = await file.text(), start = raw.indexOf(marker);
+    if (start >= 0 && raw.trimStart().startsWith('<')) {
+      const first = start + marker.length, end = raw.indexOf('</script>', first);
+      if (end < 0) throw Error('Missing data');
+      return index(JSON.parse(raw.slice(first, end)), file.name);
+    }
+    const data = JSON.parse(raw);
+    if (data.format !== format) throw Error('Unknown map');
+    return index(data.studies, file.name);
+  }
+
+  // Group by the first visible local parent. The inspector retains all roles.
+  // A filtered list or overlapping relationships must never hide a model.
+  function* branches(list) {
+    const visible = new Set(list), groups = new Map(), seen = new Set();
+    for (const m of list) {
+      const parent = m.parents.find(edge => visible.has(edge.other))?.other;
+      if (!groups.has(parent)) groups.set(parent, []);
+      groups.get(parent).push(m);
+    }
+    const stack = (groups.get(undefined) || []).concat(list).reverse().map(m => [m,0]);
+    while (stack.length) {
+      const [m,depth] = stack.pop();
+      if (seen.has(m)) continue;
+      seen.add(m);
+      yield [m,depth];
+      const children = groups.get(m) || [];
+      for (let i = children.length-1; i >= 0; i--) stack.push([children[i],depth+1]);
+    }
+  }
+
+  function download(study) {
+    const json = JSON.stringify({format,studies:[study]}, null, 2);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], {type:'application/json'}));
+    a.download = study.title + '.map.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }
+
+  function open(data, selected, go) {
+    const box = dialog = document.createElement('dialog');
+    box.id = 'research-library';
+    box.setAttribute('aria-labelledby','library-title');
+    const add = (parent,tag,cls,value) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (value != null) node.textContent = value;
+      parent.append(node);
+      return node;
+    };
+    const button = (parent,label,action,cls = 'btn sm') => {
+      const b = add(parent,'button',cls,label);
+      b.type = 'button';
+      b.addEventListener('click', action);
+      return b;
+    };
+    const header = add(box,'div','library-head');
+    add(header,'h2',null,'Research library').id = 'library-title';
+    const file = add(header,'input');
+    file.type = 'file'; file.accept = '.html,.json'; file.multiple = true; file.hidden = true;
+    const choose = button(header,'Open maps…',()=>file.click());
+    const current = snapshot(data);
+    const [here] = index([current], 'Open project');
+    button(header,'Save project map',()=>download(current));
+    const forget = button(header,'Clear files',()=>{ saved = []; pick(here); });
+    button(header,'Close',()=>box.close());
+    add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts.');
+    const error = add(box,'p','failure'); error.setAttribute('role','alert');
+    const search = add(box,'input');
+    search.type = 'search'; search.placeholder = 'Find a study, model, seed or run ID';
+    search.setAttribute('aria-label',search.placeholder);
+    const grid = add(box,'div','library-grid');
+    const studies = add(grid,'div','library-studies');
+    const models = add(grid,'div','library-models');
+    const detail = add(grid,'div','library-detail'); detail.tabIndex = -1;
+    let study = here, model = here.models.get(selected) || here.models.values().next().value;
+
+    function pick(s,m,focusModel = !!m) {
+      study = s; model = m || s.models.values().next().value;
+      search.value = ''; error.textContent = '';
+      paint();
+      const panel = focusModel || !s.models.size ? detail : models;
+      (panel.querySelector('[aria-current]') || panel).focus();
+      if (window.innerWidth < 760) {
+        panel.scrollIntoView({block:'start'});
+        const row = models.querySelector('[aria-current]');
+        if (panel === detail && row) {
+          // Leave the selected recipe immediately above its details on small screens.
+          models.scrollTop -= models.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom - 8;
+          box.scrollTop -= Math.max(0, box.getBoundingClientRect().top + 8 - row.getBoundingClientRect().top);
+        }
+      }
+    }
+
+    function paint() {
+      forget.hidden = !saved.length;
+      studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
+      const q = search.value.trim().toLowerCase();
+      const matches = m => {
+        const src = m.origin || m.savedOrigin;
+        return !q || [m.id,m.title,m.project,m.seed == null ? '' : 'seed '+m.seed,
+          src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
+      };
+      const options = new Map();
+      for (const s of [here,...saved]) {
+        const all = matches(s), list = [...s.models.values()].filter(m => all || matches(m));
+        if (all || list.length) options.set(s,list);
+      }
+      add(studies,'h3',null,'Study entries · '+options.size);
+      if (!options.size) { add(studies,'p',null,'No matches. Try a recipe name or clear the search.'); return; }
+      if (!options.has(study)) study = options.keys().next().value;
+      for (const [s,visible] of options) {
+        const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
+        add(b,'small',null,s.filename);
+        if (s === study) b.setAttribute('aria-current','true');
+      }
+      const list = options.get(study);
+      if (!list.includes(model)) model = list[0];
+      add(models,'h3',null,'Models and checkpoints · '+list.length);
+      for (const [m,depth] of branches(list)) {
+        const b = button(models,m.title,()=>pick(study,m),'library-row');
+        if (depth) {
+          b.classList.add('library-branch');
+          b.style.setProperty('--depth', String(Math.min(depth, 5)));
+        }
+        add(b,'small',null,m.id);
+        if (m === model) b.setAttribute('aria-current','true');
+      }
+      if (!list.length) add(models,'p',null,'This study has no indexed models.');
+      const fact = (label,value) => {
+        if (typeof value === 'string' && value) {
+          add(detail,'h4',null,label); add(detail,'code',null,value);
+        }
+      };
+      const relatives = (title,edges,cls) => {
+        if (!edges.length) return;
+        const group = add(detail,'div',cls);
+        add(group,'h4',null,title);
+        for (const {other,label} of edges) {
+          const target = other.study || other;
+          const b = button(group,label+' · '+other.title,()=>pick(target,other.study && other),'library-row');
+          if (target !== study && other.study) add(b,'small',null,target.title);
+        }
+      };
+      add(detail,'small',null,study.title);
+      add(detail,'h3',null,model ? model.title : 'Study details');
+      if (model) {
+        add(detail,'code',null,model.id);
+        if (model.unsaved) add(detail,'p',null,'Unsaved changes at capture');
+        relatives('Parents and inputs',model.parents,'library-parents');
+        if (!model.parents.length) add(detail,'p',null,'No parent recorded in this map.');
+        relatives('Branches and uses',model.children,'library-children');
+        if (study.project === here.project && here.models.has(model.id)) {
+          button(detail,'Show current recipe on Map',()=>{
+            if (data.summary?.project_id !== study.project || !data.map?.byId.has(model.id)) {
+              error.textContent = 'The recipe changed. Close and reopen the library.'; return;
+            }
+            box.close(); go('map',model.id);
+          },'btn sm primary library-current');
+        }
+        const src = model.origin || model.savedOrigin;
+        if (src) {
+          fact('Source project',src.project_id); fact('Source recipe',src.reference);
+          fact('Source run',src.run_id); fact('Source revision',src.commit);
+          fact('Import run',src.import_run_id); fact('Source product SHA-256',src.content_sha256);
+        }
+        if (Number.isInteger(model.seed)) fact('Seed',String(model.seed));
+        for (const [key,value] of Object.entries(model.fields || {})) {
+          if (['string','number','boolean'].includes(typeof value)) fact(key,String(value));
+        }
+        fact('Local source',model.source);
+        fact(model.id.startsWith('recipes/') ? 'Recipe SHA-256' : 'Checkpoint SHA-256',model.sha256);
+      }
+      relatives('Earlier studies',study.parents);
+      relatives('Follow-up studies',study.children);
+      fact('Report in the collection',study.report);
+      fact('Project ID',study.project); fact('Indexed revision',study.revision);
+      fact('Captured',study.captured);
+      detail.scrollTop = 0;
+      for (const panel of [studies,models]) {
+        const row = panel.querySelector('[aria-current]');
+        if (!row) continue;
+        const top = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+        if (top < 0 || top + row.offsetHeight > panel.clientHeight) panel.scrollTop += top - panel.clientHeight/3;
+      }
+    }
+
+    file.addEventListener('change',async () => {
+      const files = Array.from(file.files); file.value = '';
+      if (!files.length) return;
+      if (files.length > 64 || files.reduce((n,f)=>n+f.size,0) > 8*1024*1024) {
+        error.textContent = 'Select up to 64 maps totalling at most 8 MiB.'; return;
+      }
+      choose.disabled = forget.disabled = true;
+      try {
+        const next = (await Promise.all(files.map(read))).flat();
+        if (!box.open || dialog !== box) return;
+        saved = next;
+        const match = saved.find(s=>s.project === here.project && s.models.has(selected));
+        pick(match || saved[0], match?.models.get(selected));
+      } catch {
+        error.textContent = 'Could not read the selection. Choose complete Tuldok project maps or Research map.html.';
+      } finally { choose.disabled = forget.disabled = false; }
+    });
+    box.addEventListener('close',()=>{ box.remove(); if (dialog === box) dialog = null; });
+    box.addEventListener('keydown',e=>{ if (e.key === 'Escape') e.stopPropagation(); });
+    search.addEventListener('input',paint);
+    document.body.append(box);
+    box.showModal(); paint(); search.focus();
+  }
+  return {open};
+})();

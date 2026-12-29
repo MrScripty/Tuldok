@@ -5607,6 +5607,37 @@ run late. A quiet activity check leaves the inspection time unchanged.
 The page keeps focus, scroll position and unfinished edits across automatic
 updates. On a failed refresh it keeps the last view and reports the error.
 
+### Trace a model across projects
+
+In **Map → Research library**, choose a model to see its parents,
+inputs and branches. A model appears under one visible parent in
+the list. Its details keep every recorded relationship. Study
+follow-ups describe related research questions. Use the model links
+to trace a design, input, copied product or checkpoint.
+
+Choose **Save project map** in each workspace. In another workspace
+use **Open maps** and select those JSON files together. You can also
+choose a generated **Research map.html** with studies and checkpoints.
+Opening files replaces the prior selection. The open project stays
+available as a separate entry. Search by name, reference, recorded seed
+or import run ID. **Show current recipe on Map** is available for the
+open project's ID and recipe reference. Its definition may have changed
+since capture.
+
+Saved project maps (`tuldok_research_map_v1`) describe the project when
+the dialog opened. They include names, IDs, links, available import
+records and unsaved recipe changes visible on Map. They exclude local
+drafts, file contents and weights. Keep them private. Close and reopen
+the dialog to refresh the open project. Recreate saved files to update
+them. A library can display a transfer recorded in the same collection.
+It never joins separate files by name or seed. Verify the underlying
+receipts before attributing a result to a particular fit.
+
+Select up to 64 files totalling 8 MiB. The browser reads their data
+locally, ignores HTML scripts and displays report paths as text. No
+file is uploaded or opened on the server. **Clear files**, reloading
+the page or changing sessions removes the selection.
+
 ### Signing in and issuing an agent credential
 
 The owner makes a one-time code and enters it in the page's sign-in bar:

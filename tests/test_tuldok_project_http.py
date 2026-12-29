@@ -76,6 +76,7 @@ WORKSPACE_FILES = {
     '/project-workspace/charts.js': 'text/javascript',
     '/project-workspace/markdown.js': 'text/javascript',
     '/project-workspace/tree.js': 'text/javascript',
+    '/project-workspace/library.js': 'text/javascript',
     '/project-workspace/screens.js': 'text/javascript',
     '/project-workspace/actions.js': 'text/javascript',
     '/project-workspace/author.js': 'text/javascript',
