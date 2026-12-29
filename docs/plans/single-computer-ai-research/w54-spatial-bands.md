@@ -61,3 +61,61 @@ two-route decision to say spatial pattern alone suffices. Check that
 the mean-only intervention leaves the via-density score unchanged
 to 1e-9. This is a follow-up prompted by the result, without a new
 holdout. Repeat from both exports with a separate computation.
+
+## Verification on December 29, 2026
+
+[Results](../../research/jepa-spatial-bands.md) and
+[all contrasts](../../research/jepa-spatial-bands.csv).
+The varying broad component passed. Mean alone failed. Independent
+verification of the control first disagreed on one adverse count.
+The derivative of a constant is zero, but floating-point differences
+changed the sign of a tie. At 6dd94c49 both implementations check the
+mean-only derivative scores against their invariant endpoints within
+1e-9 before counting exact ties. No such adjustment applies elsewhere.
+
+Both CPU builds then completed in 3.2 s each and planned zero further
+work. On Linux with Python 3.12.3, CPU PyTorch 2.14.0 and one math
+thread, extracting the original and replay inputs took 18.18 and
+13.33 s. Maximum process RSS was 558,016 KiB. Each private Git bundle
+is about 77 MiB and retains both source inventories, extracted
+predictions and the three analysis revisions. No original fit changed.
+The independent real sine and cosine calculation checked 165,888
+errors per build at 1e-9 tolerance, the decisions and all 36 prior
+per-seed reversal counts. Both exports passed product verification.
+
+## Reproduction
+
+From the application checkout set SIX and TWELVE to the retained W17
+and W19 study directories containing outputs. Repeat with their separate
+replay directories and a new ROOT and OUT. Keep both private. Preparation
+reads the verified inventories, regenerates the test panels, runs the
+saved models and checks both endpoint fields. Use the original trainer
+environment. The prepared analysis itself requires only NumPy.
+
+```sh
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python examples/plume-jepa/prepare_bands.py "$ROOT" "$SIX/outputs" "$TWELVE/outputs"
+git -C "$ROOT" init
+git -C "$ROOT" add project code
+git -C "$ROOT" commit -m 'Exchange spatial bands from W17 and W19'
+python -m tuldok_project connect "$ROOT/project" python "$(python -c 'import sys; print(sys.executable)')"
+python -m tuldok_project plan "$ROOT/project" steps/bands --save-review "$ROOT-plan.json"
+python -m tuldok_project build "$ROOT/project" --review "$ROOT-plan.json"
+python -m tuldok_project products "$ROOT/project" --save-to "$OUT"
+```
+
+Set ORIGINAL to the first project directory, FIRST and SECOND to the
+two output exports. Run from the application checkout.
+
+```sh
+python examples/plume-jepa/verify_bands.py "$ORIGINAL" "$FIRST" "$SECOND"
+python -m unittest discover -s tests -p test_jepa_spatial_bands.py
+```
+
+In report.json the selected component is broad, mean or pattern.
+The remaining signal is called other. The errors.npz axes are seed,
+donor combination, family and future. Donor order DD, DJ, JD, JJ gives
+the selected component first and remaining signal second. D denotes
+direct and J denotes JEPA. The saved analysis uses a custom step. It
+has two source studies and no new training recipe.
