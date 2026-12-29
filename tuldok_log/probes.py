@@ -36,6 +36,38 @@ def _direction(values):
     return scale * norm, scaled / norm
 
 
+def paired_error(prediction, target):
+    """Split one pair's relative squared error into midpoint and response contributions.
+
+    Outcome order must match on axis zero. All remaining axes form a single field.
+    Use one call per case to give cases equal weight regardless of target energy.
+    """
+    x, y = _values(prediction), _values(target)
+    if x.ndim < 2 or x.size(0) != 2 or x.shape != y.shape or x.is_meta or x.device != y.device:
+        raise ValueError('Use two matching outcomes per tensor on one device.')
+    scale = y.abs().max().item()
+    if not scale or not math.isfinite(scale):
+        raise ValueError('Expected finite targets with positive energy.')
+    # Normalize before squaring so very small or large physical units cancel.
+    x, y = x.reshape(2, -1) / scale, y.reshape(2, -1) / scale
+    energy = y.square().sum() / 2
+    a, b = x - y
+    midpoint, response = (a + b) / 2, (a - b) / 2
+    values = dict(shared=(midpoint.square().sum() / energy).item(),
+                  response=(response.square().sum() / energy).item(),
+                  total=((a.square() + b.square()).sum() / (2 * energy)).item())
+    length, axis = _direction((y[0] - y[1]) / 2)
+    if axis is None:
+        values.update(gain=None, off_axis=None)
+    else:
+        along = response @ axis
+        values.update(gain=(((x[0] - x[1]) / 2 @ axis) / length).item(),
+                      off_axis=((response - along * axis).square().sum() / energy).item())
+    if not all(v is None or math.isfinite(v) for v in values.values()):
+        raise ValueError('Nonfinite paired prediction or reduction overflow.')
+    return dict(sites=a.numel(), **values)
+
+
 def readout_error(prediction, reference, target, weight, *, bias=None):
     """Decompose scalar linear readout MSE over sites. The last axis holds features.
 
