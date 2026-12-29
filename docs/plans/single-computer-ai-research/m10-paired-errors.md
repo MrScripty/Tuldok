@@ -48,3 +48,13 @@ recompute scores from arrays by a second method and verify the shared
 start, gradient scaling and endpoint. Record runtime and overhead of
 the new diagnostic. Test its decomposition, scope limits, degenerate
 responses, invalid inputs and use on mixed precision CPU tensors.
+
+## Follow-up after reading the first scores
+
+Balanced and scaled have nearly identical average errors. For quadratic
+loss the midpoint and response losses sum to the original mean pair
+loss, so balanced would just multiply base by five before normalization.
+Check the smooth L1 regime and gradient vectors on all 128 updates of
+the balanced trajectories. Compare with the paired gradient direction
+at those same states. Restore the saved AdamW and model tensors at step
+559 and verify the subsequent states. Treat this as exploratory.
