@@ -692,6 +692,19 @@ def _parser(only=None):
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs, default 20')
     cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
+    conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
+    conditions.add_argument('project', help='project folder in the Git checkout containing the evaluation commit')
+    conditions.add_argument('directory', help='directory from products --save-to')
+    conditions.add_argument('benchmark', help='benchmark name or reference')
+    conditions.add_argument('metric', help='metric to compare')
+    conditions.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
+                            help='recipe setting and two string values')
+    conditions.add_argument('--seed-key', default='seed', help='integer recipe setting to pair on (default seed)')
+    conditions.add_argument('--change', required=True, nargs=3, metavar=('FIELD', 'BEFORE', 'AFTER'),
+                            help='measurement group field and two values to compare within each case')
+    conditions.add_argument('--split', required=True, nargs=3, metavar=('FIELD', 'FIRST', 'SECOND'),
+                            help='second field to compare alongside the pooled result')
+    conditions.add_argument('--json', action='store_true', help='include evaluation identities and per-seed results')
     live_scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
     saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors products offline')
     saved_scan.add_argument('directory', help='directory from products --save-to')
@@ -2439,6 +2452,44 @@ def _compare_saved_cases(arguments):
         if report['omitted']:
             print(f"{report['omitted']} more measured pairs")
     return 0 if report['complete'] else 3
+
+
+def _compare_saved_conditions(arguments):
+    from . import v1
+
+    try:
+        report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
+                                             arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
+                                             change=arguments.change, split=arguments.split)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _compact_json(report, ensure_ascii=True, allow_nan=False)
+        return 0
+    _, baseline, candidate = report['arms']
+    _, before, after = report['change']
+    field, first, second = report['split']
+    print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better · {candidate} minus {baseline}")
+    print(f"{len(report['pairs'])} paired seeds · {report['cases']} cases · {after} minus {before}")
+    for row in (report['pooled'], *report['levels']):
+        label = 'Pooled' if row['level'] is None else f"{field}={row['level']}"
+        print(f"{label} · {before} {row['before']['mean']:+.6g} · {after} {row['after']['mean']:+.6g}"
+              f" · change {row['change']['mean']:+.6g}")
+        for axis in ('seed', 'case'):
+            bounds = [row[key][axis]['omit_one_range'] for key in ('before', 'after')]
+            if all(bounds):
+                print(f"  Omit one {axis} · {before} [{bounds[0][0]:+.5g}, {bounds[0][1]:+.5g}]"
+                      f" · {after} [{bounds[1][0]:+.5g}, {bounds[1][1]:+.5g}]")
+    interaction = report['interaction']
+    counts = interaction['seed']
+    print(f"Change in {second} minus change in {first} · {interaction['mean']:+.6g}"
+          f" · seeds {counts['positive']} positive, {counts['negative']} negative, {counts['tied']} tied")
+    for axis in ('seed', 'case'):
+        if bounds := interaction[axis]['omit_one_range']:
+            print(f"Omit one {axis} · {bounds[0]:+.6g} to {bounds[1]:+.6g}")
+    print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
+    return 0
 
 
 def _compare_saved_weights(arguments):
@@ -4569,6 +4620,8 @@ def main(argv=None):
         return _saved_products(arguments)
     if arguments.command == 'compare-saved-cases':
         return _compare_saved_cases(arguments)
+    if arguments.command == 'compare-saved-conditions':
+        return _compare_saved_conditions(arguments)
     if arguments.command == 'compare-saved-weights':
         return _compare_saved_weights(arguments)
     if arguments.command == 'gpu-status':

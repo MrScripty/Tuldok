@@ -4048,6 +4048,7 @@ run's build is alive; use `cancel` for that.
 | `products [REFERENCE] [--matching] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
+| `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
 | `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
@@ -5659,6 +5660,72 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Compare saved conditions offline
+
+For a complete two-by-two panel use a trusted, stationary
+[saved copy](#saving-current-products) and the Git checkout that holds
+its evaluation commit. The project database and training environment
+can be absent. For example, in the plume readout replication run
+
+```bash
+tu compare-saved-conditions "$PROJECT" "$copy" test sharp \
+  --arms objective direct jepa --change method magnitude density \
+  --split future continue turn
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_conditions(
+    project, copy, "test", "sharp", arms=("objective", "direct", "jepa"),
+    change=("method", "magnitude", "density"), split=("future", "continue", "turn"),
+)
+print(report["pooled"]["change"]["mean"], report["interaction"]["mean"])
+```
+
+The first triple selects two string values of a top-level recipe
+setting. Tuldok pairs all subjects of the benchmark by their integer
+`seed` setting. Use `--seed-key` or `seed_key=` for another top-level
+name. The evaluation commit must declare a different recipe per
+subject and each recipe must consume `{settings}`. Within an arm the
+run specification and subject argument must agree across seeds after
+resolving any committed settings file and removing the seed.
+Differences **between** arms can include other settings. Check both
+recipes before attributing a result to one intervention.
+
+The last two triples identify two measurement group keys and the exact
+labels expected for the metric. Every evaluation must have one numeric
+score in each of the four cells for every case, with the same case IDs,
+no additional labels and a declared `cases.count`. The reader checks
+each selected output tree against its inventory digest while capturing
+the results. It checks project identity, the committed benchmark and
+the roster and rejects missing subjects, duplicate pairs, scratch or
+adopted runs, and mixed evaluation commits. It cannot identify a
+substituted panel with the same count and IDs across all evaluations.
+Other benchmarks and training outputs are outside this check.
+
+The gap is candidate minus baseline in the metric's own units.
+Each `levels` entry reports the gap before and after, then their
+difference (after minus before). `pooled` gives both split labels equal
+weight. `interaction` subtracts the first level's change from the second's.
+Every contrast pairs within a case and seed before averaging cases
+and seeds equally. A positive change favors the baseline for a lower
+is better metric. Check the two original gaps to see who led.
+
+Add `--json` for `tuldok_saved_conditions_v1`. The `pairs` list gives
+both inventory rows in ascending seed order. Each summary gives
+`mean`, `by_seed` in that order and sign counts for seed and case means.
+`omit_one_range` gives the smallest and largest mean after dropping a
+whole seed or case, or null for a singleton. These ranges measure
+sensitivity. They have no confidence level. The report is descriptive.
+Use the original project history to verify training lineage, actual
+seed use, data independence and shared fits.
+
+Limits are 64 seed pairs, 200,000 selected measurements and 64 MiB
+each for combined result files and combined recipe definitions with
+settings. Exit 0 returns a complete report. Invalid data, missing
+history or unsupported panels exit 1 without a partial report.
 
 #### Compare saved cases offline
 

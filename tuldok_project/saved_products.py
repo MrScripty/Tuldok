@@ -131,10 +131,14 @@ def _inventory(root):
     return inventory
 
 
-def evaluation_metadata(root, benchmark, subjects):
+def evaluation_metadata(root, benchmark, subjects=None):
     """Locate committed evaluations. The caller must verify each tree while capturing its values."""
     inventory = _inventory(root)
     index = {row['subject']: row for row in inventory['products'] if row['reference'] == benchmark}
+    if subjects is None:
+        if not index:
+            raise ValueError(f'No saved evaluations for {benchmark}.')
+        subjects = sorted(index)
     rows = []
     for subject in subjects:
         row = index.get(subject)
