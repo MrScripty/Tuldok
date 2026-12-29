@@ -848,6 +848,8 @@ def _parser(only=None):
     for command in (handoff, saved):
         command.add_argument('--note', metavar='NAME.md',
                              help='study filename inside notes/ (default validation-case.md)')
+    saved.add_argument('--protocol', metavar='NAME.md', action='append',
+                       help='compare a committed note at delivery and at the study’s cited run commits')
     mode = saved.add_mutually_exclusive_group()
     mode.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
     mode.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
@@ -3553,7 +3555,12 @@ def _read_decision(arguments):
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
         return 2
     try:
-        if arguments.summary:
+        if arguments.protocol:
+            if len(arguments.protocol) != 1:
+                print('Choose one protocol filename.', file=sys.stderr)
+                return 2
+            record = v1.read_decision(arguments.folder, note=arguments.note, protocol=arguments.protocol[0])
+        elif arguments.summary:
             from . import receipt_review
             record = receipt_review.discover(*v1._checkout(arguments.folder), note=arguments.note,
                                              include_handoff=arguments.note is None, summary_hints=True)
@@ -3563,7 +3570,9 @@ def _read_decision(arguments):
         print(str(exc), file=sys.stderr)
         return 1
     if arguments.summary:
-        _decision_summary(arguments.folder, record)
+        _decision_summary(arguments.folder, record, listed_commit=record.get('commit'))
+        if arguments.protocol:
+            _protocol_summary(record)
     else:
         _json(record)
     return 0
@@ -3577,6 +3586,17 @@ def _print_study_checks(folder, studies, *, stream=None):
             command.append('--view')
         print('Cited study · check separately', file=stream)
         print(shlex.join(command), file=stream)
+
+
+def _protocol_summary(record):
+    protocol = record['protocol']
+    print(protocol['scope'])
+    print('Delivery', record['commit'], '· notes/' + protocol['path'])
+    print('Delivery protocol', protocol['sha256'])
+    for commit, entry in protocol['history'].items():
+        print('Cited commit', commit, '·', entry['state'], entry['sha256'] or '')
+    for digest, text in protocol['versions'].items():
+        print('Protocol', digest, json.dumps(text))
 
 
 def _decision_summary(folder, record, *, listed_commit=None):
@@ -5042,8 +5062,12 @@ def main(argv=None):
         if arguments.check is not None or None in fields:
             print('Choose --from-study NAME.md with optional --check or provide all four author fields.', file=sys.stderr)
             return 2
-    if arguments.command == 'saved-case' and arguments.check is None:
-        return _read_decision(arguments)
+    if arguments.command == 'saved-case':
+        if arguments.check is None:
+            return _read_decision(arguments)
+        if arguments.protocol:
+            print('Read the committed protocol separately from checking local evidence.', file=sys.stderr)
+            return 2
     if arguments.command == 'compare-saved-evidence':
         from . import saved_comparison, saved_comparison_refusal, snapshot
 
