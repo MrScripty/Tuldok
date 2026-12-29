@@ -1,15 +1,15 @@
-"""Train once and evaluate alternative physical corrections on one frozen state."""
+"""Evaluate alternative physical corrections on one frozen state."""
 from datetime import date
 import json
 from pathlib import Path
 import sys
 
 import numpy as np
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load_file
 import torch
 
-from fit_readouts import fit, gradient
-from jepa import JEPA, readout
+from fit_constraints import features, network, scale
+from fit_readouts import gradient
 
 MODES = ('raw', 'positive', 'mass', 'joint', 'scaled')
 DOMAINS = ('ordinary', 'sharp', 'sink')
@@ -35,36 +35,6 @@ def project(predicted, observed, method):
     level = (descending.cumsum(1)-total)/torch.arange(1, pixels.size(1)+1)
     count = (descending > level).sum(1, keepdim=True)
     return (pixels-level.gather(1, count-1)).clamp_min(0).reshape_as(predicted)
-
-
-def network(state):
-    model = JEPA(16).eval()
-    model.load_state_dict({k: state[k] for k in model.state_dict()})
-    return model.requires_grad_(False)
-
-
-def scale(observed):
-    return 64/observed.double().sum((1, 2), keepdim=True)
-
-
-def features(model, observed, commands, factor=1.):
-    return model((observed*factor).float(), commands, True)
-
-
-def train(data, calibration, settings, out):
-    fit(data, calibration, settings, out)
-    weights = out/'probe.safetensors'
-    state = {key: value.clone() for key, value in load_file(weights).items()}
-    model = network(state)
-    with np.load(calibration) as panel:
-        observed, truth = torch.from_numpy(panel['ordinary']).flatten(0, 1).unbind(1)
-        commands = torch.from_numpy(panel['actions']).flatten(0, 1)
-    factor = scale(observed)
-    x = features(model, observed, commands, factor)
-    state['scaled'], state['scaled_bias'] = readout(x, truth.double()*factor)
-    # Do not overwrite a memory-mapped SafeTensors input in place.
-    save_file(state, out/'probes.safetensors')
-    weights.unlink()
 
 
 def predict(model, state, observed, commands, method):
@@ -115,9 +85,4 @@ def score(data, argument, subject, benchmark, out):
 if __name__ == '__main__':
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    if sys.argv[1] == 'train':
-        train(*map(Path, sys.argv[2:]))
-    elif sys.argv[1] == 'score':
-        score(*sys.argv[2:6], Path(sys.argv[6]))
-    else:
-        raise ValueError('Choose train or score.')
+    score(*sys.argv[1:5], Path(sys.argv[5]))

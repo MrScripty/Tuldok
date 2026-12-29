@@ -15,7 +15,7 @@ SHORT = (1693, 1697)
 def generate(root, quick):
     prepare(root, quick)
     project, code = root/'project', root/'code'
-    for script in ('constraint_data.py', 'constrained_readout.py'):
+    for script in ('constraint_data.py', 'fit_constraints.py', 'constrained_readout.py'):
         shutil.copy2(HERE/script, code/script)
     (code/'score_readouts.py').unlink()
     dataset = project/'datasets/plumes.json'
@@ -36,8 +36,8 @@ def generate(root, quick):
         cfg['seed'] = mapping[cfg['seed']]
         name = f"{cfg['objective']}-s{cfg['seed']}"
         recipe['title'] = name
-        run['command'][1:2] = ['constrained_readout.py', 'train']
-        run['sources'].append('constrained_readout.py')
+        run['command'][1] = 'fit_constraints.py'
+        run['sources'].append('fit_constraints.py')
         run['outputs']['probe']['path'] = 'probes.safetensors'
         for mode in MODES:
             test['subjects'].append(dict(name=mode+'-'+name, recipe='recipes/'+name,
@@ -45,9 +45,9 @@ def generate(root, quick):
         write(project/'recipes'/(name+'.json'), recipe)
     test['title'] = 'Physical constraints on density and fronts'
     test['summary']['group_by'] = ['future']
-    test['run']['command'][1:2] = ['constrained_readout.py', 'score']
+    test['run']['command'][1] = 'constrained_readout.py'
     test['run']['sources'].remove('score_readouts.py')
-    test['run']['sources'].append('constrained_readout.py')
+    test['run']['sources'].extend(['fit_constraints.py', 'constrained_readout.py'])
     test['metrics'] = [dict(id=d+'_'+m, title=f'{d} {m}', better='lower') for d, m in product(DOMAINS, METRICS)]
     bench.write_text(json.dumps(test, indent=2)+'\n')
 
