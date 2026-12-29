@@ -182,6 +182,56 @@ def _path(case, labels, fields):
     return (*path, case)
 
 
+def _check_sum(total, values, case):
+    try:
+        valid = (total is not None and math.isfinite(total)
+                 and all(x is not None and math.isfinite(x) for x in values)
+                 and math.isclose(math.fsum(values), total, rel_tol=1e-12, abs_tol=1e-14))
+    except (ValueError, OverflowError):
+        valid = False
+    if not valid:
+        _invalid(f'Components must be finite and sum to the total for each reading and paired difference. '
+                 f'Check case {case!r}.')
+
+
+def _verify_parts(study):
+    for part in study.components:
+        if part.benchmark['metric'].get('units') != study.benchmark['metric'].get('units'):
+            _invalid('Use the same declared units for the total and its components.')
+    for pair, *parts in zip(study.pairs, *(c.pairs for c in study.components), strict=True):
+        for panel, *others in zip(pair, *parts, strict=True):
+            if any(p.evidence != panel.evidence or p.rows.keys() != panel.rows.keys() for p in others):
+                _invalid('All components need the same runs, cases and reading labels as the total.')
+            for key, (value, _) in panel.rows.items():
+                _check_sum(value, [p.rows[key][0] for p in others], key[0])
+        # A large baseline can hide a discrepancy of the same size as the effect.
+        for key in pair[0].rows.keys() & pair[1].rows.keys():
+            differences = [b.rows[key][0]-a.rows[key][0] for a, b in [pair, *parts]]
+            _check_sum(differences[0], differences[1:], key[0])
+
+
+def breakdown(study, **options):
+    """Keep the total and each additive contribution on exactly the same paired units."""
+    _verify_parts(study)
+    result = analyse(study, **options)
+    if result['status'] == 'incomplete':
+        _invalid(' '.join(result['issues']))
+    result['components'] = []
+    for part in study.components:
+        report = analyse(part, **options)
+        for warning in report['warnings']:
+            if warning not in result['warnings']:
+                result['warnings'].append(warning)
+        result['components'].append(dict(metric=part.benchmark['metric'], estimate=report['estimate'],
+                                         interval=report['interval'], issues=report['issues'],
+                                         examples=report['examples']))
+    _check_sum(result['estimate']['difference'], [c['estimate']['difference'] for c in result['components']],
+               'aggregate change')
+    result['warnings'].append('Components account for the observed difference. This identity does not establish '
+                              'causation. Intervals are pointwise, with no adjustment for multiple comparisons.')
+    return result
+
+
 def tradeoff(study, *, fields, limit, interval_method):
     """Classify matched seed differences. Display limits never determine the counts."""
     other = study.secondary
@@ -457,7 +507,7 @@ def factor_options(factors):
             if (type(level) not in (str, bool, int, float) or (type(level) is float and not math.isfinite(level))
                     or (type(level) is str and (not level.isprintable() or not level.strip()))):
                 _invalid('Use printable strings, booleans or finite numbers for the factor levels.')
-        if before == after or type(before) != type(after):
+        if before == after or type(before) is not type(after):
             _invalid('Choose two different levels of the same type per factor.')
         result.append(list(item))
     return result

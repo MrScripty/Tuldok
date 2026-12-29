@@ -643,11 +643,19 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 
 
 def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None,
-                matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
+                matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None, components=None,
                 dsn=None, rebind=False, on_conflict=None):
     """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
     fields = analysis.options(unit, group_by, limit, interval_method)
+    if components is not None:
+        if any(x is not None for x in (matrix_design, secondary_metric, tradeoff)):
+            raise Error('Use components with pairs, without a matrix, tradeoff or secondary metric.', 'invalid')
+        if (not isinstance(components, (tuple, list)) or not 2 <= len(components) <= 8
+                or not all(isinstance(key, str) and key and key != metric for key in components)
+                or len(set(components)) != len(components)):
+            raise Error('Use two to eight different component metrics distinct from the total.', 'invalid')
+        components = tuple(components)
     if tradeoff is not None and (matrix_design is not None or secondary_metric is not None
                                  or change is not None or unit != 'fit'):
         raise Error('Use tradeoff with fit pairs, without a matrix, secondary_metric or change.', 'invalid')
@@ -662,7 +670,10 @@ def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20,
             return studies.sensitivity(project, matrix_design, metric, arm, final, unit=unit, group_by=fields,
                                        limit=limit, interval_method=interval_method,
                                        secondary_metric=secondary_metric, change=change)
-        study = study_runs.read(project, metric, pairs, secondary_metric=tradeoff)
+        study = study_runs.read(project, metric, pairs, secondary_metric=tradeoff, components=components or ())
+    if components:
+        return analysis.breakdown(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
+                                  change=change)
     if tradeoff is not None:
         return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method)
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method, change=change)
