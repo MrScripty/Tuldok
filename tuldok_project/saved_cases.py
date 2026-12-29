@@ -6,7 +6,12 @@ import math
 from . import check, documents, folder, integrity, result_rows, results, saved_products, snapshot
 
 
-def _benchmark(project, project_id, reference, rows):
+def reject_error(level, file, pointer, message):
+    if level == 'error':
+        raise ValueError(f'{file} {pointer}: {message}')
+
+
+def benchmark_definition(project, project_id, reference, rows):
     path = reference + '.json'
     limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT, path: folder.DEFINITION_LIMIT}
     original = None
@@ -28,10 +33,6 @@ def _benchmark(project, project_id, reference, rows):
     if documents.schema_problems('benchmark', doc) or doc.get('kind') != 'benchmark':
         raise ValueError(f'Invalid historical benchmark {reference}.')
 
-    def reject_error(level, file, pointer, message):
-        if level == 'error':
-            raise ValueError(f'{file} {pointer}: {message}')
-
     check.check_execution(doc, 'benchmark', path, reject_error)
     for row in rows:
         if sum(entry['name'] == row['subject'] for entry in doc.get('subjects', [])) != 1:
@@ -40,12 +41,12 @@ def _benchmark(project, project_id, reference, rows):
     paths = [spec['path'] for spec in outputs.values() if spec.get('role') == 'results']
     if len(paths) != 1:
         raise ValueError('Choose a benchmark with one declared results file.')
-    return doc, paths[0], hashlib.sha256(original).hexdigest()
+    return doc, paths[0], hashlib.sha256(original).hexdigest(), metadata
 
 
-def _measurements(root, item, name, benchmark, path, metric):
+def measurements(root, item, name, benchmark, path, metric, *, remaining=result_rows.VALUES_LIMIT):
     captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
-                                        limit=result_rows.VALUES_LIMIT)
+                                        limit=remaining)
     source = result_rows.ValuesSource(bytes(captured[path]))
     if source.document.get('subject') != item['subject']:
         raise ValueError(f"Expected results for {item['subject']} in {item['run_id']}.")
@@ -56,10 +57,10 @@ def _measurements(root, item, name, benchmark, path, metric):
         raise ValueError('The results commit disagrees with the saved evaluation.')
     if results.producer_changed(benchmark, values.subject, values.producer):
         raise ValueError('The results producer disagrees with the committed benchmark.')
-    selected = {(row.case, row.group): (row.value, row.reason) for row in values.values if row.metric == metric}
+    selected = [row for row in values.values if row.metric == metric]
     if not selected:
         raise ValueError(f'No {metric} measurements for {values.subject}.')
-    return selected
+    return selected, len(captured[path])
 
 
 def _rank(candidate, baseline, better, limit, declared):
@@ -113,12 +114,17 @@ def compare(project, root, benchmark, subject, baseline, metric, limit):
     reference = 'benchmarks/' + name
     selection = root, reference, (subject, baseline)
     project_id, rows = saved_products.evaluation_metadata(*selection)
-    doc, path, digest = _benchmark(project, project_id, reference, rows)
+    doc, path, digest, _ = benchmark_definition(project, project_id, reference, rows)
     specs = [entry for entry in doc['metrics'] if entry['id'] == metric]
     if len(specs) != 1 or specs[0].get('better') not in ('higher', 'lower'):
         raise ValueError('Choose a declared metric with higher or lower as its better direction.')
     better = specs[0]['better']
-    left, right = (_measurements(root, row, name, doc, path, metric) for row in rows)
+
+    def scores(item):
+        selected, _ = measurements(root, item, name, doc, path, metric)
+        return {(row.case, row.group): (row.value, row.reason) for row in selected}
+
+    left, right = map(scores, rows)
     report = _rank(left, right, better, limit, doc.get('cases', {}).get('count'))
     if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')

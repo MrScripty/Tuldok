@@ -479,6 +479,27 @@ The [offline report](contracts/project-folder.md#compare-saved-cases-offline)
 identifies the two evaluations. Open the original project with its
 database to trace those evaluations back to the exact fits.
 
+### Does the result hold in each condition?
+
+The plume JEPA replication compared two training objectives with two
+ways to read each prediction. To check whether the ranking changed on
+turns, run the following in a checkout with the original Git history.
+Use the directory containing `products.json` as `$copy`.
+
+```bash
+tu compare-saved-conditions "$PROJECT" "$copy" test sharp \
+  --arms objective direct jepa --change method magnitude density \
+  --split future continue turn
+```
+
+For this lower-is-better metric, a negative gap favors JEPA. Read
+`Pooled` first, then compare the two futures. A change in sign between
+readouts means the ranking flipped. If an omission range crosses zero,
+the lead depends on which seed or case you leave out.
+The [offline comparison](contracts/project-folder.md#compare-saved-conditions-offline)
+uses the settings recorded in Git. Check training history before making
+claims about independent fits.
+
 ### Compare two saved models offline
 
 For a character-flow copy, see how far the moving average has drifted

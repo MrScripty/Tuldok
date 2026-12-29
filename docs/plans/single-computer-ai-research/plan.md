@@ -7920,6 +7920,86 @@ byte_decoder,decoder_benchmark,probes}. All 26 passed in 33.192 s.
 These runs covered 97 distinct tests. Ruff, JavaScript syntax checks
 and `git diff --check` passed. Physical GPU tests remain outstanding.
 
+## W21 · Compare paired conditions across saved evaluations
+
+From 4c7bca30 own offline grouped diagnosis, its CLI and Python
+entry points, regression checks, contracts and evidence. The JEPA turn
+diagnostic needed a custom script to reshape four cells per case and
+compare the shift by future. Replace that step with one command on
+a trusted export and its Git project. Use committed objective and seed
+settings to recover pairs. Verify every selected evaluation. Require
+all declared subjects, all four observations for each case, the same
+cases and one commit. Treat both factors as repeated measures.
+Report descriptive gaps, paired shifts, their difference and what
+happens when each seed or case is omitted. No lineage or independence
+claims from archived outputs.
+
+Before implementation use the field-based W20 diagnostic on the full
+replication and replay. Require agreement within 1e-9 percentage points
+on both metrics for every gap, shift, direction count and omission
+range, plus the original pooled contrasts. Check the small profile
+and deliberate damage. Use a clean clone, no database, CUDA hidden,
+CPUs 0–7, under 1 GiB peak RSS and 10 seconds per full command.
+Record fresh-process elapsed time and peak RSS on warm storage. W20
+recomputes fields and uses fixed study details. These costs differ
+from generic result verification. No speed or usability claim.
+
+### W21 results on December 28, 2026
+
+[Compare saved conditions](../../contracts/project-folder.md#compare-saved-conditions-offline)
+at a4fbf17d matched the plume forecasts on both widths, including the
+two-seed wiring check, the 12-seed replication and its clean rebuild.
+From the repository root, point `study` to a fresh clone of the
+replication project and `copy` to the saved output directory.
+Use the matching clone for the quick profile.
+
+```bash
+export CUDA_VISIBLE_DEVICES=''
+for metric in ordinary sharp; do
+  /usr/bin/time -f '%e %M' taskset -c 0-7 python -m tuldok_project \\
+    compare-saved-conditions "$study/project" "$copy" test "$metric" \\
+    --arms objective direct jepa --change method magnitude density \\
+    --split future continue turn --json
+done
+```
+
+On Linux Python 3.12.3 the six reports reproduced 60 summaries.
+For each width, compute relative L2 errors directly from every saved
+forecast and its matching target. Subtract direct from JEPA within
+each case, seed and readout. Check the pooled and separate gaps,
+changes and the difference of changes. Check every per-seed value
+and sign count, and delete each row or column in turn to check
+omission ranges. Also compare to W20 and the original W19 pooled
+estimates. All 860 numerical comparisons agreed within 1.8e-14
+percentage points, with exact sign counts. The private
+`jepa-conditions-2026-12-28` companion retains the independent NumPy
+check, code, reports, timings and reproduction steps.
+
+| Copy | Ordinary seconds | Sharp seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Wiring check | 0.31 | 0.31 | 52,052 |
+| Full study | 0.43 | 0.47 | 52,676 |
+| Rebuild | 0.43 | 0.43 | 52,632 |
+
+One timed fresh process per width followed a text report on warm
+storage, with the regression suite active. The W20 diagnostic took
+0.46 and 0.45 seconds for **both** widths together on the full copies
+before implementation. It needs NumPy and study-specific field names.
+The generic reader verifies the committed roster and evaluates one
+metric at a time. Both met the resource limits. No human time measured.
+
+On sharp plumes the measured change was +9.38 points continuing and
++9.04 turning. Six of 12 seed pairs had a larger change on turns.
+The report preserves that variation and shows how dropping each seed
+or family affects both rankings. This is the original replication
+viewed again. Saved recipe settings cannot verify training ancestry.
+The fixed two-by-two design also cannot cover arbitrary subgroups.
+
+175 local tests passed on isolated PostgreSQL and CPU across saved
+conditions, saved cases, uncertainty, saved products, matrices,
+result rows and CLI. The ten focused tests, including three added
+after that run began, passed separately.
+
 ## W13 · Find group regressions hidden inside a case
 
 At `a6b32336` the matrix averages repeated measurements for a case

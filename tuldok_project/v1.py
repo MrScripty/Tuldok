@@ -686,6 +686,16 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
 
+def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed'):
+    """Compare complete paired two-by-two evaluations by committed recipe settings, offline."""
+    from . import saved_conditions, snapshot
+    try:
+        return saved_conditions.compare(project, Path(directory), benchmark, metric, arms=arms,
+                                        change=change, split=split, seed_key=seed_key)
+    except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare saved conditions: {exc}', 'invalid') from exc
+
+
 def compare_saved_weights(directory, run, path, other_run, other_path, *, other_directory=None,
                           select_layers=None, engine='python'):
     """Compare selected SafeTensors products in trusted saved copies without a database."""
