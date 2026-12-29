@@ -41,3 +41,22 @@ and per-step losses exactly. Verify each fork against the stored state,
 check the probe against NumPy within 1e-9 absolute and relative error
 and report timing with and without the diagnostic. Record negative
 results. Keep scope to this diagnostic on a separate branch from main.
+
+## Follow-up on observed reversals
+
+The initial probe at e5f40fe1 found ten of 32 equal-weight comparisons
+where removing the larger feature signal changed the update less.
+The strongest cluster was at step 32 (six of eight). This rules out
+the proposed universal ordering. It leaves open where it changed.
+
+Use all 64 saved states without further training. For the same
+three active combinations compare the conditional removal distances
+in shared parameter gradients, clipped gradients, a fresh AdamW step
+with the same learning rate and decay, and the actual AdamW step.
+Fresh means resetting both moment buffers and the step counter
+together. Keep clipping over the entire network, including the head.
+Verify original post-step tensors again. Tabulate transitions per
+state and the step 32 subset. Treat these comparisons as exploratory.
+A reversal under reset would implicate optimizer history in that
+specific local contrast. It would not identify one buffer or prove
+an effect on held-out accuracy.
