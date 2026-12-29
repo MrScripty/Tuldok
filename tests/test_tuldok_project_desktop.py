@@ -617,6 +617,50 @@ class Projects(unittest.TestCase):
         with self.assertRaises(ValueError):
             desktop_git.project_changes(project)
 
+    def test_profile_accepts_a_research_map_only_for_desktop(self):
+        from scripts import research_profile
+
+        page = 'Research collection #1.html'
+        with mock.patch.dict(sys.modules, tkinter=mock.Mock()), mock.patch.object(desktop, 'main') as show:
+            self.assertEqual(research_profile.control(self.root, ['desktop', '--research-map', page]), 0)
+            show.assert_called_once_with(research_map=Path(page))
+        with mock.patch.object(research_profile, 'service') as service, mock.patch('sys.stderr'):
+            with self.assertRaises(SystemExit) as error:
+                research_profile.control(self.root, ['stop', '--research-map', page])
+            self.assertEqual(error.exception.code, 2)
+            service.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get('TULDOK_TEST_DESKTOP'), 'Run with TULDOK_TEST_DESKTOP=1 under Xvfb.')
+    def test_saved_map_is_explicit_and_independent_of_the_workspace(self):
+        import tkinter
+        window = tkinter.Tk()
+        self.addCleanup(window.destroy)
+        invalid = self.root / 'other.json'
+        invalid.write_text('{}')
+        page = self.root / 'Équipe #1 ? 50%.html'
+        page.write_text('<title>Research map</title>')
+        with mock.patch('webbrowser.open_new_tab', return_value=True) as show:
+            picker = desktop.Picker(window, research_map=page)
+            picker.dialog = mock.Mock()
+            show.assert_not_called()
+            picker.buttons['map'].invoke()
+            show.assert_called_once_with(page.as_uri())
+            self.assertIsNone(picker.workspace)
+            self.assertEqual(picker.code.get(), '')
+            show.return_value = False
+            picker.buttons['map'].invoke()
+            self.assertIn(str(page), picker.status.get())
+            page.unlink()
+            picker.buttons['map'].invoke()
+            other = self.root / 'other.html'
+            other.write_text('<title>Another file</title>')
+            page.symlink_to(other)
+            picker.buttons['map'].invoke()
+            picker.research_map = invalid
+            picker.buttons['map'].invoke()
+            self.assertEqual(show.call_count, 2)
+            self.assertEqual(picker.dialog.showerror.call_count, 3)
+
     @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL') and os.environ.get('TULDOK_TEST_DESKTOP'),
                          'Run with TULDOK_TEST_DESKTOP=1 under Xvfb against a disposable database.')
     def test_picker_and_browser_session(self):
@@ -631,6 +675,7 @@ class Projects(unittest.TestCase):
         self.addCleanup(release_tk, weakref.ref(window))
         self.addCleanup(window.destroy)
         picker = desktop.Picker(window)
+        self.assertNotIn('map', picker.buttons)
         picker.files = mock.Mock()
         picker.questions = mock.Mock()
         picker.dialog = mock.Mock()

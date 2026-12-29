@@ -13,9 +13,13 @@ def control(directory, args):
     parser = argparse.ArgumentParser(prog='tu profile', description='Manage just this private research profile.')
     parser.add_argument('action', choices=('start', 'stop', 'status', 'desktop'),
                         help='start, stop or inspect the local database, or open the desktop picker')
-    action = parser.parse_args(args).action
-    if action != 'desktop':
-        return service(directory, action)
+    parser.add_argument('--research-map', type=Path, metavar='FILE',
+                        help='desktop only, show a shortcut to a trusted local HTML research map')
+    options = parser.parse_args(args)
+    if options.action != 'desktop':
+        if options.research_map is not None:
+            parser.error('--research-map requires desktop')
+        return service(directory, options.action)
     try:
         import tkinter
     except ImportError:
@@ -23,7 +27,7 @@ def control(directory, args):
         return 1
     from tuldok_project import desktop
     try:
-        desktop.main()
+        desktop.main(research_map=options.research_map)
     except tkinter.TclError:
         print('Cannot open Tk. Check your graphical session and display settings.', file=sys.stderr)
         return 1

@@ -68,10 +68,11 @@ class Workspace:
 
 
 class Picker:
-    def __init__(self, window):
+    def __init__(self, window, *, research_map=None):
         from tkinter import StringVar, filedialog, messagebox, simpledialog, ttk
 
         self.window, self.workspace = window, None
+        self.research_map = Path(research_map).absolute() if research_map is not None else None
         self.files, self.dialog, self.questions = filedialog, messagebox, simpledialog
         window.title('Tuldok · Research projects')
         window.minsize(570, 360)
@@ -96,6 +97,9 @@ class Picker:
 
         actions(('new', 'New project…', self.new), ('open', 'Open project…', self.open),
                 ('close', 'Close project', self.close))
+        if self.research_map is not None:
+            actions(('map', 'Open research map', self.open_map))
+            ttk.Label(panel, text=f'Saved collection · {self.research_map}', wraplength=530).pack(anchor='w')
         actions(('browser', 'Open workspace', self.browser), ('login', 'Get sign-in code', self.login))
         self.entry = ttk.Entry(panel, textvariable=self.code, state='readonly', width=53)
         self.entry.pack(anchor='w', fill='x', pady=4)
@@ -110,7 +114,7 @@ class Picker:
 
     def refresh(self):
         for name, button in self.buttons.items():
-            enabled = bool(self.workspace) == (name not in ('new', 'open'))
+            enabled = name == 'map' or bool(self.workspace) == (name not in ('new', 'open'))
             button.configure(state='normal' if enabled else 'disabled')
 
     def perform(self, action):
@@ -141,6 +145,14 @@ class Picker:
         self.location.set(str(self.workspace.directory))
         self.status.set('Workspace ready at ' + self.workspace.url + ' · Keep this window open while working.')
         self.refresh()
+
+    def open_map(self):
+        """Open only the page chosen by the local launcher. Project content cannot supply a URL."""
+        path = self.research_map
+        if path.suffix.lower() != '.html' or path.is_symlink() or not path.is_file():
+            raise ValueError(f'Choose a trusted local .html file for the research map. Cannot open {path}')
+        if not webbrowser.open_new_tab(path.as_uri()):
+            self.status.set(f'Open this saved map in your browser · {path}')
 
     def browser(self):
         if not webbrowser.open(self.workspace.url + '#overview'):
@@ -232,10 +244,10 @@ class Picker:
             self.window.destroy()
 
 
-def main():
+def main(*, research_map=None):
     import tkinter
     window = tkinter.Tk()
-    Picker(window)
+    Picker(window, research_map=research_map)
     window.mainloop()
 
 
