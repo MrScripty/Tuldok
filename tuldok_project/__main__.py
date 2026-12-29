@@ -887,6 +887,8 @@ def _parser(only=None):
                              help='study filename inside notes/ (default validation-case.md)')
     saved.add_argument('--protocol', metavar='NAME.md', action='append',
                        help='compare a committed note at delivery and at the study’s cited run commits')
+    saved.add_argument('--receipt-only', action='store_true',
+                       help='with --check return compact validation findings and evidence counts as JSON')
     mode = saved.add_mutually_exclusive_group()
     mode.add_argument('--summary', action='store_true', help='list unchecked outcomes and preview commands as text')
     mode.add_argument('--check', metavar='CHECKSUM', help='check this recorded decision against local evidence')
@@ -3974,8 +3976,9 @@ def _inspection(arguments, dsn):
                 _print_study_receipt(result['receipt'])
                 return 0
             result = client.saved_case(note=arguments.note, check=arguments.check, followup=arguments.followup,
-                                       view=arguments.view, offset=arguments.offset, history=arguments.history,
-                                       from_plans=arguments.from_plan, against_plans=arguments.against_plan)
+                                       view=arguments.view or None, offset=arguments.offset, history=arguments.history,
+                                       from_plans=arguments.from_plan, against_plans=arguments.against_plan,
+                                       receipt_only=arguments.receipt_only or None)
             if arguments.text:
                 _print_history(result)
             else:
@@ -5279,6 +5282,11 @@ def main(argv=None):
             print('Choose --from-study NAME.md with optional --check or provide all four author fields.', file=sys.stderr)
             return 2
     if arguments.command == 'saved-case':
+        if arguments.receipt_only and (arguments.check is None or arguments.text or arguments.history
+                                       or arguments.against_plan or arguments.view or arguments.offset is not None
+                                       or arguments.followup is not None):
+            print('Use --receipt-only with --check for one study, optionally with --from-plan.', file=sys.stderr)
+            return 2
         if arguments.check is None:
             return _read_decision(arguments)
         if arguments.protocol:

@@ -7,6 +7,7 @@ from typing import Callable, Literal, TypedDict, overload
 from . import folder, scripts
 from .errors import ProjectError as Error
 from .scripts import Experiment as Experiment
+from .study_findings import StudyFindings as StudyFindings
 
 VERSION = 1
 

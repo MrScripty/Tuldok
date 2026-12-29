@@ -1378,6 +1378,20 @@ def _check_study_receipt(arguments, value):
     for key in ('comparisons', 'producers', 'count_checks', 'reproduction', 'objectives', 'input_history'):
         counts = receipt.get(key)
         require(isinstance(counts, dict) and all(type(n) is int and n > 0 for n in counts.values()))
+    if 'findings' in receipt:
+        # Earlier v2 servers supplied the counters alone.
+        from tuldok_project.study_findings import findings
+        require(set(receipt['objectives']) <= {'met', 'missed', 'pending', 'incomplete'})
+        require(set(receipt['producers']) <= {'cited-run', 'different-run'})
+        pending = receipt.get('pending_producers', {})
+        require(isinstance(pending, dict) and set(pending) <= {'cited-run', 'different-run'})
+        require(all(type(n) is int and n > 0 for n in pending.values()))
+        if state == 'needs-build':
+            require(receipt['file_count'] == 0 and not receipt['producers'])
+        else:
+            require('pending_producers' not in receipt)
+            require(0 < sum(receipt['producers'].values()) <= receipt['file_count'])
+        require(receipt['findings'] == findings(receipt))
     require(sum(receipt['comparisons'].values()) == receipt['file_count'])
     if state == 'needs-build':
         require(receipt['file_count'] == 0 and not receipt['producers'])
