@@ -371,6 +371,45 @@ of the project, and review the [folder contract](project-folder.md#the-run-direc
 for what is stored locally. Earlier clients can inspect the operation
 schema for `scratch` on `plan`. Use the same version to plan and submit.
 
+## Preview the impact of an edit
+
+For a short first look before running project code, use
+`tu plan PROJECT benchmarks/score --impact`. Add `--json` for the
+structured view. To check the effect of a working file before
+committing it, include `--scratch` and check the scratch flag.
+In a local Python session use the same target and option.
+
+```python
+view = project.plan("benchmarks/score", impact=True)
+print(view["by_kind"].get("recipe", {}))
+print(view["evaluations"], view["limits"], view["notes"])
+```
+
+Read `by_kind` as counts of definitions by action. For example,
+four built recipes and one benchmark to build can mean zero new
+fits and twenty pending evaluations. The planner can only infer
+reuse from recorded dependencies and available products. Keep
+evaluation-only code separate from declared training sources.
+`exploratory_reuse` flags retained scratch or adopted work.
+
+Check `buildable`, setup, blockers, skipped subjects and all
+advisory notes before interpreting `limits`. A skipped subject
+can have a blocked recipe. Limits expand pending benchmark subjects
+and the maximum number of trials. They count per-launch declarations
+and report how many are missing. Setup and blocked definitions
+contribute no pending launches. A sum of limits cannot predict
+runtime, actual disk needs or guaranteed starts. Consult the full
+plan for individual commands, limits, estimates and dependencies.
+
+The `tuldok_plan_impact_v1` view shows up to eight affected
+definitions, with blocked and setup entries first, and two reasons
+and two root causes per example. Check `more_definitions`,
+`more_reasons` and `more_causes`. Targets, blocked targets and
+notes are retained in full. This local projection reads one complete
+plan internally. The negotiated service operation remains unchanged.
+Omit `--impact` to save a review. Only a full Python plan carries the
+review ID needed by `submit`.
+
 ## Reuse a build selection
 
 For a separate local preview use `tu plan FOLDER TARGET... --save-review FILE`.

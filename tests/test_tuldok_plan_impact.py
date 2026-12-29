@@ -67,6 +67,9 @@ class ImpactProject(BuildCase):
             result = project.plan('benchmarks/score', impact=True)
             self.assertEqual(read.call_count, 1)
             self.assertNotIn('review', result)
+            with self.assertRaisesRegex(v1.Error, 'review ID'):
+                project.submit(result, key='impact')
+            self.assertEqual(read.call_count, 1)
             self.assertRaises(v1.Error, project.plan, 'benchmarks/score', impact=1)
         self.assertEqual(result['evaluations'], 2)
         self.assertEqual(result['by_kind']['recipe'], {'build': 1})

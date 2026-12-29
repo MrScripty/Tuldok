@@ -27,3 +27,51 @@ actual execution, check all model IDs and result values and verify
 that reads add no runs. Exercise setup, blocked, scratch, sweeps and
 limited displays separately. Measure bytes sent to a local caller,
 without inferring researcher time, token consumption or MCP savings.
+
+## Observations on December 29, 2026
+
+The original full planner at 5d0d316a has launch totals but no impact
+view. At 8f7ba003 we applied the projection to the archived W33
+plan and to fresh plans using the normal CLI JSON formatting with
+two-space indentation. The full archived plan predated combined
+limit notes. Kept its original notes and derived limits from its
+steps. Setup and cold data were also captured before the new view
+and passed through the same projection. Both edits were measured
+with the CLI and read directly with Python.
+
+| Plan | Full bytes | Impact bytes | Saved | Pending launches |
+|---|---:|---:|---:|---:|
+| Archived evaluator change | 40,923 | 1,775 | 95.66% | 120 |
+| Quick project before connection | 8,858 | 2,928 | 66.95% | 25 after setup |
+| Quick project after connection | 8,852 | 2,728 | 69.18% | 25 |
+| Note edit | 7,059 | 959 | 86.41% | 0 |
+| Separate evaluator | 10,043 | 1,920 | 80.88% | 20 |
+
+The archived view showed 24 current recipes, one dataset, one
+pending benchmark definition and 120 pending subjects. Explicit
+limits summed to 30 GB and 19.992 run hours. It kept two examples
+of reasons and counted 118 more. A full plan remains necessary to
+review the entire list. No archive jobs ran.
+
+In a fresh CPU project the 25 original launches comprised one
+dataset, four fits and 20 evaluations. A question in the notes
+(b05fa64) required no work. An uncommitted edit to a source file
+shared with training would have launched 24 commands in scratch
+mode. We inspected that plan and restored the file without running
+it. A separate evaluator (4406556) imported the original scoring
+function and counted negative predictions. This required just
+20 evaluations. All 20 ran and kept the dataset and four original
+fit IDs. The 1,440 original values and every field matched exactly.
+We independently counted negative pixels in the original arrays
+and verified the new diagnostics. The next plan scheduled zero
+launches. The reads left all run records unchanged.
+
+These are output sizes on two related projects. They exclude
+internal service traffic, backend cost and time to a correct answer.
+The summary still computes the complete plan. It retains unbounded
+lists of targets and advisory notes from that plan. Comparisons
+between reads excluded free-space text that can change between
+calls. The measurements used Linux, Python 3.12.3, CPU torch
+2.14.0, one math thread and PostgreSQL 16 with CUDA hidden.
+See [the local contract](../../contracts/script-v1.md#preview-the-impact-of-an-edit)
+and the retained jepa-plan-impact-2026-12-29 projects and verifier.
