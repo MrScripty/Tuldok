@@ -3690,7 +3690,7 @@ def _read_decision(arguments):
     from . import v1
 
     if arguments.history or arguments.from_plan or arguments.against_plan or arguments.text:
-        print('Use --check CHECKSUM with --history or --from-plan ID.', file=sys.stderr)
+        print('Use --check CHECKSUM with --text, --history or --from-plan ID.', file=sys.stderr)
         return 2
     if arguments.view or arguments.followup is not None or arguments.offset is not None:
         print('Use --check CHECKSUM with --view [--offset N] or --followup.', file=sys.stderr)
@@ -3884,6 +3884,8 @@ def _print_study_receipt(receipt):
             print(label, '·', counts(receipt[key]))
     if shared := receipt.get('shared_inputs'):
         print('Shared input runs ·', shared['state'], '·', shared['count'])
+        if shared.get('selected_sources'):
+            print('Selected results also used as inputs ·', shared['selected_sources'])
     print('File checks alone cannot establish scientific success or independent replication.')
     print('Full report SHA-256 ·', receipt['report_sha256'])
 

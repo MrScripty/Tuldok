@@ -10,6 +10,10 @@ before relying on the finding.
 | Python with an open project | `project.call("summary", research={})` | Project counts and the selected research note |
 | [MCP research tools](contracts/project-folder.md#start-with-research-tools) | `project_summary` with `{"research":{}}` | Same project operation with the caller's permissions |
 
+For a validation study, use the checksum from the summary with
+[`tu saved-case project --check CHECKSUM --text`](contracts/script-v1.md#check-a-study-with-a-concise-receipt).
+A match can come from a new run. Check the producer line separately.
+
 For a project without a saved decision, try `tu experiment-notes project`
 for committed reports. To inspect pending work, use `tu plan project steps/NAME`.
 `tu status project` reports edits. For a running build request in
