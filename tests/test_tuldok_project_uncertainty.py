@@ -293,40 +293,6 @@ def _study(pairs, **cases):
 
 
 class Replication(unittest.TestCase):
-    def test_within_fit_sharing_stops_at_the_pair_boundary(self):
-        def pairs():
-            data = [_pair(i, [i, 2*i]) for i in range(3)]
-            for a, b in data:
-                b.evidence['fit']['run'] = a.evidence['fit']['run']
-                b.evidence['training_runs'] = list(a.evidence['training_runs'])
-            return data
-
-        def analyse(data):
-            return uncertainty.analyse(_study(data), unit='within-fit')
-
-        valid = analyse(pairs())
-        self.assertEqual(valid['estimate']['difference'], 1.5)
-        self.assertEqual(valid['interval']['method'], 'paired_unit_percentile')
-        self.assertEqual(valid['units'], 3)
-        self.assertIsNone(analyse([_pair(i, [i]) for i in range(3)])['interval'])
-        for change in ('ancestor', 'repeated seed', 'argument', 'continued', 'missing'):
-            data = pairs()
-            for pair in data:
-                for panel in pair:
-                    fit = panel.evidence['fit']
-                    if change == 'ancestor':
-                        panel.evidence['training_runs'].append('common')
-                    elif change == 'repeated seed':
-                        fit['seed'] = 1
-                    elif change == 'argument':
-                        fit['design_sha256'] = 'same'
-                    elif change == 'continued':
-                        fit['continued'] = True
-            if change == 'missing':
-                data[-1][0].rows.popitem()
-            with self.subTest(change=change):
-                self.assertIsNone(analyse(data)['interval'])
-
     def test_paired_t_uses_every_seed_once_even_when_examples_are_truncated(self):
         effects = [-2, 0, 2, 4]
         study = _study([_pair(i, [d] * 400) for i, d in enumerate(effects)])
@@ -570,6 +536,40 @@ class Replication(unittest.TestCase):
         self.assertEqual(result['shared_training_runs'], ['parent'])
         self.assertEqual(result['status'], 'descriptive')
         self.assertIsNone(result['interval'])
+
+    def test_within_fit_sharing_stops_at_the_pair_boundary(self):
+        def pairs():
+            data = [_pair(i, [i, 2*i]) for i in range(3)]
+            for a, b in data:
+                b.evidence['fit']['run'] = a.evidence['fit']['run']
+                b.evidence['training_runs'] = list(a.evidence['training_runs'])
+            return data
+
+        def analyse(data):
+            return uncertainty.analyse(_study(data), unit='within-fit')
+
+        valid = analyse(pairs())
+        self.assertEqual(valid['estimate']['difference'], 1.5)
+        self.assertEqual(valid['interval']['method'], 'paired_unit_percentile')
+        self.assertEqual(valid['units'], 3)
+        self.assertIsNone(analyse([_pair(i, [i]) for i in range(3)])['interval'])
+        for change in ('ancestor', 'repeated seed', 'argument', 'continued', 'missing'):
+            data = pairs()
+            for pair in data:
+                for panel in pair:
+                    fit = panel.evidence['fit']
+                    if change == 'ancestor':
+                        panel.evidence['training_runs'].append('common')
+                    elif change == 'repeated seed':
+                        fit['seed'] = 1
+                    elif change == 'argument':
+                        fit['design_sha256'] = 'same'
+                    elif change == 'continued':
+                        fit['continued'] = True
+            if change == 'missing':
+                data[-1][0].rows.popitem()
+            with self.subTest(change=change):
+                self.assertIsNone(analyse(data)['interval'])
 
     def test_seeds_ancestors_and_controlled_fit_settings(self):
         for code in ('seed', 'mismatch', 'design', 'ancestor', 'continued', 'unrecorded'):
