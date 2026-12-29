@@ -139,6 +139,12 @@ class SavedCases(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), report)
         self.assertIn('Equal-weight means over view', run(*args, database=False).stdout)
+        repeat = run(*args, '--average-over', *option, database=False)
+        self.assertEqual(repeat.returncode, 2)
+        self.assertIn('once', repeat.stderr)
+        single = run(*args[:7], '--average-over', *option, database=False)
+        self.assertEqual(single.returncode, 0, single.stderr)
+        self.assertIn('Equal-weight means over view', single.stdout)
         (self.root / self.rows[1]['run_id'] / 'unexpected').write_text('changed')
         with self.assertRaises(v1.Error):
             self.read(average_over=option)

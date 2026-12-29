@@ -763,7 +763,7 @@ def _parser(only=None):
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--also', action='append', metavar='METRIC', default=[],
                        help='rank another metric on this pair (repeat for up to 16 total)')
-    cases.add_argument('--average-over', nargs='+', metavar='LABEL',
+    cases.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
                        help='name a group field and all its levels to average within each case before ranking')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs per metric, default 20')
     cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
@@ -2857,11 +2857,14 @@ def _compare_products(arguments):
 def _compare_saved_cases(arguments):
     from . import v1
 
+    if arguments.average_over and len(arguments.average_over) > 1:
+        print('Use --average-over once with one group field and all its levels.', file=sys.stderr)
+        return 2
     try:
         report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.candidate, arguments.baseline, arguments.metric,
                                         limit=arguments.limit, also=arguments.also,
-                                        average_over=arguments.average_over)
+                                        average_over=arguments.average_over[0] if arguments.average_over else None)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
