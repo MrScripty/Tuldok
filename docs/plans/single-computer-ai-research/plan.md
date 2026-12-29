@@ -7966,6 +7966,30 @@ The report warns about both limitations. The ten-unit warning threshold
 is a prompt for review. It makes no guarantee about coverage. These
 simulations cannot establish coverage for the real wave process.
 
+## W21 · Compare paired conditions across saved evaluations
+
+From 4c7bca30 own offline grouped diagnosis, its CLI and Python
+entry points, regression checks, contracts and evidence. The JEPA turn
+diagnostic needed a custom script to reshape four cells per case and
+compare the shift by future. Replace that step with one command on
+a trusted export and its Git project. Use committed objective and seed
+settings to recover pairs. Verify every selected evaluation. Require
+all declared subjects, all four observations for each case, the same
+cases and one commit. Treat both factors as repeated measures.
+Report descriptive gaps, paired shifts, their difference and what
+happens when each seed or case is omitted. No lineage or independence
+claims from archived outputs.
+
+Before implementation use the field-based W20 diagnostic on the full
+replication and replay. Require agreement within 1e-9 percentage points
+on both metrics for every gap, shift, direction count and omission
+range, plus the original pooled contrasts. Check the small profile
+and deliberate damage. Use a clean clone, no database, CUDA hidden,
+CPUs 0–7, under 1 GiB peak RSS and 10 seconds per full command.
+Record fresh-process elapsed time and peak RSS on warm storage. W20
+recomputes fields and uses fixed study details. These costs differ
+from generic result verification. No speed or usability claim.
+
 ## W9 · Check independent sources on a single evaluation pair
 
 Starting at `2110f6b4`, the uncertainty reader owns this correction
