@@ -51,3 +51,23 @@ training, evaluation and publication. Exclude export and verification.
 Record CPU and memory observations and any failed attempts. This
 single paired measurement on a shared workstation tests workflow cost.
 It cannot establish sustained speed or relative GPU efficiency.
+
+## Result and follow-up question
+
+The attenuation criterion failed. On sharp tests narrow training
+**increased** the gap between the readouts from 9.21 to 15.12
+percentage points. The paired change was +5.91 points (95% interval
++2.36 to +9.45), positive in eleven of twelve seeds. The ordinary
+test change was +1.11 (−2.42 to +4.64). The original 24 trained
+controls matched the archived replication exactly.
+
+The biggest shift was in JEPA's density-based estimate of front
+strength, from 35.48% to 48.69% error. This could reflect a mismatch
+between narrow training and ordinary calibration. Before interpreting
+the difference as lost information, refit both readouts on sharp
+versions of the same calibration families for all 48 frozen predictors.
+Repeat the same training contrast at that calibration width. Also
+score density itself. Compare all ordinary-training controls with
+the prior calibration intervention. This follow-up is exploratory
+because we have examined the test scores. No weight updates, changes
+in commands or additional independent fits.
