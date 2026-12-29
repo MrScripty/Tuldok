@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two futures from one plume · JEPA</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui;background:#101d2b;color:#effafa;margin:0 auto;max-width:1100px;padding:3vw}
+small{font-size:12px;letter-spacing:.15em;color:#81d5c8}h1{font:clamp(30px,4vw,46px) Georgia;margin:12px 0}
+p{color:#bdd0df;max-width:85ch;margin:8px 0 20px}form,section{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+form{border-block:1px solid #36495a;padding:16px 0;margin:18px 0}select{font:inherit;color:inherit;background:#1c3547;border:1px solid #688092;padding:5px;border-radius:4px}
+label{display:flex;align-items:center;gap:8px}input{accent-color:#58c9aa;width:18px;height:18px}
+figure{margin:0;flex:1 1 19%}canvas{width:100%;image-rendering:pixelated;background:#15283d}
+figcaption{display:flex;flex-direction:column;font-weight:600}span{font-size:14px;font-weight:400;color:#9cbdcd}
+output{display:block;font-size:18px;margin:18px 0 12px}i{display:inline-block;vertical-align:middle;width:140px;height:10px;background:linear-gradient(90deg,#111f38,#177c91,#5fd4ae,#ffe69a)}
+@media(max-width:690px){figure{flex-basis:42%}body{padding:18px}}
+</style>
+<main>
+<small>PLUME JEPA &nbsp; / &nbsp; HELD-OUT SCENES</small>
+<h1>Two futures from one plume</h1>
+<p>At step 8 the flow can continue or turn. Choose a future, then swap the commands to see whether the model follows them. The target stays fixed when you swap.</p>
+<form>
+<label>Scene <select id="scene"></select></label><label>Training seed <select id="seed"></select></label>
+<label>Future <select id="branch"><option>Continue</option><option>Turn</option></select></label>
+<label><input id="swap" type="checkbox"> Swap commands</label>
+</form>
+<section aria-label="Density fields"></section>
+<output aria-live="polite"></output>
+<p>Density &nbsp; 0 <i></i> 1 &nbsp; · &nbsp; Colors clip outside this range. Relative L2 errors use unclipped predictions. Each view shows one branch of one scene.</p>
+</main>
+<script>
+'use strict';
+const study=/*DATA*/null;
+const get=id=>document.getElementById(id);
+const colors=[[17,31,56],[23,124,145],[95,212,174],[255,230,154]];
+function tile(name) {
+  const fig=document.createElement('figure'), caption=document.createElement('figcaption');
+  const canvas=document.createElement('canvas'), value=document.createElement('span');
+  canvas.width=canvas.height=24;
+  canvas.setAttribute('aria-label',name);
+  caption.append(name,value);
+  fig.append(canvas,caption);
+  document.querySelector('section').append(fig);
+  const ctx=canvas.getContext('2d');
+  return (array,note)=>{
+    const image=ctx.createImageData(24,24);
+    array.forEach((x,i)=>{
+      const v=Math.max(0,Math.min(1,x))*3, k=Math.min(2,Math.floor(v));
+      for(let c=0;c<3;c++) image.data[4*i+c]=colors[k][c]+(v-k)*(colors[k+1][c]-colors[k][c]);
+      image.data[4*i+3]=255;
+    });
+    ctx.putImageData(image,0,0);
+    value.textContent=note;
+  };
+}
+const views=['Initial field','Simulator','Blind JEPA','Action JEPA'].map(tile);
+function draw() {
+  const p=study.panels[get('scene').value], s=get('seed').value, b=get('branch').selectedIndex;
+  const truth=p.truth[b], blind=p['blind'+s][b], action=p['action'+s][get('swap').checked?1-b:b];
+  const err=x=>Math.hypot(...x.map((n,i)=>n-truth[i]))/Math.hypot(...truth);
+  const label=x=>(100*err(x)).toFixed(2)+'% error';
+  views[0](p.start[b],'Step 8');
+  views[1](truth,'Step 16');
+  views[2](blind,label(blind));
+  views[3](action,label(action));
+  const gap=100*(err(action)-err(blind));
+  document.querySelector('output').textContent='Action JEPA error is '+Math.abs(gap).toFixed(2)+
+    ' percentage points '+(gap<=0?'lower':'higher')+' than blind JEPA error.';
+}
+for (const id of Object.keys(study.panels)) get('scene').add(new Option(id,id));
+for (const id of study.seeds) get('seed').add(new Option(id,id));
+document.querySelector('form').addEventListener('change',draw);
+draw();
+</script></html>

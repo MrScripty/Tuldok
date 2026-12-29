@@ -64,6 +64,13 @@ and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.htm
 
 ## Smaller experiments and negative findings
 
+* [Action-conditioned JEPA](../../examples/plume-jepa/) predicted hidden
+  features eight steps ahead in the plume simulator. Across four paired
+  CPU seeds, held-out density error averaged 29.67% with commands, 45.30%
+  with commands hidden and 41.37% with a stationary forecast. Giving it
+  the other branch's commands raised error to 59.37%. The error in how
+  much the two futures differed was still 65.88%. This study tests the
+  value of commands within JEPA. A pixel-training control remains open.
 * [Model families](../../examples/model-families/) tested synthesizing
   held-out pitches, answering a query about a pair of objects, adapting
   frozen full-precision and packed four-bit weights with LoRA, and
