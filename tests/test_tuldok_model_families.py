@@ -114,6 +114,26 @@ class ModelFamilies(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'differs'):
             self.verify.replay(a, b)
 
+    def test_family_map_keeps_independent_seeds_and_both_adapter_branches(self):
+        study = self.root/'study'
+        self.prep.prepare(study, pilot=True)
+        project = study/'project'
+        groups = self.verify.read(project/'tuldok.json')['groups']
+        self.assertEqual([g['id'] for g in groups], ['sound', 'vision', 'control'])
+        labels = set()
+        for path in (project/'recipes').glob('*.json'):
+            doc = self.verify.read(path)
+            task, seed = path.stem.split('-s')
+            labels.add(doc['labels']['short'])
+            if task in ('lora', 'int4'):
+                self.assertEqual(doc['group'], 'vision')
+                self.assertEqual(doc['derived_from'], 'recipes/vision-s' + seed)
+                self.assertEqual(doc['run']['inputs']['base'], {'from': doc['derived_from'], 'output': 'model'})
+            else:
+                self.assertEqual(doc['group'], task)
+                self.assertNotIn('derived_from', doc)
+        self.assertEqual(len(labels), 10)
+
     def test_all_families_restore_moments_and_draws(self):
         study = self.root/'study'
         self.prep.prepare(study)
