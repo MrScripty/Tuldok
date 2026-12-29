@@ -52,3 +52,15 @@ Require identical replay tensors and observations. Recreate forecasts
 with a separate ridge solve and constrained optimizer using the same
 forward pass. Check every result to 1e-9 absolute and relative
 tolerance. Keep the projects, all controls and negative findings.
+
+## Why did reported error fall even with an external sink?
+
+The sharp primary comparison missed its density margin. On the sink
+control the relative error still improved after projection, despite
+the incorrect conservation assumption. Check mean absolute and signed
+relative mass error against the available target, plus the percentage
+of negative pixels in each saved field. Decompose the **squared**
+relative density error into a spatially uniform mean contribution
+and a centered spatial remainder for each future. Check closure per
+reading. Report this exploratory diagnostic on all predictions. No
+change to the predeclared metric or its acceptance threshold.
