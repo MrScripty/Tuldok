@@ -286,6 +286,12 @@ checks whether the models predicted the effect of turning as well as
 the final density. The check keeps the primary estimate and verifies
 that each outcome covers the same cases.
 
+If you fit several readouts per trained model, keep each calibration
+sample's identity in the result rows. Use
+[`tu sample-sensitivity`](contracts/project-folder.md#calibration-sample-sensitivity)
+to see whether a different sample changes which model wins. Each
+paired training seed still gets one vote in the fit interval.
+
 To see which weights changed, run
 `tu compare-weights PROJECT CANDIDATE model.safetensors BASELINE model.safetensors`
 with the two finished run IDs. The [full weight scan](contracts/project-folder.md#scan-large-checkpoints-locally)

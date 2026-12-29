@@ -611,6 +611,14 @@ def sweep(directory, name, *, run=None, dsn=None):
         return project.call('sweep', sweep=name, **({'run': run} if run is not None else {}))
 
 
+def sample_sensitivity(directory, metric, pairs, *, field, samples, dsn=None, rebind=False, on_conflict=None):
+    """Compare all declared calibration samples on the same verified paired fits and cases."""
+    from . import builds, sample_sensitivity as sensitivity, study_runs
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        study = study_runs.read(project, metric, pairs)
+    return sensitivity.analyse(study, field, samples)
+
+
 def matrix(directory, design, *, save=None, report=False, finalist=None, target_half_width=None, dsn=None):
     """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
     from . import builds, matrix as studies
@@ -809,6 +817,9 @@ def capabilities():
                        'requires_database': True, 'executes_project_code': False},
             'sweep': {'python': 'sweep', 'cli': 'tu sweep PROJECT NAME', 'operation': 'sweep',
                       'requires_database': True, 'executes_project_code': False},
+            'sample_sensitivity': {'format': 'tuldok_sample_sensitivity_v1', 'python': 'sample_sensitivity',
+                                   'cli': 'tu sample-sensitivity', 'requires_database': True,
+                                   'executes_project_code': False},
             'matrix': {'format': 'tuldok_matrix_review_v1', 'python': 'matrix',
                        'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False},
             'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',

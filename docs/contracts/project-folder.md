@@ -2047,6 +2047,58 @@ pairing or independence. These intervals do not estimate variation
 between fits from a single fit or correct for selecting winners across
 multiple comparisons.
 
+### Calibration sample sensitivity
+
+Does the model ranking depend on which examples calibrated the
+readout? Fit each sample on the training split, freeze its parameters
+and record the family IDs with the weights. Evaluate every readout
+on the same held-out cases. For instance, include `calibration` and
+`future` in the benchmark's `summary.group_by`. Give each observation
+a group like `{"calibration":"north","future":"turn"}`.
+
+Choose the sample list in advance. Use one case ID per evaluation
+family and one pair of benchmark runs per training seed. Replace
+the placeholders with IDs or unambiguous prefixes.
+
+```sh
+tu sample-sensitivity project error --field calibration --samples north south \
+    --pair A3 B3 --pair A7 B7 --pair A11 B11
+```
+
+Python accepts `v1.sample_sensitivity(directory, metric, pairs,
+field="calibration", samples=["north", "south"])`. The report
+(`tuldok_sample_sensitivity_v1`) is also available with `--json`.
+The metric must declare which direction is better. Supply 2 to 64
+distinct sample labels as strings of 1 to 128 printable characters
+without surrounding whitespace. Use the stored text for numbers
+and booleans. The benchmark must declare a case count.
+
+For each case, Tuldok requires the same remaining reading labels across
+all samples, runs and seeds. Unknown samples, missing counterparts and
+nulls stop the comparison. The count check cannot detect substituted
+cases or a reading absent everywhere. Check the original membership,
+sample overlap and separation from test families yourself.
+
+- `samples` lists the candidate minus baseline differences. Each
+  `by_pair` follows the order of `comparison.pairs`. Average repeat
+  readings within a case before weighting cases, samples and fit
+  pairs equally. `ranking_reversal` means both models won at least
+  once by unrounded means. Inspect effect sizes as well as signs.
+- `comparison` is the [paired fit analysis](#paired-experimental-units)
+  conditional on these fixed samples and cases. The 95% paired t
+  interval uses one mean per training pair with the usual independence
+  and normality assumptions. Shared training or insufficient evidence
+  can leave descriptive results only. `--require-interval` then exits 3.
+- `rms` describes variation of the paired differences in metric units.
+  After removing the grand mean, measure the root mean square of the
+  fit, sample and case means. Remove these effects before measuring
+  the pair interactions. The remaining variation is the three-way
+  interaction. The seven squared terms sum to the mean squared
+  deviation across the complete grid. A large fit × sample term
+  means the same sample affects some seed pairs more than others.
+  These are descriptive quantities. They do not estimate variation
+  on new panels or adjust for model selection.
+
 ### Paired experimental units
 
 Use `tu uncertainty` to compare means at a replication level chosen
