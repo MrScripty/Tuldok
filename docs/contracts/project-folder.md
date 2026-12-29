@@ -4365,6 +4365,7 @@ run's build is alive; use `cancel` for that.
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | `verify-products DIRECTORY [--json]` | Checks a saved copy offline. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
+| `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
@@ -5995,6 +5996,58 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Compare saved seeds offline
+
+Which cases got worse across training seeds? Use the Git project
+and a trusted, stable export with every evaluation from one commit.
+For example, compare two changes to JEPA training with the same
+baseline. No database, trainers or network access are needed.
+
+```bash
+tu compare-saved-seeds "$PROJECT" "$copy" test sharp_response \
+  --arms arm base paired rotated --limit 5
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_seeds(project, copy, "test", "sharp_response",
+                                arms=("arm", "base", "paired", "rotated"), limit=5)
+print(report["levels"]["base"]["mean"])
+print(report["comparisons"][0]["regressions"])
+```
+
+Give the recipe setting, baseline value and every other value in
+the benchmark. Use distinct string values. The reader matches by the
+integer `seed` setting. Use `--seed-key` or `seed_key=` to change it.
+The [same historical checks](#compare-saved-conditions-offline) apply.
+Each seed needs one recipe for every arm. All cases and reading labels
+must match exactly. Missing scores stop the report.
+
+The report subtracts the baseline from each candidate on matched
+readings, averages within each case and then gives every case equal
+weight within each seed. Each seed has one vote. The differences can
+be more precise than subtracting the displayed arm means. Omission
+ranges show the smallest and largest means after dropping one seed or
+case. They are unavailable for a single member. They are sensitivity
+checks. They do not give confidence intervals.
+
+`--json` and Python include run identities in `runs` by increasing
+seed, absolute scores in `levels` and a `comparisons` entry per
+candidate in the requested order. The `by_seed` lists follow the
+same order as `runs`. For each candidate `regressed_cases` counts
+cases worse on average according to the metric direction. The report
+lists up to `limit` of them in `regressions` (1 to 200, default 20).
+Largest mean loss comes first, ties by case ID. Check the counts of
+better, worse and tied seeds before generalizing. Limits on displayed
+examples never change the calculations.
+
+Use up to 128 evaluation products, 200,000 readings for this metric
+and 64 MiB of results files combined. The saved comparison is
+descriptive. A recorded seed does not prove independence. The export
+cannot verify training lineage or prove that the arm setting was
+the only difference. Use live `uncertainty` for fit-level inference.
 
 #### Compare saved conditions offline
 

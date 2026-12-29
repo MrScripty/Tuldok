@@ -211,3 +211,96 @@ class Conditions(unittest.TestCase):
             self.read()
         with patch.object(study_runs, 'MAX_BYTES', 1), self.assertRaises(v1.Error):
             self.read()
+
+    def seeds(self, **options):
+        return v1.compare_saved_seeds(self.project, self.outputs, 'score', 'error',
+                                      **(dict(arms=['arm', 'x', 'y']) | options))
+
+    def test_saved_seed_means_weight_each_family_once_and_keep_all_runs(self):
+        # Give the first case an extra measurement with a tie.
+        for doc in self.files:
+            doc['values'].append(dict(case='1', metric='error', value=17, group=dict(read='c', move='stay')))
+        self.save()
+        self.settings.unlink()
+        with patch('psycopg.connect', side_effect=AssertionError):
+            report = self.seeds(limit=1)
+        self.assertFalse(report['fit_lineage_verified'])
+        self.assertEqual([r['seed'] for r in report['runs']], [2, 9])
+        self.assertEqual(report['runs'][0]['arms']['y']['run_id'], self.rows[3]['run_id'])
+        row, = report['comparisons']
+        # x is the baseline. y minus x on the two cases is (seed-1)/5 and seed/4.
+        self.assertEqual(row['by_seed'], [.35, 1.925])
+        self.assertAlmostEqual(row['mean'], 1.1375)
+        self.assertEqual(row['seed']['omit_one_range'], [.35, 1.925])
+        self.assertEqual(row['regressions'], [dict(case='2', mean=1.375, worse=2, tied=0, better=0)])
+        self.assertEqual(row['regressed_cases'], 2)
+        self.assertEqual(self.seeds(arms=['arm', 'y', 'x'])['comparisons'][0]['regressions'], [])
+
+    def test_saved_seed_three_arms_require_every_cell(self):
+        doc = json.loads(self.definition.read_bytes())
+        for i, seed in enumerate([9, 2], 4):
+            ref = f'arm-{i}'
+            template = json.loads(self.recipe.read_bytes())
+            template['run']['settings'] = dict(arm='z', seed=seed)
+            (self.project/f'recipes/{ref}.json').write_text(json.dumps(template))
+            doc['subjects'].append(dict(doc['subjects'][0], name=ref, recipe='recipes/'+ref))
+            self.files.append(dict(self.files[1], subject=ref))
+            self.rows.append(dict(self.rows[0], subject=ref, run_id=str(i+1)*32))
+            (self.outputs/self.rows[-1]['run_id']).mkdir()
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+        with self.assertRaises(v1.Error):
+            self.seeds()
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error', '--arms', 'arm', 'x', 'y', 'z')
+        cli = run(*args, '--json', database=False)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        report = self.seeds(arms=['arm', 'x', 'y', 'z'])
+        self.assertEqual(json.loads(cli.stdout), report)
+        self.assertEqual([r['candidate'] for r in report['comparisons']], ['y', 'z'])
+        self.assertEqual(report['comparisons'][1]['seed']['tied'], 2)
+        self.assertIn('lineage', run(*args, database=False).stdout)
+        (self.outputs/self.rows[-1]['run_id']/'damage').touch()
+        cli = run(*args, '--json', database=False)
+        self.assertEqual((cli.returncode, cli.stdout), (1, ''))
+
+    def test_saved_seeds_require_complete_aligned_values_and_valid_options(self):
+        for options in [dict(arms='axy'), dict(arms=['arm', 'x', 'x']), dict(limit=True), dict(limit=0),
+                        dict(arms=['arm', 'x', 'y', 'z']), dict(seed_key='arm')]:
+            with self.assertRaises(v1.Error):
+                self.seeds(**options)
+        with patch.object(study_runs, 'MAX_ROWS', 31), self.assertRaises(v1.Error):
+            self.seeds()
+        row = self.files[-1]['values'][0]
+        row['group']['read'] = 'other'
+        self.save()
+        with self.assertRaises(v1.Error):
+            self.seeds()
+        row['value'] = None
+        self.save()
+        with self.assertRaises(v1.Error):
+            self.seeds()
+
+    def test_compare_seed_levels_and_higher_direction(self):
+        doc = json.loads(self.definition.read_bytes())
+        for metric in doc['metrics']:
+            if metric['id'] == 'error':
+                metric['better'] = 'higher'
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+        report = self.seeds(arms=['arm', 'y', 'x'])
+        self.assertEqual(report['levels']['x'], dict(mean=150., by_seed=[150., 150.]))
+        self.assertEqual(report['levels']['y']['by_seed'], [150.375, 152.125])
+        self.assertEqual(report['comparisons'][0]['regressions'][0]['case'], '2')
+        self.assertEqual(report['comparisons'][0]['regressions'][0]['worse'], 2)
+
+    def test_small_paired_change_survives_large_case_scores(self):
+        for doc in self.files:
+            for row in doc['values']:
+                if row['case'] == '1':
+                    row['value'] = 1e25
+        self.save()
+        report = self.seeds()
+        self.assertEqual(report['levels']['x']['mean'], report['levels']['y']['mean'])
+        self.assertEqual(report['comparisons'][0]['mean'], .6875)
