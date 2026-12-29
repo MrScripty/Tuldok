@@ -17,11 +17,13 @@ def output(path):
     return path/products[0]['run_id']
 
 
-def basis():
+def basis(component):
     y, x = np.indices((24, 24)).reshape(2, -1)
     waves = []
     for i in range(-6, 7):
         for j in range(-6, 7):
+            if (i == j == 0 and component == 'pattern') or ((i or j) and component == 'mean'):
+                continue
             if i*i + j*j <= 36:
                 phase = (2*np.pi/24)*(x*i + y*j)
                 waves.extend([np.cos(phase), np.sin(phase)])
@@ -52,7 +54,7 @@ def report_check(fits, record, learned):
     check(differences.mean(), record['gain'])
     check((differences-gains[:, 1]-gains[:, 2]).mean(), record['interaction'])
     check((differences > 0).sum(), record['positive'])
-    for name, a, b in [('broad', 2, 1), ('fine', 1, 2)]:
+    for name, a, b in [('selected', 2, 1), ('other', 1, 2)]:
         early, late = gains[:, a], differences-gains[:, b]
         check(early.mean(), record[name+'_first'])
         check(late.mean(), record[name+'_second'])
@@ -62,10 +64,10 @@ def report_check(fits, record, learned):
         check(passed, record[name+'_pass'])
 
 
-def validate(project, study, replay):
-    waves = basis()
+def validate(project, study, replay, component):
+    waves = basis(component)
     original, repeat = output(study), output(replay)
-    report, other = [json.loads((p/'report.json').read_bytes()) for p in (original, repeat)]
+    report, other = [json.loads((p/'report.json').read_bytes())[component] for p in (original, repeat)]
     published = Path(__file__).resolve().parents[2]/'docs/research/jepa-case-overlap.csv'
     with published.open() as source:
         counts = {(r['cohort'], r['width'], int(r['seed'])): int(r['gradient_routes']) for r in csv.DictReader(source)}
@@ -84,7 +86,7 @@ def validate(project, study, replay):
                         truth = fields[width]
                         if route != 'density':
                             truth = strength(truth)
-                        key = f'{cohort}/{width}/{route}'
+                        key = f'{component}/{cohort}/{width}/{route}'
                         check(scores[key], again[key])
                         expected = []
                         for seed in seeds:
@@ -102,6 +104,11 @@ def validate(project, study, replay):
                             expected.append(cells)
                         expected = np.asarray(expected).reshape(len(seeds), 4, 64, 2)
                         check(expected, scores[key])
+                        if route == 'via_density' and component == 'mean':
+                            check(expected[:, 1], expected[:, 3])
+                            check(expected[:, 2], expected[:, 0])
+                            expected[:, 1] = expected[:, 3]
+                            expected[:, 2] = expected[:, 0]
                         checked += expected.size
                         for result in (report, other):
                             check(result[cohort]['seeds'], seeds)
@@ -109,11 +116,11 @@ def validate(project, study, replay):
                         gaps[route] = (expected[:, 3]-expected[:, 0]).mean(axis=2)
                     actual = ((gaps['learned'] < 0) & (gaps['via_density'] > 0)).sum(axis=1)
                     check(actual, [counts[cohort, width, seed] for seed in seeds])
-    for band in ('broad', 'fine'):
+    for band in ('selected', 'other'):
         passed = all(report[c]['sharp'][r][band+'_pass'] for c in PANELS for r in ('learned', 'via_density'))
         check(passed, report[band])
         check(passed, other[band])
-    print(f'Checked {checked} errors per export and {len(counts)} original reversal counts.')
+    print(f'{component} checked {checked} errors per export and {len(counts)} original reversal counts.')
 
 
 if __name__ == '__main__':
@@ -121,4 +128,5 @@ if __name__ == '__main__':
     for name in ('project', 'study', 'replay'):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    validate(args.project, args.study, args.replay)
+    for component in ('broad', 'mean', 'pattern'):
+        validate(args.project, args.study, args.replay, component)
