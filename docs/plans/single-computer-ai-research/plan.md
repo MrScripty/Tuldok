@@ -6995,6 +6995,34 @@ Keep handoff eligibility and recovery execution unchanged. Test
 new and already current benchmarks, scratch reuse and actual recovery.
 Require no changes to selected products from following read-only advice.
 
+### B27 verification
+
+At 09df5c67 a committed benchmark using adopted inputs or a
+scratch dataset printed the handoff suggestion even though a
+recovery plan required more work. Both fixture tests failed on
+that suggestion. At 8447e16f the CLI instead prints the command
+to save all current products privately and the recovery preview
+for the requested benchmarks. The plan also detects retained
+scratch subjects of partially rebuilt benchmarks. Replaced inputs
+do not count as reuse. The handoff refusal keeps the same eligibility
+check and now names the preview command.
+
+On the full [signed-gradient follow-up](https://github.com/MrScripty/Tuldok/pull/409)
+the ordinary repeat plan had zero steps. Recovery required **27 steps**,
+including every one of the 24 trained recipes. The preview and private
+export did not change the selected products. The second export passed
+verification with the same 50 inventory rows and content digests.
+We did not run those expensive recovery steps. On the small adopted
+fixture the recovery ran and the handoff succeeded.
+
+The three suites for planning, adoption and replay passed 83 tests
+on isolated PostgreSQL 16 and Linux CPU. After clarifying the refusal,
+four focused CLI cases passed again. The combined pending branches
+also passed all three new cases and reproduced both JEPA plans.
+The guidance concerns the reviewed plan as a whole. A separate
+selection may have different evidence eligibility. It remains the
+handoff command's job to verify the chosen targets and current files.
+
 ## B23 · Recover an earlier evaluator after a research detour
 
 At 5a6bff42 the iteration comparisons cover edits in one direction.
