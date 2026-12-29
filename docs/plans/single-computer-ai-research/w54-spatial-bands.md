@@ -44,3 +44,20 @@ the split with a direct trigonometric projection, relative scores with
 a separate implementation, and the unmodified contrasts against the
 previous family counts. Retain an analysis project linked to both source
 studies in the collection. No training or evaluation of new candidates.
+
+## Result and mean control
+
+With the analysis at ce5c9d59, the broad band passed and fine detail
+failed. The estimate includes a constant field. The derivative removes
+a constant exactly in real arithmetic. On the learned route this part
+could reflect a difference in average front strength alone.
+
+Before computing the control, use the same decision and all the
+same data. Repeat the donor exchange with only the spatial mean
+versus its complement. Also exchange only the varying part of the
+broad band, leaving the mean and fine detail together. Require the
+varying broad part to pass the original two-order, two-cohort and
+two-route decision to say spatial pattern alone suffices. Check that
+the mean-only intervention leaves the via-density score unchanged
+to 1e-9. This is a follow-up prompted by the result, without a new
+holdout. Repeat from both exports with a separate computation.
