@@ -51,6 +51,11 @@ curves_matrix --report
 curves_project status
 ```
 
+On **Map**, open `curves-wide-s3`. Under **Compared with**, select
+`curves-base-s3` to see both variants that share this control. Follow
+`curves-relu-s3` to see which setting changed. All three branch from
+`recipes/template` and train independently.
+
 The only unsaved result should be `curves-validation`. Save it and
 commit it before adding the test benchmark. Capture `curves_matrix
 --report --json` outside the tree if keeping local run evidence.

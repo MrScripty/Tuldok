@@ -2914,6 +2914,13 @@ literals and decimal strings for large integer FLOP counts.
   up to 32 characters total. Use 2–64 distinct nonnegative integer
   `seeds` through 2^53 − 1. Choose 2–8 `arms` with at most 128 fits
   and 8 MiB of expanded recipes in total. Put the control first.
+- On **Map**, open a variant and follow **Compared with** to the control
+  for its seed. Select a control to see every variant paired with it.
+  The explanation lists planned measured steps and the setting paths
+  that differ after applying each arm's edits. Long lists end in an
+  ellipsis. Check the design and recipe settings for exact values.
+  Each recipe keeps the source template as its design parent. A
+  comparison adds no training input and implies no weight transfer.
 - `recipe` references a saved recipe that receives `{settings}` with
   a top-level integer `seed`. A regular JSON `settings_file` under the
   code root is copied inline. **Review the settings for secrets before
@@ -3173,7 +3180,15 @@ in Git. For another design, choose a fresh name. Review the execution
 plan separately, including the code, data and resource requests.
 
 The `tuldok_matrix_review_v1` report verifies current, committed
-products, recorded fit seeds and training windows. Each entry of
+products, recorded fit seeds and training windows. Newly generated
+validation panels record the pairing in the panel description and
+each variant's `compared_with`. Earlier panels remain readable in
+their original format. Keep the generated files together. Removing
+a comparison or substituting a different control in a reviewed recipe
+invalidates the report. Preview unsaved designs again after upgrading
+to obtain a review ID for the new definitions.
+
+Each entry of
 `comparisons` uses the paired fit procedure above with the same
 control. Its input bounds apply per contrast. `regressions` counts
 worsening cases and shows the five largest mean regressions with
