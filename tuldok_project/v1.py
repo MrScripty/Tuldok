@@ -650,13 +650,15 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, group_by=None, limit=20,
                 interval_method='bootstrap', change=None, components=None,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
-                rate_floor=None,
+                rate_floor=None, cost_ceiling=None,
                 margins=None, dsn=None, rebind=False, on_conflict=None):
     """Compare paired runs, a set of current seed contrasts or one verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
-    if rate_floor is not None and (unit != 'session' or pairs is None or any(
+    if rate_floor is not None and cost_ceiling is not None:
+        raise Error('Choose either a rate floor or a cost ceiling.', 'invalid')
+    if (rate_floor is not None or cost_ceiling is not None) and (unit != 'session' or pairs is None or any(
             x is not None for x in (components, matrix_design, tradeoff, change))):
-        raise Error('Check a rate floor on one explicit session pair without other contrasts.', 'invalid')
+        raise Error('Check a rate floor or cost ceiling on one explicit session pair without other contrasts.', 'invalid')
     fields = analysis.options(unit, group_by, limit, interval_method)
     if comparisons is not None:
         from . import comparison_set
@@ -699,7 +701,7 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
         return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method,
                                  unit=unit, margins=margins)
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
-                            change=change, rate_floor=rate_floor)
+                            change=change, rate_floor=rate_floor, cost_ceiling=cost_ceiling)
 
 
 def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,
