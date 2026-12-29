@@ -79,6 +79,19 @@ def readout(features, frames):
     return weights, ym - xm @ weights
 
 
+def sampled_batches(cfg, size):
+    """W48 changes only the order of complete batches shared by both objectives."""
+    generator = torch.Generator().manual_seed(cfg['stream'] + 1)
+    batches = [torch.randint(size, (cfg['batch'],), generator=generator)
+               for _ in range(cfg['steps'] + WARMUP)]
+    common = cfg['paired_steps']
+    if not 0 < common <= len(batches) or cfg['order'] not in ('original', 'reverse'):
+        raise ValueError('Invalid shared batch count or order')
+    if cfg['order'] == 'reverse':
+        batches[:common] = reversed(batches[:common])
+    return batches
+
+
 def train_backbone(data, cfg, out):
     from tuldok_log import Logger, TrainingCost, WorkMeter
 
@@ -98,12 +111,15 @@ def train_backbone(data, cfg, out):
     convention = 'plume-objective-conv-v1' if 'objective' in cfg else CONVENTION
     meter = WorkMeter('plume-jepa', 'windows', batch_size=batch, precision='fp32', measured_steps=steps,
                       training=TrainingCost(convention, variant, cost(cfg), WARMUP))
+    size = len(frames) * (frames.size(1) - HORIZON)
+    batches = sampled_batches(cfg, size) if 'stream' in cfg else None
     stream = hashlib.sha256()
     prefix = None
     with Logger(out) as logger:
         for step in range(1, steps + WARMUP + 1):
             with meter.step() if step > WARMUP else nullcontext() as timing:
-                indices = torch.randint(len(frames) * (frames.size(1) - HORIZON), (batch,), generator=generator)
+                indices = (batches[step - 1] if batches is not None else
+                           torch.randint(size, (batch,), generator=generator))
                 frame, commands, future = window(frames, actions, indices)
                 if timing:
                     timing.compute(batch)
@@ -130,6 +146,9 @@ def train_backbone(data, cfg, out):
                   flops_per_step=cost(cfg), last_loss=loss.item(), config=cfg)
     if 'objective' in cfg:
         report.update(initial_sha256=initial.hexdigest(), prefix_sha256=prefix)
+    if batches is not None:
+        encoded = sorted(b.numpy().astype('<i8', copy=False).tobytes() for b in batches)
+        report['sorted_batches_sha256'] = hashlib.sha256(b''.join(encoded)).hexdigest()
     return model, frames, report
 
 

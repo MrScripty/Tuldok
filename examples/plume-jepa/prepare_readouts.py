@@ -18,11 +18,20 @@ from readout_data import COUNTS, QUICK  # noqa: E402
 SEEDS = (203, 211, 223, 227, 233, 239, 251, 263, 269, 277, 281, 293)
 
 
-def prepare(root, quick, training_width=False):
+def crossings(quick):
+    seeds = (307, 311) if quick else (227, 233)
+    return product(seeds, seeds, ('original', 'reverse'))
+
+
+def prepare(root, quick, training_width=False, crossed_seeds=False):
+    if training_width and crossed_seeds:
+        raise ValueError('Choose one intervention')
     packages = training_packages(False)
     root.mkdir()
     project, code = root/'project', root/'code'
     title = 'Does training width affect the ranking?' if training_width else 'Does the plume readout change the ranking?'
+    if crossed_seeds:
+        title = 'Does the readout reversal follow initialization, sampled windows or batch order?'
     v1.initialize(project, title, code_root='../code')
     code.mkdir()
     for name in ('readout_data.py', 'jepa.py', 'fit_readouts.py', 'score_readouts.py'):
@@ -56,7 +65,9 @@ def prepare(root, quick, training_width=False):
     subjects = []
     widths = ('ordinary', 'narrow') if training_width else ('ordinary',)
     schedule = dict(direct=8, jepa=8) if quick else dict(direct=698, jepa=687)
-    for seed in ((307, 311) if quick else SEEDS):
+    seeds = (307, 311) if quick else SEEDS
+    cells = crossings(quick) if crossed_seeds else ((seed, None, None) for seed in seeds)
+    for seed, stream, order in cells:
         for width, objective in product(widths, schedule):
             name = f'{objective}-s{seed}'
             settings = dict(width=16, batch=8, seed=seed, objective=objective, conditioned=True,
@@ -66,6 +77,9 @@ def prepare(root, quick, training_width=False):
                 settings.update(training_width=width, updates=schedule)
             else:
                 settings['steps'] = schedule[objective] - WARMUP
+            if crossed_seeds:
+                name += f'-w{stream}-{order}'
+                settings.update(stream=stream, order=order)
             outputs = dict(probe=dict(path='probe.safetensors', role='weights'), report=dict(path='fit.json', role='report'))
             run = command('fit_readouts.py', ['{inputs.data}', '{inputs.calibration}', '{settings}'],
                           ['jepa.py', 'tuldok_log'], outputs, settings=settings,
@@ -89,6 +103,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--quick', action='store_true')
-    parser.add_argument('--training-width', action='store_true', help='cross objective with ordinary and narrow training')
+    intervention = parser.add_mutually_exclusive_group()
+    intervention.add_argument('--crossed-seeds', action='store_true', help='cross initial weights, windows and batch order')
+    intervention.add_argument('--training-width', action='store_true', help='cross objective with ordinary and narrow training')
     args = parser.parse_args()
-    prepare(args.destination, args.quick, args.training_width)
+    prepare(args.destination, args.quick, args.training_width, args.crossed_seeds)
