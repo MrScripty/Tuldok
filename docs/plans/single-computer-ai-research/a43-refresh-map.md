@@ -81,3 +81,40 @@ Allow the sources to arrive after the analysis. No model, training
 run, or weight transfer is created. Ignore unrelated inventories,
 local edits and code-only changes. Check both archived builds on CPU,
 the saved guide and the workspace. Record limitations of the evidence.
+
+### Step-only verification on December 29, 2026
+
+At a7996679 the original W54 checkout in isolation yielded one
+analysis with no models and two inventories. With its manually curated
+entry removed from a copy of the library, the scanner linked the
+twelve-pair inventory to revision 5d24de06 and matched only the
+six-pair project. The latter's products came from 13072ba5 and the
+indexed project was at 3c3aca52. The second twelve-pair entry at
+3baf64d6 was correctly excluded.
+
+An initial audit expected the independent rebuild to have different
+source project IDs. The original inventories showed the same project
+and revision IDs with different producing runs. The corrected check
+verified all four digests against the actual files and both sets of
+recorded revisions. Both analysis entries offered the same two study
+links and had distinct inventory digests. An inventory can be listed
+without being consumed by the analysis. No file transfer is inferred.
+
+All 57 refresh, CLI and saved product tests passed using CPU and an
+isolated PostgreSQL 16 instance. The workspace browser fixture passed.
+In a read-only Chromium session both analysis entries showed the
+four correct inventory digests, their revisions and no models.
+Both upstream and return links worked for each analysis. The live
+collection keeps its curated W54 report, with its two inventory
+records added explicitly. The offline guide showed both digests
+and reached both related studies and the report. A launcher refresh
+took 1.43 seconds and 28,220 KiB reported maximum RSS. It found 33
+projects under 35 checkouts and left the 102-entry JSON and HTML
+byte-identical. The analysis-map-2026-12-29 archive retains checks,
+screenshots and earlier copies.
+
+The scanner currently treats a project containing recipes as a model
+study. It does not index every downstream step in such a project,
+infer sources from arbitrary Python, or detect a new analysis from
+a code-only change. A disconnected analysis stays visible even when
+the original studies are outside this map.
