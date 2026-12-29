@@ -149,3 +149,55 @@ def observe_update(model, optimizer, *, modules, parameters):
         if before or rows.keys() != params.keys() or outputs.keys() != selected.keys():
             raise ValueError('Expected one completed step and one output per selected module.')
         report.update(optimizer=type(optimizer).__name__, parameters=rows, activations=outputs)
+
+
+def step_effects(before, *, neither, first, second, both):
+    """Measure two loss removals across matched, independently stored parameter snapshots.
+
+    Supply the pre-step weights and four one-step results from that same state.
+    Neither uses zero gradients. First and second retain only their respective
+    loss. Both is the actual update. The trainer owns restoration and clipping.
+    """
+    from collections.abc import Mapping
+    import torch
+
+    snapshots = before, neither, first, second, both
+    if (not all(isinstance(state, Mapping) for state in snapshots)
+            or not 1 <= len(before) <= SELECTIONS
+            or not all(isinstance(key, str) and key for key in before)
+            or any(state.keys() != before.keys() for state in snapshots)):
+        raise ValueError(f'Supply the same 1 to {SELECTIONS} named parameters in each snapshot.')
+    size = 0
+    for name, base in before.items():
+        group = [state[name] for state in snapshots]
+        if not all(isinstance(t, torch.Tensor) and t.layout == torch.strided and t.is_floating_point()
+                   and not t.is_meta and t.shape == base.shape and t.dtype == base.dtype and t.device == base.device
+                   and t.numel() > 0 for t in group):
+            raise ValueError(f'Use matching dense floating-point tensors on one device for {name}.')
+        if len({t.untyped_storage().data_ptr() for t in group}) != len(group):
+            raise ValueError(f'Clone {name} separately in each snapshot before the next update.')
+        size += base.numel()
+    if size > VALUES:
+        raise ValueError(f'Select at most {VALUES} values per snapshot.')
+
+    def measure(key):
+        old, zero, a, b, joint = (_values(state[key]) for state in snapshots)
+        x, u = _direction(joint - b)
+        y, v = _direction(joint - a)
+        cosine = (u * v).sum().item() if u is not None and v is not None else 0.
+        return (x, y, cosine, _direction(joint - old)[0], _direction(zero - old)[0],
+                _direction((joint - b) - (a - zero))[0])
+
+    parts = [measure(name) for name in before]
+    if not all(math.isfinite(x) for part in parts for x in part):
+        raise ValueError('Nonfinite parameter or reduction overflow.')
+    x, y, update, zero, interaction = (math.hypot(*[row[i] for row in parts]) for i in (0, 1, 3, 4, 5))
+    if not all(map(math.isfinite, (x, y, update, zero, interaction))):
+        raise ValueError('Combined step norm exceeds the supported range.')
+    cosine = None
+    if x and y:
+        # Normalize before multiplication to retain directions of very small or large updates.
+        dot = math.fsum((part[0] / x) * (part[1] / y) * part[2] for part in parts)
+        cosine = max(-1., min(1., dot))
+    return dict(values=size, update_l2=update, zero_l2=zero, first_removal_l2=x,
+                second_removal_l2=y, removal_cosine=cosine, interaction_l2=interaction)
