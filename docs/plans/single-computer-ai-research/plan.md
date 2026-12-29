@@ -8009,6 +8009,62 @@ as descriptive checks. No model selection or retuning. One CPU thread
 per trainer with CUDA hidden. Independently recompute predictions and
 intervals, repeat from a fresh database and keep both projects.
 
+### W15 results
+
+The mean ranking reversed with four calibration families. The
+change in the gap was **+5.90 percentage points**, paired 95% t
+interval **[−1.49, +13.29]**. This missed the declared criterion.
+Both an advantage and a penalty for JEPA under the shift remain
+plausible on this fixed panel. Six seed pairs offer limited evidence
+about the assumption of independent normal differences.
+
+| Frozen features and calibration budget | Ordinary error | Sharp error |
+| --- | ---: | ---: |
+| JEPA, four families | 48.38% | 63.04% |
+| Direct, four families | 51.82% | 60.58% |
+| JEPA, 32 families | 45.70% | 56.07% |
+| Direct, 32 families | 50.26% | 58.75% |
+| Gradient of direct density, no new labels | 21.22% | 30.65% |
+
+All errors are mean relative L2. With 32 families the gap changed
+by +1.88 points [−3.01, +6.78]. This was descriptive. The two
+budgets share calibration families, fitted backbones and test scenes.
+Only one calibration sample and one change of geometry were tested.
+For this target the known operator on the direct density prediction
+again gave the best result. [Per-fit results](w15-shift.json) also
+include the gradient of the original JEPA density readout.
+
+### W15 verification
+
+At `e6df8146` each CPU build produced two datasets, 12 fits and 12
+evaluations. The original objective study's trained tensors matched
+exactly. All 160 ordinary and sharp initial states were distinct and
+disjoint from the 252 earlier pretraining and transfer states.
+Each paired change matched on both family and future before aggregation.
+The CLI reported 128 changes per seed with zero missing, and six
+independent units for the paired interval. The replan had zero steps.
+
+In `jepa-shift-2026-12-28`, both project bundles, the complete raw
+outputs and the 304-file archive manifest verified after extraction.
+The offline audit reloaded the model states and used NumPy augmented
+least squares, padded spatial differences and paired seed arithmetic.
+The fields, 9,216 observations per execution and intervals agreed
+within absolute and relative tolerances of 1e-9. Repeated runs in
+fresh databases reproduced every saved tensor, array and estimate
+exactly on this host. Repetitions add no independent fits.
+
+Run `PYTHONPATH=study/source/code python audit.py study replay reference`
+at the archive root. To rebuild, extract the included Tuldok source,
+point it to a fresh PostgreSQL database and run
+`bash ../repeat.sh /absolute/path/to/cpu/python` inside Tuldok.
+The offline viewer passed all 1,536 combinations at widths 375 and
+1200. These checks do not establish independent human usability.
+
+The condition change, matrix and uncertainty suites passed 66 tests
+with CPU PyTorch and a disposable database. Ruff and whitespace checks
+passed. See [paired experimental units](../../contracts/project-folder.md#paired-experimental-units)
+for `--change`, incomplete pairs, grouping and matrix selection.
+
 ## W7 · Check interval sensitivity after verified recovery
 
 Start `feat/matrix-uncertainty` directly from `main` at `67101245`.
