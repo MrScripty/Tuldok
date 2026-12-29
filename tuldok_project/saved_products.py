@@ -212,7 +212,11 @@ def selected(root, *selectors):
 
 def selected_files(root, requests):
     """Return per-selector origins and leaf digests from one verified walk per run."""
-    rows = dict(zip(requests, _resolve(root, requests), strict=True))
+    return _selected_files(root, requests, _inventory(root))
+
+
+def _selected_files(root, requests, inventory):
+    rows = dict(zip(requests, _matches(inventory, requests), strict=True))
     leaves = {}
     for selector, row in rows.items():
         leaves.setdefault(row['run_id'], {}).update(dict.fromkeys(requests[selector]))
@@ -223,6 +227,33 @@ def selected_files(root, requests):
             if digest is None:
                 raise ValueError(f'No regular file {name!r} in saved run {run}.')
     return {key: (row, leaves[row['run_id']]) for key, row in rows.items()}
+
+
+def verify_files(directory, files):
+    """Verify complete selected runs and report the requested leaf hashes once per run."""
+    if not isinstance(files, (list, tuple)) or not 1 <= len(files) <= 256:
+        raise ValueError('Choose 1 to 256 saved run and file pairs.')
+    requests = {}
+    for pair in files:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not isinstance(pair[0], str):
+            raise ValueError('Choose pairs of saved run selectors and relative file paths.')
+        selector, path = pair
+        if documents.relative_path_problem(path) or not path.isprintable() or len(path.encode()) > 4096:
+            raise ValueError('Choose printable relative paths up to 4096 bytes inside saved runs.')
+        requests.setdefault(selector, []).append(path)
+    root = Path(directory)
+    inventory = _inventory(root)
+    checked = _selected_files(root, requests, inventory)
+    if _inventory(root) != inventory:
+        raise ValueError('Saved run metadata changed during verification.')
+    products = {}
+    for row, hashes in checked.values():
+        if row['run_id'] not in products:
+            products[row['run_id']] = {key: row[key] for key in FIELDS}
+            products[row['run_id']]['files'] = hashes
+    return dict(format='tuldok_saved_files_v1', project_id=inventory['project_id'],
+                scope='Verified complete output trees of selected runs only. Metadata and authorship unauthenticated.',
+                products=list(products.values()))
 
 
 def verify(directory, *, record=None):

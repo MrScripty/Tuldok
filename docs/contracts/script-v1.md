@@ -130,6 +130,30 @@ limit or the `minimum` for a lower limit in its `kind` field. Use its
 `selection` exactly as for a missed example. Older versions omit this
 field. A relative target varies by case and has no single fixed limit.
 
+## Verify files in a saved export
+
+```python
+from tuldok_project import v1
+
+report = v1.verify_saved_files("saved", [
+    ("recipes/direct-s203", "probe.safetensors"),
+    ("recipes/jepa-s203", "probe.safetensors"),
+])
+for run in report["products"]:
+    print(run["run_id"], run["files"]["probe.safetensors"])
+```
+
+Use 1 to 256 pairs. Give a unique reference or run ID prefix of at
+least six characters and a printable, normal relative path of up to
+4096 UTF-8 bytes. Each report has format `tuldok_saved_files_v1`,
+`project_id`, `scope` and `products`. Each entry carries the saved
+run metadata and a `files` mapping from requested path to SHA256 hex.
+Aliases and repeated paths collapse by run in first selection order.
+The [same CLI checks](project-folder.md#check-individual-file-origins)
+apply. Errors raise `v1.Error` without partial results. The inventory
+supplies the metadata and expected tree hashes. Protect it separately.
+Compare each destination with its reported file hash after copying.
+
 ## Check paired training results
 
 [Choose the independent unit](project-folder.md#choose-the-unit-before-requesting-intervals)

@@ -660,9 +660,12 @@ def _parser(only=None):
                                   help='copy complete outputs including any private files to a new local directory')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
-    verify_products.add_argument('--json', action='store_true', help='print the verified inventory as JSON')
-    verify_products.add_argument('--index', action='store_true',
-                                 help='create a private DIRECTORY.html beside the verified copy')
+    verify_products.add_argument('--json', action='store_true', help='print the inventory or selected hashes as JSON')
+    verification = verify_products.add_mutually_exclusive_group()
+    verification.add_argument('--index', action='store_true',
+                              help='create a private DIRECTORY.html beside the verified copy')
+    verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
+                              help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
     subset = commands.add_parser('select-products', help='copy selected saved runs offline, including private files')
     subset.add_argument('directory', help='directory made by products --save-to')
     subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
@@ -1974,6 +1977,18 @@ def _saved_products(arguments, selection=None):
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes)
         elif selection is None:
             path = arguments.directory
+            if arguments.file:
+                report = saved_products.verify_files(path, arguments.file)
+                if arguments.json:
+                    _json(report)
+                else:
+                    print(report['scope'])
+                    print('Project', report['project_id'])
+                    for row in report['products']:
+                        print(_run_name(row), row['run_id'])
+                        for name, digest in row['files'].items():
+                            print(f'  {digest}  {name}')
+                return 0
             if arguments.index:
                 from . import product_index
                 inventory, index = product_index.create(path)
