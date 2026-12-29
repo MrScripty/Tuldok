@@ -4104,6 +4104,24 @@ the saved inventory fields below plus `current`, `directory` and
 evaluations and returns the usual saved product inventory. Neither
 form promotes the match for future builds.
 
+Use `tu restore-evaluation PROJECT benchmarks/NAME` to make the match
+current locally. This is an explicit write. The command repeats the
+search under the project lock. Pass `--expect-plan ID` with the full
+plan ID from the lookup to refuse any other match. It does not search
+past a newer match for the requested ID.
+
+The selection, measurement rows and summaries change together for
+all subjects in the benchmark. The command refuses to overwrite
+manually imported values. A failed check rolls back the entire change.
+It keeps the displaced runs and files, creates no run and changes no
+Git files. Existing published results stay as they were. Ordinary
+builds do not automatically restore earlier evaluations.
+
+With `--json`, the response contains the matching inventory with
+`current` set to true and a `previous` object mapping subjects to
+their prior run IDs. Subjects without a prior selection are absent
+from that object.
+
 #### Saving current products
 
 `tu products PROJECT --save-to DIRECTORY` captures the same selection
