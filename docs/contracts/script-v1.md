@@ -1117,7 +1117,16 @@ examples or splits are the same.
 Use a named regular .csv file from a successful or adopted step,
 including an exploratory run. UTF-8 with optional BOM, comma separators,
 one header with 1–64 unique names of at most 200 characters, cells up
-to 1024 characters, 20,000 data records and 2 MiB per file. No NULs.
+to 1024 characters and no NULs. For an exploratory page of one CSV,
+including `where` filters, the limits are 250,000 data records and
+32 MiB. Each request captures verified bytes, scans the entire CSV
+and keeps only the requested page of decoded records. Later malformed
+records fail the read even if they are outside the page or filter.
+To revisit a large file use a specific run ID and filter before paging.
+
+Pairing predictions, checking controls and creating or opening saved
+views keep the smaller limits of 20,000 data records and 2 MiB per
+file. These operations can index whole tables.
 The entire saved product must match. For `stale` check the files and
 review a rebuild. For `conflict` check reference labels and case identity.
 For `invalid` check columns, duplicate keys and file format. For
@@ -2676,7 +2685,9 @@ if check["state"] == "matched":
 The inspect operation `project.resume` takes the same table object.
 For a linked report also supply followup. The CLI equivalent is
 `tu resume project review.json --table steps/overlap counts`.
-The same size, CSV and row limits as output_table apply. Supply
+A manual one-file preview has the same limits as `output_table`
+(250,000 records and 32 MiB). A paired comparison or saved view
+retains the 20,000 record and 2 MiB per-file limits. Supply
 table.next as the next offset or pass --offset on the CLI. A new
 read verifies the products again.
 
