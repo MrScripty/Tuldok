@@ -499,6 +499,11 @@ to find errors and add `--where case ID` for a particular example.
 [Single-file filters](contracts/script-v1.md#find-rows-in-one-csv)
 keep every matching occurrence.
 
+Comparing training strategies across seeds? [Choose the unit before
+requesting intervals](contracts/project-folder.md#choose-the-unit-before-requesting-intervals).
+A benchmark-only request resamples measurements within each subject.
+Use `unit=fit` for paired training seeds on a fixed evaluation panel.
+
 ## Find the worst measured cases
 
 After the [decoder comparison](../examples/byte-decoder/README.md),
