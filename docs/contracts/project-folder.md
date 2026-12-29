@@ -4091,6 +4091,7 @@ published. Git history, the database, earlier runs, runtime environments
 and files outside the selected output trees require separate backups.
 This copy cannot register a run or resume a checkpoint on its own.
 You can [compare saved weights offline](#compare-saved-weights-offline).
+To use them in a different project, [adopt selected saved files](#reuse-saved-outputs).
 
 #### Command examples
 
@@ -6762,10 +6763,9 @@ other product.
 | --- | --- |
 | `adopt FOLDER MANIFEST [--dry-run] [--copy] [--replace] [--json]` | Checks the manifest and prints what it would do: the entries to adopt, those skipped because they have a product, the declared outputs missing, the files and bytes, and whether they are linked or copied. Without `--dry-run` it then does it and prints the same, with each new run id. |
 
-Exit statuses: 0 done (or, with `--dry-run`, checked); 1 when an entry is
-refused, the manifest is not strict JSON, or copying or linking failed (the
-entries printed before the failure were adopted); 2 when the manifest cannot
-be read.
+Exit 0 means done or checked. Exit 1 indicates refusal, invalid content
+or a copy or link failure. Exit 2 indicates a usage error or an unreadable
+manifest. If copying stops, check `products` for entries already adopted.
 
 ```
 $ .venv/bin/python -m tuldok_project adopt FOLDER manifest.json --dry-run
@@ -6776,6 +6776,48 @@ adopt  datasets/numbers  1 file  61 B  linked
 
 Nothing was changed (--dry-run).
 ```
+
+### Reuse saved outputs
+
+To use weights from another study, select a file in a trusted
+`products --save-to` directory. Create the receiving definition first.
+For example, to copy weights into an existing recipe in a new project,
+preview the selection and repeat without `--dry-run` to apply it.
+
+```sh
+tu adopt project --from-products saved --dry-run \
+    --take recipes/forecast-jepa-s71 model.safetensors recipes/frozen-jepa-s71 weights.safetensors
+```
+
+Each `--take` gives the saved run, its relative file path, the
+destination definition and the new relative path. Use a unique
+reference or at least six leading characters of a saved run ID.
+Repeat the option for other definitions or multiple files such as a
+SafeTensors index and its shards. For one destination use the same
+source selector and distinct destination paths. Use normal relative
+paths with no links. The usual declared output, count and `--replace`
+rules apply. Omit the manifest. This mode always copies.
+
+Tuldok checks the inventory and each selected run's complete contents
+before adoption, including on preview. It checks the staged copies
+against the selected file digests before installing each product.
+Keep the inventory and directory stable between preview and import.
+Anyone who can change both the files and their inventory can replace
+the evidence. Store the inventory or its digest separately.
+
+The new run is marked adopted. Its note records the source project,
+run, revision when available, origin type and tree digest. Keep the
+`--json` receipt privately for the full `saved_product` record, source
+paths and per-file `saved_sha256` digests. A scratch run may include
+changes outside its recorded revision.
+
+Imported weights support local exploration. They cannot attest to
+training in the receiving project. When `tu save` leaves a changed
+summary in the local database, it names the benchmark. With `--json`,
+the optional `results_held` object maps each such name to
+`unverified-inputs` or `assessment`. Preserve the outputs with
+`tu products project --save-to new-directory` and keep the source
+project and receipts with them.
 
 ## What the format does not do yet
 

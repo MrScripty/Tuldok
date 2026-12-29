@@ -826,8 +826,12 @@ def _parser(only=None):
     declining = add('decline', [opening], 'decline a build request awaiting approval')
     declining.add_argument('request', help='a request id, or at least its first six characters')
     declining.add_argument('--reason', default='', help=f'why, in at most {REASON_CHARACTERS} characters')
-    adopting = add('adopt', [reading], 'make existing files the products of their definitions, as a manifest says')
-    adopting.add_argument('manifest', help='the tuldok_adoption_v1 manifest')
+    adopting = add('adopt', [reading], 'adopt existing files from a manifest or saved products')
+    adopting.add_argument('manifest', nargs='?', help='the tuldok_adoption_v1 manifest')
+    adopting.add_argument('--from-products', metavar='DIRECTORY', help='copy from a verified saved product inventory')
+    adopting.add_argument('--take', nargs=4, action='append', metavar=('RUN', 'FILE', 'REFERENCE', 'PATH'),
+                          help='choose a saved run by reference or ID, its file, a destination definition and '
+                          'relative path. Repeat for more files')
     adopting.add_argument('--dry-run', action='store_true', help='print what would be done; change nothing')
     adopting.add_argument('--copy', action='store_true', help='copy the files instead of linking them')
     adopting.add_argument('--replace', action='store_true',
@@ -1076,8 +1080,11 @@ def _revert(project, arguments):
 
 def _save(project, arguments):
     name = _bare(arguments.publish_results, 'benchmarks') if arguments.publish_results is not None else None
-    saved = project.save(publish_results=name)
+    held = {}
+    saved = project.save(publish_results=name, held_results=held)
     if arguments.json:
+        if held:
+            saved['results_held'] = held
         _json(saved)
         return 0
     rows = [('wrote', reference) for reference in saved['written']]
@@ -1088,8 +1095,15 @@ def _save(project, arguments):
     rows += [('deleted', path) for path in saved['annotations_deleted']]
     if rows:
         _columns(rows)
-    else:
+    elif not held:
         print('Nothing to save.')
+    for benchmark, reason in held.items():
+        print(f'Kept results for benchmarks/{benchmark} in the local database. The CSV is unchanged.')
+        if reason == 'assessment':
+            print('Review the assessment before using --publish-results.')
+        else:
+            print('The measurements lack verified committed inputs. Check for adopted, scratch or stale inputs. '
+                  'Use products --save-to to preserve the outputs.')
     return 0
 
 
@@ -3835,6 +3849,8 @@ def _adoption_lines(done, dry_run):
                      + ' and '.join({'link': 'linked', 'copy': 'copied'}[how] for how in hows)
                      + ('' if dry_run else f'  run {entry["run_id"]}')))
         rows += [('', '', f'missing: output {item["name"]} ({item["path"]})') for item in entry['missing']]
+        if 'saved_product' in entry:
+            rows.append(('', '', entry['note']))
     return lines, rows
 
 
@@ -3842,7 +3858,10 @@ def _adopt(project, arguments):
     from . import adoption
 
     try:
-        made = adoption.make_plan(project, arguments.manifest_document, copy=arguments.copy, replace=arguments.replace)
+        if arguments.from_products is not None:
+            made = adoption.make_saved_plan(project, arguments.manifest_document, replace=arguments.replace)
+        else:
+            made = adoption.make_plan(project, arguments.manifest_document, copy=arguments.copy, replace=arguments.replace)
     except adoption.AdoptionError as exc:
         for problem in exc.problems:
             print(problem, file=sys.stderr)
@@ -3851,8 +3870,8 @@ def _adopt(project, arguments):
     if not arguments.dry_run:
         try:
             adoption.adopt(project, made)
-        except OSError as exc:
-            print(f'Adopting stopped: {exc}. The entries listed before it were adopted.', file=sys.stderr)
+        except (OSError, adoption.AdoptionError) as exc:
+            print(f'Adopting stopped. {exc} Check products for any entries already adopted.', file=sys.stderr)
             return 1
     if arguments.json:
         _json({**made, 'dry_run': arguments.dry_run})
@@ -3955,10 +3974,15 @@ def _run_store(arguments, dsn):
     if arguments.command == 'check-environment':
         arguments.environments = ['environments/' + _bare(name, 'environments') for name in arguments.environments]
     if arguments.command == 'adopt':
-        from .adoption import AdoptionError, read_manifest
+        from .adoption import AdoptionError, read_manifest, saved_manifest
 
         try:
-            arguments.manifest_document = read_manifest(arguments.manifest)
+            if arguments.from_products is not None and arguments.take and arguments.manifest is None:
+                arguments.manifest_document = saved_manifest(arguments.from_products, arguments.take)
+            elif arguments.manifest is not None and arguments.from_products is None and not arguments.take:
+                arguments.manifest_document = read_manifest(arguments.manifest)
+            else:
+                raise UsageError('Provide a manifest or use --from-products DIRECTORY with one or more --take entries.')
         except OSError as exc:
             raise UsageError(f'{arguments.manifest} cannot be read: {exc.strerror}.') from None
         except AdoptionError as exc:

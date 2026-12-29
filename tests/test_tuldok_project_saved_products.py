@@ -10,10 +10,106 @@ from unittest.mock import patch
 from test_tuldok_project_adoption import AdoptionCase
 from test_tuldok_project_cli import run
 from test_tuldok_project_weights import packed, safetensors
-from tuldok_project import folder, integrity, saved_products, v1
+from tuldok_project import adoption, folder, integrity, saved_products, v1
 
 
 class SaveFromProject(AdoptionCase):
+    def saved_fit(self):
+        self.assertTrue(self.build('recipes/fit-a')['ok'])
+        target = self.temporary / 'saved-fit'
+        result = run('products', self.folder, 'recipes/fit-a', '--save-to', target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return target, self.products('recipes/fit-a')[0]['run_id']
+
+    def test_take_one_saved_file_by_reference_or_run_and_keep_its_origin(self):
+        target, original = self.saved_fit()
+        args = ('adopt', self.folder, '--from-products', target, '--take')
+        rest = ('weights.json', 'recipes/fit-b', 'weights.json')
+        preview = run(*args, 'recipes/fit-a', *rest, '--dry-run', '--json')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        row = json.loads(preview.stdout)['entries'][0]
+        self.assertEqual(row['saved_product']['run_id'], original)
+        self.assertEqual(row['files'][0]['how'], 'copy')
+        self.assertFalse(self.products('recipes/fit-b'))
+        result = run(*args, original[:12], *rest, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        entry = json.loads(result.stdout)['entries'][0]
+        self.assertEqual(entry['saved_product'], row['saved_product'])
+        self.assertIn(original, self.runs('recipes/fit-b')[0]['problem'])
+        self.assertIn(row['saved_product']['content_sha256'], entry['note'])
+        weights = Path(entry['directory']) / 'weights.json'
+        source = target / original / 'weights.json'
+        self.assertFalse(source.samefile(weights))
+        self.assertEqual(source.read_bytes(), weights.read_bytes())
+        source.unlink()
+        self.assertTrue(weights.is_file())
+
+    def test_copy_multiple_shards_from_one_saved_run_and_recheck_links(self):
+        self.edit('recipes/fit-a', lambda doc: doc['run']['outputs']['weights'].update(path='shards'))
+        ref = 'recipes/fit-a'
+        files = {'shards/first': str(self.weights), 'shards/sub/last': str(self.numbers)}
+        first = self.adopt(dict(reference=ref, files=files), copy=True)['entries'][0]['run_id']
+        target = self.temporary / 'saved'
+        self.assertEqual(run('products', self.folder, ref, '--save-to', target).returncode, 0)
+        choices = [(ref, path, ref, path) for path in files]
+        args = [v for pick in choices for v in ('--take', *pick)]
+        result = run('adopt', self.folder, '--from-products', target, *args, '--replace', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = json.loads(result.stdout)['entries'][0]
+        self.assertTrue(row['saved_product']['adopted'])
+        for key, path in files.items():
+            self.assertEqual((Path(row['directory']) / key).read_bytes(), Path(path).read_bytes())
+        saved = adoption.saved_manifest(target, choices)
+        with self.opened() as project:
+            plan = adoption.make_saved_plan(project, saved, replace=True)
+            directory = target / first / 'shards/sub'
+            moved = directory.rename(directory.with_name('replaced'))
+            directory.symlink_to(moved, target_is_directory=True)
+            with self.assertRaises(adoption.AdoptionError):
+                adoption.adopt(project, plan)
+        self.assertEqual(self.products(ref)[0]['run_id'], row['run_id'])
+
+    def test_saved_selection_rejects_malformed_entries_and_changed_siblings_before_adopting(self):
+        target, original = self.saved_fit()
+        args = ('adopt', self.folder, '--from-products', target)
+        take = ('--take', 'recipes/fit-a', 'weights.json', 'recipes/fit-b', 'weights.json')
+        for change in [(), take + take, ('--take', original, '../products.json', *take[-2:]),
+                       take + ('--take', original, 'missing', 'recipes/fit-a', 'weights.json')]:
+            with self.subTest(change=change):
+                self.assertNotEqual(run(*args, *change).returncode, 0)
+        sibling = target / original / 'unrelated'
+        sibling.write_bytes(b'added')
+        self.assertEqual(run(*args, *take).returncode, 1)
+        sibling.unlink()
+        sibling.symlink_to(self.weights)
+        self.assertEqual(run(*args, *take).returncode, 1)
+        self.assertFalse(self.products('recipes/fit-b'))
+
+    def test_saved_file_change_after_verification_cannot_replace_a_current_product(self):
+        target, original = self.saved_fit()
+        choices = [(original, 'weights.json', 'recipes/fit-a', 'weights.json')]
+        saved = adoption.saved_manifest(target, choices)
+        source = target / original / 'weights.json'
+        with self.opened() as project:
+            plan = adoption.make_saved_plan(project, saved, replace=True)
+            source.write_bytes(b'x' * source.stat().st_size)
+            with self.assertRaises(adoption.AdoptionError):
+                adoption.adopt(project, plan)
+        self.assertEqual(self.products('recipes/fit-a')[0]['run_id'], original)
+        self.assertEqual(len(self.runs('recipes/fit-a')), 1)
+
+    def test_save_explains_why_benchmark_results_from_adopted_inputs_remain_local(self):
+        self.adopt(self.numbers_entry(), copy=True)
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        saved = run('save', self.folder)
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        self.assertNotIn('Nothing to save', saved.stdout)
+        self.assertIn('benchmarks/score', saved.stdout)
+        self.assertIn('products --save-to', saved.stdout)
+        report = json.loads(run('save', self.folder, '--json').stdout)
+        self.assertEqual(report['results_held'], {'score': 'unverified-inputs'})
+        self.assertFalse((self.folder / 'results/score.csv').exists())
+
     def test_live_comparison_matches_two_moved_saves_after_replacement(self):
         path = 'model.safetensors'
         self.edit('recipes/fit-a', lambda doc: doc['run'].update(outputs=dict(model=dict(path=path, role='weights'))))

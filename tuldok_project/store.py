@@ -1070,7 +1070,7 @@ class Project:
             return
         result_rows.import_file(self._connection, self.schema, benchmark, raw.decode('utf-8'), document)
 
-    def save(self, *, publish_results=None):
+    def save(self, *, publish_results=None, held_results=None):
         """Write unsaved definitions and changed results files, and delete the files of removed ones.
 
         Definitions follow section 4.4 of spec-m1-m2.md; results/<benchmark>.csv
@@ -1126,6 +1126,8 @@ class Project:
                 keep = bool(result_rows.observation_problems(
                     self, [name], committed=True, require_producer=False))
             if keep and current == recorded:
+                if held_results is not None and target != recorded:
+                    held_results[name] = 'assessment' if name in protected else 'unverified-inputs'
                 if name not in edited or current is None:
                     continue
                 text = _read_path(root, folder_reader.RESULTS, f'{name}.csv', folder_reader.RESULTS_LIMIT)

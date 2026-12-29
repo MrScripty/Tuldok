@@ -46,6 +46,20 @@ def _check(inventory):
     return runs
 
 
+def copy_file(directory, name, target, size):
+    """Copy a bounded regular file below an open directory without following links."""
+    with folder.regular_file(directory, name, size) as source, target.open('xb') as out:
+        remaining = size
+        while remaining:
+            chunk = os.read(source, min(remaining, integrity.CHUNK))
+            if not chunk:
+                raise OSError(f'Output {name!r} shrank during the copy.')
+            out.write(chunk)
+            remaining -= len(chunk)
+        if os.read(source, 1):
+            raise OSError(f'Output {name!r} grew during the copy.')
+
+
 def _copy(directory, target):
     target.mkdir(mode=0o700)
     for name in os.listdir(directory):
@@ -57,16 +71,7 @@ def _copy(directory, target):
             finally:
                 os.close(child)
         elif stat.S_ISREG(info.st_mode):
-            with folder.regular_file(directory, name, info.st_size) as source, (target / name).open('xb') as out:
-                remaining = info.st_size
-                while remaining:
-                    chunk = os.read(source, min(remaining, integrity.CHUNK))
-                    if not chunk:
-                        raise OSError(f'Output {name!r} shrank during the copy.')
-                    out.write(chunk)
-                    remaining -= len(chunk)
-                if os.read(source, 1):
-                    raise OSError(f'Output {name!r} grew during the copy.')
+            copy_file(directory, name, target / name, info.st_size)
         else:
             raise OSError(f'Cannot save link or special file {name!r}.')
 
@@ -141,10 +146,8 @@ def evaluation_metadata(root, benchmark, subjects):
     return inventory['project_id'], rows
 
 
-def selected(root, *selectors):
-    """Check the inventory and all output bytes of each selected run once."""
+def _resolve(root, selectors):
     inventory = _inventory(root)
-    rows, checked = [], set()
     for selector in selectors:
         if documents.parse_reference(selector):
             matches = [row for row in inventory['products'] if row['reference'] == selector]
@@ -157,11 +160,33 @@ def selected(root, *selectors):
         if len(matches) > 1:
             raise ValueError(f'Ambiguous saved run {selector}. Use the full run ID from products.json.')
         row, = matches
+        yield dict(row, project_id=inventory['project_id'])
+
+
+def selected(root, *selectors):
+    """Check the inventory and all output bytes of each selected run once."""
+    rows, checked = [], set()
+    for row in _resolve(root, selectors):
         if row['run_id'] not in checked:
             _verify_run(root, row)
             checked.add(row['run_id'])
-        rows.append(dict(row, project_id=inventory['project_id']))
+        rows.append(row)
     return rows
+
+
+def selected_files(root, requests):
+    """Return per-selector origins and leaf digests from one verified walk per run."""
+    rows = dict(zip(requests, _resolve(root, requests), strict=True))
+    leaves = {}
+    for selector, row in rows.items():
+        leaves.setdefault(row['run_id'], {}).update(dict.fromkeys(requests[selector]))
+    for run, row in {r['run_id']: r for r in rows.values()}.items():
+        hashes = leaves[run]
+        integrity.verified_files(root / run, row['content_sha256'], (), limit=0, digests=hashes)
+        for name, digest in hashes.items():
+            if digest is None:
+                raise ValueError(f'No regular file {name!r} in saved run {run}.')
+    return {key: (row, leaves[row['run_id']]) for key, row in rows.items()}
 
 
 def verify(directory, *, record=None):
