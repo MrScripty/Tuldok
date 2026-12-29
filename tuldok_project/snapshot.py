@@ -846,7 +846,7 @@ class ProjectDocuments:
         entries = list(_file_entries(self.top, self.commit, limits, regular_only=True))
         if None in entries:
             return None
-        return (_read_entry(self.top, entry)[1] for entry in entries)
+        return _required_contents(self.top, entries)
 
     def _local(self, name):
         return f'{self.prefix}/{name}' if self.prefix else name
@@ -880,6 +880,21 @@ class ProjectDocuments:
                 budget -= size
         data = dict(read_blobs(self.top, sizes))
         return {path: data.get(blob) for path, blob in selected.items()}, omitted
+
+
+def _required_contents(directory, entries):
+    """Prefetch at most 64 documents and 1 MiB of distinct bodies per group."""
+    for offset in range(0, len(entries), 64):
+        group = entries[offset:offset + 64]
+        sizes = {blob: size for blob, size, limit in group if limit is not None}
+        if len(group) == 1 or sum(sizes.values()) > 1 << 20:
+            for entry in group:
+                yield _read_entry(directory, entry)[1]
+            continue
+        bodies = dict(read_blobs(directory, sizes))
+        for blob, _, limit in group:
+            yield None if limit is None else bodies[blob]
+        del bodies
 
 
 def _read_entry(directory, entry):
@@ -923,8 +938,13 @@ def read_blobs(directory, sizes):
         if not raw.startswith(header, start):
             raise SnapshotError(f'Cannot read Git blob {blob} at its reviewed size.', 'git-failed')
         start += len(header)
-        yield blob, _verified_blob(blob, size, raw[start:start + size])
-        start += size + 1
+        end = start + size
+        if raw[end:end + 1] != b'\n':
+            raise SnapshotError(f'Missing Git record delimiter for blob {blob}.', 'git-failed')
+        yield blob, _verified_blob(blob, size, raw[start:end])
+        start = end + 1
+    if start != len(raw):
+        raise SnapshotError('Unexpected data after the requested Git blobs.', 'git-failed')
 
 
 def _verified_blob(blob, size, data):
