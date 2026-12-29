@@ -38,13 +38,15 @@ def saved_storage(cfg, data):
     return dict(bytes=sum(retained.values()), allocations=len(retained), loss=loss.item())
 
 
-def compare(root, core, reference):
+def compare(root, core, reference, *, verify_only=False):
     original = reference['studies']['byte-decoder']
     ranking = original['workflows']['direct']['requests'][0]['ranking']
     report = dict(protocol='L2', baseline=b1.file_digest(decoder.REFERENCE), settings=original['settings'],
                   packages=reference['packages'], core=core, harness=b1.file_digest(Path(__file__)),
                   runner=decoder.verified_runner(reference),
                   profile=b1.file_digest(Path(decoder.profile_decoder.__file__)), storage={}, trials=[])
+    if verify_only:
+        report['verification_only'] = True
     for pair, (engine, reverse) in enumerate(PAIRS, 1):
         for enabled in (reverse, not reverse):
             mode = 'recompute' if enabled else 'standard'
@@ -58,7 +60,7 @@ def compare(root, core, reference):
                            'Decoder source or settings changed.')
                 if enabled:
                     cfg['recompute_blocks'] = True
-                row, fingerprint = decoder.profile_fit(template, jobs, design, bench, engine, core)
+                row, fingerprint = decoder.profile_fit(template, jobs, design, bench, engine, core, verify_only=verify_only)
                 expected = dict(original['fingerprint'], checkpoint=fingerprint['checkpoint'])
                 b1.require(fingerprint == expected and row['ranking'] == ranking,
                            'Trace, weights, data, evaluation or case ranking changed.')
@@ -84,6 +86,8 @@ def summarize(report):
     b1.require(report['standard']['checkpoint'] != report['recompute']['checkpoint'],
                'The two modes must have different continuation keys.')
     summary = dict(saved_fraction=1 - b['bytes'] / a['bytes'])
+    if report.get('verification_only'):
+        return summary
     for engine in ('direct', 'tuldok'):
         def middle(mode, key):
             return median(r['training'][key] for r in rows if r['mode'] == mode and r['engine'] == engine)
@@ -98,6 +102,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--core', type=int, required=True)
+    parser.add_argument('--verify-only', action='store_true',
+                        help='check scientific outputs under current host load, omitting performance comparisons')
     options = parser.parse_args()
     root = options.destination.resolve()
     b1.require(not root.is_relative_to(b1.ROOT) and not any((p / '.git').exists() for p in root.parents),
@@ -112,7 +118,7 @@ def main():
     (root / 'home').mkdir()
     os.environ.update(HOME=str(root / 'home'), CUDA_VISIBLE_DEVICES='')
     sys.path.insert(0, str(b1.ROOT / 'examples/byte-decoder/code'))
-    report = compare(root, options.core, original)
+    report = compare(root, options.core, original, verify_only=options.verify_only)
     b1.write(root / 'report.json', report)
     print(report['summary'])
 

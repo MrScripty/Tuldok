@@ -139,7 +139,7 @@ def run_trial(base, engine, options, expected):
     return dict(row, sources=sources)
 
 
-def profile_fit(template, jobs, design, bench, engine, core, dvc=None):
+def profile_fit(template, jobs, design, bench, engine, core, dvc=None, *, verify_only=False):
     recipe = template / 'project/recipes/decoder.json'
     doc = b1.read(recipe)
     job = jobs['fit']
@@ -149,7 +149,7 @@ def profile_fit(template, jobs, design, bench, engine, core, dvc=None):
     doc['run'] = job
     b1.write(recipe, doc)
     flow = b1.Workflow(template, engine, jobs, design, dvc)
-    initial = quiet_start()
+    initial = profile_decoder.pressure() if verify_only else quiet_start()
     b1.require(shutil.disk_usage(template).free >= 6 << 30, 'Need at least 6 GiB free before a build.')
     dirs, row = flow.request('first')
     verified, fit = b1.verify_fit(dirs, jobs, 'tokens')
