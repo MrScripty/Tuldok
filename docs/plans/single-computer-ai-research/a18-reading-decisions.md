@@ -46,3 +46,9 @@ thresholds or mass answers, no additional failures on the real examples
 and at most 25% more aggregate prompt tokens. Otherwise keep the
 negative or mixed result. These few correlated examples give a
 diagnostic only. Require independent tasks before any default change.
+
+## Result
+
+[All predictions, error counts and reproduction instructions](../../../examples/plume-jepa/reading/README.md).
+Explicit checks passed the screen with five exact answers against two
+for margins. Only Qwen gained. Require an independent task before adoption.
