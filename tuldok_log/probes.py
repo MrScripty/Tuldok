@@ -48,7 +48,9 @@ def paired_error(prediction, target):
     scale = y.abs().max().item()
     if not scale or not math.isfinite(scale):
         raise ValueError('Expected finite targets with positive energy.')
-    # Normalize before squaring so very small or large physical units cancel.
+    # A power of two preserves close FP64 values that dividing by the maximum can merge.
+    scale = math.ldexp(1., math.frexp(scale)[1] - 1)
+    different = not y[0].equal(y[1])
     x, y = x.reshape(2, -1) / scale, y.reshape(2, -1) / scale
     energy = y.square().sum() / 2
     a, b = x - y
@@ -58,6 +60,8 @@ def paired_error(prediction, target):
                   total=((a.square() + b.square()).sum() / (2 * energy)).item())
     length, axis = _direction((y[0] - y[1]) / 2)
     if axis is None:
+        if different:
+            raise ValueError('Target response underflows at this field scale.')
         values.update(gain=None, off_axis=None)
     else:
         along = response @ axis

@@ -250,3 +250,12 @@ class ProbeTests(unittest.TestCase):
                      (x.double()*1e300, x)):
             with self.assertRaises(ValueError):
                 self.probes.paired_error(*args)
+
+    def test_normalization_preserves_a_one_ulp_command_difference(self):
+        t = self.torch
+        x = t.tensor([[3., 1.75], [3., math.nextafter(1.75, 2.)]], dtype=t.float64)
+        self.assertEqual(self.probes.paired_error(x, x)['gain'], 1.)
+        self.assertEqual(self.probes.paired_error(x.flip(0), x)['gain'], -1.)
+        x = t.tensor([[1e300, 0.], [1e300, 1e-300]], dtype=t.float64)
+        with self.assertRaisesRegex(ValueError, 'underflows'):
+            self.probes.paired_error(x, x)
