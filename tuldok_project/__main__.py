@@ -161,11 +161,11 @@ def _parse(argv):
 
 
 def _parser(only=None):
-    discover = ('Inspect a script before a trial    tu sources . -- python fit.py\n'
-                'Preview work before a build        tu plan PROJECT steps/NAME\n'
-                'Investigate a failed fit           tu decision-review PROJECT recipes/NAME --json\n'
+    discover = ('Inspect a script before a trial  tu sources . -- python fit.py\n'
+                'Preview work before a build      tu plan PROJECT steps/NAME\n'
+                'Investigate a failed fit         tu decision-review PROJECT recipes/NAME --json\n'
                 '\n'
-                'Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
+                'Committed proposals: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
                 'Named saved comparison: tu compare-saved-evidence PROJECT --check-review FILE\n'
                 'Saved validation case: tu saved-case PROJECT --summary\n'
                 'Named replay receipt: tu resume PROJECT RECEIPT --summary')

@@ -41,10 +41,14 @@ def run(*arguments, database=True, stdin=None):
 
 class EntryGuide(unittest.TestCase):
     def test_first_screen_offers_parseable_routes_before_the_full_list(self):
+        from unittest.mock import patch
         from tuldok_project import __main__ as cli
-        result = run('--help', database=False)
+        with patch.dict(os.environ, COLUMNS='80'):
+            result = run('--help', database=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         first = result.stdout.splitlines()[:12]
+        self.assertEqual([line for line in first if len(line.expandtabs()) > 80], [])
+        self.assertLessEqual(len(result.stdout.encode('utf-8')), 10 * 1024)
         self.assertNotIn('{check,doctor', result.stdout)
         examples = [line.split('tu ', 1)[1] for line in first if 'tu ' in line]
         for example in ('sources . -- python fit.py', 'plan PROJECT steps/NAME',
