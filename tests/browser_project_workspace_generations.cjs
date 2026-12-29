@@ -185,6 +185,34 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
     await shot(theme + '-' + width + '-' + hash);
   }
   check('Light and dark at 1440 and 390 wide, Map and Data: the chips shown (the list\'s left out at 390), nothing overflows sideways');
+  await open('light', 1440, 'map');
+  assert.ok(await press('#open-library'));
+  const load = text => evaluate(`(() => {
+    const file = new DataTransfer(), input = document.querySelector('#research-library input[type=file]');
+    file.items.add(new File([${JSON.stringify(text)}], 'Research map.html'));
+    input.files = file.files; input.dispatchEvent(new Event('change'));
+  })()`);
+  const model = (id, title) => ({ id, title, links: {} });
+  const recipe = model('recipes/early-fit', '<i>Original</i>');
+  const child = model('recipes/early-fit', 'Remote copy');
+  child.origin = { study: 'source', project_id: project.id, reference: recipe.id, run_id: 'a'.repeat(32), import_run_id: 'b'.repeat(32) };
+  const snapshot = [{id:'source',title:'First',project:project.id,models:[recipe],links:{}},
+    {id:'other',title:'Second',project:'e'.repeat(32),models:[child],links:{}}];
+  await load('<script id="data" type="application/json">'+JSON.stringify(snapshot)+'</script><script>window.injected=true</script>');
+  await until(() => evaluate("document.querySelectorAll('.library-studies button').length===3"), 'loaded both studies');
+  await press('.library-studies button:last-child');
+  assert.equal(await evaluate("!!document.querySelector('.library-current')"), false);
+  assert.ok(await press('.library-parents button'));
+  assert.equal(await evaluate("document.querySelector('.library-detail h3').textContent"), recipe.title);
+  assert.equal(await evaluate("!!window.injected || !!document.querySelector('.library-detail i')"), false);
+  assert.ok(await press('.library-children button'));
+  assert.equal(await evaluate("document.querySelector('.library-detail h3').textContent"), child.title);
+  await load('invalid');
+  await until(() => evaluate("document.querySelector('#research-library [role=alert]').textContent"), 'invalid selection explained');
+  assert.ok(await press('.library-parents button'));
+  assert.ok(await press('.library-current'));
+  await until(() => evaluate("decodeURIComponent(location.hash).endsWith('recipes/early-fit')"), 'jump to current recipe');
+  check('Local library follows both directions, keeps markup inert and does not confuse matching names in different projects');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');
 })().catch(async error => {
