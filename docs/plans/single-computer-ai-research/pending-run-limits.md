@@ -12,3 +12,15 @@ limits with undeclared counts. Avoid presenting the sums as time or
 space forecasts. Verify blocked, reused and partial work, sweep
 caps and estimates. The W33 plan must account for 30 GB and 19.992
 summed run hours without launching any project commands.
+
+## Evidence on December 28, 2026
+
+All 175 tests passed across pending limits, plans, CLI, sweeps,
+build commands and service. In the isolated replay checkout we
+changed only the scoring script after saving both sets of products.
+The new plan showed one benchmark step, 120 pending evaluations,
+30 GB and 19.992 run hours. The combined line appeared once. All
+265 run history records remained byte-identical. No build requested.
+
+36 tests passed in a local combined checkout with the concurrent
+recipe, three-factor, error breakdown and paired margin changes.
