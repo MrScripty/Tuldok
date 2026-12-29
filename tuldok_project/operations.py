@@ -828,8 +828,8 @@ def _saved_case():
     restricted = ('view', 'offset', 'followup', 'history', 'against_plans')
     return replace(
         operation,
-        summary=operation.summary + ' For one study with check, add receipt_only=true for file coverage, '
-                'lineage and assessment counts. File matches do not verify author claims. To expand, replace '
+        summary=operation.summary + ' With check, add receipt_only=true for receipt.findings on file coverage, '
+                'producers and objectives. Author interpretation stays unchecked. To expand, replace '
                 'receipt_only with expected_report_sha256 set to receipt.report_sha256.',
         arguments={**schema, 'properties': {**schema['properties'], **options},
                    'dependentSchemas': {**schema['dependentSchemas'], **{

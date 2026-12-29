@@ -203,6 +203,7 @@ def saved_record(project_id, *, path, text, project=None, expected=None, followu
 def study_receipt(result, expected_report_sha256):
     """Project a completed verification. Bind expansion to the complete JSON response."""
     from collections import Counter
+    from .study_findings import findings
 
     digest = dependencies.fingerprint(result)
     if expected_report_sha256 is not None:
@@ -230,6 +231,7 @@ def study_receipt(result, expected_report_sha256):
     )
     if shared := report.get('shared_inputs'):
         receipt['shared_inputs'] = dict(state=shared['state'], count=len(shared['shared']))
+    receipt['findings'] = findings(receipt)
     return dict(path=result['path'], decision=None, receipt=receipt)
 
 
