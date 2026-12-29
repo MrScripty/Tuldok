@@ -1,7 +1,22 @@
 # Start from an ordinary script
 
-Connecting through MCP? [Start with research tools](contracts/project-folder.md#start-with-research-tools)
-to inspect the project and add specialists as needed.
+**Returning to a study?** Choose the entry for your interface.
+These reads show the author's account. [Check the selected evidence](contracts/script-v1.md#open-a-project-with-its-research-question)
+before relying on the finding.
+
+| Interface | Start here | What you get |
+| --- | --- | --- |
+| Local CLI | `tu saved-case project --summary` | Saved decision and check instructions, even offline |
+| Python with an open project | `project.call("summary", research={})` | Project counts and the selected research note |
+| [MCP research tools](contracts/project-folder.md#start-with-research-tools) | `project_summary` with `{"research":{}}` | Same project operation with the caller's permissions |
+
+For a project without a saved decision, try `tu experiment-notes project`
+for committed reports. To inspect pending work, use `tu plan project steps/NAME`.
+`tu status project` reports edits. For a running build request in
+Python use `project.request_status(request)` for a short update or
+`project.status(request)` for details.
+
+**Bringing a script?** [Choose between an exploratory trial and a committed build](#choose-the-route-before-the-next-run).
 
 Use the [private launcher](research-projects.md#install-a-private-research-profile)
 to run `tu` from your own research directory. Run `tu doctor` to check

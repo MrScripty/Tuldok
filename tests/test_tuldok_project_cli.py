@@ -39,6 +39,23 @@ def run(*arguments, database=True, stdin=None):
                           env=environment, input=stdin, capture_output=True, text=True, timeout=120)
 
 
+class EntryGuide(unittest.TestCase):
+    def test_first_screen_offers_parseable_routes_before_the_full_list(self):
+        from tuldok_project import __main__ as cli
+        result = run('--help', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first = result.stdout.splitlines()[:12]
+        self.assertNotIn('{check,doctor', result.stdout)
+        examples = [line.split('tu ', 1)[1] for line in first if 'tu ' in line]
+        for example in ('sources . -- python fit.py', 'plan PROJECT steps/NAME',
+                        'decision-review PROJECT recipes/NAME --json', 'saved-case PROJECT --summary'):
+            self.assertIn(example, examples)
+        for example in examples:
+            args = example.split()
+            self.assertEqual(cli._parse(args).command, args[0])
+        self.assertIn('verify-products', result.stdout)
+
+
 class FolderCase(unittest.TestCase):
     """A fresh copy of the fixture with its own project id."""
 

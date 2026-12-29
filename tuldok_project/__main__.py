@@ -144,7 +144,11 @@ def _parse(argv):
 
 
 def _parser(only=None):
-    discover = ('Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
+    discover = ('Inspect a script before a trial    tu sources . -- python fit.py\n'
+                'Preview work before a build        tu plan PROJECT steps/NAME\n'
+                'Investigate a failed fit           tu decision-review PROJECT recipes/NAME --json\n'
+                '\n'
+                'Committed proposal handoff: tu decision-proposal list PROJECT --revision FULL_COMMIT\n'
                 'Named saved comparison: tu compare-saved-evidence PROJECT --check-review FILE\n'
                 'Saved validation case: tu saved-case PROJECT --summary\n'
                 'Named replay receipt: tu resume PROJECT RECEIPT --summary')
@@ -152,7 +156,7 @@ def _parser(only=None):
     parser = kind(prog='python -m tuldok_project',
                   description='Work with a Tuldok project folder.\n' + discover,
                   formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(dest='command', required=True)
+    commands = parser.add_subparsers(dest='command', required=True, metavar='COMMAND', title='commands')
     if only is not None:
         commands = _OneCommand(commands, only)
     check = commands.add_parser('check', help='check a project folder against the format')
