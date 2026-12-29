@@ -99,3 +99,29 @@ class RecordedSeeds(BuildCase):
         damaged.write_bytes(b'{}')
         with self.assertRaises(ProjectError):
             self.compare()
+
+    def test_tradeoff_captures_both_metrics_and_gates_both_intervals(self):
+        path = self.code/'score.py'
+        self.write_code('score.py', path.read_text().replace('time.perf_counter() - started', '1.0')
+                        .replace('error = abs(number - constant)',
+                                 "error = abs(number - constant) + (1 if arguments.name == 'try-b' else 0)"))
+        products = self.prepare()
+        runs = self.runs()
+        pairs = [[products[name]['run_id'] for name in names] for names in
+                 [('base-b', 'try-a'), ('base-a', 'try-b')]]
+        report = v1.uncertainty(self.folder, 'error', pairs, unit='fit', interval_method='paired-t',
+                                tradeoff='seconds')
+        args = ('uncertainty', self.folder, 'error', '--pair-seeds', 'score', 'base-', 'try-', '--unit', 'fit',
+                '--tradeoff', 'seconds', '--interval-method', 'paired-t')
+        gate = run(*args, '--require-interval', '--json')
+        self.assertEqual(gate.returncode, 3, gate.stderr)
+        self.assertEqual(json.loads(gate.stdout), report)
+        self.assertIsNotNone(report['interval'])
+        self.assertIsNone(report['tradeoff']['interval'])
+        self.assertEqual([r['seed'] for r in report['tradeoff']['rows']], [3, 17])
+        self.assertEqual(report['tradeoff']['estimate']['difference'], 0)
+        text = run(*args)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('seconds', text.stdout)
+        self.assertIn('tied', text.stdout)
+        self.assertEqual(self.runs(), runs)

@@ -2186,6 +2186,45 @@ subjects and seeds against the planned study. Save `--json` to keep
 the resolved run IDs in numerical seed order. Use explicit pairs for
 historical runs or to repeat that selection after new builds.
 
+**Which seeds improved on both metrics?** Add `--tradeoff` to a fit
+comparison to see two changes on each matched pair. For example, in
+the plume study we compared density error and the error in front
+strength inferred from one location.
+
+```bash
+tu uncertainty project sharp_density --unit fit --pair-seeds test latent- joint- \
+    --tradeoff sharp_center --interval-method paired-t --require-interval
+```
+
+```python
+pairs = v1.pair_seeds("test", "latent-", "joint-")
+report = v1.uncertainty("project", "sharp_density", pairs, unit="fit",
+                        tradeoff="sharp_center", interval_method="paired-t")
+print(report["tradeoff"]["counts"])
+```
+
+Explicit `--pair` IDs work too. Both metrics must declare a better
+direction and cover identical cases and reading labels in every run.
+The reader checks both outcomes together under the same combined size
+limits. A missing or null reading, shared training history, repeated
+seed or inconsistent design stops the comparison. Use separate
+single-metric reports to inspect missing values. The two-outcome
+option takes fit pairs and supports grouping. Matrix selection,
+secondary matrix outcomes and condition changes remain separate.
+
+The primary report retains its own status, interval and estimate.
+The optional `tradeoff` object includes the other metric, its estimate,
+interval and issues. Each entry in `rows` gives the seed and the two
+candidate-minus-baseline changes as `primary` and `other` in their
+own units. The `outcome` combines their directions in that order.
+For instance, `better_worse` means the first improved and the second
+regressed. An exact zero is `tied`. The `counts` object includes all
+observed outcomes across all seeds. Check `truncated` for rows hidden
+by `--limit`. The two sets of interval bounds apply individually.
+Direction counts describe these fits. They cannot establish a joint
+benefit. With `--require-interval`, either missing interval gives
+exit status 3.
+
 Use `tu uncertainty` to compare means at a replication level chosen
 before looking at the results. Supply **benchmark run IDs**, in
 baseline then candidate order. Use `tu runs project benchmarks/NAME`

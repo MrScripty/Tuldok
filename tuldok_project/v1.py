@@ -643,10 +643,14 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 
 
 def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None,
-                matrix_design=None, arm=None, final=False, secondary_metric=None, dsn=None, rebind=False, on_conflict=None):
+                matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
+                dsn=None, rebind=False, on_conflict=None):
     """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
     fields = analysis.options(unit, group_by, limit, interval_method)
+    if tradeoff is not None and (matrix_design is not None or secondary_metric is not None
+                                 or change is not None or unit != 'fit'):
+        raise Error('Use tradeoff with fit pairs, without a matrix, secondary_metric or change.', 'invalid')
     if matrix_design is None and secondary_metric is not None:
         raise Error('Use secondary_metric only with a matrix design.', 'invalid')
     if type(final) is not bool or (matrix_design is None and (arm is not None or final)):
@@ -658,7 +662,9 @@ def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20,
             return studies.sensitivity(project, matrix_design, metric, arm, final, unit=unit, group_by=fields,
                                        limit=limit, interval_method=interval_method,
                                        secondary_metric=secondary_metric, change=change)
-        study = study_runs.read(project, metric, pairs)
+        study = study_runs.read(project, metric, pairs, secondary_metric=tradeoff)
+    if tradeoff is not None:
+        return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method)
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method, change=change)
 
 
