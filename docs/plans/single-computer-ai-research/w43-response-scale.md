@@ -36,3 +36,15 @@ diagnostic and retain all results. Limit each CPU analysis to one
 thread, 0.1 wall hours and 0.1 GB of output. This distinguishes two
 properties of response vectors. It cannot identify why training
 produced them or establish a deployable correction.
+
+## Additional analysis after matching true length increased error
+
+In both cohorts the mean response error increased in both models.
+For each observation ask what the best nonnegative scalar on the
+predicted difference can recover with knowledge of the truth. This
+is a per-case upper bound on gains from rescaling, separate from the
+planned intervention. Use the exact least-squares solution on each
+predicted direction, holding the midpoint fixed. Check the remaining
+error against the angular residual formula. Report the irreducible
+gap under this restriction and the part removed, in both cohorts.
+A larger residual alone does not locate a cause during training.
