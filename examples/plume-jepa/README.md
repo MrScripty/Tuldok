@@ -113,3 +113,9 @@ Open that file offline. The verifier checks both command orders, reads
 the saved weights, recomputes case errors and checks the paired window
 streams. After repeating in a fresh project, use `--replay SECOND_OUTPUTS`
 to require distinct run IDs, identical fit records, weights and scores.
+
+## Reading plume fronts from frozen features
+
+[Compare scalar, clipped, signed-gradient and density readouts](COMPONENTS.md)
+on fresh scenes. This follow-up reuses the paired models from the plume
+readout replication and schedules no backbone training.
