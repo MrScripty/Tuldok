@@ -32,6 +32,20 @@ def decompose(prediction, truth):
     return [x.mean() for x in (total, *shares)]
 
 
+def alignment(prediction, truth):
+    """Compare patterns after centering each frame. Keep the signed gain separate."""
+    def centered(field):
+        flat = field.reshape(len(field), -1)
+        return flat-flat.mean(1, keepdims=True)
+
+    x, y = centered(truth), centered(prediction)
+    xx, yy, xy = ((a*b).sum(1) for a, b in ((x, x), (y, y), (x, y)))
+    require(np.all(xx*yy > 0), 'Correlation requires nonconstant fields.')
+    gain = xy/xx
+    unexplained = ((y-gain[:, None]*x)**2).sum(1)/(truth**2).sum((-2, -1))
+    return (xy/np.sqrt(xx*yy)).mean(), gain.mean(), unexplained.mean()
+
+
 @torch.no_grad()
 def rows(directory):
     runs = products(directory)
@@ -60,7 +74,7 @@ def rows(directory):
                 close(magnitude, saved[domain+'_magnitude'])
                 for name, pred, truth in [('field', field, density), ('derived', gradient(field), front),
                                           ('magnitude', magnitude, front)]:
-                    yield [subject, domain, name, *decompose(pred, truth)]
+                    yield [subject, domain, name, *decompose(pred, truth), *alignment(pred, truth)]
 
 
 if __name__ == '__main__':
@@ -70,5 +84,5 @@ if __name__ == '__main__':
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     writer = csv.writer(sys.stdout, lineterminator='\n')
-    writer.writerow(['subject', 'domain', 'target', 'total', 'offset', 'contrast', 'residual'])
+    writer.writerow(['subject', 'domain', 'target', 'total', 'offset', 'contrast', 'residual', 'correlation', 'gain', 'energy'])
     writer.writerows(rows(args.outputs))

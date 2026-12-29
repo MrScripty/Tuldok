@@ -80,3 +80,12 @@ class Material(unittest.TestCase):
             self.assertAlmostEqual(total, 2**-.5)
             self.assertAlmostEqual(parts[i], total)
         self.assertEqual(self.fields.decompose(truth, truth), [0.]*4)
+
+    def test_correlation_is_invariant_to_positive_scale_and_offset(self):
+        import numpy as np
+        truth = np.array([[[0., 0.], [2., 2.]]])
+        self.assertEqual(self.fields.alignment(3*truth+1, truth), (1., 3., 0.))
+        self.assertEqual(self.fields.alignment(-truth, truth), (-1., -1., 0.))
+        self.assertEqual(self.fields.alignment(truth.transpose(0, 2, 1), truth), (0., 0., .5))
+        with self.assertRaisesRegex(ValueError, 'nonconstant'):
+            self.fields.alignment(0*truth, truth)
