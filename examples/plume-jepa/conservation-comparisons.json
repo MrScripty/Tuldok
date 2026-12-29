@@ -1,0 +1,24 @@
+{
+  "benchmark": "test",
+  "contrasts": [
+    ["mass-direct-", "joint-direct-"],
+    ["positive-direct-", "joint-direct-"],
+    ["raw-direct-", "joint-direct-"],
+    ["raw-direct-", "mass-direct-"],
+    ["raw-direct-", "positive-direct-"],
+    ["raw-direct-", "scaled-direct-"],
+    ["scaled-direct-", "joint-direct-"],
+    ["mass-jepa-", "joint-jepa-"],
+    ["positive-jepa-", "joint-jepa-"],
+    ["raw-jepa-", "joint-jepa-"],
+    ["raw-jepa-", "mass-jepa-"],
+    ["raw-jepa-", "positive-jepa-"],
+    ["raw-jepa-", "scaled-jepa-"],
+    ["scaled-jepa-", "joint-jepa-"]
+  ],
+  "outcomes": [
+    ["ordinary_density", "ordinary_front"],
+    ["sharp_density", "sharp_front"],
+    ["sink_density", "sink_front"]
+  ]
+}

@@ -83,6 +83,16 @@ class UsageError(Exception):
 # ------------------------------------------------------------- arguments
 
 class _ProjectParser(argparse.ArgumentParser):
+    def parse_known_args(self, args=None, namespace=None):
+        parsed, extra = super().parse_known_args(args, namespace)
+        # argparse can consume an optional positional as absent before an intervening option.
+        # Preserve 'uncertainty project --unit fit metric --pair ...' for existing callers.
+        if (getattr(parsed, 'command', None) == 'uncertainty' and parsed.metric is None
+                and not parsed.comparisons and len(extra) == 1 and not extra[0].startswith('-')):
+            parsed.metric = extra[0]
+            return parsed, []
+        return parsed, extra
+
     def parse_args(self, args=None, namespace=None):
         words = list(sys.argv[1:] if args is None else args)
         if not words or words[0] not in ('sources', 'capture', 'script', 'trial') or words.count('--') < 2:
@@ -702,11 +712,13 @@ def _parser(only=None):
     mode.add_argument('--save', metavar='REVIEW', help='save the reviewed definitions without running them')
     mode.add_argument('--report', action='store_true', help='verify fit costs and compare current products')
     paired = add('uncertainty', [reading], 'compare paired fits, cases, sources or timing sessions')
-    paired.add_argument('metric', help='benchmark metric ID')
+    paired.add_argument('metric', nargs='?', help='benchmark metric ID (omit with --comparisons)')
     paired.add_argument('--unit', choices=('fit', 'fit-case', 'fit-source', 'within-fit', 'case', 'source', 'session'),
                         required=True, help='use within-fit for two evaluations of each fit, or fit-case or fit-source '
                         'to resample paired seeds and a shared evaluation panel')
     evidence = paired.add_mutually_exclusive_group(required=True)
+    evidence.add_argument('--comparisons', metavar='FILE', action='append',
+                          help='one JSON selection of subject contrasts and outcomes on a benchmark, or - for stdin')
     evidence.add_argument('--pair', nargs=2, metavar=('BASELINE', 'CANDIDATE'), action='append',
                           help='benchmark run IDs or prefixes, repeat for paired fit seeds')
     evidence.add_argument('--pair-seeds', nargs=3, action='append',
@@ -2588,6 +2600,39 @@ def _contributions(result):
             print('More seeds available with --limit. Estimates use all pairs.')
 
 
+def _comparison_set(arguments, result):
+    reports = result['reports']
+    if arguments.json:
+        _compact_json(result, allow_nan=False)
+    else:
+        print(result['warning'])
+        print(f"{arguments.unit} · candidate minus baseline · {len(result['evidence'])} distinct evaluations")
+        print('Intervals show 95% bounds. Use --json for the matched seeds, evaluation IDs and fit history.')
+        selection = result['selection']
+        warnings = {}
+        for i, report in enumerate(reports):
+            left, right = selection['contrasts'][i // len(selection['outcomes'])]
+            print(f"{left} → {right} · {report['units']} units · {report['status']}")
+            for item in (report, report.get('tradeoff')):
+                if not item:
+                    continue
+                metric = item.get('metric', report['benchmark']['metric'])
+                estimate, interval = item['estimate'], item['interval']
+                delta = f"{estimate['difference']:+.6g}" if estimate else 'unavailable'
+                bounds = f"[{interval['low']:+.6g}, {interval['high']:+.6g}]" if interval else 'interval unavailable'
+                direction = metric.get('better')
+                label = f"{direction} is better" if direction in ('higher', 'lower') else 'direction unspecified'
+                print(f"  {metric['id']} · {label} · {delta} · {bounds}")
+                for issue in item['issues']:
+                    print(' ', issue)
+                if margins := item.get('margins'):
+                    _show_margins(report['benchmark']['metric']['id'], metric['id'], margins)
+            warnings.update(dict.fromkeys(report['warnings']))
+        for message in warnings:
+            print(message)
+    return max(_interval_status(arguments, report) for report in reports)
+
+
 def _uncertainty(arguments, dsn):
     from . import v1
 
@@ -2598,13 +2643,20 @@ def _uncertainty(arguments, dsn):
     design = None
     if arguments.matrix is not None:
         design = _read_object(arguments.matrix, 'matrix design', regular=True, preserve_numbers=True)
+    comparisons = None
+    if arguments.comparisons:
+        if len(arguments.comparisons) != 1:
+            raise UsageError('Use --comparisons once with all contrasts and outcomes.')
+        comparisons = _read_object(arguments.comparisons[0], 'comparison selection', regular=True)
     result = v1.uncertainty(arguments.folder, arguments.metric, arguments.pair, unit=arguments.unit,
-                            change=arguments.change, margins=arguments.require_margins,
+                            change=arguments.change, margins=arguments.require_margins, comparisons=comparisons,
                             group_by=arguments.group_by, limit=arguments.limit, interval_method=arguments.interval_method,
                             matrix_design=design, arm=arguments.arm, final=arguments.final, dsn=dsn,
                             secondary_metric=arguments.secondary_metric, tradeoff=arguments.tradeoff,
                             components=arguments.component,
                             rebind=arguments.rebind, on_conflict=arguments.on_conflict)
+    if comparisons is not None:
+        return _comparison_set(arguments, result)
     interval = result['interval']
     if arguments.json:
         _json(result)
@@ -2650,17 +2702,26 @@ def _uncertainty(arguments, dsn):
             other = result['tradeoff']
             _tradeoff(arguments.metric, other)
             if margins := other.get('margins'):
-                print(f"Margins · {margins['status'].replace('_', ' ')}")
-                for label, bound, sign, target in [
-                        (arguments.metric+' gain lower bound', margins['gain_lower'], '>', margins['min_gain']),
-                        (arguments.tradeoff+' loss upper bound', margins['loss_upper'], '<', margins['max_loss'])]:
-                    if bound is None:
-                        print(f'{label} unavailable · requires {sign} {target}')
-                    else:
-                        passed = bound > target if sign == '>' else bound < target
-                        print(f"{label} {bound} · requires {sign} {target} · {'met' if passed else 'not met'}")
+                _show_margins(arguments.metric, arguments.tradeoff, margins)
         for message in result['issues'] + result['warnings']:
             print(message)
+    return _interval_status(arguments, result)
+
+
+def _show_margins(primary, other, margins):
+    print(f"Margins · {margins['status'].replace('_', ' ')}")
+    for label, bound, sign, target in [
+            (primary+' gain lower bound', margins['gain_lower'], '>', margins['min_gain']),
+            (other+' loss upper bound', margins['loss_upper'], '<', margins['max_loss'])]:
+        if bound is None:
+            print(f'{label} unavailable · requires {sign} {target}')
+        else:
+            passed = bound > target if sign == '>' else bound < target
+            print(f"{label} {bound} · requires {sign} {target} · {'met' if passed else 'not met'}")
+
+
+def _interval_status(arguments, result):
+    interval = result['interval']
     if arguments.require_margins and result['tradeoff']['margins']['status'] != 'met':
         return 3
     missing = interval is None or ('tradeoff' in result and result['tradeoff']['interval'] is None)

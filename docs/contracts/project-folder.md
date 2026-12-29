@@ -2346,6 +2346,71 @@ Direction counts describe these fits. They cannot establish a joint
 benefit. With `--require-interval`, either missing interval gives
 exit status 3.
 
+**How do I compare several treatments on the same benchmark?**
+Write one JSON file with the prefixes to pair and outcomes to read.
+For instance, save this as `comparisons.json` for the JEPA conservation
+study. It asks four questions, two per treatment.
+
+```json
+{
+  "benchmark": "test",
+  "contrasts": [["raw-jepa-", "joint-jepa-"], ["raw-jepa-", "mass-jepa-"]],
+  "outcomes": [["sharp_density", "sharp_front"], ["ordinary_density", "ordinary_front"]]
+}
+```
+
+```bash
+tu uncertainty project --comparisons comparisons.json --unit within-fit --interval-method paired-t
+```
+
+The first prefix selects the baseline. The second selects the candidate.
+Each outcome has a primary metric and optionally a second metric to check
+as a tradeoff. Use `--unit fit` for separate fits. Each contrast matches
+its own complete recorded seed sets just like `--pair-seeds`. Selection
+resolves on every call. Save the JSON result to keep the exact run IDs.
+See the [full 42-comparison selection](../../examples/plume-jepa/conservation-comparisons.json)
+and [measured costs](../plans/single-computer-ai-research/a19-comparison-sets.md).
+
+```python
+import json
+from pathlib import Path
+from tuldok_project import v1
+
+design = json.loads(Path("comparisons.json").read_text())
+result = v1.uncertainty("project", comparisons=design, unit="within-fit",
+                        interval_method="paired-t")
+for report in result["reports"]:
+    pair = report["pairs"][0]
+    first = result["evidence"][pair["baseline_index"]]
+    print(first["subject"], report["benchmark"]["metric"]["id"], report["estimate"])
+```
+
+The local CLI accepts a regular file or `-` for standard input.
+Use `--json` for compact `tuldok_uncertainty_set_v1`. The response
+contains the selection, a warning, an evidence array and reports in
+contrast order with outcomes in file order for each contrast. To recover
+one ordinary report, set its `format` to the top-level `report_format`.
+In each pair, replace `baseline_index` and `candidate_index` with
+`baseline` and `candidate` holding the respective evidence objects at
+those zero-based indices. Keep the remaining fields including coverage,
+warnings and missing examples. Indices are local to this response.
+
+The complete selection allows up to 64 reports, eight distinct metrics,
+128 current subjects, 200,000 selected measurement rows and 64 MiB of
+result files. Each evaluation counts once toward the input limits.
+All evaluations must have the same benchmark revision, evaluator,
+environment and data. An invalid selection or damaged product stops the
+whole read. For missing observations the ordinary single-outcome and
+tradeoff rules still apply. Use separate calls for historical runs,
+matrix designs, changes or additive components.
+
+`--require-interval` and `--require-margins` apply across all reports.
+Any miss gives exit 3 after printing the results. Margins require two
+metrics in **every** outcome, paired t intervals and common thresholds
+that make sense for each metric's units. Comparison intervals are
+pointwise. Overlapping reports reuse evidence. Only the sharp raw versus
+joint JEPA comparison had predeclared thresholds in the original study.
+
 **What contributed to the change in a total?** Record each additive
 part as another benchmark metric with the same units, cases and group
 labels. For example, a spatial error can be divided among a uniform
