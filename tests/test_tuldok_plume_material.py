@@ -23,8 +23,10 @@ class Material(unittest.TestCase):
         cls.addClassCleanup(torch.set_rng_state, torch.get_rng_state())
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent/'plume-world/code'), *sys.path]), patch.dict(sys.modules):
             for name in ('prepare', 'simulate', 'jepa', 'fit_readouts', 'readout_data', 'verify', 'prepare_readouts',
-                         'verify_readouts', 'prepare_material', 'verify_material', 'material_data', 'fit_material'):
+                         'field_errors', 'verify_readouts', 'prepare_material', 'verify_material', 'material_data', 'fit_material'):
                 sys.modules.pop(name, None)
+            import field_errors
+            cls.fields = field_errors
             import material_data
             import prepare_material
             import verify_material
@@ -69,3 +71,12 @@ class Material(unittest.TestCase):
         self.assertEqual(report['geometry_at_wide']['mean'], 1)
         self.assertEqual(report['amount_at_wide']['mean'], 4)
         self.assertEqual(report['interaction']['by_seed'], list(range(1, 13)))
+
+    def test_perfect_offset_contrast_and_spatial_error(self):
+        import numpy as np
+        truth = np.array([[[0., 0.], [2., 2.]]])
+        for i, delta in enumerate((1., truth-1., np.array([[1., -1.], [1., -1.]]))):
+            total, *parts = self.fields.decompose(truth+delta, truth)
+            self.assertAlmostEqual(total, 2**-.5)
+            self.assertAlmostEqual(parts[i], total)
+        self.assertEqual(self.fields.decompose(truth, truth), [0.]*4)
