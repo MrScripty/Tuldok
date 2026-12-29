@@ -222,9 +222,12 @@ def tradeoff(study, *, fields, limit, interval_method, unit='fit', margins=None)
     primary['tradeoff'] = dict(metric=other.benchmark['metric'], estimate=secondary['estimate'],
                                interval=secondary['interval'], issues=secondary['issues'],
                                rows=rows[:limit], counts=dict(counts))
-    primary['warnings'].append('Seed directions are descriptive. Intervals are pointwise and do not adjust '
-                               'for multiple comparisons or establish a joint benefit.')
-    if margins is not None:
+    if margins is None:
+        primary['warnings'].append('Seed directions are descriptive. Intervals are pointwise and do not adjust '
+                                   'for multiple comparisons or establish a joint benefit.')
+    else:
+        primary['warnings'].append('Margins apply to the two pointwise intervals. Predeclare both thresholds '
+                                   'before examining outcomes. No adjustment for selecting among comparisons.')
         primary['tradeoff']['margins'] = _assess_margins(primary, secondary, *margins)
     return primary
 
@@ -490,7 +493,7 @@ def factor_options(factors):
             if (type(level) not in (str, bool, int, float) or (type(level) is float and not math.isfinite(level))
                     or (type(level) is str and (not level.isprintable() or not level.strip()))):
                 _invalid('Use printable strings, booleans or finite numbers for the factor levels.')
-        if before == after or type(before) != type(after):
+        if before == after or type(before) is not type(after):
             _invalid('Choose two different levels of the same type per factor.')
         result.append(list(item))
     return result

@@ -1,6 +1,7 @@
 """Practical criteria use both intervals on exactly the same training seeds."""
 import unittest
 
+from test_tuldok_project_builds import BuildCase
 from test_tuldok_project_uncertainty import _pair, _study
 from tuldok_project import uncertainty, v1
 from tuldok_project.errors import ProjectError
@@ -70,3 +71,44 @@ class Margins(unittest.TestCase):
             check(tradeoff='quality', margins=bad, interval_method='paired-t')
         check(margins=(1, 0), interval_method='paired-t')
         check(tradeoff='quality', margins=(0., 1.))
+
+
+
+
+class ManagedMargins(BuildCase):
+    def test_same_fits_both_metrics_and_exit_status(self):
+        import json
+        from test_tuldok_project_cli import run
+
+        subjects = []
+        for seed in (1, 2, 3, 4):
+            recipe = json.loads((self.folder/'recipes/fit-b.json').read_bytes())
+            recipe['run']['settings']['seed'] = seed
+            name = f'fit-{seed}'
+            (self.folder/f'recipes/{name}.json').write_text(json.dumps(recipe))
+            for arg in ['raw', 'changed']:
+                subjects.append(dict(name=f'{arg}-{seed}', recipe='recipes/'+name,
+                                     argument=arg+':{recipe}/weights.json'))
+        self.edit('benchmarks/score', lambda doc: doc.update(subjects=subjects))
+        script = self.code/'score.py'
+        self.write_code('score.py', script.read_text().replace('open(arguments.subject,',
+                      "open(arguments.subject.partition(':')[2],").replace('error = abs(number - constant)', """
+    change = arguments.subject.startswith('changed:')
+    seed = int(arguments.name[-1])
+    error = 10 - (2 + .1*seed if change else 0)""").replace(
+            'time.perf_counter() - started', '1 + (.01*seed if change else 0)'))
+        self.commit('Two physical corrections on each of four fits.')
+        self.build_all()
+        before = self.runs()
+        pairs = v1.pair_seeds('score', 'raw-', 'changed-')
+        args = ('uncertainty', self.folder, 'error', '--unit', 'within-fit', '--pair-seeds', 'score', 'raw-',
+                'changed-', '--tradeoff', 'seconds', '--interval-method', 'paired-t', '--require-margins', '2')
+        for maximum, code in [(.1, 0), (.04, 3)]:
+            api = v1.uncertainty(self.folder, 'error', pairs, unit='within-fit', tradeoff='seconds',
+                                 interval_method='paired-t', margins=(2, maximum))
+            cli = run(*args, str(maximum), '--json')
+            self.assertEqual(cli.returncode, code, cli.stderr)
+            self.assertEqual(json.loads(cli.stdout), api)
+            self.assertEqual(api['tradeoff']['counts'], {'better_worse': 4})
+        self.assertIn('loss upper bound', run(*args, '.04').stdout)
+        self.assertEqual(self.runs(), before)

@@ -2552,10 +2552,14 @@ def _uncertainty(arguments, dsn):
             _tradeoff(arguments.metric, other)
             if margins := other.get('margins'):
                 print(f"Margins · {margins['status'].replace('_', ' ')}")
-                print(f"{arguments.metric} gain lower bound {margins['gain_lower']} "
-                      f"must exceed {margins['min_gain']}")
-                print(f"{arguments.tradeoff} loss upper bound {margins['loss_upper']} "
-                      f"must be below {margins['max_loss']}")
+                for label, bound, sign, target in [
+                        (arguments.metric+' gain lower bound', margins['gain_lower'], '>', margins['min_gain']),
+                        (arguments.tradeoff+' loss upper bound', margins['loss_upper'], '<', margins['max_loss'])]:
+                    if bound is None:
+                        print(f'{label} unavailable · requires {sign} {target}')
+                    else:
+                        passed = bound > target if sign == '>' else bound < target
+                        print(f"{label} {bound} · requires {sign} {target} · {'met' if passed else 'not met'}")
         for message in result['issues'] + result['warnings']:
             print(message)
     if arguments.require_margins and result['tradeoff']['margins']['status'] != 'met':
