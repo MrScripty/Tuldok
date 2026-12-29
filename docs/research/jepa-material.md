@@ -61,3 +61,11 @@ reproducibility on the duplicate products. Report means for both
 test panels. This is a diagnostic using labels, with no retraining
 or corrections to the predictions. It cannot identify a cause of
 the residual or a direction of miscalibration.
+
+For the sharp cases both cohorts showed a smaller contribution from
+offset and contrast and a larger one from the residual for learned
+magnitude. The allocation depends on total error. Cross-check with
+mean spatial Pearson correlation per future, independent of shift
+and positive scale, and the signed slope of prediction on centered
+truth (ideal 1). Check residual energy normalized only by truth
+energy. These post hoc measures are descriptive.
