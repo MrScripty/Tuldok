@@ -189,21 +189,23 @@ def request_experiment(project, covered, plan):
 
 
 def _experiment_documents(revision, root):
-    targets, studies = {}, set()
+    targets, studies, definitions = {}, set(), set()
     for path in revision.regular_names(('steps', 'benchmarks')):
         kind, _, file = path.partition('/')
         name = file.removesuffix('.json')
-        if not (kind in ('steps', 'benchmarks') and file.endswith('.json')
-                and scripts.is_experiment_name(name)):
+        if not (kind in ('steps', 'benchmarks') and file.endswith('.json') and documents.is_name(name)):
             continue
         target = documents.reference(kind, name)
+        definitions.add(target)
+        if not scripts.is_experiment_name(name):
+            continue
         note = posixpath.join(root, scripts.experiment_layout(name)['note'])
         targets.setdefault(note, []).append(target)
         if filename := scripts.experiment_study(name):
             study = posixpath.join(revision.prefix, folder.NOTES, filename)
             targets.setdefault(study, []).append(target)
             studies.add(study)
-    return targets, studies
+    return targets, studies, definitions
 
 
 def _experiment_document(project_id, path, raw, targets, study):
@@ -239,14 +241,14 @@ def experiment_notes(directory, project_id):
         root = _code_root(revision, next(files), project_id) if files else None
         if root is None:
             raise ProjectError('Check the committed project identity and code root in this repository.', 'invalid')
-        targets, studies = _experiment_documents(revision, root)
+        targets, studies, definitions = _experiment_documents(revision, root)
         # Give named reports their existing budget first. The Overview note can also
         # be a case decision or an unrelated study, so only offer a matching study.
         paths = sorted(targets)
         decision = posixpath.join(revision.prefix, folder.NOTES, case_notes.SAVED_PATH)
-        if paths:
+        if definitions:
             paths.append(decision)
-            targets[decision] = {ref for refs in targets.values() for ref in refs}
+            targets[decision] = definitions
             studies.add(decision)
         contents, omitted = revision.optional(paths, count=32, per_file=65536, budget=operations.RECEIPT_LIMIT)
     except (snapshot.SnapshotError, documents.DocumentError, RecursionError) as exc:
