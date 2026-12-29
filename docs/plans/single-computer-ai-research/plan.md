@@ -6983,6 +6983,18 @@ PYTHONPATH="$PWD:$PWD/tests" TULDOK_TEST_WHEELS="$WHEELS" "$CPU" -m unittest \
   test_tuldok_research_profile test_tuldok_research_benchmark test_tuldok_project_environments
 ```
 
+## B27 · Do not suggest a verified handoff for exploratory reuse
+
+From 09df5c67 own post-build guidance, planner advice and CLI tests.
+A JEPA follow-up adopted the original calibration data and frozen
+models. The successful build unconditionally suggested a handoff.
+Following that advice required a recovery build including training.
+Reproduce with an adopted fixture and the actual retained project.
+Direct researchers to a private export and a recovery preview instead.
+Keep handoff eligibility and recovery execution unchanged. Test
+new and already current benchmarks, scratch reuse and actual recovery.
+Require no changes to selected products from following read-only advice.
+
 ## B23 · Recover an earlier evaluator after a research detour
 
 At 5a6bff42 the iteration comparisons cover edits in one direction.
