@@ -305,9 +305,14 @@ def adopt(project, plan):
                               entry['reference']))
             project._execute('UPDATE {schema}.products SET current = false '
                              "WHERE reference = %s AND subject = '' AND current", (entry['reference'],))
-            project._execute("INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, content_sha256, current) "
-                             "VALUES (%s, %s, '', %s, %s, %s, true)",
-                             (run_id, entry['reference'], output, Jsonb(entry['outputs']), digest))
+            # The inventory identifies the source tree, even for a subset copy.
+            # Never persist the export directory or interpret a user's note as proof.
+            origin = None
+            if 'saved_product' in entry:
+                origin = Jsonb(dict(entry['saved_product'], import_run_id=run_id, file_count=len(entry['files'])))
+            project._execute("INSERT INTO {schema}.products (run_id, reference, subject, directory, outputs, "
+                             "content_sha256, current, saved_origin) VALUES (%s, %s, '', %s, %s, %s, true, %s)",
+                             (run_id, entry['reference'], output, Jsonb(entry['outputs']), digest, origin))
         entry.update(run_id=run_id, directory=output)
     files = [item for entry in plan['entries'] if entry['action'] == 'adopt' for item in entry['files']]
     plan['counts'].update(linked=sum(item['how'] == 'link' for item in files),

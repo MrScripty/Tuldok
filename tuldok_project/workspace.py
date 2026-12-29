@@ -152,10 +152,17 @@ def _prepare_map(view):
             with_rows.setdefault(recipe, set()).add(benchmark)
 
     counts = {ref: len(names) for ref, names in with_rows.items()}
-    return [sorted(withheld), track, values, counts], partial(_project_map, view, definitions, tuldok, track, values, counts)
+    imported = [item['run_id'] for ref, item in view.status.items()
+                if ref.startswith('recipes/') and item.get('adopted')]
+    origins = {}
+    if imported:
+        origins = dict(project._execute('SELECT run_id, saved_origin FROM {schema}.products '
+                                        'WHERE run_id = ANY(%s) AND saved_origin IS NOT NULL', (imported,)).fetchall())
+    facts = [sorted(withheld), track, values, counts, origins]
+    return facts, partial(_project_map, view, definitions, tuldok, track, values, counts, origins)
 
 
-def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
+def _project_map(view, definitions, tuldok, track, values, benchmark_counts, origins):
     """Project the checked data without another read."""
     labelled = view.generations
     recipes = sorted(reference for reference, item in definitions.items() if item['kind'] == 'recipe')
@@ -173,6 +180,9 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts):
             'card': _text(document.get('card')), 'value': value, 'count': count,
             'benchmarks': benchmark_counts.get(reference, 0),
         })
+        run_id = view.status.get(reference, {}).get('run_id')
+        if run_id in origins:
+            models[-1]['saved_origin'] = origins[run_id]
         if labelled.get(reference) is not None:   # only where there is one (spec-generations.md section 3)
             models[-1]['generation'] = labelled[reference]
     models.sort(key=lambda model: (model['trained_at'] is None, model['trained_at'] or '', model['reference']))
