@@ -34,25 +34,33 @@ class SeedPairs:
 
 def _current_groups(project, selection):
     """Select both complete groups under the same lock as result verification."""
-    name = documents.bare_name(selection.benchmark, 'benchmarks')
-    prefixes = selection.baseline, selection.candidate
-    if not all(documents.is_name(item) for item in (name, *prefixes)):
+    return _current_contrasts(project, selection.benchmark, [(selection.baseline, selection.candidate)])[0]
+
+
+def _current_contrasts(project, benchmark, contrasts):
+    name = documents.bare_name(benchmark, 'benchmarks')
+    if not documents.is_name(name) or not all(documents.is_name(p) for pair in contrasts for p in pair):
         _invalid('Choose one benchmark and two nonempty literal subject prefixes.')
     reference = 'benchmarks/' + name
     doc = project._require_benchmark(name)
-    groups = [{s['name'] for s in doc['subjects'] if s['name'].startswith(prefix)} for prefix in prefixes]
-    left, right = groups
-    if left & right:
-        _invalid('Choose non-overlapping subject prefixes for the two sides.')
-    if not left or len(left) != len(right) or len(left) > MAX_PAIRS:
-        _invalid(f'Choose equal groups of 1 to {MAX_PAIRS} subjects. Found {len(left)} and {len(right)}.')
-    states = builds.status(project, reproduction_targets=[reference], recover=True, case_subjects=left | right)
+    groups, selected = [], set()
+    for prefixes in contrasts:
+        left, right = [{s['name'] for s in doc['subjects'] if s['name'].startswith(prefix)} for prefix in prefixes]
+        if left & right:
+            _invalid('Choose non-overlapping subject prefixes for the two sides.')
+        if not left or len(left) != len(right) or len(left) > MAX_PAIRS:
+            _invalid(f'Choose equal groups of 1 to {MAX_PAIRS} subjects. Found {len(left)} and {len(right)}.')
+        selected.update(left, right)
+        if len(selected) > 2*MAX_PAIRS:
+            _invalid(f'Choose at most {2*MAX_PAIRS} subjects across all comparisons.')
+        groups.append((left, right))
+    states = builds.status(project, reproduction_targets=[reference], recover=True, case_subjects=selected)
     subjects = states.get(reference, {}).get('subjects') or {}
-    for subject in sorted(left | right):
+    for subject in sorted(selected):
         entry = subjects.get(subject, {})
         if entry.get('state') != 'built' or not entry.get('run_id'):
             _invalid(f'{reference} subject {subject} must be built and current. Check the plan or use explicit run IDs.')
-    return [[subjects[subject]['run_id'] for subject in sorted(group)] for group in groups]
+    return [[[subjects[key]['run_id'] for key in sorted(side)] for side in pair] for pair in groups]
 
 
 def _match_seeds(groups, panels, metric):
@@ -188,39 +196,21 @@ def read(project, metric, pairs, *, secondary_metric=None, factors=(), component
         if not isinstance(secondary_metric, str) or not secondary_metric or secondary_metric == metric:
             _invalid('Choose a different declared metric for the secondary analysis.')
         metrics.append(secondary_metric)
-    benchmark, declared, panels, resolved = None, {}, {}, []
-    remaining, total = MAX_BYTES, 0
+    resolved = []
     for pair in pairs:
         if not isinstance(pair, (list, tuple)) or len(pair) != 2:
             _invalid('Supply baseline and candidate benchmark run IDs for each pair.')
         ids = tuple(builds.find_run(project, selector) for selector in pair)
         if ids[0] == ids[1]:
             _invalid('Choose different benchmark runs for the two sides.')
-        for run in ids:
-            if run in panels:
-                continue
-            try:
-                product = builds.inspection_product(project, run)
-                protocol, evidence, doc = _evidence(project, product, metric, factors)
-                if benchmark is not None and protocol != benchmark:
-                    _invalid('Use one benchmark revision, evaluator, environment and set of evaluation inputs.')
-                benchmark = protocol
-                if not declared:
-                    declared = {m['id']: m for m in doc['metrics']}
-                    if secondary_metric is not None and secondary_metric not in declared:
-                        _invalid('Choose a secondary metric declared by the benchmark.')
-                    if any(key not in declared for key in components):
-                        _invalid('Choose component metrics declared by the benchmark.')
-                panels[run], size = _observations(product, evidence, doc, metrics, remaining)
-            except (ValueError, TypeError, KeyError, OSError, RecursionError, StopIteration) as error:
-                raise ProjectError(f'Cannot verify run {run}. Check recorded settings, product identity and '
-                                   'the 64 MiB combined results limit.', 'invalid') from error
-            remaining -= size
-        total += sum(len(panel.rows) for run in ids for panel in panels[run].values())
-        if total > MAX_ROWS:
-            _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows across the selected metrics.')
         resolved.append(ids)
 
+    runs = dict.fromkeys(run for ids in resolved for run in ids)
+    benchmark, declared, panels = _capture(project, runs, metric, metrics, secondary_metric, factors)
+    # Repeated run IDs still count towards the original single-study analysis limit.
+    total = sum(len(panel.rows) for ids in resolved for run in ids for panel in panels[run].values())
+    if total > MAX_ROWS:
+        _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows across the selected metrics.')
     if groups:
         resolved = _match_seeds(groups, panels, metric)
 
@@ -233,6 +223,43 @@ def read(project, metric, pairs, *, secondary_metric=None, factors=(), component
         study.secondary = Study(dict(benchmark, metric=declared[secondary_metric]), paired(secondary_metric))
     study.components = tuple(Study(dict(benchmark, metric=declared[key]), paired(key)) for key in components)
     return study
+
+
+def _capture(project, runs, metric, metrics, secondary_metric=None, factors=()):
+    """Verify each distinct output once against a single benchmark and a shared budget."""
+    benchmark, declared, panels = None, {}, {}
+    remaining, total = MAX_BYTES, 0
+    for run in runs:
+        try:
+            product = builds.inspection_product(project, run)
+            protocol, evidence, doc = _evidence(project, product, metric, factors)
+            if benchmark is not None and protocol != benchmark:
+                _invalid('Use one benchmark revision, evaluator, environment and set of evaluation inputs.')
+            benchmark = protocol
+            if not declared:
+                declared = {m['id']: m for m in doc['metrics']}
+                if secondary_metric is not None and secondary_metric not in declared:
+                    _invalid('Choose a secondary metric declared by the benchmark.')
+                if any(key not in declared for key in metrics):
+                    _invalid('Choose metrics declared by the benchmark.')
+            panels[run], size = _observations(product, evidence, doc, metrics, remaining)
+        except (ValueError, TypeError, KeyError, OSError, RecursionError, StopIteration) as error:
+            raise ProjectError(f'Cannot verify run {run}. Check recorded settings, product identity and '
+                               'the 64 MiB combined results limit.', 'invalid') from error
+        remaining -= size
+        total += sum(len(panel.rows) for panel in panels[run].values())
+        if total > MAX_ROWS:
+            _invalid(f'Choose at most {MAX_ROWS:,} total measurement rows across the selected metrics.')
+    return benchmark, declared, panels
+
+
+def read_comparisons(project, benchmark, contrasts, metrics):
+    groups = _current_contrasts(project, benchmark, contrasts)
+    runs = dict.fromkeys(run for pair in groups for side in pair for run in side)
+    first = metrics[0]
+    protocol, declared, panels = _capture(project, runs, first, metrics)
+    pairs = [_match_seeds(group, panels, first) for group in groups]
+    return protocol, declared, panels, pairs
 
 
 def factorial(project, benchmark, metric, factors):

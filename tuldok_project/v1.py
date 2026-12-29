@@ -642,13 +642,23 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
                            target_half_width=target_half_width)
 
 
-def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap',
-                change=None, components=None,
+def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, group_by=None, limit=20,
+                interval_method='bootstrap', change=None, components=None,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
                 margins=None, dsn=None, rebind=False, on_conflict=None):
-    """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
+    """Compare paired runs, a set of current seed contrasts or one verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
     fields = analysis.options(unit, group_by, limit, interval_method)
+    if comparisons is not None:
+        from . import comparison_set
+        if final is not False or any(x is not None for x in (metric, pairs, matrix_design, arm, change,
+                                                              components, tradeoff, secondary_metric)):
+            raise Error('Use comparisons without separate metrics, pairs, changes or matrix options.', 'invalid')
+        return comparison_set.compare(directory, comparisons, unit=unit, fields=fields, limit=limit,
+                                      interval_method=interval_method, margins=margins, dsn=dsn,
+                                      rebind=rebind, on_conflict=on_conflict)
+    if metric is None:
+        raise Error('Supply a metric or use a comparison set.', 'invalid')
     if components is not None:
         if any(x is not None for x in (matrix_design, secondary_metric, tradeoff)):
             raise Error('Use components with pairs, without a matrix, tradeoff or secondary metric.', 'invalid')
