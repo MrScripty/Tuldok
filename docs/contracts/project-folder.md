@@ -6135,6 +6135,49 @@ not publish an artifact or prove which checkpoint was loaded. Record the
 exact run, save identity and inputs with observations. For a worked
 comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
 
+### Trace feature errors through a linear readout
+
+If a model predicts features, check how their errors affect a
+particular output. For example, take one row of a frozen linear layer
+and the corresponding target. Supply the predicted features and the
+reference features from the true sample at the same sites.
+
+```python
+from tuldok_log.probes import readout_error
+
+row = readout_error(predicted, reference, target, layer.weight[0],
+                    bias=layer.bias[0] if layer.bias is not None else None)
+print(row['output_mse'], row['interaction'], row['aligned_fraction'])
+```
+
+Use dense floating-point tensors on one device, at most 4,194,304
+values each. Both feature tensors have identical shape
+`(*sites, features)` with at least one site axis. Move channels
+last for images. The target has exactly the site dimensions, the
+weight is a vector and the optional bias is a scalar tensor. Values
+are detached and reduced in FP64. Temporary allocations and device
+synchronization can be significant. Probe selected batches offline.
+
+For one site, let `p` be the dot product of the weight with the
+feature error (prediction minus reference). Let `r` be the output
+on the reference features minus the true scalar target.
+
+| Result | Interpretation across equally weighted sites |
+| --- | --- |
+| `projected_mse` | Mean of p² |
+| `reference_mse` | Mean of r², the reconstruction error with reference features |
+| `interaction` | Mean of 2pr. Negative values indicate cancellation |
+| `output_mse` | Actual mean squared prediction error, equal to the sum of the three terms up to rounding |
+| `aligned_fraction` | Fraction of feature error energy along the weight direction. Undefined (`None`) for zero error or zero weights |
+| `feature_rms`, `weight_l2` | RMS error per feature value and Euclidean weight norm |
+| `sites`, `features` | Number of positions and width of each vector |
+
+These are descriptive measurements on a linear output before any
+nonlinearity. Reference features can use information unavailable at
+inference. Record the checkpoint, readout, case identifiers and split
+with the result. See the [JEPA calibration experiment](../plans/single-computer-ai-research/plan.md#m8-results)
+for an example where a better forecast had higher reconstruction error.
+
 ### What a training script logged
 
 A run's own script may log its training into `training/` of its output

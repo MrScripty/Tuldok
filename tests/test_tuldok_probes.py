@@ -40,6 +40,58 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.probes.attention_row(q[0], k[:1].expand(4097, -1), allowed[:1].expand(4097))
 
+    def test_readout_distinguishes_hidden_error_from_output_error(self):
+        t = self.torch
+        # Two sites, same head. The feature residuals are (1, 2) and (-2, 1).
+        # Only the first residual changes the output. It cancels a reconstruction error.
+        prediction = t.tensor([[2., -2.], [2., 2.]], requires_grad=True).T
+        reference = t.tensor([[1., 0.], [0., 1.]], dtype=t.bfloat16)
+        weight = t.tensor([1., 2.], dtype=t.float16)
+        target = t.tensor([7., 2.])
+        row = self.probes.readout_error(prediction, reference, target, weight, bias=t.tensor(1.))
+        self.assertEqual(row['sites'], 2)
+        self.assertEqual(row['features'], 2)
+        self.assertAlmostEqual(row['aligned_fraction'], 0.5)
+        self.assertAlmostEqual(row['feature_rms'], math.sqrt(2.5))
+        self.assertAlmostEqual(row['weight_l2'], math.sqrt(5))
+        self.assertEqual(row['projected_mse'], 12.5)
+        self.assertEqual(row['reference_mse'], 13)
+        self.assertEqual(row['interaction'], -25)
+        self.assertEqual(row['output_mse'], 0.5)
+        json.dumps(row, allow_nan=False)
+        self.assertTrue(prediction.requires_grad)
+
+    def test_readout_handles_zero_norms_and_orthogonal_residuals(self):
+        t = self.torch
+        x, y, w = t.ones(2, 3, 2), t.ones(2, 3), t.tensor([1., -1.])
+        for delta, head, fraction in [(x, w, 0.), (x, w*0, None), (x*0, w, None)]:
+            row = self.probes.readout_error(x + delta, x, y, head)
+            self.assertEqual(row['aligned_fraction'], fraction)
+            self.assertEqual(row['output_mse'], 1.)
+            self.assertEqual(row['projected_mse'], 0.)
+        row = self.probes.readout_error(x + w, x, -y, w)
+        self.assertAlmostEqual(row['aligned_fraction'], 1.)
+        self.assertEqual(row['interaction'], 4.)
+        self.assertEqual(row['output_mse'], 9.)
+        tiny = t.tensor([[1e-200, 0.]], dtype=t.float64)
+        row = self.probes.readout_error(tiny, tiny*0, t.zeros(1), w)
+        self.assertAlmostEqual(row['aligned_fraction'], 0.5)
+        self.assertGreater(row['feature_rms'], 0)
+
+    def test_readout_refuses_broadcasts_unknown_values_and_excess_work(self):
+        t = self.torch
+        x, y, w = t.ones(2, 3), t.ones(2), t.ones(3)
+        for args in [(x, x[:1], y, w), (x, x, y[:, None], w), (x, x, y, w[:1]),
+                     (x, x, y, w[None]), (x, x, y, w.int()), (x, x, y * math.nan, w),
+                     (x, x, y, w * math.inf), (x * math.nan, x, y, w), (x, x[:0], y, w),
+                     (x, x, y, w.to('meta')), (x.double() * 1e200, x, y, w),
+                     (x[:1].expand(2**21, 3), x, y, w)]:
+            with self.assertRaises(ValueError):
+                self.probes.readout_error(*args)
+        for bias in [t.ones(1), t.tensor(math.nan)]:
+            with self.assertRaises(ValueError):
+                self.probes.readout_error(x, x, y, w, bias=bias)
+
     def test_capture_adam_step_and_remove_hooks(self):
         t = self.torch
         layer = t.nn.Linear(2, 1, bias=False)
