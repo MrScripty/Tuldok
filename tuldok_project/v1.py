@@ -645,7 +645,8 @@ def matrix(directory, design, *, save=None, report=False, finalist=None, target_
 def uncertainty(directory, metric, pairs=None, *, unit, group_by=None, limit=20, interval_method='bootstrap',
                 change=None, components=None,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
-                margins=None, rate_floor=None, dsn=None, rebind=False, on_conflict=None):
+                rate_floor=None,
+                margins=None, dsn=None, rebind=False, on_conflict=None):
     """Compare explicit pairs or examine intervals, changes and secondary outcomes on a verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
     if rate_floor is not None and (unit != 'session' or pairs is None or any(
