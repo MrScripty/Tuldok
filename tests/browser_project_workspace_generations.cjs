@@ -213,6 +213,16 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   assert.ok(await press('.library-current'));
   await until(() => evaluate("decodeURIComponent(location.hash).endsWith('recipes/early-fit')"), 'jump to current recipe');
   check('Local library follows both directions, keeps markup inert and does not confuse matching names in different projects');
+  assert.ok(await press('#open-library'));
+  const analysis = {id:'analysis',title:'Forecast analysis',models:[],links:{source:['Inventory revision']},
+    inventorySources:[{project:project.id,revisions:['4'.repeat(40)],sha256:'9'.repeat(64)}]};
+  await load(JSON.stringify({format:'tuldok_research_map_v1',studies:[snapshot[0],analysis]}));
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Forecast analysis')"), 'analysis loaded');
+  await press('.library-studies button:last-child');
+  const facts = await evaluate("document.querySelector('.library-detail').textContent");
+  assert.ok(facts.includes('Inventory revision') && facts.includes('4'.repeat(40)) && facts.includes('9'.repeat(64)));
+  assert.equal(await evaluate("document.querySelectorAll('.library-models button').length"),0);
+  check('Analysis entries identify product inventories without creating model nodes');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');
 })().catch(async error => {

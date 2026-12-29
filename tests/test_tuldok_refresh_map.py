@@ -146,3 +146,70 @@ class Refresh(unittest.TestCase):
         with patch.object(maps, '_publish', intervene), self.assertRaisesRegex(ValueError, 'changed'):
             self.update()
         self.assertEqual(self.path.read_bytes(), b'other edits')
+
+    def analysis(self):
+        source = json.loads((self.repo/'project/tuldok.json').read_bytes())
+        revision = subprocess.check_output(['git', '-C', self.repo, 'rev-parse', 'HEAD'], text=True).strip()
+        other = self.root/'analysis'
+        project = other/'project'
+        shutil.copytree(FIXTURE/'project/steps', project/'steps')
+        (project/'tuldok.json').write_text(json.dumps(dict(source, id='e'*32)))
+        step = project/'steps/solver.json'
+        body = json.loads(step.read_bytes())
+        body['run']['sources'].append('evidence')
+        step.write_text(json.dumps(body))
+        file = other/'code/evidence/first-products.json'
+        file.parent.mkdir(parents=True)
+        item = dict(reference='recipes/early-fit', subject='', run_id='b'*32, content_sha256='d'*64,
+                    commit=revision, scratch=False, adopted=False)
+        inventory = dict(format='tuldok_saved_products_v1', project_id=source['id'], products=[item])
+        file.write_text(json.dumps(inventory))
+        (other/'code/products.json').write_text('outside the declared sources')
+        commit(other)
+        return other, file
+
+    def test_analysis_before_source_and_exact_revision_after_new_fit(self):
+        other, file = self.analysis()
+        maps.refresh(self.path, [other])
+        first = json.loads(self.path.read_bytes())['studies'][0]
+        self.assertEqual(first['links'], {})
+        self.assertEqual(first['models'], [])
+        self.assertEqual(len(first['inventorySources']), 1)
+        self.assertNotIn('b'*32, self.path.read_text())
+        file.write_text('dirty')
+        self.assertFalse(maps.refresh(self.path, [other])['added'])
+        self.assertEqual(self.update()['linked'], [first['title']])
+        analysis, original = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(analysis['links'], {original['id']: ['Inventory revision']})
+        self.recipe.write_text(self.recipe.read_text()+'\n')
+        commit(self.repo)
+        self.assertEqual(self.update()['studies'], 3)
+        self.assertEqual(json.loads(self.path.read_bytes())['studies'][0], analysis)
+        self.assertFalse(self.update()['linked'])
+
+    def test_analysis_project_match_becomes_ambiguous_and_inventory_change_is_new(self):
+        other, file = self.analysis()
+        item = json.loads(file.read_bytes())
+        item['products'][0]['scratch'] = True
+        file.write_text(json.dumps(item))
+        commit(other)
+        maps.refresh(self.path, [self.repo, other])
+        source, study = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(study['links'], {source['id']: ['Inventory project only']})
+        self.recipe.write_text(self.recipe.read_text()+'\n')
+        commit(self.repo)
+        self.assertEqual(self.update()['linked'], [study['title']])
+        self.assertFalse(json.loads(self.path.read_bytes())['studies'][1]['links'])
+        item['products'][0]['scratch'] = False
+        file.write_text(json.dumps(item))
+        commit(other)
+        self.assertEqual(self.update()['studies'], 4)
+        self.assertEqual(json.loads(self.path.read_bytes())['studies'][-1]['links'],
+                         {source['id']: ['Inventory revision']})
+        saved = self.path.read_bytes()
+        item['products'][0]['run_id'] = 'broken'
+        file.write_text(json.dumps(item))
+        commit(other)
+        with self.assertRaisesRegex(ValueError, 'run metadata'):
+            self.update()
+        self.assertEqual(self.path.read_bytes(), saved)

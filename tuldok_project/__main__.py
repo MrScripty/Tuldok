@@ -5327,7 +5327,10 @@ def main(argv=None):
                   f"{len(result['added'])} {change}.")
             for name in result['added']:
                 print('  ' + name)
-        return 3 if arguments.check and result['added'] else 0
+            if result['linked']:
+                print(f"Analysis links to update: {len(result['linked'])}" if arguments.check else
+                      f"Updated links for {len(result['linked'])} analyses.")
+        return 3 if arguments.check and (result['added'] or result['linked']) else 0
     if arguments.command in ('verify-products', 'select-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':

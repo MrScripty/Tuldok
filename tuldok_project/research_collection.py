@@ -8,7 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import tempfile
 
-from . import documents, folder, graph, snapshot
+from . import documents, folder, graph, saved_products, snapshot
 
 FORMAT = 'tuldok_research_map_v1'
 MAP_LIMIT = 8 << 20  # The workspace file picker accepts up to 8 MiB.
@@ -37,7 +37,7 @@ def _repositories(roots):
 
 
 def _projects(repository):
-    """Read only manifests and their immediate recipe files from a single observed commit."""
+    """Inspect definitions and declared inventory sources from one commit."""
     tree = snapshot.ProjectDocuments(repository)
     if tree.prefix or Path(tree.top).resolve() != repository:
         raise ValueError(f'Git identified a different working tree for {repository}.')
@@ -47,38 +47,117 @@ def _projects(repository):
         listing = stream.read((32 << 20) + 1)
     if len(listing) > (32 << 20):
         raise ValueError(f'Git file listing exceeds 32 MiB in {repository}.')
-    manifests, recipes, blocked = {}, {}, set()
+    manifests, recipes, steps, inventories, blocked = {}, {}, {}, {}, set()
     for entry in listing.split(b'\0'):
         mode, _, name = entry.partition(b'\t')
-        if name.split(b'/')[-1] == b'recipes':
+        if name.split(b'/')[-1] in (b'recipes', b'steps'):
             blocked.add(PurePosixPath(os.fsdecode(name)).parent)
         if not name.endswith(b'.json'):
             continue
         path = PurePosixPath(os.fsdecode(name))
         regular = mode.startswith((b'100644 blob ', b'100755 blob '))
+        if path.name == saved_products.MANIFEST or path.name.endswith('-products.json'):
+            inventories[path] = regular
         if path.name == folder.PROJECT_FILE:
             manifests[path.parent] = regular
         elif path.parent.name == 'recipes':
             recipes.setdefault(path.parent.parent, {})[path] = regular
+        elif path.parent.name == 'steps':
+            steps.setdefault(path.parent.parent, {})[path] = regular
     for base, regular in manifests.items():
         if base in blocked:
-            raise ValueError(f'Expected a recipes directory at {repository / base}.')
-        files = recipes.get(base, {})
+            raise ValueError(f'Expected regular definition directories at {repository / base}.')
+        files = recipes.get(base) or steps.get(base)
         if not files:
             continue
         manifest = base / folder.PROJECT_FILE
         limits = {str(manifest): folder.PROJECT_LIMIT}
         limits.update((str(path), folder.DEFINITION_LIMIT) for path in files)
         if not regular or not all(files.values()) or any(documents.relative_path_problem(p) for p in limits):
-            raise ValueError(f'Expected regular project and recipe files under {repository / base}.')
+            raise ValueError(f'Expected regular project and definition files under {repository / base}.')
         contents = tree.required({}, limits)
         if contents is None:
             raise ValueError(f'Cannot read all committed definitions at {repository / base}.')
         project = documents.decode(next(contents))
         if documents.schema_problems('project', project):
             raise ValueError(f'Invalid project manifest at {repository / manifest}.')
-        models = [_model(path, raw) for path, raw in zip(files, contents, strict=True)]
-        yield tree.commit, project, models
+        definitions = zip(files, contents, strict=True)
+        if base in recipes:
+            yield tree.commit, project, [_model(path, raw) for path, raw in definitions], {}
+        else:
+            yield tree.commit, project, [], _analysis(tree, base, project, definitions, inventories)
+
+
+def _analysis(tree, base, project, definitions, inventories):
+    """Keep a step-only project at study level. Inventory membership is not proof of use."""
+    code = snapshot.committed_code_root(str(base), project.get('code_root', '.'))
+    sources, hashes = set(), []
+    for path, raw in definitions:
+        step = documents.decode(raw)
+        if (not documents.is_name(path.stem) or step.get('kind') != 'step'
+                or documents.schema_problems('step', step)):
+            raise ValueError(f'Invalid step at {path}.')
+        hashes.append((path.name, hashlib.sha256(raw).hexdigest()))
+        if code is not None:
+            for name in step.get('run', {}).get('sources', []):
+                if documents.relative_path_problem(name):
+                    raise ValueError(f'Invalid source path at {path}.')
+                sources.add(PurePosixPath(code) / name)
+    selected = [p for p in inventories if p in sources or any(parent in sources for parent in p.parents)]
+    evidence = []
+    if selected:
+        if len(selected) > 64 or any(not inventories[p] or documents.relative_path_problem(str(p)) for p in selected):
+            raise ValueError('Expected up to 64 regular product inventories per analysis.')
+        contents = tree.required({}, {str(p): saved_products.LIMIT for p in selected})
+        if contents is None:
+            raise ValueError('Cannot read a committed product inventory.')
+        for raw in contents:
+            record = documents.decode(raw)
+            if record.get('format') != saved_products.FORMAT:
+                continue
+            saved_products._check(record)
+            revisions = sorted({r['commit'] for r in record['products'] if not r['scratch'] and not r['adopted']})
+            evidence.append(dict(project=record['project_id'], revisions=revisions,
+                                 sha256=hashlib.sha256(raw).hexdigest()))
+    digest = hashlib.sha256(json.dumps([hashes, evidence]).encode()).hexdigest()
+    return dict(analysisDigest=digest, inventorySources=evidence)
+
+
+def _link_analyses(studies):
+    """Resolve again after discovery so a later scan can supply a missing project."""
+    by_project = {}
+    for study in studies:
+        by_project.setdefault(study.get('project'), []).append(study)
+    changed = []
+    for study in studies:
+        if 'analysisDigest' not in study:
+            continue
+        sources = study.get('inventorySources')
+        if not isinstance(sources, list) or not isinstance(study['analysisDigest'], str):
+            raise ValueError('Invalid analysis metadata.')
+        roles = ('Inventory project only', 'Inventory revision')
+        links = {k: v for k, v in study['links'].items() if v not in ([roles[0]], [roles[1]])}
+        for source in sources:
+            if (not isinstance(source, dict) or not isinstance(source.get('project'), str)
+                    or not isinstance(source.get('revisions'), list)
+                    or not all(isinstance(r, str) and r for r in source['revisions'])):
+                raise ValueError('Invalid analysis source metadata.')
+            if source['project'] == study.get('project'):
+                continue
+            candidates = by_project.get(source['project'], [])
+            exact = False
+            for revision in source['revisions']:
+                matches = [s for s in candidates if s.get('revision') == revision]
+                if len(matches) == 1:
+                    links.setdefault(matches[0]['id'], [roles[1]])
+                    exact = True
+            if not exact and len(candidates) == 1:
+                links.setdefault(candidates[0]['id'], [roles[0]])
+        if links != study['links']:
+            study['links'] = links
+            changed.append(study['title'])
+    _check(studies)
+    return changed
 
 
 def _model(path, raw):
@@ -104,7 +183,11 @@ def _model(path, raw):
     return row
 
 
-def _identity(project, models):
+def _identity(project, models, analysis=None):
+    if analysis is not None:
+        if not isinstance(analysis, str):
+            raise ValueError('Invalid analysis digest.')
+        return project, analysis
     return project, tuple(sorted((m['id'], m.get('sha256')) for m in models if m['id'].startswith('recipes/')))
 
 
@@ -178,7 +261,7 @@ def _read(fd, name):
 
 
 def refresh(destination, roots, *, check=False):
-    """Refresh is append-only. Identical recipes in separate projects keep separate identities."""
+    """Append new snapshots and resolve inventory links against all known projects."""
     path = Path(destination)
     if path.suffix != '.json':
         raise ValueError('Choose a .json file for the research library.')
@@ -186,35 +269,40 @@ def refresh(destination, roots, *, check=False):
         before = _read(fd, path.name)
         data = _load(before)
         studies = data['studies']
-        known = {_identity(s.get('project'), s['models']) for s in studies}
+        known = {_identity(s.get('project'), s['models'], s.get('analysisDigest')) for s in studies}
         ids = {s['id'] for s in studies}
         added, repositories, projects = [], 0, 0
         for repository in _repositories(map(Path, roots)):
             repositories += 1
-            for revision, project, models in _projects(repository):
+            for revision, project, models, analysis in _projects(repository):
                 projects += 1
                 _check(models)
-                identity = _identity(project['id'], models)
+                if analysis and any(s.get('project') == project['id'] and s.get('revision') == revision
+                                    and not s['models'] for s in studies):
+                    continue
+                identity = _identity(project['id'], models, analysis.get('analysisDigest'))
                 if identity in known:
                     continue
                 key = 'git-' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
                 if key in ids:
                     raise ValueError('Conflicting study IDs in the saved map.')
-                title = f"Git snapshot · {project['name']} · {revision[:10]}"
+                label = 'Analysis' if analysis else 'Git snapshot'
+                title = f"{label} · {project['name']} · {revision[:10]}"
                 studies.append(dict(id=key, title=title, project=project['id'], revision=revision,
-                                    links={}, models=models))
+                                    links={}, models=models, **analysis))
                 added.append(title)
                 ids.add(key)
                 known.add(identity)
         if not projects:
-            raise ValueError('No committed Tuldok recipes found. Choose a Git checkout or its containing directory.')
-        if added:
+            raise ValueError('No committed Tuldok recipes or steps found. Choose a Git checkout or its containing directory.')
+        linked = _link_analyses(studies)
+        if added or linked:
             encoded = documents.render_copy(data).encode()
             if len(encoded) > MAP_LIMIT:
                 raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
             if not check:
                 _publish(path, fd, before, encoded)
-        return dict(repositories=repositories, projects=projects, studies=len(studies), added=added, check=check)
+        return dict(repositories=repositories, projects=projects, studies=len(studies), added=added, linked=linked, check=check)
 
 
 def _publish(path, fd, before, encoded):
