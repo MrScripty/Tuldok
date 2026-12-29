@@ -299,7 +299,7 @@ window.TuldokProject = (() => {
       group: groups.has(m.group) ? m.group : null, kind: kinds.has(m.change) ? m.change : UNSET,
       parent: m.derived_from || null, trainedAt: m.trained_at, state: m.state, card: m.card,
       savedOrigin: m.build_history === 'adopted' ? m.saved_origin : null,
-      value: m.value, count: m.count, benchmarks: m.benchmarks, unsaved: !!m.unsaved,
+      value: m.value, count: m.count, trackSubject: m.track_subject, benchmarks: m.benchmarks, unsaved: !!m.unsaved,
       generation: m.generation || null,   // its data generation, when it has one (spec-generations.md)
       // Never built: drawn hollow and dashed (spec-w3 section 3.2).
       ...history.get(m.build_history),

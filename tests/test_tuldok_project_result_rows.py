@@ -656,7 +656,9 @@ class MeasuredSubjects(builds_base.BuildCase):
             data = charts.chart_data(project, 'score-ranking')
             self.assertEqual({p['subject'] for s in data['series'] for p in s['points']}, {'fit-a', 'zero'})
             self.assertNotIn('Always one', charts.render_report(project))
-            self.assertFalse(workspace.recipe_results(project, 'recipes/fit-a')['rows'])
+            response = workspace.recipe_results(project, 'recipes/fit-a', include_titles=True)
+            self.assertFalse(response['rows'])
+            self.assertIn('producer evidence', response['subjects'][0]['problem'])
             with self.assertRaisesRegex(ProjectError, 'producer evidence'):
                 comparing.gather_axes(project, 'score')
             self.assertEqual(project.save()['results_written'], [])

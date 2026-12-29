@@ -413,6 +413,7 @@ class Map(store_base.StoreCase):
         models = {model['reference']: model for model in found['models']}
         self.assertEqual((models['recipes/stepper-k2']['value'], models['recipes/stepper-k2']['count']), (0.25, 3))
         self.assertEqual(models['recipes/stepper-k2']['benchmarks'], 1)
+        self.assertEqual(models['recipes/stepper-k2']['track_subject'], 'k2-long')
         k3 = models['recipes/stepper-k3']
         self.assertEqual((k3['value'], k3['count'], k3['benchmarks'], k3['group'], k3['state']),
                          (None, None, 0, None, 'cannot-rebuild'))
@@ -488,7 +489,8 @@ class Map(store_base.StoreCase):
         self.assertNotIn('titles', found)
         title = project.definition_record('benchmarks/rollout')['title']
         self.assertEqual(workspace.recipe_results(project, 'recipes/stepper-k1', include_titles=True),
-                         dict(found, titles={'rollout': title}))
+                         dict(found, titles={'rollout': title},
+                              subjects=[dict(benchmark='rollout', subject='stepper-k1', title='Stepper k1')]))
         self.assertEqual([(row['benchmark'], row['subject'], row['metric'], row['group']) for row in found['rows']],
                          [('rollout', 'stepper-k1', 'rmse', ''), ('rollout', 'stepper-k1', 'seconds', '')])
         self.assertEqual(found['rows'][0], {
@@ -508,6 +510,10 @@ class Map(store_base.StoreCase):
         _add_recipe(self.folder, 'stepper-k3')
         project = self.open()
         found = workspace.recipe_results(project, 'recipes/stepper-k2')
+        full = workspace.recipe_results(project, 'recipes/stepper-k2', include_titles=True)
+        self.assertEqual([(r['benchmark'], r['subject']) for r in full['subjects']],
+                         [('rollout', 'k2-long'), ('rollout', 'stepper-k2')])
+        self.assertNotIn('subjects', found)
         self.assertEqual([(row['subject'], row['metric']) for row in found['rows']],
                          [('k2-long', 'rmse'), ('stepper-k2', 'rmse'), ('stepper-k2', 'seconds')])
         self.assertEqual(workspace.recipe_results(project, 'recipes/stepper-k3'), {'rows': [], 'benchmarks': []})

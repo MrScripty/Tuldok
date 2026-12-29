@@ -93,6 +93,21 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   delete k3.compared_with;
   k3.run = Object.assign({}, k2.run, { inputs: { start: { from: 'recipes/stepper-k2', output: 'weights' }, training: 'datasets/waves-new' } });
   writeJson(path.join(folder, 'recipes', 'stepper-k3.json'), k3);
+  // Two uses of one recipe, plus an unmeasured subject for the new branch.
+  const benchPath = path.join(folder, 'benchmarks', 'rollout.json'), rollout = readJson(benchPath);
+  rollout.subjects.push({name:'k2-long', title:'Long rollout', recipe:'recipes/stepper-k2', argument:'{recipe}/long.pt'},
+    {name:'planned', recipe:'recipes/stepper-k3', argument:'{recipe}/model.pt'});
+  writeJson(benchPath, rollout);
+  const token = execFileSync(python, ['-c', `
+import json, sys
+from tuldok_project import documents, results
+document = json.load(open(sys.argv[1]))
+print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(document, 'k2-long')))
+`, benchPath], {cwd:root, encoding:'utf8'}).trim();
+  const csv = path.join(folder, 'results', 'rollout.csv');
+  const [header, ...scores] = fs.readFileSync(csv,'utf8').trimEnd().split('\n');
+  scores.push('k2-long,rmse,,3,0,0.3,0.25,0.1,0.5,0.1,0.6,0123456789abcdef0123456789abcdef01234567,2026-11-02,'+token);
+  fs.writeFileSync(csv, [header,...scores.sort(),''].join('\n'));
   const checked = JSON.parse(execFileSync(python, ['-m', 'tuldok_project', 'check', folder, '--json'], { cwd: root }).toString());
   assert.equal(checked.errors, 0, JSON.stringify(checked.problems));
 
@@ -168,6 +183,24 @@ const press = selector => evaluate(`(() => { const e = document.querySelector(${
   check('Both branches open independently and design ancestry stays distinct from training inputs');
   await shot('drawer-k3');
   check('k3\'s drawer: its generation and "from a model of toy-solver-1"');
+
+  await until(() => evaluate("document.querySelector('.model-evaluation[data-subject=planned]')?.innerText.includes('No ungrouped results')"), 'planned evaluation');
+  await evaluate("location.hash='#map/'+encodeURIComponent('recipes/stepper-k2')");
+  const group = id => '.model-evaluation[data-subject="'+id+'"]';
+  for (const [id,median] of [['k2-long','0.25'],['stepper-k2','0.5']]) {
+    await until(() => evaluate("document.querySelectorAll('.model-evaluation').length===2"), 'separate evaluations');
+    const row = await evaluate(`document.querySelector('${group(id)}').innerText`);
+    assert.ok(row.includes(median),row);
+    assert.equal(row.includes('supplies the map score'),id==='k2-long');
+    await evaluate(`document.querySelector('${group(id)}').scrollIntoView({block:'center'})`);
+    await shot('evaluation-'+id);
+    assert.ok(await press(group(id)+' button'));
+    await until(() => evaluate(`document.querySelector('#aside .kicker')?.textContent==='benchmark subject · ${id}'`), 'exact subject '+id);
+    assert.equal(await evaluate("new URL(location.href).searchParams.get('benchmark')"), 'rollout');
+    await evaluate("[...document.querySelectorAll('#aside button')].find(b=>b.textContent==='View recipes/stepper-k2').click()");
+  }
+  await until(() => evaluate("document.querySelectorAll('.model-evaluation').length===2"), 'back to model');
+  check('Both evaluation arguments open their own subject and return to the same recipe');
 
   // ---- 4. The Data tab ---------------------------------------------------------------------------------------------------
   await evaluate(`location.hash = '#data'`);

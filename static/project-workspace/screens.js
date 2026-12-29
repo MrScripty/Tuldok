@@ -174,6 +174,57 @@ window.LabScreens = (() => {
   }
 
   // ---- Drawer: one model ---------------------------------------------------
+  // One recipe may be measured with different arguments under different subject names.
+  function modelEvaluations(box, found, model, track, act) {
+    const groups = new Map();
+    if (!Array.isArray(found.subjects)) {
+      box.appendChild(h('p', 'note', 'Open Benchmarks to view results. This server does not provide subject links.'));
+      return;
+    }
+    for (const item of found.subjects) {
+      if (!groups.has(item.benchmark)) groups.set(item.benchmark, new Map());
+      groups.get(item.benchmark).set(item.subject, { ...item, rows: [] });
+    }
+    if (!groups.size) box.appendChild(h('p', 'empty', 'No benchmark measures this model.'));
+    for (const row of found.rows) groups.get(row.benchmark)?.get(row.subject)?.rows.push(row);
+    for (const [name, subjects] of groups) {
+      const title = found.titles[name] || name;
+      box.appendChild(h('h4', null, title));
+      for (const item of subjects.values()) {
+        const {subject, rows, problem} = item;
+        const group = h('section', 'model-evaluation');
+        group.dataset.benchmark = name;
+        group.dataset.subject = subject;
+        const label = item.title === subject ? subject : item.title + ' · ' + subject;
+        const selected = track?.benchmark === 'benchmarks/' + name && model.trackSubject === subject;
+        group.appendChild(h('p', 'small', label));
+        if (selected) group.appendChild(h('p', 'note', 'This subject supplies the map score.'));
+        if (problem) group.appendChild(h('p', 'note', problem));
+        else if (!rows.length) group.appendChild(h('p', 'note', 'No ungrouped results for this subject.'));
+        else {
+          const table = h('table', 'tv'), head = table.createTHead().insertRow();
+          for (const label of ['Metric', 'Median', 'Cases']) head.appendChild(h('th', label === 'Metric' ? '' : 'n', label));
+          const body = table.createTBody();
+          for (const row of rows) {
+            const tr = body.insertRow();
+            tr.append(h('td', 'ck', row.metric), h('td', 'n', C.fmtSci(row.median)), h('td', 'n', String(row.count)));
+          }
+          group.appendChild(table);
+        }
+        const button = h('button', 'btn sm', problem ? 'Review benchmark' : 'Open evaluation');
+        button.type = 'button';
+        button.setAttribute('aria-label', button.textContent + ' · ' + title + ' · ' + subject);
+        button.dataset.key = 'evaluation:' + name + ':' + subject;
+        button.addEventListener('click', () => {
+          act.keepUI('inspection', null);
+          act.openBenchmark(name, subjects.size > 1 ? 'subject:' + subject : model.id);
+        });
+        group.appendChild(button);
+        box.appendChild(group);
+      }
+    }
+  }
+
   /**
    * The drawer of one model: its header, controls and lineage at once, and
    * four blocks filled as their reads arrive (Results, Runs and product, Uses,
@@ -243,6 +294,7 @@ window.LabScreens = (() => {
     dl.appendChild(cell('State', P.stateWord(m.state)[0] + (m.adopted ? ', adopted' : '')));
     ins.appendChild(dl);
     ins.appendChild(h('p', 'note', g.track ? (m.value == null ? 'No result on ' + g.track.benchmark + ' for this model.' : 'The ' + g.track.statistic + ' over ' + m.count + ' cases of ' + g.track.benchmark + ', ' + P.better(g.track) + '.') : 'The project names no track for the map.'));
+    if (m.trackSubject) ins.appendChild(h('p', 'note', 'Map score uses ' + m.trackSubject + ' · ' + (g.track.metric.better === 'higher' ? 'highest' : 'lowest') + ' eligible value.'));
     if (m.description) ins.appendChild(block('Description', h('p', null, m.description)));
     const cmp = Tree.comparisons(g, m.id);
     if (cmp.length) {
@@ -273,15 +325,7 @@ window.LabScreens = (() => {
     const fill = (b, build) => p => { if (!live()) return; b.lastChild.remove(); try { build(b, p); } catch (error) { failure(b, error); } };
     const fail = b => error => { if (!live()) return; b.lastChild.remove(); failure(b, error); };
     reads.push(P.read('recipe_results', { recipe: m.id, include_titles: true })
-      .then(fill(results, (b, found) => {
-        if (!found.rows.length) { b.appendChild(h('p', 'empty', found.benchmarks.length ? 'Named in ' + found.benchmarks.length + ' benchmarks, with no results yet.' : 'No benchmark measures this model.')); return; }
-        const byBench = new Map(); for (const r of found.rows) { if (!byBench.has(r.benchmark)) byBench.set(r.benchmark, []); byBench.get(r.benchmark).push(r); }
-        for (const [bench, rows] of byBench) {
-          b.appendChild(h('p', 'small muted', found.titles[bench] || bench));
-          const t = h('table', 'tv'); const hr = h('tr'); for (const [c, k] of [['Metric', ''], ['Median', 'n'], ['Cases', 'n']]) hr.appendChild(h('th', k, c)); const th = h('thead'); th.appendChild(hr); t.appendChild(th);
-          const tb = h('tbody'); for (const r of rows) { const tr = h('tr'); tr.appendChild(h('td', 'ck', r.metric)); tr.appendChild(h('td', 'n', C.fmtSci(r.median))); tr.appendChild(h('td', 'n', String(r.count))); tb.appendChild(tr); } t.appendChild(tb); b.appendChild(t);
-        }
-      }), fail(results)));
+      .then(fill(results, (b, found) => modelEvaluations(b, found, m, g.track, act)), fail(results)));
     reads.push(Promise.all([P.read('runs', { reference: m.id }), P.read('products', { reference: m.id })])
       .then(fill(runs, (b, [r, p]) => {
         if (!r.runs.length) b.appendChild(h('p', 'empty', 'No run of this model in this project.'));
