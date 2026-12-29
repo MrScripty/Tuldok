@@ -235,10 +235,11 @@ def factorial(project, benchmark, metric, factors):
     """Capture every current subject together. Reading in pairs shares the study-wide verification limits."""
     name = documents.bare_name(benchmark, 'benchmarks')
     if not documents.is_name(name):
-        _invalid('Choose one benchmark for the two-factor study.')
+        _invalid('Choose one benchmark for the factorial study.')
     subjects = project._require_benchmark(name)['subjects']
-    if not 8 <= len(subjects) <= 2 * MAX_PAIRS or len(subjects) % 4:
-        _invalid(f'Use four subjects per seed for 2 to {MAX_PAIRS // 2} seeds.')
+    size = 2**len(factors)
+    if not 2*size <= len(subjects) <= 2*MAX_PAIRS or len(subjects) % size:
+        _invalid(f'Use {size} subjects per seed for 2 to {2*MAX_PAIRS // size} seeds.')
     reference = 'benchmarks/' + name
     states = builds.status(project, reproduction_targets=[reference], recover=True,
                            case_subjects={item['name'] for item in subjects})

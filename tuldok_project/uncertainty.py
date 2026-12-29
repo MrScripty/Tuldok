@@ -397,30 +397,30 @@ def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'
 
 
 def factor_options(factors):
-    """Two directed changes. Compare exact JSON scalar types, including booleans."""
-    if not isinstance(factors, (tuple, list)) or len(factors) != 2:
-        _invalid('Supply exactly two factors, each with a setting name and two levels.')
+    """Two or three directed changes. Compare exact JSON scalar types, including booleans."""
+    if not isinstance(factors, (tuple, list)) or len(factors) not in (2, 3):
+        _invalid('Supply two or three factors, each with a setting name and two levels.')
     result = []
     for item in factors:
         if not isinstance(item, (tuple, list)) or len(item) != 3:
             _invalid('Supply a setting name and two levels for each factor.')
         key, before, after = item
         if (not isinstance(key, str) or not _GROUP.fullmatch(key) or key == 'seed'
-                or (result and key == result[0][0])):
-            _invalid('Use two different lowercase setting names other than seed.')
+                or any(key == prior[0] for prior in result)):
+            _invalid('Use distinct lowercase setting names other than seed.')
         for level in (before, after):
             if (type(level) not in (str, bool, int, float) or (type(level) is float and not math.isfinite(level))
                     or (type(level) is str and (not level.isprintable() or not level.strip()))):
                 _invalid('Use printable strings, booleans or finite numbers for the factor levels.')
-        if before == after or type(before) != type(after):
+        if before == after or type(before) is not type(after):
             _invalid('Choose two different levels of the same type per factor.')
         result.append(list(item))
     return result
 
 
-def _blocks(study):
+def _blocks(study, size):
     if _shared(study.pairs):
-        _invalid('Shared training runs prevent independent four-fit comparisons.')
+        _invalid('Shared training runs prevent independent factorial comparisons.')
     blocks, designs = defaultdict(dict), set()
     for pair in study.pairs:
         for panel in pair:
@@ -435,12 +435,34 @@ def _blocks(study):
     if len(designs) != 1:
         _invalid('Recorded designs differ beyond the seed and factors. Check settings, inputs and execution evidence.')
     for seed in sorted(blocks):
-        if len(blocks[seed]) != 4:
+        if set(blocks[seed]) != set(range(size)):
             _invalid(f'Missing combinations for seed {seed}. Include every cell exactly once.')
-        yield seed, [blocks[seed][i] for i in range(4)]
+        yield seed, [blocks[seed][i] for i in range(size)]
 
 
-def _block_scores(panels, keys):
+def _contrast_weights(size):
+    """Cell bits select changed levels. Difference along selected axes, average over free axes."""
+    def weights(axes, fixed=None):
+        cells = range(size)
+        if fixed is not None:
+            # Exactly one remaining axis is held at its before or after level.
+            cells = [i for i in cells if bool(i & ~axes) == fixed]
+        divisor = len(cells) // (2**axes.bit_count())
+        return [(i, (-1 if (axes & ~i).bit_count() % 2 else 1)) for i in cells], divisor
+
+    result = dict(first=weights(1), second=weights(2), interaction=weights(size-1))
+    if size == 4:
+        result.update(first_at_before=weights(1, False), first_at_after=weights(1, True))
+    else:
+        result['third'] = weights(4)
+        for key, axes in [('first_second', 3), ('first_third', 5), ('second_third', 6)]:
+            result[key] = weights(axes)
+            result[key+'_at_before'] = weights(axes, False)
+            result[key+'_at_after'] = weights(axes, True)
+    return result
+
+
+def _block_scores(panels, keys, contrasts):
     """Compute all contrasts on each reading before any mean can round away the change."""
     if any(panel.rows.keys() != keys for panel in panels):
         _invalid('Every fit must cover the same panel of cases and groups.')
@@ -449,27 +471,26 @@ def _block_scores(panels, keys):
         values = tuple(panel.rows[key][0] for panel in panels)
         if None in values:
             _invalid(f'Missing measurement in case {key[0]!r}. Check every fit.')
-        a, b, c, d = values
-        first = math.fsum((b, -a, d, -c)) / 2
-        second = math.fsum((c, -a, d, -b)) / 2
-        interaction = math.fsum((a, -b, -c, d))
-        cases[key[0]].append((*values, first, second, interaction, b-a, d-c))
+        changes = (math.fsum(values[i]*sign for i, sign in terms)/divisor
+                   for terms, divisor in contrasts.values())
+        cases[key[0]].append((*values, *changes))
     return _means(_means(readings) for readings in cases.values())
 
 
 def factorial(study, factors):
-    """Order cells as control, first only, second only, both. Contrast before averaging seeds."""
+    """The first setting varies fastest in the cell order. Contrast before averaging seeds."""
     keys = study.pairs[0][0].rows.keys()
     cases = len({case for case, _ in keys})
     if study.benchmark['cases'].get('count', cases) != cases:
         _invalid('Observed case count differs from the declared benchmark count.')
-    contrasts = ('first', 'second', 'interaction', 'first_at_before', 'first_at_after')
+    size = 2**len(factors)
+    contrasts = _contrast_weights(size)
     try:
         rows = []
-        for seed, panels in _blocks(study):
-            scores = _block_scores(panels, keys)
-            rows.append(dict(seed=seed, cells=list(scores[:4]), evidence=[p.evidence for p in panels],
-                             **dict(zip(contrasts, scores[4:], strict=True))))
+        for seed, panels in _blocks(study, size):
+            scores = _block_scores(panels, keys, contrasts)
+            rows.append(dict(seed=seed, cells=list(scores[:size]), evidence=[p.evidence for p in panels],
+                             **dict(zip(contrasts, scores[size:], strict=True))))
         effects = {}
         for key in contrasts:
             deltas = [row[key] for row in rows]
