@@ -82,6 +82,68 @@ def _plain_text(raw):
     return text
 
 
+def study_protocol(directory, project_id, *, note, protocol):
+    """Compare one explicit protocol at delivery with the versions at cited validation commits."""
+    filename = case_notes.note_path(note)
+    if protocol is None or case_notes.note_path(protocol) == filename:
+        raise ProjectError('Select a separate Markdown protocol under notes/.', 'invalid')
+    try:
+        revision = snapshot.ProjectDocuments(directory)
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT,
+                                   folder.NOTES + '/' + filename: operations.RECEIPT_LIMIT}, {})
+        if files is None or _code_root(revision, next(files), project_id) is None:
+            raise ProjectError('Commit the matching manifest and the selected study in this project.', 'invalid')
+        _, study, _ = case_notes.delivery(project_id, next(files))
+        if not study:
+            raise ProjectError('Choose a validation study with cited runs.', 'invalid')
+        commits = sorted({row['commit'] for row in study['cited_runs'].values()})
+        if len(commits) > 16:
+            raise ProjectError('Compare protocols for at most 16 cited revisions per study.', 'invalid')
+        versions = {}
+        budget = 256 * 1024
+
+        def capture(at):
+            nonlocal budget
+            entry = at.required({folder.NOTES + '/' + protocol: min(65536, budget)}, {})
+            if entry is None:
+                return None
+            raw = next(entry)
+            digest = hashlib.sha256(raw).hexdigest()
+            versions[digest] = _plain_text(raw)
+            budget -= len(raw)
+            return digest
+
+        current = capture(revision)
+        if current is None:
+            raise ProjectError('Commit the selected protocol as a regular file under notes/.', 'not-found')
+        history = {}
+        for commit in commits:
+            if commit == revision.commit:
+                stored = current
+            else:
+                snapshot.require_commit(revision.top, commit, exact=True)
+                snapshot._git(revision.top, 'check study history', 'merge-base', '--is-ancestor', commit, revision.commit)
+                at = snapshot.ProjectDocuments(directory, commit=commit)
+                manifest = at.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
+                if not manifest or _code_root(at, next(manifest), project_id) is None:
+                    raise ProjectError('Check project identity and location at each cited commit.', 'invalid')
+                stored = capture(at)
+            state = 'no-regular-file' if stored is None else ('same' if stored == current else 'different')
+            history[commit] = dict(sha256=stored, state=state)
+    except snapshot.SnapshotError as exc:
+        if exc.code == 'too-large':
+            raise ProjectError('Keep each protocol within 64 KiB and the combined read within 256 KiB. '
+                               'Check the study and manifest sizes too.', exc.code) from None
+        raise ProjectError('Use local Git history containing every cited commit as an ancestor of delivery.',
+                           exc.code) from None
+    except (ValueError, RecursionError) as exc:
+        raise ProjectError('Check the project manifest and use plain UTF-8 text in each protocol.', 'invalid') from exc
+    return dict(path=filename, decision=None, study=study, commit=revision.commit,
+                protocol=dict(path=protocol, sha256=current, history=history, versions=versions,
+                              scope='Unchecked author text. Presence in Git does not establish preregistration, '
+                                    'execution, compliance with the protocol or scientific validity.'))
+
+
 def request_experiment(project, covered, plan):
     """Read only fixed experiment paths at the already matched request commit."""
     if not covered['commit'] or len(covered['targets']) != 1 or covered['every']:

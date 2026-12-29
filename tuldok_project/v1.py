@@ -36,9 +36,13 @@ def _checkout(directory):
     return root, manifest['id']
 
 
-def read_decision(directory, *, note=None, include_handoff=False):
+def read_decision(directory, *, note=None, include_handoff=False, protocol=None):
     """Read the saved case or study directly from a checkout. Use Project.saved_case(check=...) to verify."""
     from . import receipt_review
+    if protocol is not None:
+        if include_handoff:
+            raise Error('Choose a committed study for a protocol comparison without handoff discovery.', 'invalid')
+        return receipt_review.study_protocol(*_checkout(directory), note=note, protocol=protocol)
     return receipt_review.discover(*_checkout(directory), note=note, include_handoff=include_handoff)
 
 
