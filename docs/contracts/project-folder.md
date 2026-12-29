@@ -2083,6 +2083,7 @@ print(report["warnings"])
 | Unit | What varies | What stays fixed |
 | --- | --- | --- |
 | `fit` | One matched pair of fits per seed. Repeat `--pair`. | The evaluation panel and each side's training design apart from seed |
+| `within-fit` | One independently trained fit per seed, evaluated twice | The evaluation panel and each side's evaluation argument |
 | `fit-case` | Paired training seeds and a shared sample of independent case IDs | Training data, training designs and evaluation protocol |
 | `fit-source` | Paired training seeds and a shared sample of outer source groups | Training data, training designs, protocol and observations within each sampled source |
 | `case` | Distinct case IDs. Each case gets one vote across all its readings. | One pair of evaluated subjects |
@@ -2112,7 +2113,7 @@ for the chosen metric. It averages readings within each case, cases
 within each innermost group and child groups within each parent. Each
 sibling receives equal weight. In the family example, each trajectory
 counts equally within its family, then each family counts equally.
-For `fit`, optional grouping fields control the weighting of the fixed
+For `fit` and `within-fit`, optional grouping fields control the weighting of the fixed
 case panel inside each seed. Use `case` without grouping fields.
 
 The estimate is the mean **candidate minus baseline** difference across
@@ -2139,6 +2140,29 @@ sample standard deviation divided by √n. Here n counts seed pairs.
 The same within-panel weights apply. With skewed differences, coverage
 can fall well below 95% even for 32 pairs. See the
 [fixed-panel simulations](../plans/single-computer-ai-research/plan.md#w6-verification).
+
+The same fixed-panel calculation works for `within-fit`. Each
+difference comes from two evaluations of a single fit. For example,
+suppose every seeded recipe saves two linear readouts of the same
+model. In one benchmark define two subjects per seed, both referring
+to that seed's recipe. Give the first subject the argument
+`{recipe}/full.safetensors` and the second
+`{recipe}/affine.safetensors`. Supply the two benchmark runs for
+each seed in that order.
+
+```bash
+tu uncertainty project endpoint --unit within-fit --interval-method paired-t \
+    --pair FULL71 AFFINE71 --pair FULL83 AFFINE83 --pair FULL97 AFFINE97
+```
+
+Use `unit="within-fit"` with explicit pairs in Python. This unit
+requires the same recorded fit and training history within each pair,
+different arguments for its two subjects, consistent arguments across
+seeds on each side and disjoint training histories between pairs.
+Check `shared_training_runs` and verify which weights the evaluator
+actually used. Tuldok can check the recorded arguments and lineage.
+It cannot tell if the script used two independently trained networks
+inside a single recipe. See the [frozen JEPA study](../plans/single-computer-ai-research/plan.md#w14-results).
 
 The report records `interval_method = "paired-t"`. An available
 interval has `method = "paired_t"`, `degrees_of_freedom` and
@@ -2181,14 +2205,15 @@ mixed-generation and adopted evaluations are unsupported. Historical
 runs remain usable if their products and input history are available.
 No project code runs during analysis.
 
-For `fit`, `fit-case` and `fit-source`, use a top-level integer `seed` in each recipe's JSON settings.
+For `fit`, `within-fit`, `fit-case` and `fit-source`, use a top-level integer `seed` in each recipe's JSON settings.
 Pair seeds exactly and use each seed once. The design check compares
 recipe revision, model, run block excluding settings and settings-file
 path, settings apart from seed, input run bindings, recorded environment
 and evaluator subject argument within each side. Explicit run pairs
 withhold fit intervals for continued fits. A matrix may verify
-checkpoint ancestry under the recovery policy below. Repeated training
-ancestors or inconsistent designs always disable fit intervals. This
+checkpoint ancestry under the recovery policy below. Training history
+shared across pairs or inconsistent designs always disable fit intervals.
+Only `within-fit` allows sharing inside a pair. This
 check cannot establish how a script used a seed, what untracked files it
 read or whether two sessions on a shared machine were independent.
 

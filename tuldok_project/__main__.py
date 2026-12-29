@@ -666,8 +666,9 @@ def _parser(only=None):
     mode.add_argument('--report', action='store_true', help='verify fit costs and compare current products')
     paired = add('uncertainty', [reading], 'compare paired fits, cases, sources or timing sessions')
     paired.add_argument('metric', help='benchmark metric ID')
-    paired.add_argument('--unit', choices=('fit', 'fit-case', 'fit-source', 'case', 'source', 'session'), required=True,
-                        help='use fit-case or fit-source to resample paired seeds and a shared evaluation panel')
+    paired.add_argument('--unit', choices=('fit', 'fit-case', 'fit-source', 'within-fit', 'case', 'source', 'session'),
+                        required=True, help='use within-fit for two evaluations of each fit, or fit-case or fit-source '
+                        'to resample paired seeds and a shared evaluation panel')
     evidence = paired.add_mutually_exclusive_group(required=True)
     evidence.add_argument('--pair', nargs=2, metavar=('BASELINE', 'CANDIDATE'), action='append',
                           help='benchmark run IDs or prefixes, repeat for paired fit seeds')
@@ -681,7 +682,7 @@ def _parser(only=None):
     paired.add_argument('--limit', type=int, default=20, help='show 1 to 1000 unit and missing examples (default 20)')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
     paired.add_argument('--interval-method', choices=('bootstrap', 'paired-t'), default='bootstrap',
-                        help='paired-t assumes independent normal fit differences on a fixed panel (--unit fit)')
+                        help='paired-t assumes independent normal differences on a fixed panel (fit or within-fit)')
     cases = commands.add_parser('compare-saved-cases', help='rank case regressions in verified saved outputs offline')
     cases.add_argument('project', help='project folder in the Git checkout containing the recorded commits')
     cases.add_argument('directory', help='directory from products --save-to')

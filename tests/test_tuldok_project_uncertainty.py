@@ -171,6 +171,43 @@ metric = 'unknown-metric'"""))
         with self.assertRaises(ProjectError):
             v1.uncertainty(self.folder, 'oops', [pair], unit='case')
 
+    def test_two_readouts_per_fit_give_one_vote_per_seed(self):
+        self.write_code('train.py', (self.code / 'train.py').read_text() + """
+with open(os.path.join(arguments.out, 'second.json'), 'w') as handle:
+    json.dump({'constant': settings['seed'] + 10}, handle)
+""")
+        subjects = []
+        for name, seed in [('fit-a', 3), ('fit-b', 7)]:
+            doc = _decode(self.folder / 'recipes/fit-b.json')
+            doc['run']['settings']['seed'] = seed
+            doc['run']['outputs']['second'] = dict(path='second.json', role='weights')
+            (self.folder / f'recipes/{name}.json').write_text(json.dumps(doc))
+            for head in ('weights', 'second'):
+                subjects.append(dict(name=f'{name}-{head}', recipe='recipes/'+name, argument='{recipe}/'+head+'.json'))
+        path = self.folder / 'benchmarks/score.json'
+        path.write_text(json.dumps(dict(_decode(path), subjects=subjects)))
+        self.commit('Compare two readouts of each fit.')
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        runs = {p['subject']: p['run_id'] for p in self.products('benchmarks/score')}
+        pairs = [[runs[f'{name}-{head}'] for head in ('weights', 'second')] for name in ('fit-a', 'fit-b')]
+        default = v1.uncertainty(self.folder, 'error', pairs, unit='fit')
+        self.assertEqual(default['status'], 'descriptive')
+        report = v1.uncertainty(self.folder, 'error', pairs, unit='within-fit', interval_method='paired-t')
+        self.assertEqual(report['status'], 'estimated', report['issues'])
+        self.assertEqual(report['units'], 2)
+        self.assertEqual(report['shared_training_runs'], default['shared_training_runs'])
+        self.assertEqual(len(report['shared_training_runs']), 2)
+        self.assertEqual(report['interval']['degrees_of_freedom'], 1)
+        self.assertAlmostEqual(report['interval']['standard_error'], 2.)
+        args = ['uncertainty', self.folder, 'error', '--unit', 'within-fit', '--interval-method', 'paired-t',
+                '--pair', *pairs[0], '--pair', *pairs[1], '--require-interval']
+        shown = run(*args, '--json')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout), report)
+        self.assertIn('one vote', run(*args).stdout)
+        wrong = v1.uncertainty(self.folder, 'error', [pairs[0], pairs[1][::-1]], unit='within-fit')
+        self.assertIsNone(wrong['interval'])
+
     def test_repeated_panel_does_not_supply_independent_sources(self):
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['batch']}))
         score = (self.code / 'score.py').read_text()
@@ -508,6 +545,40 @@ class Replication(unittest.TestCase):
         self.assertEqual(result['shared_training_runs'], ['parent'])
         self.assertEqual(result['status'], 'descriptive')
         self.assertIsNone(result['interval'])
+
+    def test_within_fit_sharing_stops_at_the_pair_boundary(self):
+        def pairs():
+            data = [_pair(i, [i, 2*i]) for i in range(3)]
+            for a, b in data:
+                b.evidence['fit']['run'] = a.evidence['fit']['run']
+                b.evidence['training_runs'] = list(a.evidence['training_runs'])
+            return data
+
+        def analyse(data):
+            return uncertainty.analyse(_study(data), unit='within-fit')
+
+        valid = analyse(pairs())
+        self.assertEqual(valid['estimate']['difference'], 1.5)
+        self.assertEqual(valid['interval']['method'], 'paired_unit_percentile')
+        self.assertEqual(valid['units'], 3)
+        self.assertIsNone(analyse([_pair(i, [i]) for i in range(3)])['interval'])
+        for change in ('ancestor', 'repeated seed', 'argument', 'continued', 'missing'):
+            data = pairs()
+            for pair in data:
+                for panel in pair:
+                    fit = panel.evidence['fit']
+                    if change == 'ancestor':
+                        panel.evidence['training_runs'].append('common')
+                    elif change == 'repeated seed':
+                        fit['seed'] = 1
+                    elif change == 'argument':
+                        fit['design_sha256'] = 'same'
+                    elif change == 'continued':
+                        fit['continued'] = True
+            if change == 'missing':
+                data[-1][0].rows.popitem()
+            with self.subTest(change=change):
+                self.assertIsNone(analyse(data)['interval'])
 
     def test_seeds_ancestors_and_controlled_fit_settings(self):
         for code in ('seed', 'mismatch', 'design', 'ancestor', 'continued', 'unrecorded'):

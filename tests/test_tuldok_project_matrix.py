@@ -143,7 +143,7 @@ class Designs(unittest.TestCase):
                 matrix_design._validate(dict(design(), recovery=value))
 
     def test_uncertainty_declaration_requires_a_fit_axis_and_valid_group_keys(self):
-        for value in [None, {}, 'fit', dict(unit='case'), dict(unit='fit-source'),
+        for value in [None, {}, 'fit', dict(unit='case'), dict(unit='within-fit'), dict(unit='fit-source'),
                       dict(unit='fit-source', group_by=['a', 'a']), dict(unit='fit-case', group_by=['a']),
                       dict(unit='fit', group_by=None), dict(unit='fit', extra=1),
                       dict(unit='fit', interval_method='auto'), dict(unit='fit-case', interval_method='paired-t')]:
