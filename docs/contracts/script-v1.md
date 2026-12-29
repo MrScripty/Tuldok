@@ -177,6 +177,31 @@ Here `project` is an open `v1.Project`. The expanded report matches
 function also accepts explicit historical run pairs. The delegated
 operation selects current subject groups only.
 
+## Check for a decisive seed locally
+
+Pass `omit_one_fit=True` to `v1.uncertainty` for one fit-level outcome.
+Read `report["fit_sensitivity"]["difference"]["omissions"]` after
+checking `report["issues"]`. For a condition change inspect `before`,
+`after` and `change` separately in place of `difference`.
+
+If your own scoring code already gives one signed difference per seed,
+you can check its sensitivity directly.
+
+```python
+from tuldok_project import v1
+
+check = v1.fit_sensitivity([(97, -3), (71, 1), (83, 3)])
+for row in check["omissions"]:
+    if row["effect"] != "unchanged":
+        print(row["seed"], row["remaining_mean"], row["effect"])
+```
+
+Omitting 71 gives a tie. Omitting 83 reverses the sign. Supply a list
+or tuple of 2 to 64 pairs with unique integer seeds and finite numeric
+differences. Each pair gets one vote. This calculation preserves order
+and returns the same counts, mean and omissions as a single contrast.
+It cannot verify matching, training ancestry, independence or provenance.
+
 ## Rank current cases
 
 ```sh
