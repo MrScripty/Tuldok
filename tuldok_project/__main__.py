@@ -543,6 +543,8 @@ def _parser(only=None):
         command.add_argument('--scratch', action='store_true',
                              help='use working files and check prior scratch commands for reuse')
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
+    building.add_argument('--recipe-jobs', type=int, choices=range(1, 5), default=1,
+                          help='run up to this many independent CPU training recipes together (default 1)')
     building.add_argument('--evaluation-jobs', type=int, choices=range(1, 5), default=1,
                           help='run up to this many independent CPU benchmark subjects together (default 1)')
     building.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
@@ -3369,13 +3371,17 @@ def _build(arguments, dsn):
         project.close()
     for line in _plan_lines(made):
         print(line.rstrip())
+    if arguments.recipe_jobs > 1:
+        print(f'Up to {arguments.recipe_jobs} CPU recipes at once. Allow memory and threads for each. '
+              'Use separate output directories. GPU commands stay sequential.')
     if arguments.evaluation_jobs > 1:
         print(f'Up to {arguments.evaluation_jobs} CPU evaluations at once. Allow memory and threads for each. '
-              'Training and GPU commands stay sequential.')
+              'GPU commands stay sequential.')
     nothing = made['counts']['build'] == 0
     confirm = (lambda _plan: True) if arguments.yes or nothing else _ask
     done = builds.execute(arguments.folder, made, confirm=confirm, extra_env=extra_env, scratch=arguments.scratch,
-                          dsn=dsn, on_event=_build_event, evaluation_jobs=arguments.evaluation_jobs)
+                          dsn=dsn, on_event=_build_event, evaluation_jobs=arguments.evaluation_jobs,
+                          recipe_jobs=arguments.recipe_jobs)
     if not done['confirmed']:
         return 1
     if done.get('sweep_run'):
@@ -3404,7 +3410,7 @@ def _build(arguments, dsn):
         else:
             print(f'Done: {_plural(ran, "run")} succeeded, {len(done["skipped"])} already built.')
         return 0
-    if arguments.evaluation_jobs > 1:
+    if arguments.evaluation_jobs > 1 or arguments.recipe_jobs > 1:
         print('Build stopped. Check individual run outcomes before retrying.')
         return 1
     stopped = done['steps'][-1]['reference'] if done['steps'] else made['targets'][0]

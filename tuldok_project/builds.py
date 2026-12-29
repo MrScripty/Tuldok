@@ -1695,7 +1695,7 @@ class _Build:
                          run_id=prepared['id'], directory=prepared['directory'], limits=prepared['limits'])
         if group is not None:
             if prepared['gpu']:
-                raise StepProblem('GPU commands cannot join a parallel evaluation group.')
+                raise StepProblem('GPU commands cannot join a parallel CPU group.')
             arguments['on_tick'] = group.tick
         if fast_cancel:
             arguments['fast_cancel'] = True
@@ -1737,7 +1737,7 @@ class _Build:
                     raise _CancelledBeforeLaunch()
                 if group and group.interrupted:
                     return launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
-                                            problem='Evaluation interrupted before launch.')
+                                            problem='Command interrupted before launch.')
                 progress = prepared.get('progress')
                 if progress:
                     arguments['on_tick'] = progress.observe
@@ -2227,8 +2227,9 @@ class _Build:
                     handle.write(data)
             self._insert(project, prepared, 'running')
         try:
-            with access:
-                self.on_event('start', item)
+            self.on_event('start', item)
+            if group:
+                group.prepared()
             if 'checkpoint' in prepared:
                 continuation.stage(prepared, os.path.join(prepared['directory'], OUTPUT))
             outcome = self._launch(prepared, project_id, fast_cancel=fast_cancel, group=group)
@@ -2435,7 +2436,7 @@ def _reserve_code(project, scratch, *, parent_commit=None):
 
 
 def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn=None, on_event=None, expect=None,
-            stop=None, evaluation_jobs=1):
+            stop=None, evaluation_jobs=1, recipe_jobs=1):
     """Run the build steps of plan (plan.build_plan's result) in order; return what was done.
 
     Refuses (ProjectError, before confirm is called) a plan with a blocked
@@ -2457,7 +2458,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     returns true the build ends there with ok false. Without them nothing
     differs.
 
-    A direct committed build can request concurrent CPU evaluation. Each group
+    A direct committed build can request concurrent CPU recipes or evaluations. Each group
     drains before the next one. Start callbacks may run on worker threads.
 
     A launched sweep also returns sweep_run, the ID for inspecting its trial outcomes.
@@ -2468,11 +2469,15 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     from . import plan as planning
     if type(evaluation_jobs) is not int or not 1 <= evaluation_jobs <= 4:
         raise store.ProjectError('Choose 1 to 4 CPU evaluation jobs.', 'invalid')
-    if evaluation_jobs > 1:
-        from . import cpu_evaluations
+    from . import cpu_jobs
+    if type(recipe_jobs) is not int or not 1 <= recipe_jobs <= 4:
+        raise store.ProjectError('Choose 1 to 4 CPU recipe jobs.', 'invalid')
+    if recipe_jobs > 1 and plan.get('continuation'):
+        raise store.ProjectError('Use one recipe job for checkpoint continuation.', 'invalid')
+    if evaluation_jobs > 1 or recipe_jobs > 1:
         if scratch or expect is not None or stop is not None or plan.get('sweep'):
-            raise store.ProjectError('Use parallel evaluation only for direct committed builds without sweeps.', 'invalid')
-        cpu_evaluations.require_foreground()
+            raise store.ProjectError('Use parallel CPU jobs only for direct committed builds without sweeps.', 'invalid')
+        cpu_jobs.require_foreground()
     planning.require_build_mode(recover=plan.get('recover', False), scratch=scratch)
     planning.require_unblocked(plan)
     to_build = [step for step in plan['steps'] if step['action'] == 'build']
@@ -2521,7 +2526,13 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
             build.check_selection(project)
         build.record_plan(project)
     needed_environments = {step['environment'] for step in to_build if step['environment']}
-    for step in plan['steps']:
+    for group in cpu_jobs.groups(plan['steps'], recipe_jobs):
+        if len(group) > 1:
+            commands = [(step['reference'], None) for step in group]
+            if not cpu_jobs.run(build, commands, recipe_jobs):
+                return result
+            continue
+        step, = group
         reference = step['reference']
         if step['kind'] == 'environment':
             if reference in needed_environments:
@@ -2549,7 +2560,7 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
             subjects = [subject for subject in _subjects(document)
                         if subject['name'] in step['subjects']['run'] and subject['name'] not in built]
             if evaluation_jobs > 1 and len(subjects) > 1 and not step['resources']['gpu']:
-                if not cpu_evaluations.run(build, reference, subjects, evaluation_jobs):
+                if not cpu_jobs.run(build, [(reference, subject) for subject in subjects], evaluation_jobs):
                     return result
                 continue
         else:

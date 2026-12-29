@@ -3116,6 +3116,28 @@ Buildable steps display command templates as argument arrays. Use JSON
 for exact spacing. Free space is advisory. These examples omit command
 templates and live notes for brevity.
 
+### Train independent CPU recipes together
+
+Try `tu build project benchmarks/validation --recipe-jobs 2` for a
+multi-seed study. Start with two small fits. Choose 1 to 4 simultaneous
+commands. The default is 1. Allow memory, threads and disk for each fit.
+For example, four trainers using two threads each can use eight threads
+plus their data loaders. The job count does not enforce an aggregate
+memory limit. Use separate writable files, including logs, caches and
+checkpoints. Keep a single job for scripts that depend on execution order.
+
+Only adjacent custom CPU recipes needing a build can overlap. A recipe
+that consumes an earlier group member's product starts a new group.
+Datasets, GPU runs and other steps stay in plan order. Each run keeps
+its own supervisor, approval checks, inputs, output directory and
+history. If one fit fails, admitted siblings can still finish. Later
+groups stop. Run `tu plan` before retrying to see what can be reused.
+
+Combine with `--evaluation-jobs` to score the resulting fits together
+after training. The two limits apply to separate groups. Use the
+foreground CLI with a committed build. Scratch, sweep, checkpoint
+continuation and queued builds keep a single recipe job.
+
 ### Score CPU subjects together
 
 For an independent per-subject evaluator, try
@@ -3129,7 +3151,7 @@ storage across all subjects. They do not predict parallel elapsed time.
 This setting applies only to the current committed local CLI build.
 Keep one job for scratch builds, sweeps or commands that share writable
 files or depend on execution order. Each process should write only to
-its own `{output}`. Training, other steps, GPU benchmarks and builds
+its own `{output}`. With this option alone, training, other steps, GPU benchmarks and builds
 requested through the workspace keep their existing order. A CPU
 evaluation can still use a previously trained GPU model.
 
