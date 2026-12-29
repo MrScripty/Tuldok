@@ -52,3 +52,16 @@ W43. Independently recompute all regions, per-case scores and paired
 decisions within 1e-8. Require byte-identical second build from the
 independent retained exports. Adding the diagnostic must preserve
 the earlier run IDs and editing the study note must schedule no work.
+
+## Follow-up after the spatial test missed
+
+Front cells accounted for most of the remaining difference on fresh
+sharp scenes. The interval for the excess relative to signal included
+zero in both cohorts. The original regional means suggested a positive
+gap at the front and a smaller negative gap in the background before
+rescaling. Check whether the apparent shift in error location with
+rescaling repeats across seeds. This analysis uses the same data
+post hoc. Report paired differences for the raw front enrichment,
+and raw minus adjusted gaps by region, on the main cut. Compare these
+to the whole gap removed. No model or region changes. Preserve the
+original decision and do not treat this as independent confirmation.
