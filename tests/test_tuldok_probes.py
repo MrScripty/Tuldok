@@ -17,6 +17,49 @@ class ProbeTests(unittest.TestCase):
         from tuldok_log import probes
         cls.torch, cls.probes = torch, probes
 
+    def test_circular_center_wraps_and_measures_axes_independently(self):
+        t = self.torch
+        field = t.zeros(7, 8, 9, dtype=t.double)
+        field[6, 1, 0] = 1
+        pair = t.stack([field*1e300, field.roll((2, -3, -1), (0, 1, 2))*1e-300]).requires_grad_()
+        for direction, value in [(1, pair), (-1, pair.flip(0))]:
+            measured = self.probes.periodic_displacement(value, min_concentration=.1)
+            json.dumps(measured, allow_nan=False)
+            for row, wanted in zip(measured['axes'], [2, -3, -1], strict=True):
+                self.assertEqual(row['state'], 'measured')
+                self.assertAlmostEqual(row['cells'], wanted*direction)
+        self.assertIsNone(pair.grad)
+
+    def test_circular_center_distinguishes_weak_empty_ambiguous_and_stationary(self):
+        t = self.torch
+        field = t.zeros(2, 8, 5)
+        field[0, 0] = field[1, 4] = 1
+        def measure(value):
+            return self.probes.periodic_displacement(value, min_concentration=.1)['axes']
+        half, weak = measure(field)
+        self.assertEqual((half['state'], weak['state']), ('half-period', 'weak'))
+        self.assertIsNone(half['cells'])
+        self.assertIsNone(weak['cells'])
+        field[1] = 0
+        first = measure(field)[0]
+        self.assertEqual(first['state'], 'empty')
+        self.assertIsNone(first['concentration'][1])
+        field[1] = field[0]
+        self.assertEqual(measure(field.bfloat16())[0]['cells'], 0.)
+        field[1, 1] = 1
+        self.assertAlmostEqual(measure(field)[0]['cells'], .5)
+
+    def test_circular_center_signed_contrast_and_limits(self):
+        t = self.torch
+        pair = t.tensor([[1., 0., -.25, 0.], [0., 1., 0., -.25]])
+        self.assertAlmostEqual(self.probes.periodic_displacement(pair, min_concentration=.1)['axes'][0]['cells'], 1.)
+        for bad in [0, True, '0.1', float('nan'), 2]:
+            with self.assertRaises(ValueError):
+                self.probes.periodic_displacement(pair, min_concentration=bad)
+        for value in [pair[0], pair[:, :2], pair*float('inf'), pair.long(), t.ones(2, 3, 3, 3, 3)]:
+            with self.assertRaises(ValueError):
+                self.probes.periodic_displacement(value, min_concentration=.1)
+
     def test_masked_attention_matches_weighted_values_and_excludes_future_tokens(self):
         t = self.torch
         q = t.tensor([[1., 2.], [3., -1.], [0., 2.]])
