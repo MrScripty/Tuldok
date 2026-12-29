@@ -119,3 +119,6 @@ to require distinct run IDs, identical fit records, weights and scores.
 [Compare scalar, clipped, signed-gradient and density readouts](COMPONENTS.md)
 on fresh scenes. This follow-up reuses the paired models from the plume
 readout replication and schedules no backbone training.
+
+[Exchange frozen components within each training seed](../../docs/research/jepa-exchange.md)
+to test how the predictor and density readout work together.
