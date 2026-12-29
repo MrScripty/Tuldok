@@ -19,6 +19,7 @@ def generate(root, quick):
     run['command'][1] = 'material_data.py'
     run['sources'].append('material_data.py')
     run['outputs']['train']['path'] = 'train'
+    run['resources']['disk_gb'] = 0.35  # Four training panels plus calibration and test arrays.
     dataset['title'] = 'Paired initial geometries and material amounts'
     data.write_text(json.dumps(dataset, indent=2)+'\n')
 
