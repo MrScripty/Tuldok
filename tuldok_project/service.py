@@ -730,7 +730,12 @@ class Service:
                 result = case_notes.saved_record(self.project_id, **found, project=project, expected=expected,
                                                  study_required=compact or digest is not None, **options)
         if compact or digest is not None:
-            return case_notes.study_receipt(_plain(result), digest)
+            response = case_notes.study_receipt(_plain(result), digest)
+            if compact:
+                from .study_findings import findings
+                receipt = response['receipt']
+                receipt['findings'] = findings(receipt)
+            return response
         return result
 
     def _open_case_note(self, arguments, actor):
