@@ -1,5 +1,6 @@
 """Verify a command training project offline and recover the primary contrast from individual families."""
 import argparse
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -43,7 +44,7 @@ def design(model, example):
     return np.column_stack((raw, np.ones(len(raw))))
 
 
-def evaluate(out, name, model, state, cal, cases, test_ids):
+def evaluate(out, name, model, state, cal, cases, test_ids, families):
     matrix = np.vstack((design(model, cal), .1*np.eye(16, 17)))
     weights = []
     for key, target in [('density', cal[2]), ('magnitude', gradient(cal[2]))]:
@@ -70,6 +71,13 @@ def evaluate(out, name, model, state, cal, cases, test_ids):
                           magnitude=error(m, gradient(y)).reshape(-1, 2).mean(1),
                           response=((dy-da)**2).sum((1, 2))/(2*total),
                           gain=(da*dy).sum((1, 2))/(dy**2).sum((1, 2)))
+            residual = a-y
+            shared = ((residual[::2]+residual[1::2])**2).sum((1, 2))/(2*total)
+            energy = (residual**2).sum((1, 2)).reshape(-1, 2).sum(1)/total
+            close(shared+scores['response'], energy)
+            for i, case_id in enumerate(test_ids):
+                families.append(dict(subject=name, domain=domain, family=case_id,
+                                     shared=shared[i], energy=energy[i], **{k: v[i] for k, v in scores.items()}))
             for key, values in scores.items():
                 metric = domain+'_'+key
                 summary[metric] = float(values.mean())
@@ -90,7 +98,7 @@ def primary(rows):
 
 
 @torch.no_grad()
-def verify(directory, quick=False, replay=None):
+def verify(directory, quick=False, replay=None, per_family=None):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     saved = products(directory)
@@ -106,7 +114,7 @@ def verify(directory, quick=False, replay=None):
     require(len(set(hashes)) == len(hashes) == n+m+2*k, 'Initial conditions repeated or missing.')
     cal = panel(data, 'validation', valid, 'ordinary')
     cases = {domain: panel(data, 'test', test, domain) for domain in ('ordinary', 'sharp')}
-    rows, repeats = {}, {}
+    rows, repeats, families = {}, {}, []
     for seed in seeds:
         torch.manual_seed(seed)
         model = JEPA(16).eval()
@@ -133,10 +141,15 @@ def verify(directory, quick=False, replay=None):
                         for k, x in state.items()), 'Replay weights differ.')
             model.load_state_dict({k: state[k] for k in model.state_dict()})
             ev = ('benchmarks/test', name)
-            rows[name] = evaluate(saved[ev], name, model, state, cal, cases, test)
+            rows[name] = evaluate(saved[ev], name, model, state, cal, cases, test, families)
             if replay:
                 require(read(saved[ev]/'results.json')['values'] == read(other[ev]/'results.json')['values'],
                         'Replay scores differ.')
+    if per_family:
+        with per_family.open('x', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(families[0]), lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(families)
     return dict(rows=rows, quick=quick, replay=bool(replay), repeated_neighbors=repeats,
                 primary=None if quick else primary(rows))
 
@@ -146,5 +159,6 @@ if __name__ == '__main__':
     parser.add_argument('outputs', type=Path)
     parser.add_argument('--quick', action='store_true')
     parser.add_argument('--replay', type=Path)
+    parser.add_argument('--per-family', type=Path, help='Save per-family measurements and squared error components.')
     args = parser.parse_args()
-    print(json.dumps(verify(args.outputs, args.quick, args.replay), indent=2, allow_nan=False))
+    print(json.dumps(verify(args.outputs, args.quick, args.replay, args.per_family), indent=2, allow_nan=False))
