@@ -4679,10 +4679,10 @@ run's build is alive; use `cancel` for that.
 | `progress RUN [--follow]` | The run's state, its last progress event and the last 8 KiB of each log. `--follow` looks again every two seconds and prints what is new, until the run is no longer `queued` or `running`. |
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
-| `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
+| `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY [--with-lineage]]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
-| `verify-products DIRECTORY [--file RUN PATH ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
+| `verify-products DIRECTORY [--file RUN PATH ... | --index] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
@@ -4821,7 +4821,7 @@ and free of other writers. If copying stops, inspect any incomplete
 directory and retry with a fresh name.
 
 Each run has one directory named with its 32-character hexadecimal ID.
-The UTF-8 JSON inventory (up to 16 MiB) has `format` equal to
+By default the UTF-8 JSON inventory (up to 16 MiB) has `format` equal to
 `tuldok_saved_products_v1`, `project_id` and a nonempty `products` array.
 Each row records `run_id`, `reference`, `subject` (empty outside a benchmark),
 `commit` (empty when unavailable), `scratch`, `adopted` and the output tree's
@@ -4847,6 +4847,40 @@ and files outside the selected output trees require separate backups.
 This copy cannot register a run or resume a checkpoint on its own.
 You can [compare saved weights offline](#compare-saved-weights-offline).
 To use them in a different project, [adopt selected saved files](#reuse-saved-outputs).
+
+#### Follow inputs in a saved copy
+
+To follow an evaluation back to its training run and any base model,
+save all current products with their recorded input IDs. On the receiving
+machine, generate the guide alongside the copy.
+
+```bash
+tu products "$PROJECT" --save-to study --with-lineage
+tu verify-products study --index
+```
+
+Open `study.html`, select **Benchmarks**, then follow **Subject model**.
+An **Input** link gives its role and any named output. **Used by** returns
+to consumers included here. The links follow exact run IDs. For example,
+a new fit can replace an old one while a saved evaluation still refers to
+the previous fit. In that case the old ID appears as **outside this copy**.
+No missing products are copied automatically. Subsetting with
+`select-products` preserves the records of the selected runs only.
+
+This opt-in format is `tuldok_saved_products_v2`. It adds a top-level
+`inputs` object keyed by each selected run ID. Its values are null for
+scratch and adopted runs. For a committed run the value maps input keys
+to objects with `reference`, `run_id` and `output` (null for the whole
+product). The reserved key `{recipe}` identifies the benchmark subject's
+model. An empty object means no recorded product inputs. Older readers
+can use a separate default v1 export.
+
+Tuldok checks the recorded links against each committed producer's
+definition at export. Offline checks cover the supplied graph's structure
+and the selected output bytes. Protect the inventory separately. These
+links cannot authenticate a modified inventory, establish independent
+fits or recover unrecorded dependencies, design parents or checkpoint
+restores. Older exports alone cannot supply this history.
 
 #### Check individual file origins
 
