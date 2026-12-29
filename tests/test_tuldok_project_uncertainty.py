@@ -302,6 +302,44 @@ class Replication(unittest.TestCase):
         with self.assertRaisesRegex(ProjectError, 'declared groups'):
             uncertainty.secondary_panel(study, ['site'])
 
+    def test_omit_fit_uses_complete_panel_and_preserves_default(self):
+        pairs = [_pair(i, [value] * 3, seed) for i, (seed, value) in enumerate([(97, -3), (71, 1), (83, 3)])]
+        for unit in ('fit', 'fit-case'):
+            study = _study(pairs)
+            report = uncertainty.analyse(study, unit=unit, limit=1, omit_one_fit=True)
+            result = report.pop('fit_sensitivity')['difference']
+            self.assertEqual(report, uncertainty.analyse(study, unit=unit, limit=1))
+            self.assertEqual(result, v1.fit_sensitivity([(97, -3), (71, 1), (83, 3)]))
+            self.assertEqual([row['effect'] for row in result['omissions']], ['unchanged', 'tie', 'reversal'])
+            self.assertEqual([row['remaining_mean'] for row in result['omissions']], [2, 0, -1])
+
+    def test_custom_fit_omissions_keep_seeds_and_avoid_cancellation(self):
+        rows = [(83, 1e200), (71, -2.5), (97, 1)]
+        result = v1.fit_sensitivity(rows)
+        self.assertEqual(result['omissions'][0], dict(seed=83, difference=1e200, remaining_mean=-.75, effect='reversal'))
+        self.assertEqual(result['omissions'][::-1], v1.fit_sensitivity(rows[::-1])['omissions'])
+        ties = v1.fit_sensitivity([(7, -1), (9, 1)])
+        self.assertEqual([row['effect'] for row in ties['omissions']], ['break_tie'] * 2)
+        invalid = [None, {1: 2}, [(1, 2)], [None, None], [(1, 2)] * 2, list(enumerate(range(65)))]
+        for pair in [0, (1,), (True, 2), (1, True), (1, math.nan), (1, math.inf), (1, 10**400)]:
+            invalid.append([pair, (3, 1)])
+        for bad in invalid:
+            with self.subTest(bad=bad), self.assertRaises(ProjectError):
+                v1.fit_sensitivity(bad)
+
+    def test_omissions_withheld_for_invalid_fit_panels(self):
+        shared = [_pair(1, [1]), _pair(2, [2])]
+        shared[1][0].evidence['training_runs'].append('a1')
+        for pairs in (shared, [_pair(1, [1])], [_pair(1, [1]), _pair(2, [2], 1)],
+                      [_pair(1, [1]), _pair(2, [2, 3])]):
+            result = uncertainty.analyse(_study(pairs), unit='fit', omit_one_fit=True)
+            self.assertTrue(result['issues'])
+            self.assertIsNone(result['fit_sensitivity'])
+        for extra in [dict(unit='source', group_by=['site']), dict(unit='case'), dict(unit='fit', comparisons={}),
+                      dict(unit='fit', components=['a', 'b']), dict(unit='within-fit', tradeoff='score')]:
+            with self.assertRaisesRegex(ProjectError, 'omit_one_fit'):
+                v1.uncertainty(None, omit_one_fit=True, **extra)
+
     def test_paired_t_uses_every_seed_once_even_when_examples_are_truncated(self):
         effects = [-2, 0, 2, 4]
         study = _study([_pair(i, [d] * 400) for i, d in enumerate(effects)])
@@ -555,9 +593,11 @@ class Replication(unittest.TestCase):
             return data
 
         def analyse(data):
-            return uncertainty.analyse(_study(data), unit='within-fit')
+            return uncertainty.analyse(_study(data), unit='within-fit', omit_one_fit=True)
 
         valid = analyse(pairs())
+        self.assertEqual(valid['fit_sensitivity']['difference'],
+                         v1.fit_sensitivity([(0, 0), (1, 1.5), (2, 3)]))
         self.assertEqual(valid['estimate']['difference'], 1.5)
         self.assertEqual(valid['interval']['method'], 'paired_unit_percentile')
         self.assertEqual(valid['units'], 3)

@@ -458,7 +458,60 @@ def _panels(study, unit, fields, limit, bound):
     return coverage, values, rows, issues
 
 
-def _analyse(study, unit, fields, limit, interval_method, bound):
+def seed_sensitivity(seeds, deltas, mean):
+    """Drop each complete fit pair, keeping the original panel weights."""
+    omissions = []
+    for index, seed in enumerate(seeds):
+        # Subtracting a large observation from a rounded total can erase the remaining signal.
+        remaining = statistics.mean(deltas[:index] + deltas[index + 1:])
+        if mean == 0:
+            effect = 'unchanged' if remaining == 0 else 'break_tie'
+        elif remaining == 0:
+            effect = 'tie'
+        else:
+            effect = 'unchanged' if (mean < 0) == (remaining < 0) else 'reversal'
+        omissions.append(dict(seed=seed, difference=deltas[index],
+                              remaining_mean=remaining, effect=effect))
+    return dict(lower=sum(d < 0 for d in deltas), tied=deltas.count(0), higher=sum(d > 0 for d in deltas),
+                omissions=omissions)
+
+
+def fit_sensitivity(pairs):
+    """Describe user-supplied contrasts without making claims about their design."""
+    maximum = study_runs.MAX_PAIRS
+    if not isinstance(pairs, (list, tuple)) or not 2 <= len(pairs) <= maximum:
+        _invalid(f'Supply 2 to {maximum} pairs of (seed, difference).')
+    seeds, deltas = [], []
+    for pair in pairs:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            _invalid('Each fit needs a pair of (seed, difference).')
+        seed, delta = pair
+        if type(seed) is not int or seed in seeds:
+            _invalid('Use distinct integer seeds.')
+        if type(delta) not in (int, float) or not -sys.float_info.max <= delta <= sys.float_info.max:
+            _invalid('Use finite numeric differences.')
+        seeds.append(seed)
+        deltas.append(float(delta))
+    mean = statistics.mean(deltas)
+    return dict(mean=mean, **seed_sensitivity(seeds, deltas, mean))
+
+
+def _fit_sensitivity(pairs, values, means):
+    seeds = [pairs[index][0].evidence['fit']['seed'] for index in values]
+
+    def column(index):
+        deltas = [row[index] for row in values.values()]
+        mean = means[index]
+        return dict(mean=mean, **seed_sensitivity(seeds, deltas, mean))
+
+    if len(means) == 3:
+        return dict(difference=column(2))
+    return dict(before=column(5), after=column(8), change=column(2))
+
+
+def _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit):
+    if omit_one_fit and unit not in FIT_UNITS:
+        _invalid('Use omit_one_fit only with fit-level units.')
     pairs = study.pairs
     by_fit = unit in FIT_UNITS
     crossed = unit in CROSSED
@@ -531,6 +584,8 @@ def _analyse(study, unit, fields, limit, interval_method, bound):
                   contrast='candidate_minus_baseline', weighting='equal_at_each_level', independence='assumed',
                   pairs=coverage, shared_training_runs=shared, units=len(values), estimate=estimate, interval=interval,
                   examples=examples, truncated=len(values) > limit, issues=sorted(issues), warnings=warnings)
+    if omit_one_fit:
+        result['fit_sensitivity'] = None if issues else _fit_sensitivity(pairs, values, means)
     if bound:
         result[bound.key] = coverage[0].pop(bound.key)
     if paired_t:
@@ -578,7 +633,7 @@ def _condition_study(study, fields, change):
 
 
 def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None,
-            rate_floor=None, cost_ceiling=None):
+            rate_floor=None, cost_ceiling=None, omit_one_fit=False):
     if rate_floor is not None and cost_ceiling is not None:
         _invalid('Choose either a rate floor or a cost ceiling.')
     bound = None
@@ -598,7 +653,7 @@ def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'
     try:
         if change is not None:
             study = _condition_study(study, fields, change)
-        result = _analyse(study, unit, fields, limit, interval_method, bound)
+        result = _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit)
         if change is not None:
             result.update(contrast='candidate_change_minus_baseline_change',
                           condition_change=dict(field=change[0], before=change[1], after=change[2]))

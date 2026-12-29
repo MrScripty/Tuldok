@@ -3,7 +3,6 @@ from collections import defaultdict
 import heapq
 import math
 import re
-import statistics
 import sys
 
 from . import builds, dependencies, matrix_design, plan, precision, result_rows, study_runs, uncertainty, work_budget
@@ -79,21 +78,8 @@ def _seed_sensitivity(comparison):
     """Drop one whole fit pair from the declared panel estimate, retaining its weighting."""
     mean = comparison['estimate']['difference']
     pairs = comparison['examples']  # _capture requests every seed, in design order.
-    deltas = [pair['difference'] for pair in pairs]
-    omissions = []
-    for index, pair in enumerate(pairs):
-        # Subtracting a large observation from a rounded total can erase the remaining signal.
-        remaining = statistics.mean(deltas[:index] + deltas[index + 1:])
-        if mean == 0:
-            effect = 'unchanged' if remaining == 0 else 'break_tie'
-        elif remaining == 0:
-            effect = 'tie'
-        else:
-            effect = 'unchanged' if (mean < 0) == (remaining < 0) else 'reversal'
-        omissions.append(dict(seed=pair['baseline_seed'], difference=deltas[index],
-                              remaining_mean=remaining, effect=effect))
-    return dict(lower=sum(d < 0 for d in deltas), tied=deltas.count(0), higher=sum(d > 0 for d in deltas),
-                omissions=omissions)
+    return uncertainty.seed_sensitivity([pair['baseline_seed'] for pair in pairs],
+                                        [pair['difference'] for pair in pairs], mean)
 
 
 def _seed_agreement(by_case, means, sign):
@@ -235,7 +221,7 @@ def run(project, design, *, save=None, report=False, finalist=None, expected_tar
 
 
 def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, interval_method,
-                secondary_metric=None, change=None):
+                secondary_metric=None, change=None, omit_one_fit=False):
     """Check an interval, paired change or another declared outcome on the same verified panel."""
     matrix = matrix_design.expand(project, design, validation_report=not final)
     if metric != matrix.metric:
@@ -252,7 +238,7 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
     if secondary_metric is not None:
         study = uncertainty.secondary_panel(study, group_by)
     result = uncertainty.analyse(study, unit=unit, group_by=group_by, limit=limit,
-                                 interval_method=interval_method, change=change)
+                                 interval_method=interval_method, change=change, omit_one_fit=omit_one_fit)
     result['matrix'] = dict(identity=matrix.identity, stage=report['stage'], arm=arm, control=matrix.control,
                             primary=primary, primary_interval=report['comparisons'][arm]['interval'])
     if final:
