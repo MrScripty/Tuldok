@@ -1886,6 +1886,15 @@ Read the receipt as separate checks.
   identical results. Read `shared_inputs` and `input_history`
   before drawing conclusions about independence. Missing or
   unavailable lineage leaves that question open.
+* For `needs-build`, `pending_producers` counts built validation
+  runs by `cited-run` or `different-run` in the same inspection.
+  The full comparison maps each available target (or
+  `benchmark#subject`) to its run ID, commit and producer label.
+  Missing, stale, scratch and adopted outputs contribute nothing.
+  A different run can reproduce the same bytes. With this status the
+  file comparison stays unchecked, `producers` stays empty and
+  `file_count` stays zero. Older servers omit `pending_producers`,
+  leaving the identities unknown. Use history for earlier attempts.
 * `count_checks`, `reproduction` and `objectives` count statuses for
   recorded counts, benchmark reproduction and individual objectives.
   Empty counts supply no decision. A successful replay can reproduce

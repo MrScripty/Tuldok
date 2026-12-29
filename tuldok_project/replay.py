@@ -929,6 +929,35 @@ def _producer(citation, run, commit):
     return 'cited-run' if citation['commit'] == commit else 'commit-conflict'
 
 
+def _checked_producer(citation, run, commit):
+    producer = _producer(citation, run, commit)
+    if producer == 'commit-conflict':
+        raise ProjectError(f"The receipt cites run {run} at a different commit. "
+                           'Check the original receipt and local run history.', 'conflict')
+    return producer
+
+
+def pending_producers(inspection, saved):
+    """Identify built validation runs in a partial plan without comparing any outputs."""
+    found = {}
+    validation = set(saved['validation'])
+    for key, citation in sorted(saved['runs'].items()):
+        ref, _, subject = key.partition('#')
+        if ref not in validation:
+            continue
+        status = inspection.reproduction.get(ref, {})
+        if subject:
+            status = status.get('subjects', {}).get(subject, {})
+        if status.get('state') != 'built':
+            continue
+        product = inspection.products[ref, subject]
+        if not product['current'] or not committed_run(product) or status['run_id'] != product['run_id']:
+            continue
+        run, commit = product['run_id'], product['commit']
+        found[key] = dict(run=run, commit=commit, producer=_checked_producer(citation, run, commit))
+    return found
+
+
 def study_history(project, saved):
     """Annotate local metadata without opening a product or inspecting other panels."""
     from . import builds
@@ -980,10 +1009,7 @@ def _compare(inspection, made, expected, originals, validation, final, *, produc
         for item in files:
             original = originals[_key(item['target'], item['subject'])]
             if products is None:
-                item['producer'] = _producer(original, item['run'], item['commit'])
-                if item['producer'] == 'commit-conflict':
-                    raise ProjectError(f"The receipt cites run {item['run']} at a different commit. "
-                                       'Check the original receipt and local run history.', 'conflict')
+                item['producer'] = _checked_producer(original, item['run'], item['commit'])
             item['original'] = _original(original, item['name'], products)
             item['expected'] = original['files'][item['name']]
             item['state'] = 'matched' if item['sha256'] == item['expected'] else 'different'

@@ -154,6 +154,8 @@ def inspect_study(project, saved, study, *, view, offset=0, connect=None, from_p
     table = dict(study['view'], offset=offset) if view else None
     result, inspection = replay.inspect_comparison(project, saved, False, study=study, table=table,
                                                    connect=connect, from_plans=from_plans)
+    if result['state'] == 'needs-build':
+        result['pending_producers'] = replay.pending_producers(inspection, saved)
     return dict(**result, studies=_study_views(result, inspection), runs=saved['runs'])
 
 
@@ -228,6 +230,10 @@ def study_receipt(result, expected_report_sha256):
         scope='Validation outputs only. A file match does not establish scientific success or independence. '
               'Empty assessment counts mean no recorded checks of that kind.',
     )
+    if 'pending_producers' in report:
+        pending = report['pending_producers'].values()
+        receipt['pending_producers'] = dict(Counter(row['producer'] for row in pending))
+        receipt['scope'] += ' Pending producers identify built runs only. All file comparisons remain unchecked.'
     if shared := report.get('shared_inputs'):
         receipt['shared_inputs'] = dict(state=shared['state'], count=len(shared['shared']))
     return dict(path=result['path'], decision=None, receipt=receipt)

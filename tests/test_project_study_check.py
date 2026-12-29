@@ -62,7 +62,7 @@ class StudyCheck(Served):
             with self.assertRaises(agent_api.AgentAPIError):
                 self.client.call(NAME, expand)
         for bad in (dict(receipt, checksum='a'*64), dict(receipt, files_state='different'),
-                    dict(receipt, report_sha256='invalid')):
+                    dict(receipt, report_sha256='invalid'), dict(receipt, pending_producers={'cited-run': 1})):
             with patch.object(self.client, '_request', return_value=dict(status=200, result=dict(result, receipt=bad))):
                 with self.assertRaises(agent_api.AgentAPIError):
                     self.client.call(NAME, args)
@@ -74,6 +74,15 @@ class StudyCheck(Served):
         self.assertEqual(missing['files_state'], 'needs-build')
         self.assertFalse(missing['receipt_check']['all_files_matched'])
         self.assertEqual(missing['file_count'], 0)
+        self.assertEqual(missing['pending_producers'], {})
+        for invalid in (None, {'unknown': 1}, {'different-run': True}, {'cited-run': 0}):
+            bad = dict(missing, pending_producers=invalid)
+            with patch.object(self.client, '_request', return_value=dict(status=200, result=dict(result, receipt=bad))):
+                with self.assertRaises(agent_api.AgentAPIError):
+                    self.client.call(NAME, args)
+        older = {k: v for k, v in missing.items() if k != 'pending_producers'}
+        with patch.object(self.client, '_request', return_value=dict(status=200, result=dict(result, receipt=older))):
+            self.assertEqual(self.client.call(NAME, args)['result']['receipt'], older)
         self.assertGreater(missing['plan_counts']['build'], 0)
         stale = self.client.call(NAME, expand)
         self.assertEqual((stale['status'], stale['result']['code']), (409, 'stale'))
@@ -81,6 +90,23 @@ class StudyCheck(Served):
         note.write_text(project.handoff([STEP], note=note.name, study=dict(STUDY, outcome='Changed.')))
         self.assertEqual(self.client.call(NAME, args)['result']['code'], 'stale')
         self.assertEqual(self.runs(), before)
+
+    def test_partial_receipt_shows_only_available_validation_producers(self):
+        other = 'steps/gpu-two'
+        self.build(STEP)
+        self.build(other)
+        note = self.folder / 'notes/validation-case.md'
+        note.parent.mkdir(exist_ok=True)
+        with v1.Project(self.folder) as project:
+            note.write_text(project.handoff([STEP, other], study=STUDY))
+            key = project.saved_case()['study']['checksum']
+        Path(self.products(other)[0]['directory'], 'times.json').unlink()
+        answer = self.client.call(NAME, dict(check=key, receipt_only=True))
+        receipt = answer['result']['receipt']
+        self.assertEqual(receipt['pending_producers'], {'cited-run': 1})
+        self.assertEqual(receipt['producers'], {})
+        self.assertEqual(receipt['coverage']['validation'], 'unchecked')
+        self.assertFalse(receipt['receipt_check']['all_files_matched'])
 
     def test_matched_observations_do_not_hide_a_failed_objective(self):
         criteria = policy()
