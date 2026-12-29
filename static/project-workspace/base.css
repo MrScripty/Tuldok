@@ -332,20 +332,20 @@ table.tv td.nowrap, table.tv td.ck { white-space: nowrap; }
 .cases .base { stroke: var(--line-strong); }
 
 /* The Benchmarks, Train, Data and Analysis tabs (tabs.js), from the mockup's base.css. */
-.matrix-review { margin: 0 0 18px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
-.matrix-review summary { cursor: pointer; font-weight: 500; }
-.matrix-review form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
-.matrix-review label { display: grid; min-width: 0; gap: 4px; }
-.matrix-review :is(input, select) { min-width: 0; max-width: 100%; }
+:is(.matching-cases, .matrix-review) { margin: 0 0 18px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+:is(.matching-cases, .matrix-review) summary { cursor: pointer; font-weight: 500; }
+:is(.matching-cases, .matrix-review) form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
+:is(.matching-cases, .matrix-review) label { display: grid; min-width: 0; gap: 4px; }
+:is(.matching-cases, .matrix-review) :is(input, select) { min-width: 0; max-width: 100%; }
 .matrix-review section { margin-block: 14px 6px; }
 .matrix-review article { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px 24px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-.matrix-review p { margin-top: 6px; max-width: 92ch; font-variant-numeric: tabular-nums; }
-.matrix-review .small { color: var(--ink-2); }
+:is(.matching-cases, .matrix-review) p { margin-top: 6px; max-width: 92ch; font-variant-numeric: tabular-nums; }
+:is(.matching-cases, .matrix-review) .small { color: var(--ink-2); }
 .matrix-review .matrix-difference { font-size: 21px; font-weight: 600; }
-.matrix-review ol { padding-inline-start: 1.5em; margin-block: 8px 0; }
+:is(.matching-cases, .matrix-review) ol { padding-inline-start: 1.5em; margin-block: 8px 0; }
 .matrix-create ul { padding-inline-start: 1.25em; margin-block: 12px; }
 .matrix-create > section > details { margin-block: 12px; }
-.matrix-review li + li { margin-top: 6px; }
+:is(.matching-cases, .matrix-review) li + li { margin-top: 6px; }
 .matrix-review li:has(.matrix-pair) { padding-block: 6px; }
 .matrix-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .matrix-pair > div { display: contents; }

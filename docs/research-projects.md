@@ -370,7 +370,13 @@ includes selection limits and recovery after a failed copy.
 ### Return to an earlier evaluator
 
 After committing a return to earlier evaluation code, check whether
-you already have scores for the same trained models.
+you already have scores for the same trained models. In **Benchmarks**,
+open **Find a matching evaluation**. Choose the subject and metric,
+then select **Check saved scores**. For a loss, you can read the five
+largest errors and follow the run link to the original evaluation.
+An **Earlier result** leaves the active table and charts unchanged.
+
+To locate the complete files from the terminal, run the following command.
 
 ```bash
 tu products "$PROJECT" benchmarks/chars-validation --matching

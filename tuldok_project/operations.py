@@ -376,6 +376,12 @@ OPERATIONS = (
               'edit', True, _arguments([*_VARIANT, 'review'], **_VARIANT,
                                        review={'type': 'string', 'pattern': '^[0-9a-f]{64}$'}),
               ('reference', 'unsaved')),
+    Operation('matching_cases', 'Check recent plans for a complete matching evaluation and inspect up to five '
+              'measurements without changing active results.',
+              'inspect', False, _arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,
+                                           subject=_TEXT, metric=_TEXT),
+              ('benchmark', 'subject', 'metric', 'better', 'plan_id', 'checked', 'run', 'commit',
+               'current', 'count', 'unavailable', 'mean', 'rows')),
     Operation('inspect_cases', 'Trace ranked cases or pass an assessment example’s selection unchanged '
               'for one exact measurement and its producing runs.',
               'inspect', False, {**_arguments(['benchmark', 'subject', 'metric'], benchmark=_NAME,

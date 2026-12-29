@@ -105,6 +105,18 @@ class Contracts(unittest.TestCase):
                 with self.assertRaises(agent_api.AgentAPIError):
                     agent_api.validate_arguments(key, dict(args, **change), version=1)
 
+    def test_matching_cases_accepts_only_the_selection(self):
+        from tuldok_project import v1
+        key = 'project.matching_cases'
+        published = agent_api.contract(key, 1)
+        self.assertEqual(published['input_schema'], v1.capabilities()['operations']['matching_cases']['arguments'])
+        self.assertEqual(published['effects'], 'read')
+        args = dict(benchmark='validation', subject='baseline', metric='error')
+        agent_api.validate_arguments(key, args, version=1)
+        for change in (dict(path='scores.json'), dict(plan_id='a' * 32), dict(save=True), dict(benchmark='')):
+            with self.subTest(keys=list(change)), self.assertRaises(agent_api.AgentAPIError):
+                agent_api.validate_arguments(key, dict(args, **change), version=1)
+
     def test_matrix_report_accepts_only_design_text_and_panel_selectors(self):
         from tuldok_project import v1
         key = 'project.matrix_report'

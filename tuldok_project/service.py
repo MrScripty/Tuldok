@@ -568,6 +568,11 @@ class Service:
         with self._open() as project:
             return assess(project, documents.bare_name(arguments['benchmark'], 'benchmarks'))
 
+    def _matching_cases(self, arguments, actor):
+        from . import replay
+        with self._open() as project:
+            return replay.matching_cases(project, **arguments)
+
     def _inspect_cases(self, arguments, actor):
         from . import case_inspection
         with self._open() as project:

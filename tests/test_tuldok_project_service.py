@@ -48,7 +48,9 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 123)
+        self.assertEqual(len(names), 124)
+        self.assertEqual(operations.by_name('matching_cases').who, 'inspect')
+        self.assertIs(operations.by_name('matching_cases').mutation, False)
         proposal_plan = operations.by_name('decision_proposal_plan')
         self.assertEqual(proposal_plan.who, 'inspect')
         self.assertIs(proposal_plan.mutation, False)
@@ -245,6 +247,7 @@ class Reads(ServiceCase):
             'check_trials': dict(run=run_id),
             'training_budget': dict(runs=[run_id]),
             'matrix_report': dict(benchmark='study-validation', design_text='{}'),
+            'matching_cases': dict(benchmark='score', subject='zero', metric='error'),
             'preview_matrix': dict(design_text='{}'),
             'case_link': dict(receipt='missing', followup=1, path='report.json'),
             'saved_case': {}, 'open_case_note': {'receipt': 'missing'},

@@ -247,6 +247,8 @@
       if (A.may('edit')) heading.appendChild(button('btn sm', 'Edit study', () => act.go('overview', 'edit:benchmarks/' + view.name)));
       frag.appendChild(heading);
       if (A.may('inspect')) {
+        if (view.runnable && view.subjects.length && view.metrics.length)
+          frag.appendChild(window.LabCases.matching(view, current));
         window.LabMatrix.append(frag, view, current, act, list);
         if (A.may('edit')) window.LabMatrix.prepare(frag, act, current);
       }

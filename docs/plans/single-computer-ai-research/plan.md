@@ -4534,6 +4534,28 @@ code or existing project was modified. This check covers the
 reference adapter at preparation time. User scripts can still
 depend on other modules loaded later.
 
+## A11 · Inspect a matching evaluation after undoing an edit
+
+At `a6b32336` B24 can locate and copy the files from the terminal.
+Benchmarks still requires the researcher to leave the workspace to read
+the earlier scores. The workspace maintainer owns this independent change
+to replay, measurement reads, the inspect service, Benchmarks, checks and
+documentation. Start from main.
+
+On explicit inspection, find the complete matching plan with the same
+checks and search limit as the CLI. Read one subject and metric from
+verified historical rows. Identify the producer, whether it is active,
+coverage, direction and up to five worst measurements with groups.
+Keep this separate from the active table. Exclude paths and environment
+settings. Do not start a job, publish rows or change product selection.
+
+Check a source round trip against the original and displaced scores,
+invalid choices, damaged outputs, missing values, permission boundaries
+and rollback. Exercise keyboard and narrow-screen inspection in Chromium.
+Compare the displayed measurements with original files on fresh CPU
+copies of the three B24 projects. Retain those studies. No human timing
+claim follows from these automated checks.
+
 ## A10 · Prepare a paired study from Benchmarks
 
 At `389345df` a researcher can check and inspect existing paired results

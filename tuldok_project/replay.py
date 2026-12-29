@@ -109,6 +109,30 @@ def _key(ref, subject):
 
 def matching_evaluations(project, reference):
     """Read a complete earlier panel against today's inputs without changing product selection."""
+    with _matching_read(project, reference) as (panel, _):
+        return panel
+
+
+def matching_cases(project, benchmark, subject, metric):
+    """Inspect one metric inside the same rollback boundary as the verified products."""
+    name = documents.bare_name(benchmark, 'benchmarks')
+    with _matching_read(project, 'benchmarks/' + name) as (panel, inspection):
+        doc = project._require_benchmark(name, subject, definitions=inspection.definitions)
+        spec = next((item for item in doc['metrics'] if item['id'] == metric), None)
+        if spec is None:
+            raise ProjectError('Choose a metric declared by the benchmark.', 'not-found')
+        selected = next(row for row in panel['products'] if row['subject'] == subject)
+        better = spec.get('better')
+        preview = inspection.measurements.preview(name, subject, metric, selected['run_id'], better)
+        if preview is None:
+            raise ProjectError('No verified measurements for this subject and metric in the matching plan.', 'not-found')
+        return dict(preview, benchmark=name, subject=subject, metric=metric, better=better,
+                    checked=panel['checked'], plan_id=panel['plan_id'], run=selected['run_id'],
+                    commit=selected['commit'], current=selected['current'])
+
+
+@contextmanager
+def _matching_read(project, reference):
     if not reference or not reference.startswith('benchmarks/') or not documents.parse_reference(reference):
         raise ProjectError('Choose one benchmark such as benchmarks/validation with --matching.', 'invalid')
     limit = 16
@@ -118,7 +142,7 @@ def matching_evaluations(project, reference):
            GROUP BY plan_id ORDER BY max(finished_at) DESC NULLS LAST, plan_id LIMIT %s""",
         (reference, limit)).fetchall()
     with _history_read(project, *([plan_id] for plan_id, in candidates)):
-        return _matching_panel(project, reference, candidates, limit)
+        yield _matching_panel(project, reference, candidates, limit)
 
 
 def _matching_panel(project, reference, candidates, limit):
@@ -152,7 +176,7 @@ def _matching_panel(project, reference, candidates, limit):
         fields = ('reference', 'subject', 'run_id', 'directory', 'outputs', 'content_sha256',
                   'commit', 'scratch', 'adopted', 'current')
         products = [{k: row[k] for k in fields} for row in sorted(rows, key=lambda r: r['subject'])]
-        return dict(plan_id=plan_id, checked=checked, products=products)
+        return dict(plan_id=plan_id, checked=checked, products=products), inspection
     raise ProjectError(f'No matching complete evaluation of {reference} in {len(candidates)} recent plans '
                        f'(limit {limit}). Check committed inputs and review a fresh build with tu plan.', 'not-found')
 
