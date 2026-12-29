@@ -10,5 +10,5 @@ TASKS = (
     ('Read the dependencies of one definition.', 'definition', 1, 'definitions'),
 )
 
-LIMITED = ['summary', 'status', 'map', 'training_budget', 'chart', 'intervals', 'evidence', 'record',
-           'model_graph', 'fields', 'annotation', 'served', 'environments']
+LIMITED = ['summary', 'definition', 'map', 'training_series', 'chart', 'intervals', 'evidence', 'record',
+           'weights_compare', 'fields', 'annotation', 'served', 'environments']

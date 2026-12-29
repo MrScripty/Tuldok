@@ -43,3 +43,7 @@ This tests short routing decisions. Repeated tasks within a request
 are correlated. Neither model calls tools or sees evidence from other
 requests. Full autonomous workflows, decisions about scientific merit,
 unfamiliar human users and real client context costs remain separate.
+
+Before generating prompts, give the limited menu three available
+answers to avoid a panel where guessing unavailable always wins.
+Keep v1 case intervals and omit saved study verification and leakage.
