@@ -1,6 +1,8 @@
 """Paired candidate-minus-baseline estimates conditional on the declared independent units."""
 from collections import defaultdict
 from dataclasses import dataclass
+import hashlib
+import json
 import math
 from operator import itemgetter
 import random
@@ -489,6 +491,35 @@ def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'
         return result
     except (OverflowError, ValueError) as error:
         raise ProjectError('Paired statistics exceed the supported numeric range. Rescale both sides.', 'invalid') from error
+
+
+def paired_review(study, selection, *, unit, group_by, interval_method, detail, expected_report_sha256):
+    """Project the same verified analysis for a short read or an exact evidence recheck."""
+    scopes = {
+        'fit': 'Paired training seeds on a fixed evaluation panel.',
+        'within-fit': 'Paired evaluation arguments on shared weights, across fits on a fixed panel.',
+        'fit-case': 'Training seed pairs crossed with evaluation cases.',
+        'fit-source': 'Training seed pairs crossed with evaluation sources.',
+    }
+    report = analyse(study, unit=unit, group_by=group_by, interval_method=interval_method)
+    raw = json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    if expected_report_sha256 is not None and expected_report_sha256 != digest:
+        raise ProjectError('The paired report differs from the expected evidence. Review a new summary.', 'stale')
+    result = {key: report[key] for key in ('unit', 'group_by', 'units', 'status', 'contrast', 'weighting',
+                                          'independence', 'estimate', 'interval', 'issues', 'warnings')}
+    if 'axes' in report:
+        result['axes'] = report['axes']
+    pairs = report['pairs']
+    result.update(benchmark=study.benchmark['reference'], metric=study.benchmark['metric'],
+                  baseline_prefix=selection.baseline, candidate_prefix=selection.candidate,
+                  scope=scopes[unit], interval_method=interval_method, report_sha256=digest,
+                  pair_count=len(pairs), seeds=[p['baseline']['fit']['seed'] for p in pairs],
+                  case_counts=sorted({p['cases'] for p in pairs}), missing=sum(p['missing'] for p in pairs),
+                  shared_training_run_count=len(report['shared_training_runs']))
+    if detail == 'full':
+        result['report'] = report
+    return result
 
 
 def factor_options(factors):

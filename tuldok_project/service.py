@@ -429,7 +429,10 @@ class Service:
                 if problems:
                     raise store.ProjectError(f'The arguments of project.{name} do not match its schema.', 'invalid',
                                              problems=problems)
-                result = _plain(getattr(self, f'_{name}')(dict(arguments), actor))
+                options = dict(arguments)
+                if name == 'intervals' and contract_version == 2:
+                    options.setdefault('unit', 'case-row')
+                result = _plain(getattr(self, f'_{name}')(options, actor))
             except store.ProjectError as exc:
                 if operation.mutation:
                     self._record_activity(actor, name, _target(arguments), exc.code, str(exc))
@@ -612,9 +615,26 @@ class Service:
         return result
 
     def _intervals(self, arguments, actor):
+        if arguments.get('unit', 'case-row') == 'case-row':
+            with self._lock, self._open() as project:
+                gathered = comparing.gather_intervals(project, arguments['benchmark'])
+            result = comparing.intervals(gathered)
+            if 'unit' not in arguments:
+                return result
+            # The comparison cache also serves v1 callers. Leave its value intact.
+            return dict(result, unit='case-row',
+                        scope='Non-null case and group rows within each subject. A case may contribute '
+                              'multiple rows. Use unit=fit for variation across paired training seeds.')
+
+        from . import study_runs, uncertainty
+        selection = study_runs.SeedPairs(arguments['benchmark'], arguments['baseline_prefix'],
+                                         arguments['candidate_prefix'])
         with self._lock, self._open() as project:
-            gathered = comparing.gather_intervals(project, arguments['benchmark'])
-        return comparing.intervals(gathered)
+            study = study_runs.read(project, arguments['metric'], selection)
+        return uncertainty.paired_review(study, selection, unit=arguments['unit'], group_by=arguments.get('group_by'),
+                                         interval_method=arguments.get('interval_method', 'bootstrap'),
+                                         detail=arguments.get('detail', 'summary'),
+                                         expected_report_sha256=arguments.get('expected_report_sha256'))
 
     def _model_compare(self, arguments, actor):
         with self._lock, self._open() as project:
