@@ -72,6 +72,48 @@ def paired_error(prediction, target):
     return dict(sites=a.numel(), **values)
 
 
+def periodic_displacement(fields, *, min_concentration):
+    """Shortest signed shift of each axis's circular center, from fields[0] to fields[1].
+
+    One pair of periodic scalar fields in tensor axis order. Signed inputs
+    keep their signs. Normalize each first harmonic by absolute mass.
+    """
+    import torch
+    pair = _values(fields)
+    if (pair.is_meta or not 2 <= pair.ndim <= 4 or pair.size(0) != 2
+            or any(n < 3 for n in pair.shape[1:])):
+        raise ValueError('Choose two periodic fields with 1 to 3 axes of at least three cells each.')
+    if (type(min_concentration) not in (int, float) or not 1e-12 <= min_concentration <= 1):
+        raise ValueError('Choose a minimum concentration from 1e-12 to 1.')
+    peaks = pair.abs().flatten(1).amax(1)
+    if not peaks.isfinite().all():
+        raise ValueError('Expected finite fields.')
+    scaled = pair / peaks.masked_fill(peaks == 0, 1).view(2, *([1]*(pair.ndim-1)))
+    masses = scaled.abs().flatten(1).sum(1).tolist()
+    axes = []
+    for i, size in enumerate(pair.shape[1:], 1):
+        # Project onto this axis first. Only two one-dimensional profiles need trigonometry.
+        profiles = scaled.movedim(i, 1).reshape(2, size, -1).sum(2)
+        angle = torch.arange(size, device=pair.device, dtype=torch.float64) * (math.tau/size)
+        real = (profiles * angle.cos()).sum(1).tolist()
+        imag = (profiles * angle.sin()).sum(1).tolist()
+        concentration = [min(1., math.hypot(x, y)/m) if m else None
+                         for x, y, m in zip(real, imag, masses)]
+        cells = None
+        if None in concentration:
+            state = 'empty'
+        elif min(concentration) < min_concentration:
+            state = 'weak'
+        else:
+            delta = math.remainder(math.atan2(imag[1], real[1]) - math.atan2(imag[0], real[0]), math.tau)
+            if math.pi - abs(delta) <= 1e-12:
+                state = 'half-period'
+            else:
+                state, cells = 'measured', size*delta/math.tau
+        axes.append(dict(size=size, concentration=concentration, state=state, cells=cells))
+    return dict(axes=axes)
+
+
 def readout_error(prediction, reference, target, weight, *, bias=None):
     """Decompose scalar linear readout MSE over sites. The last axis holds features.
 
