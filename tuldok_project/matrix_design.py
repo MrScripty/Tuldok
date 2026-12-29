@@ -115,7 +115,7 @@ def _validate(design):
     if 'uncertainty' in design:
         analysis = design['uncertainty']
         if (not isinstance(analysis, dict) or analysis.keys() - {'group_by', 'interval_method'} != {'unit'}
-                or analysis['unit'] not in uncertainty.FIT_UNITS or not isinstance(analysis.get('group_by', []), list)):
+                or analysis['unit'] not in uncertainty.MATRIX_UNITS or not isinstance(analysis.get('group_by', []), list)):
             _invalid('Declare fit, fit-case or fit-source as uncertainty.unit with optional group_by and interval_method.')
         uncertainty.options(analysis['unit'], analysis.get('group_by'), 1, analysis.get('interval_method', 'bootstrap'))
     # Check that both CLI and Python can represent all proposed settings without token loss.

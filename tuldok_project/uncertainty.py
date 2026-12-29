@@ -11,7 +11,8 @@ from .errors import ProjectError
 
 FORMAT = 'tuldok_uncertainty_v1'
 CROSSED = ('fit-case', 'fit-source')
-FIT_UNITS = ('fit', *CROSSED)
+MATRIX_UNITS = ('fit', *CROSSED)
+FIT_UNITS = (*MATRIX_UNITS, 'within-fit')
 UNITS = (*FIT_UNITS, 'case', 'source', 'session')
 MAX_UNITS = 20_000
 _GROUP = re.compile('[a-z][a-z0-9_]{0,63}')
@@ -26,8 +27,8 @@ def options(unit, group_by, limit, interval_method='bootstrap'):
         _invalid('Choose an independent unit from ' + ', '.join(UNITS) + '.')
     if interval_method not in ('bootstrap', 'paired-t'):
         _invalid('Choose bootstrap or paired-t for the interval method.')
-    if interval_method == 'paired-t' and unit != 'fit':
-        _invalid('Use paired-t only with fit units on a fixed evaluation panel.')
+    if interval_method == 'paired-t' and unit not in ('fit', 'within-fit'):
+        _invalid('Use paired-t only with fit or within-fit units on a fixed evaluation panel.')
     if type(limit) is not int or not 1 <= limit <= 1000:
         _invalid('Show 1 to 1000 units and missing examples.')
     fields = [] if group_by is None else group_by
@@ -124,13 +125,23 @@ def _crossed_interval(pairs, rows):
                 method='paired_crossed_percentile')
 
 
-def _fit_issues(pairs):
-    issues, seeds, designs = set(), set(), set()
+def _fit_issues(pairs, *, within=False):
+    issues, seeds, designs, prior_runs = set(), set(), set(), set()
     for left, right in pairs:
         a, b = left.evidence['fit'], right.evidence['fit']
         if not a or not b:
             issues.add('Each side needs a recorded recipe fit for fit-level inference.')
             continue
+        if within:
+            left_runs, right_runs = (set(p.evidence['training_runs']) for p in (left, right))
+            if a['run'] != b['run'] or a['run'] not in left_runs or left_runs != right_runs:
+                issues.add('Each within-fit pair needs the same recorded fit and training history on both sides.')
+            # For the same recorded fit the only variable part of the design digest is the subject argument.
+            if a['design_sha256'] == b['design_sha256']:
+                issues.add('Choose two different evaluation arguments for each shared fit.')
+            if prior_runs.intersection(left_runs):
+                issues.add('Training runs shared across pairs prevent independent fit inference.')
+            prior_runs.update(left_runs)
         for panel, fit in ((left, a), (right, b)):
             if fit['continued']:
                 # Only a verified matrix can supply the full attempt chain.
@@ -236,11 +247,15 @@ def _analyse(study, unit, fields, limit, interval_method):
     incomplete = bool(issues)
     shared = _shared(pairs)
     warnings = []
-    if shared:
+    within = unit == 'within-fit'
+    if within:
+        warnings.append('Each shared fit gets one vote on this fixed panel. Verify that both arguments use '
+                        'the intended weights and that fits are independent across pairs.')
+    elif shared:
         warnings.append('The evaluations share training runs. Check common ancestors before interpreting differences.')
     if by_fit:
-        issues.update(_fit_issues(pairs))
-        if shared:
+        issues.update(_fit_issues(pairs, within=within))
+        if shared and not within:
             issues.add('Shared training runs prevent independent fit inference.')
     if len(values) > MAX_UNITS or (rows and len(rows[0]) > MAX_UNITS):
         _invalid(f'Choose at most {MAX_UNITS:,} independent units on each axis.')
