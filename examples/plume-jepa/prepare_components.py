@@ -14,6 +14,8 @@ def setup(root):
     project = root/'project'
     original = read(project, 'benchmarks/test')
     size = len(original['subjects'])
+    if size not in (4, 24):
+        raise ValueError('Expected four quick or 24 full replication subjects.')
     profile, count = {4: ('quick', 4), 24: ('full', 96)}[size]
     sources = ['component_probe.py', 'simulate.py', 'fit_readouts.py', 'jepa.py']
     shared = dict(environment='environments/python', sources=sources, env=original['run']['env'],
