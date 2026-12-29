@@ -706,6 +706,15 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def verify_saved_files(directory, files):
+    """Return verified digests for (saved run selector, relative file path) pairs offline."""
+    from . import saved_products
+    try:
+        return saved_products.verify_files(directory, files)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify saved files: {exc}', 'invalid') from exc
+
+
 def select_saved_products(directory, destination, *, runs=None, recipes=False):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
@@ -830,7 +839,13 @@ def _offline_evidence_capabilities(actions):
     batch['result_type'] = 'array'
     batch['item_format'] = 'tuldok_saved_comparison_v1'
     batch['atomic'] = True
+    files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
+                      'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])
+    files['arguments']['properties']['files'] = {
+        'type': 'array', 'minItems': 1, 'maxItems': 256,
+        'items': {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': {'type': 'string'}}}
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
+            'verify_saved_files': files,
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',

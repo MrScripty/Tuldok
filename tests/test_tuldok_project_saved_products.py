@@ -1,5 +1,6 @@
 """Run products survive moving the copy and removing the run store."""
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -200,6 +201,66 @@ class SaveFromProject(AdoptionCase):
 
 
 class OfflineCopy(unittest.TestCase):
+    def test_verify_selected_files_groups_aliases_and_checks_each_whole_run_once(self):
+        root, first, index, second, model = self.models()
+        pairs = [('recipes/train', index), (second, model), (first, '.checkpoints/state'), (first, index)]
+        args = ['verify-products', root, *(arg for pair in pairs for arg in ('--file', *pair))]
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as walk:
+            report = v1.verify_saved_files(root, pairs)
+        self.assertEqual(walk.call_count, 2)
+        inventory = json.loads(self.manifest.read_text())
+        self.assertEqual(report['project_id'], inventory['project_id'])
+        spec = v1.capabilities()['offline_evidence']['verify_saved_files']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
+        for i, paths in enumerate([[index, '.checkpoints/state'], [model]]):
+            row = inventory['products'][i]
+            hashes = {p: hashlib.sha256((root / row['run_id'] / p).read_bytes()).hexdigest() for p in paths}
+            self.assertEqual(report['products'][i], dict(row, files=hashes))
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        result = run(*args, database=False)
+        self.assertIn('selected runs only', result.stdout)
+        self.assertIn(report['products'][1]['files'][model], result.stdout)
+        self.assertEqual(run(*args, '--index', database=False).returncode, 2)
+        self.assertFalse(root.with_suffix('.html').exists())
+
+    def test_selected_verification_rejects_sibling_damage_and_skips_other_payloads(self):
+        root, first, index, second, model = self.models()
+        (self.output / 'one.safetensors').write_bytes(b'changed')
+        self.assertEqual(len(v1.verify_saved_files(root, [(second, model)])['products']), 1)
+        self.assertEqual(run('verify-products', root, database=False).returncode, 1)
+        result = run('verify-products', root, '--file', second, model, '--file', first, index, '--json', database=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(result.stdout)
+        (self.output / 'one.safetensors').unlink()
+        (self.output / 'one.safetensors').symlink_to(self.source / 'one.safetensors')
+        with self.assertRaises(v1.Error):
+            v1.verify_saved_files(root, [(first, index)])
+
+    def test_selected_verification_rejects_invalid_paths_and_ambiguous_or_missing_files(self):
+        root, first, index, _, _ = self.models()
+        for pairs in [None, [], ['ab'], [{}], [([], index)], [(first, None)], [(first, index)] * 257,
+                      [('111111', index)], [('abcdef', index)], [(first, 'absent')], [(first, '.checkpoints')],
+                      [(first, '../products.json')], [(first, '/file')], [(first, 'a\nb')], [(first, 'a' * 4097)]]:
+            with self.subTest(pairs=str(pairs)[:100]), self.assertRaises(v1.Error):
+                v1.verify_saved_files(root, pairs)
+
+    def test_selected_verification_refuses_inventory_change_after_walk(self):
+        root, first, index, _, _ = self.models()
+        verify = integrity.verified_files
+
+        def change(*args, **kwargs):
+            result = verify(*args, **kwargs)
+            inventory = json.loads(self.manifest.read_text())
+            inventory['project_id'] = '3' * 32
+            self.manifest.write_text(json.dumps(inventory))
+            return result
+
+        with patch.object(integrity, 'verified_files', change), self.assertRaisesRegex(v1.Error, 'metadata changed'):
+            v1.verify_saved_files(root, [(first, index)])
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
