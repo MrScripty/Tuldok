@@ -80,6 +80,38 @@ class AdoptionCase(builds_base.BuildCase):
 
 class Adopting(AdoptionCase):
 
+    def test_handoff_hint_only_after_recovering_the_adopted_input(self):
+        self.adopt(self.numbers_entry())
+        target = 'benchmarks/score'
+        for expected in ('Done:', 'Nothing was run'):
+            done = self.run_cli('build', self.folder, target, '--yes')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn(expected, done.stdout)
+            self.assertNotIn('tu handoff', done.stdout)
+            self.assertIn('tu products', done.stdout)
+            self.assertIn('--save-to', done.stdout)
+            self.assertIn('--recover', done.stdout)
+        original = self.products()
+        refused = self.run_cli('handoff', self.folder, '--validation', target)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn('recovery', refused.stderr)
+        preview = self.run_cli('plan', self.folder, target, '--recover')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(self.products(), original)
+        restored = self.run_cli('build', self.folder, target, '--recover', '--yes')
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertIn('tu handoff --help', restored.stdout)
+        note = self.run_cli('handoff', self.folder, '--validation', target)
+        self.assertEqual(note.returncode, 0, note.stderr)
+
+    def test_benchmark_reusing_scratch_data_offers_private_export(self):
+        self.assertTrue(self.build('datasets/numbers', scratch=True)['ok'])
+        done = self.run_cli('build', self.folder, 'benchmarks/score', '--yes')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('Reusing exploratory work', done.stdout)
+        self.assertNotIn('tu handoff', done.stdout)
+        self.assertIn('tu products', done.stdout)
+
     def test_an_adopted_dataset_is_built_and_used_by_a_real_build(self):
         before = (self.numbers.read_bytes(), os.stat(self.numbers))
         done = self.adopt(self.numbers_entry())
