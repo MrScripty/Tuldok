@@ -11,6 +11,8 @@ import os
 import stat
 import sys
 
+from mcp_project_tools import ADD_TOOLS, GROUPS, ProjectTools
+
 PROTOCOL_VERSION = '2025-06-18'
 INPUT_LIMIT = 1024 * 1024
 OUTPUT_LIMIT = 32 * 1024 * 1024
@@ -188,7 +190,7 @@ class Profile:
             self.pending = self.pending_method = None
 
 
-async def serve(client, input_fd=0, output_fd=1, observer=None):
+async def serve(client, input_fd=0, output_fd=1, observer=None, project_tools=None):
     """Run the public SDK over bounded stdio; caller bootstraps its explicit profile."""
     import anyio
     from mcp import types
@@ -197,14 +199,27 @@ async def serve(client, input_fd=0, output_fd=1, observer=None):
     from mcp.shared.message import SessionMessage
     import agent_api
 
-    definitions = (client.tool_definitions() if hasattr(client, 'tool_definitions')
-                   else agent_api.tool_definitions())
+    if project_tools is None:
+        fixed = client.tool_definitions() if hasattr(client, 'tool_definitions') else agent_api.tool_definitions()
+
+    def definitions():
+        return project_tools.definitions() if project_tools is not None else fixed
+
     selected = client.selected_contracts() if hasattr(client, 'selected_contracts') else {}
 
     def contract_version(name):
         return selected.get(agent_api.operation(name)['operation_id'])
 
-    profile = Profile(item['name'] for item in definitions)
+    def validate(name, arguments):
+        if project_tools is not None and name == ADD_TOOLS:
+            try:
+                return project_tools.validate(arguments)
+            except ValueError:
+                raise agent_api.AgentAPIError('Invalid project group.') from None
+        agent_api.validate_arguments(name, arguments, contract_version(name))
+
+    profile = Profile(item['name'] for item in definitions())
+    list_changed = False
     server = Server('tuldok', version='1')
     pending_observation = None
     pending_outcome, pending_status = 'response', None
@@ -227,18 +242,24 @@ async def serve(client, input_fd=0, output_fd=1, observer=None):
 
     @server.list_tools()
     async def list_tools():
-        return [types.Tool.model_validate(item) for item in definitions]
+        return [types.Tool.model_validate(item) for item in definitions()]
 
     @server.call_tool(validate_input=False)
     async def call_tool(name, arguments):
-        nonlocal pending_outcome, pending_status, pending_http_status
+        nonlocal pending_outcome, pending_status, pending_http_status, list_changed
         pending_http_status = None
         try:
-            agent_api.validate_arguments(name, arguments, contract_version(name))
-            observe('dispatch', pending_observation)
-            envelope = await anyio.to_thread.run_sync(client.call, name, arguments)
-            pending_http_status = envelope.get('status') if isinstance(envelope, dict) else None
-            agent_api.validate_output(name, envelope, contract_version(name))
+            group = validate(name, arguments)
+            if project_tools is not None and name == ADD_TOOLS:
+                added = project_tools.add(group)
+                profile.tool_names = project_tools.names
+                list_changed = bool(added)
+                envelope = {'status': 200, 'result': {'group': group, 'added': added}}
+            else:
+                observe('dispatch', pending_observation)
+                envelope = await anyio.to_thread.run_sync(client.call, name, arguments)
+                pending_http_status = envelope.get('status') if isinstance(envelope, dict) else None
+                agent_api.validate_output(name, envelope, contract_version(name))
             pending_outcome = ('permission-refusal' if envelope['status'] in (401, 403)
                                else 'domain-error' if envelope['status'] >= 400 else 'success')
         except agent_api.AgentAPIError as exc:
@@ -258,8 +279,9 @@ async def serve(client, input_fd=0, output_fd=1, observer=None):
                                                                   allow_nan=False, separators=(',', ':')))],
             structuredContent=envelope, isError=envelope['status'] >= 400)
 
+    tools = types.ToolsCapability(listChanged=True) if project_tools is not None else types.ToolsCapability()
     options = InitializationOptions(server_name='tuldok', server_version='1',
-                                    capabilities=types.ServerCapabilities(tools=types.ToolsCapability()))
+                                    capabilities=types.ServerCapabilities(tools=tools))
     incoming_send, incoming_receive = anyio.create_memory_object_stream(0)
     outgoing_send, outgoing_receive = anyio.create_memory_object_stream(0)
     output_lock = anyio.Lock()
@@ -271,7 +293,7 @@ async def serve(client, input_fd=0, output_fd=1, observer=None):
     os.set_blocking(output_fd, False)
 
     async def write(value, sdk_response=False, observation=None):
-        nonlocal pending_observation
+        nonlocal pending_observation, list_changed
         outcome, status = (pending_outcome, pending_status) if sdk_response else ('response', None)
         http_status = pending_http_status if sdk_response else None
         rpc_code = None
@@ -282,6 +304,12 @@ async def serve(client, input_fd=0, output_fd=1, observer=None):
                        -32000: 'busy-or-not-ready'}.get(rpc_code, 'protocol-error')
         try:
             raw = encode_response(value)
+            if sdk_response and list_changed:
+                # Deliver the reply first. A client may relist as soon as it receives the
+                # notification. Keep both lines under one lock and delivery deadline.
+                change = types.ToolListChangedNotification()
+                raw += encode_response({'jsonrpc': '2.0', **change.model_dump(by_alias=True, exclude_none=True)})
+                list_changed = False
         except (FrameError, UnicodeError, ValueError):
             envelope = tool_error('response_too_large', 'Encoded response exceeds bridge limit')
             value = {'jsonrpc': '2.0', 'id': value.get('id'), 'result': {
@@ -361,8 +389,7 @@ async def serve(client, input_fd=0, output_fd=1, observer=None):
                     if value.get('method') == 'tools/call':
                         params = value['params']
                         try:
-                            agent_api.validate_arguments(params['name'], params.get('arguments', {}),
-                                                         contract_version(params['name']))
+                            validate(params['name'], params.get('arguments', {}))
                         except agent_api.AgentAPIError:
                             await write(error_response(value['id'], -32602, 'Invalid tool arguments'), observation=observation)
                             continue
@@ -409,6 +436,9 @@ def main(argv=None):
     owner_profile = parser.add_mutually_exclusive_group()
     owner_profile.add_argument('--project-folder-owner', action='store_true',
                                help='Explicit owner of a served project folder; expose only the project folder operations')
+    owner_profile.add_argument('--project-tools', choices=tuple(GROUPS), action='append',
+                               help='Start a project agent with research tools and the named group. '
+                                    'Repeat for more groups or add them during the session.')
     parser.add_argument('--observe-v2-database', help='Explicit operator opt-in to a fresh private v2 interface store')
     parser.add_argument('--observe-database', help='Opt in to operator-only SQLite in an existing private directory')
     parser.add_argument('--observe-max-calls')
@@ -423,7 +453,15 @@ def main(argv=None):
         import agent_api
         client_type = agent_api.ProjectFolderOwnerClient if args.project_folder_owner else agent_api.AgentClient
         client = client_type.from_config(args.config)
-        client.bootstrap()
+        session = client.bootstrap()
+        project_tools = None
+        if args.project_tools:
+            try:
+                project_tools = ProjectTools(client.selected_contracts(), session['identity'], args.project_tools)
+            except ValueError:
+                print('Project tools require a project agent and available groups. '
+                      'Try --project-tools research on a served project folder.', file=sys.stderr)
+                return 1
         if args.observe_database is not None or args.observe_v2_database is not None:
             try:
                 from pathlib import Path
@@ -446,7 +484,7 @@ def main(argv=None):
                     print('tuldok observer invalid-observer-configuration', file=sys.stderr, flush=True)
                 except Exception:
                     pass
-        anyio.run(serve, client, 0, 1, observer)
+        anyio.run(serve, client, 0, 1, observer, project_tools)
         return 0
     except ImportError:
         print('Optional agent dependencies unavailable; install the approved requirements-agent lock in a separate environment.', file=sys.stderr)

@@ -51,6 +51,29 @@ anyio.run(serve, AuthoredClient())
 '''
 
 
+PROJECT_CHILD = r'''
+import os, anyio
+import agent_api
+from mcp_stdio import serve
+from mcp_project_tools import ProjectTools
+
+selected = {name:1 for name in ('identity.get','context.get','project.summary','project.definition',
+                                 'project.request_build','project.approve_build','project.decision_review')}
+
+class ProjectClient:
+    def selected_contracts(self):
+        return selected
+
+    def call(self, name, arguments):
+        assert name == 'project_definition'
+        fields = agent_api.operation(name,1)['outputSchema']['oneOf'][0]['properties']['result']['required']
+        return {'status':200,'result':dict.fromkeys(fields,'fixture')}
+
+groups = ProjectTools(selected, {'kind':'agent','scopes':['inspect']}, [os.environ['TULDOK_TEST_PROJECT']])
+anyio.run(serve, ProjectClient(), 0, 1, None, groups)
+'''
+
+
 def request(method, request_id=1, params=None):
     value = {'jsonrpc': '2.0', 'id': request_id, 'method': method}
     if params is not None:
@@ -145,6 +168,105 @@ class FramingTests(unittest.TestCase):
 
 @unittest.skipUnless(SDK_AVAILABLE, 'Optional MCP environment required; skipped tests are not protocol qualification')
 class SDKProcessTests(unittest.TestCase):
+    def test_project_groups_cover_exact_negotiated_operations_and_filter_authority(self):
+        import agent_api as api
+        from mcp_project_tools import GROUPS, ProjectTools
+
+        classified = [name for names in GROUPS.values() for name in names]
+        self.assertCountEqual(classified, api.PROJECT_FOLDER_OPERATIONS)
+        selected = api.negotiate(api.capabilities('b'*32, profile='project_folder'), 'b'*32)
+        for scopes in (['inspect'], ['inspect','execute'], ['inspect','edit','cancel']):
+            available = {name: version for name,version in selected.items()
+                         if set(api.operation(name,version)['scopes']) <= set(scopes)}
+            profile = ProjectTools(selected, dict(kind='agent',scopes=scopes), ['research'])
+            self.assertEqual('project_request_build' in profile.names, 'execute' in scopes)
+            for group in profile.offered:
+                profile.add(group)
+            listed = [tool for tool in profile.definitions() if tool['name'] != 'tuldok_add_tools']
+            self.assertEqual(listed, api.tool_definitions(available))
+        for identity in ({}, {'kind':'owner','scopes':['inspect']}, {'kind':'agent','scopes':'inspect'},
+                         {'kind':'agent','scopes':['inspect','approve-execution']},
+                         {'kind':'agent','scopes':['inspect',[]]}, {'kind':'agent','scopes':['execute']}):
+            with self.assertRaises(ValueError):
+                ProjectTools(selected, identity, ['research'])
+        with self.assertRaises(ValueError):
+            ProjectTools({'projects.list':1}, dict(kind='agent',scopes=['inspect']), ['research'])
+
+    def test_project_session_can_load_only_available_specialists(self):
+        import agent_api as api
+        process = self.start(TULDOK_TEST_PROJECT='research')
+        def exchange(method, params):
+            self.send(process, request(method, 2, params))
+            return self.read(process)
+        def call(name, **arguments):
+            return exchange('tools/call', dict(name=name,arguments=arguments))
+        def listed():
+            return {t['name']:t for t in exchange('tools/list', {})['result']['tools']}
+
+        self.send(process, initialize())
+        self.assertTrue(self.read(process)['result']['capabilities']['tools']['listChanged'])
+        self.send(process, {'jsonrpc':'2.0','method':'notifications/initialized'})
+        before = listed()
+        self.assertEqual(set(before), {'identity_get','context_get','project_summary',
+                                      'project_decision_review','tuldok_add_tools'})
+        self.assertEqual(before['project_decision_review']['inputSchema'],
+                         api.operation('project.decision_review',1)['inputSchema'])
+        self.assertEqual(before['tuldok_add_tools']['inputSchema']['properties']['group']['enum'], ['definitions'])
+        for name in ('project_definition','project_request_build','project_approve_build','projects_list'):
+            self.assertEqual(call(name)['error']['code'], -32602)
+        for args in ({}, {'group':[]}, {'group':'training'}, {'group':'unknown'},
+                     {'group':'definitions','grant':True}):
+            self.assertEqual(call('tuldok_add_tools', **args)['error']['code'], -32602)
+        self.assertEqual(listed(),before)
+        reply = call('tuldok_add_tools', group='definitions')['result']
+        self.assertFalse(reply['isError'])
+        self.assertEqual(reply['structuredContent']['result']['added'], ['project_definition'])
+        self.assertEqual(self.read(process), {'jsonrpc':'2.0','method':'notifications/tools/list_changed'})
+        self.assertEqual(set(listed())-set(before), {'project_definition'})
+        again = call('tuldok_add_tools', group='definitions')['result']
+        self.assertEqual(again['structuredContent']['result']['added'], [])
+        self.assertFalse(call('project_definition', reference='recipes/a')['result']['isError'])
+        self.assertEqual(call('project_request_build')['error']['code'], -32602)
+
+    def test_official_sdk_can_relist_after_a_group_change(self):
+        import anyio
+        from mcp import ClientSession, StdioServerParameters, types
+        from mcp.client.stdio import stdio_client
+
+        async def exercise():
+            changed = anyio.Event()
+
+            async def received(message):
+                if isinstance(message, types.ServerNotification) and isinstance(
+                        message.root, types.ToolListChangedNotification):
+                    changed.set()
+
+            params = StdioServerParameters(command=sys.executable, args=['-c', PROJECT_CHILD],
+                                           cwd=str(ROOT), env={'TULDOK_TEST_PROJECT': 'research'})
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write, message_handler=received) as session:
+                    await session.initialize()
+                    self.assertNotIn('project_definition', [t.name for t in (await session.list_tools()).tools])
+                    answer = await session.call_tool('tuldok_add_tools', {'group':'definitions'})
+                    self.assertFalse(answer.isError)
+                    with anyio.fail_after(5):
+                        await changed.wait()
+                    self.assertIn('project_definition', [t.name for t in (await session.list_tools()).tools])
+                    answer = await session.call_tool('project_definition', {'reference':'steps/a'})
+                    self.assertFalse(answer.isError)
+        anyio.run(exercise)
+
+    def test_project_groups_at_startup_work_with_a_static_client(self):
+        process = self.start(TULDOK_TEST_PROJECT='definitions')
+        self.send(process, initialize())
+        self.assertIn('result',self.read(process))
+        self.send(process, {'jsonrpc':'2.0','method':'notifications/initialized'})
+        self.send(process, request('tools/list',2))
+        names = {t['name'] for t in self.read(process)['result']['tools']}
+        self.assertIn('project_definition', names)
+        self.assertIn('project_summary', names)
+        self.assertNotIn('project_approve_build', names)
+
     def test_bound_recipe_uses_the_same_selected_contract(self):
         import agent_api as api
         from mcp.types import Tool
@@ -161,7 +283,8 @@ class SDKProcessTests(unittest.TestCase):
                 self.assertEqual(tool.inputSchema,contract['inputSchema'])
 
     def start(self, **env):
-        process = subprocess.Popen([sys.executable, '-c', CHILD], cwd=ROOT,
+        child = PROJECT_CHILD if 'TULDOK_TEST_PROJECT' in env else CHILD
+        process = subprocess.Popen([sys.executable, '-c', child], cwd=ROOT,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=dict(os.environ, **env))
         self.addCleanup(self.cleanup, process)

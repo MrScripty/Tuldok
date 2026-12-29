@@ -196,7 +196,7 @@ class InteractionRecorder:
         try:
             # Installed source must be coherent and immutable during startup/run.
             source = {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                      for name in ('mcp_stdio.py', 'agent_api.py', 'mcp_observer.py')}
+                      for name in ('mcp_stdio.py', 'mcp_project_tools.py', 'agent_api.py', 'mcp_observer.py')}
             self._runtime = (self.session, time.time(), registry['version'], registry['digest'],
                              _digest(source), '2025-06-18')
             self._open()
@@ -400,7 +400,7 @@ class InterfaceRecorder(InteractionRecorder):
         super().__init__(config, registry, diagnostics=diagnostics)
         try:
             source = {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                      for name in ('app.py', 'project_cli.py', 'mcp_stdio.py', 'agent_api.py', 'mcp_observer.py')}
+                      for name in ('app.py', 'project_cli.py', 'mcp_stdio.py', 'mcp_project_tools.py', 'agent_api.py', 'mcp_observer.py')}
             self._runtime = (*self._runtime[:4], _digest(source), self._runtime[5], boundary)
         except Exception as error:
             self._degrade(error)
