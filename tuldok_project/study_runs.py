@@ -32,7 +32,7 @@ def _digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def _fit(project, link, argument):
+def _fit(project, link, argument, factors=()):
     if not link:
         return None
     row = project._execute(
@@ -54,14 +54,26 @@ def _fit(project, link, argument):
         params = {}
     seed = params.pop('seed', None)
     # Keep exact numeric tokens outside the seed. Do not expose settings, private paths or env values.
-    design = _digest([commit, doc.get('model'), documents.render_copy(run),
-                      documents.render_copy(params) if type(seed) is int else settings,
-                      inputs, environment, env, argument])
-    return dict(run=link['run_id'], reference=link['reference'], commit=commit,
-                seed=seed if type(seed) is int else None, continued=bool(continuation), design_sha256=design)
+
+    def design():
+        return _digest([commit, doc.get('model'), documents.render_copy(run),
+                        documents.render_copy(params) if type(seed) is int else settings,
+                        inputs, environment, env, argument])
+
+    fit = dict(run=link['run_id'], reference=link['reference'], commit=commit,
+               seed=seed if type(seed) is int else None, continued=bool(continuation), design_sha256=design())
+    if factors:
+        cell = 0
+        for i, (key, before, after) in enumerate(factors):
+            options = [documents.render_copy(level) for level in (before, after)]
+            if key not in params or documents.render_copy(params[key]) not in options:
+                _invalid(f"Fit {link['run_id']} needs one of the two declared levels for {key}.")
+            cell += options.index(documents.render_copy(params.pop(key))) << i
+        fit.update(cell=cell, residual_sha256=design())
+    return fit
 
 
-def _evidence(project, product, metric):
+def _evidence(project, product, metric, factors=()):
     run = product['id']
     if (not product['reference'].startswith('benchmarks/') or product['scratch'] or product['adopted']
             or not product['commit']):
@@ -79,7 +91,7 @@ def _evidence(project, product, metric):
         _invalid(f'Choose a metric declared by {product["reference"]}.')
     if doc.get('generations') == 'mixed':
         _invalid('Choose a benchmark with a single data generation.')
-    fit = _fit(project, inputs.get(builds.RECIPE_INPUT), entry.get('argument'))
+    fit = _fit(project, inputs.get(builds.RECIPE_INPUT), entry.get('argument'), factors)
     ancestors = sorted(item['run'] for item in lineage['runs'] if item['reference'].startswith('recipes/'))
     data = {name: edge for name, edge in inputs.items() if name != builds.RECIPE_INPUT}
     benchmark = dict(reference=product['reference'], commit=product['commit'], metric=selected,
@@ -109,7 +121,7 @@ def _observations(product, evidence, doc, metrics, remaining):
     return panels, len(raw)
 
 
-def read(project, metric, pairs, *, secondary_metric=None):
+def read(project, metric, pairs, *, secondary_metric=None, factors=()):
     """Hold the project lock only for verified capture. Never consult the current summary cache."""
     if not isinstance(metric, str) or not metric:
         _invalid('Choose a benchmark metric.')
@@ -133,7 +145,7 @@ def read(project, metric, pairs, *, secondary_metric=None):
                 continue
             try:
                 product = builds.inspection_product(project, run)
-                protocol, evidence, doc = _evidence(project, product, metric)
+                protocol, evidence, doc = _evidence(project, product, metric, factors)
                 if benchmark is not None and protocol != benchmark:
                     _invalid('Use one benchmark revision, evaluator, environment and set of evaluation inputs.')
                 benchmark = protocol
@@ -159,3 +171,24 @@ def read(project, metric, pairs, *, secondary_metric=None):
         # Both panels share the same verified evidence, including any recovery checks added by the matrix.
         study.secondary = Study(dict(benchmark, metric=secondary), paired(secondary_metric))
     return study
+
+
+def factorial(project, benchmark, metric, factors):
+    """Capture every current subject together. Reading in pairs shares the study-wide verification limits."""
+    name = documents.bare_name(benchmark, 'benchmarks')
+    if not documents.is_name(name):
+        _invalid('Choose one benchmark for the two-factor study.')
+    subjects = project._require_benchmark(name)['subjects']
+    if not 8 <= len(subjects) <= 2 * MAX_PAIRS or len(subjects) % 4:
+        _invalid(f'Use four subjects per seed for 2 to {MAX_PAIRS // 2} seeds.')
+    reference = 'benchmarks/' + name
+    states = builds.status(project, reproduction_targets=[reference], recover=True,
+                           case_subjects={item['name'] for item in subjects})
+    products = states.get(reference, {}).get('subjects') or {}
+    ids = []
+    for subject in subjects:
+        entry = products.get(subject['name'], {})
+        if entry.get('state') != 'built' or not entry.get('run_id'):
+            _invalid(f"{reference} subject {subject['name']} must be built and current. Check the plan.")
+        ids.append(entry['run_id'])
+    return read(project, metric, list(zip(ids[::2], ids[1::2], strict=True)), factors=factors)

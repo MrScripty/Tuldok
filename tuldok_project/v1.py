@@ -611,6 +611,15 @@ def sweep(directory, name, *, run=None, dsn=None):
         return project.call('sweep', sweep=name, **({'run': run} if run is not None else {}))
 
 
+def factorial(directory, benchmark, metric, factors, *, dsn=None, rebind=False, on_conflict=None):
+    """Compare two binary recipe settings within matched blocks of four fits per seed."""
+    from . import builds, study_runs, uncertainty as analysis
+    levels = analysis.factor_options(factors)
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        study = study_runs.factorial(project, benchmark, metric, levels)
+    return analysis.factorial(study, levels)
+
+
 def sample_sensitivity(directory, metric, pairs, *, field, samples, dsn=None, rebind=False, on_conflict=None):
     """Compare all declared calibration samples on the same verified paired fits and cases."""
     from . import builds, sample_sensitivity as sensitivity, study_runs
@@ -818,6 +827,8 @@ def capabilities():
                        'requires_database': True, 'executes_project_code': False},
             'sweep': {'python': 'sweep', 'cli': 'tu sweep PROJECT NAME', 'operation': 'sweep',
                       'requires_database': True, 'executes_project_code': False},
+            'factorial': {'format': 'tuldok_factorial_v1', 'python': 'factorial',
+                          'cli': 'tu factorial', 'requires_database': True, 'executes_project_code': False},
             'sample_sensitivity': {'format': 'tuldok_sample_sensitivity_v1', 'python': 'sample_sensitivity',
                                    'cli': 'tu sample-sensitivity', 'requires_database': True,
                                    'executes_project_code': False},

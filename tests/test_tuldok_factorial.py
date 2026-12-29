@@ -65,3 +65,68 @@ class CrossedTraining(BuildCase):
         self.prepare(drift=True)
         with self.assertRaisesRegex(ProjectError, 'beyond'):
             v1.factorial(self.folder, 'score', 'error', FACTORS)
+
+
+class FixedPanel(unittest.TestCase):
+    def setUp(self):
+        self.panels = []
+        for seed in (2, 7):
+            for cell in range(4):
+                fit = dict(seed=seed, cell=cell, continued=False, residual_sha256='same')
+                evidence = dict(fit=fit, training_runs=[f'{cell}-{seed}'])
+                # One of two equally weighted cases has two readings. The second
+                # setting changes only that case, by two at both levels of the first.
+                x = float(2**53)
+                values = (x+2, x+2, x) if cell >= 2 else (x, x, x)
+                keys = [('a', (('branch', 'x'),)), ('a', (('branch', 'y'),)), ('b', ())]
+                rows = {key: (value, None) for key, value in zip(keys, values, strict=True)}
+                self.panels.append(study_runs.Panel(evidence, rows))
+
+    def compare(self):
+        from tuldok_project import uncertainty
+        pairs = list(zip(self.panels[:4], self.panels[4:], strict=True))
+        return uncertainty.factorial(study_runs.Study(dict(cases=dict(count=2)), pairs), FACTORS)
+
+    def test_small_change_before_rounding_case_means(self):
+        result = self.compare()
+        self.assertEqual(result['effects']['second'], dict(mean=1, interval=None))
+        self.assertEqual(result['effects']['interaction'], dict(mean=0, interval=None))
+
+    def test_missing_or_null(self):
+        del self.panels[1].rows['b', ()]
+        with self.assertRaises(ProjectError):
+            self.compare()
+        self.panels[1].rows['b', ()] = (None, 'failed')
+        with self.assertRaises(ProjectError):
+            self.compare()
+
+    def test_common_missing_case(self):
+        for panel in self.panels:
+            del panel.rows['b', ()]
+        with self.assertRaises(ProjectError):
+            self.compare()
+
+    def test_shared_fit_or_continuation(self):
+        self.panels[-1].evidence['training_runs'].append('0-2')
+        with self.assertRaisesRegex(ProjectError, 'Shared'):
+            self.compare()
+        self.panels[-1].evidence['training_runs'].pop()
+        self.panels[-1].evidence['fit']['continued'] = True
+        with self.assertRaisesRegex(ProjectError, 'uncontinued'):
+            self.compare()
+
+    def test_duplicate_and_missing_cells(self):
+        self.panels[2].evidence['fit']['cell'] = 0
+        with self.assertRaisesRegex(ProjectError, 'Duplicate'):
+            self.compare()
+        self.panels[2].evidence['fit']['seed'] = 42
+        with self.assertRaisesRegex(ProjectError, 'Missing'):
+            self.compare()
+
+    def test_invalid_selection(self):
+        from tuldok_project import uncertainty
+        for levels in (None, [], FACTORS[:1], FACTORS*2, [FACTORS[0]]*2,
+                       *[[FACTORS[0], ('x', *pair)] for pair in [(1, 1), (True, 2), (1., float('inf')), ([], [])]],
+                       [FACTORS[0], ('seed', 1, 2)]):
+            with self.subTest(levels=levels), self.assertRaises(ProjectError):
+                uncertainty.factor_options(levels)

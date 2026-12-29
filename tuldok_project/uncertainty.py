@@ -394,3 +394,94 @@ def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'
         return result
     except (OverflowError, ValueError) as error:
         raise ProjectError('Paired statistics exceed the supported numeric range. Rescale both sides.', 'invalid') from error
+
+
+def factor_options(factors):
+    """Two directed changes. Compare exact JSON scalar types, including booleans."""
+    if not isinstance(factors, (tuple, list)) or len(factors) != 2:
+        _invalid('Supply exactly two factors, each with a setting name and two levels.')
+    result = []
+    for item in factors:
+        if not isinstance(item, (tuple, list)) or len(item) != 3:
+            _invalid('Supply a setting name and two levels for each factor.')
+        key, before, after = item
+        if (not isinstance(key, str) or not _GROUP.fullmatch(key) or key == 'seed'
+                or (result and key == result[0][0])):
+            _invalid('Use two different lowercase setting names other than seed.')
+        for level in (before, after):
+            if (type(level) not in (str, bool, int, float) or (type(level) is float and not math.isfinite(level))
+                    or (type(level) is str and (not level.isprintable() or not level.strip()))):
+                _invalid('Use printable strings, booleans or finite numbers for the factor levels.')
+        if before == after or type(before) != type(after):
+            _invalid('Choose two different levels of the same type per factor.')
+        result.append(list(item))
+    return result
+
+
+def _blocks(study):
+    if _shared(study.pairs):
+        _invalid('Shared training runs prevent independent four-fit comparisons.')
+    blocks, designs = defaultdict(dict), set()
+    for pair in study.pairs:
+        for panel in pair:
+            fit = panel.evidence['fit']
+            if not fit or fit['seed'] is None or fit['continued']:
+                _invalid('Each subject needs an uncontinued recipe fit with an integer seed.')
+            designs.add(fit['residual_sha256'])
+            seed, cell = fit['seed'], fit['cell']
+            if cell in blocks[seed]:
+                _invalid(f'Duplicate cell for seed {seed}. Check both settings.')
+            blocks[seed][cell] = panel
+    if len(designs) != 1:
+        _invalid('Recorded designs differ beyond the seed and factors. Check settings, inputs and execution evidence.')
+    for seed in sorted(blocks):
+        if len(blocks[seed]) != 4:
+            _invalid(f'Missing combinations for seed {seed}. Include every cell exactly once.')
+        yield seed, [blocks[seed][i] for i in range(4)]
+
+
+def _block_scores(panels, keys):
+    """Compute all contrasts on each reading before any mean can round away the change."""
+    if any(panel.rows.keys() != keys for panel in panels):
+        _invalid('Every fit must cover the same panel of cases and groups.')
+    cases = defaultdict(list)
+    for key in keys:
+        values = tuple(panel.rows[key][0] for panel in panels)
+        if None in values:
+            _invalid(f'Missing measurement in case {key[0]!r}. Check every fit.')
+        a, b, c, d = values
+        first = math.fsum((b, -a, d, -c)) / 2
+        second = math.fsum((c, -a, d, -b)) / 2
+        interaction = math.fsum((a, -b, -c, d))
+        cases[key[0]].append((*values, first, second, interaction, b-a, d-c))
+    return _means(_means(readings) for readings in cases.values())
+
+
+def factorial(study, factors):
+    """Order cells as control, first only, second only, both. Contrast before averaging seeds."""
+    keys = study.pairs[0][0].rows.keys()
+    cases = len({case for case, _ in keys})
+    if study.benchmark['cases'].get('count', cases) != cases:
+        _invalid('Observed case count differs from the declared benchmark count.')
+    contrasts = ('first', 'second', 'interaction', 'first_at_before', 'first_at_after')
+    try:
+        rows = []
+        for seed, panels in _blocks(study):
+            scores = _block_scores(panels, keys)
+            rows.append(dict(seed=seed, cells=list(scores[:4]), evidence=[p.evidence for p in panels],
+                             **dict(zip(contrasts, scores[4:], strict=True))))
+        effects = {}
+        for key in contrasts:
+            deltas = [row[key] for row in rows]
+            mean = _mean(deltas)
+            if not math.isfinite(mean):
+                _invalid('Rescale the metric to represent all contrasts.')
+            interval = None if min(deltas) == max(deltas) else _paired_t(deltas, mean)
+            effects[key] = dict(mean=mean, interval=interval)
+        cells = list(_means(row['cells'] for row in rows))
+    except (OverflowError, ValueError) as error:
+        raise ProjectError('Rescale the metric to represent the paired effects.', 'invalid') from error
+    return dict(format='tuldok_factorial_v1', benchmark=study.benchmark, factors=factors,
+                cells=cells, effects=effects, seeds=rows, cases=cases,
+                assumptions='Pointwise paired t intervals assume independent, roughly normal seed contrasts '
+                            'on this fixed panel. Constant contrasts have no interval. Verify treatment fidelity.')

@@ -659,6 +659,12 @@ def _parser(only=None):
     sweep.add_argument('name', nargs='?', help='sweep name or sweeps/NAME (omit to list)')
     sweep.add_argument('--run', help='full sweep run ID (default latest), distinct from a trial run ID')
     sweep.add_argument('--json', action='store_true', help='print the sweeps or sweep operation result')
+    factorial = add('factorial', [reading], 'compare two training settings and their interaction within seed')
+    factorial.add_argument('benchmark', help='current benchmark with four fits per seed')
+    factorial.add_argument('metric', help='benchmark metric ID')
+    factorial.add_argument('--factor', required=True, nargs=3, action='append', metavar=('KEY', 'FROM', 'TO'),
+                           help='repeat twice with a recipe setting and two JSON scalar levels or plain labels')
+
     sensitivity = add('sample-sensitivity', [reading], 'check how calibration samples change model rankings')
     sensitivity.add_argument('metric', help='benchmark metric ID')
     sensitivity.add_argument('--field', required=True, help='group key identifying the calibration sample')
@@ -2296,6 +2302,39 @@ def _followup(plan):
         else:
             last = plan['grid'][-1]
             print(f"{label} · above target at the limit of {last['pairs']} pairs · half width {last[key]:.6g}")
+
+
+def _factorial(arguments, dsn):
+    from . import v1
+
+    def level(text):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+
+    factors = [(key, level(a), level(b)) for key, a, b in arguments.factor]
+    report = v1.factorial(arguments.folder, arguments.benchmark, arguments.metric, factors,
+                          dsn=dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict)
+    if arguments.json:
+        _json(report)
+        return 0
+    print(f"{report['benchmark']['reference']} · {arguments.metric} · {len(report['seeds'])} seeds "
+          f"× 4 fits · {report['cases']} cases")
+    (a, a0, a1), (b, b0, b1) = factors
+    _columns([(a, b, 'mean'), *((str(x), str(y), f'{value:.6g}') for (x, y), value in
+              zip(((a0, b0), (a1, b0), (a0, b1), (a1, b1)), report['cells'], strict=True))])
+    print('Changes from the first level to the second, in metric units')
+    for key, label in [('first', a), ('second', b), ('first_at_before', f'{a} at {b}={b0}'),
+                       ('first_at_after', f'{a} at {b}={b1}'), ('interaction', 'Interaction')]:
+        effect = report['effects'][key]
+        print(f"{label} {effect['mean']:+.6g}")
+        if effect['interval']:
+            _paired_interval(effect['interval'])
+        else:
+            print('No interval (constant contrast).')
+    print(report['assumptions'])
+    return 0
 
 
 def _sample_sensitivity(arguments, dsn):
@@ -4491,6 +4530,8 @@ def _database_command(arguments):
             return _stop(arguments, dsn)
         if arguments.command == 'sweep':
             return _sweep(arguments, dsn)
+        if arguments.command == 'factorial':
+            return _factorial(arguments, dsn)
         if arguments.command == 'sample-sensitivity':
             return _sample_sensitivity(arguments, dsn)
         if arguments.command == 'matrix':
