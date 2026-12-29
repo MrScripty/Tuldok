@@ -2512,6 +2512,22 @@ the displayed case and seed means. The workspace shows the available
 count when some keys are omitted. Older reports without keys still
 display the ranking. Previews and saved review IDs exclude these keys.
 
+A report with repeated readings and a directional metric can include
+`regressions[arm].group_losses`. `repeated` counts case and seed pairs
+with multiple measurement keys. `mixed` counts those with at least one
+strict improvement and one strict regression. `hidden` counts the mixed
+pairs whose mean tied or improved on that seed. These are descriptive
+counts. The same case can occur on several seeds.
+
+The five largest losses from distinct mixed pairs appear in `examples`.
+For each pair, `difference` is the signed candidate minus control change
+on its worst reading. `mean` averages changes over all its `readings`.
+Equal losses use case ID, numeric seed and sorted group labels in that
+order. These keys cover all readings, including ones outside the ordinary
+16-key menu. A `group` over 1,024 UTF-8 bytes is null in this report and
+cannot be opened here. Ties alone never establish opposite directions.
+Neither these counts nor navigation fields enter the review ID.
+
 For **Inspect pair**, the workspace takes the selected seed's candidate
 and baseline from `comparisons[arm].pairs`, confirms the run IDs against
 `runs` and passes both to `inspect_cases` with the case ID and exact

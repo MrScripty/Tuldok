@@ -7459,6 +7459,46 @@ flag, and reuse of all eight fits for test. Keep the original and
 grouped studies separately. This is diagnosis of an observed panel.
 Do not select a new model or treat branches as independent samples.
 
+### W13 verification
+
+At `4babc36f` the CLI, Python and Benchmarks reported four mixed
+validation pairs, including two with better means, and one mixed test
+pair with a worse mean. Each panel had 48 combinations of case and seed.
+The original report on the grouped data showed zero worse cases after
+averaging across seeds. On test scene 29, seed 59, the turn worsened
+by 0.0127366 while the other future improved by 0.00170602. The paired
+mean change for this scene and seed was +0.00551528. See the
+[five readings and evaluation IDs](w13-groups.json).
+
+On December 28, 2026, start at the private plume JEPA revision
+`024328a`. In both benchmarks declare `future` as a summary group.
+For the endpoint metric replace the average across branches with
+individual `continue` and `turn` rows sharing a scene ID. Keep all other
+scores and training code unchanged. The grouped revision `12f2708`
+used the same four CPU seeds, Core Ultra 9 275HX, torch 2.14.0+cpu,
+one thread and 512 updates per fit. Execute the original design on
+validation, save results and choose the same action arm for final.
+Compare `tu matrix PROJECT design.json --report --json` before and
+after this change, repeating with `--finalist action` for test.
+
+All eight fits reproduced the original tensors exactly. Test reused
+the fits. All 384 branch scores matched the errors computed directly
+from the original arrays within 1e-12. So did all 192 scene means,
+both paired estimates and interval bounds. Rechecking the grouped
+study preserved comparisons, product IDs and run history. Each of the
+five exact `inspect_cases` requests recovered the recorded loss.
+The private `jepa-groups-2026-12-28` collection retains the grouped
+project, saved outputs, script, earlier and updated reports.
+
+The matrix, uncertainty and CLI unit suites passed 87 tests across
+the app and CPU PyTorch environments. The paired wave test needed
+the latter. Run `python tests/browser_project_matrix.py` with disposable
+PostgreSQL. Chromium checked the two producers of a grouped validation
+case and the ungrouped final view. This also passed on a temporary merge
+with the seed agreement work in PR #390, where Chromium opened all five
+JEPA examples and checked both run IDs at desktop and phone widths.
+No training or selection decision used the new breakdown.
+
 ## W10 · Check both evaluation panels before spending the fit budget
 
 At `2110f6b4`, check the matrix reader's minimum row budget when
