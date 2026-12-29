@@ -130,14 +130,16 @@ class RecordedSeeds(BuildCase):
         from unittest.mock import patch
         path = self.code/'score.py'
         self.write_code('score.py', path.read_text().replace('time.perf_counter() - started', '1.0')
+                        .replace("'seconds'", "'fixed'")
                         .replace('error = abs(number - constant)',
                                  "error = 5 + (1 if arguments.name == 'try-b' else 0)")
                         .replace("metric = 'unknown-metric'", """    values.append(dict(case=f'case-{index}', metric='rest', value=error-1))
 metric = 'unknown-metric'"""))
+
         def parts(doc):
             doc['metrics'][1] = dict(id='fixed', title='Fixed', better='lower')
             doc['metrics'].append(dict(id='rest', title='Remainder', better='lower'))
-        self.write_code('score.py', path.read_text().replace("'seconds'", "'fixed'"))
+
         self.edit('benchmarks/score', parts)
         self.prepare()
         before = self.runs()
@@ -146,7 +148,7 @@ metric = 'unknown-metric'"""))
         report = v1.uncertainty(self.folder, 'error', pairs, **kw)
         self.assertIsNotNone(report['interval'])
         self.assertIsNone(report['components'][0]['interval'])
-        self.assertEqual(report['components'][1]['estimate'], report['estimate'] | dict(baseline=4., candidate=4.5))
+        self.assertEqual(report['components'][1]['estimate'], dict(baseline=4., candidate=4.5, difference=.5))
         args = ('uncertainty', self.folder, 'error', '--unit', 'fit', '--pair-seeds', 'score', 'base-', 'try-',
                 '--interval-method', 'paired-t', '--component', 'fixed', '--component', 'rest')
         response = run(*args, '--require-interval', '--json')

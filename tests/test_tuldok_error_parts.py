@@ -63,3 +63,23 @@ class Breakdown(unittest.TestCase):
         for other in (dict(tradeoff='cost'), dict(matrix_design={}), dict(secondary_metric='cost')):
             with self.assertRaisesRegex(ProjectError, 'component'):
                 v1.uncertainty('unused', 'error', [], unit='fit', components=['x', 'y'], **other)
+
+    def test_tiny_relative_discrepancy_can_swallow_the_whole_effect(self):
+        for side in (0, 1):
+            self.study.pairs[0][side].rows['c0', ()] = (1e13+side, None)
+            self.study.components[0].pairs[0][side].rows['c0', ()] = (1e13, None)
+            self.study.components[1].pairs[0][side].rows['c0', ()] = (0., None)
+        with self.assertRaisesRegex(ProjectError, 'paired difference'):
+            self.report()
+
+    def test_changes_keep_the_same_groups_and_component_signs(self):
+        for study in [self.study, *self.study.components]:
+            for pair in study.pairs:
+                for panel in pair:
+                    panel.rows = {(case, labels+(('width', name),)): (multiplier*value, None)
+                                  for (case, labels), (value, _) in panel.rows.items()
+                                  for name, multiplier in [('narrow', 2), ('wide', 1)]}
+        result = uncertainty.breakdown(self.study, unit='fit', interval_method='paired-t',
+                                       change=('width', 'narrow', 'wide'))
+        self.assertEqual(result['estimate']['difference'], -1)
+        self.assertEqual([p['estimate']['difference'] for p in result['components']], [-2, 1])
