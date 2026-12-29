@@ -68,3 +68,61 @@ and mean relative L2 error before and after clipping in both widths.
 Verify the change using the squared residual removed on negative
 pixels. This check was motivated by an observed case and uses no new
 data. It cannot tell us what nonnegative training would have learned.
+
+## Reproduce
+
+From the Tuldok root use Python 3.12 with the app requirements, CPU
+PyTorch, SafeTensors and NumPy installed. Choose private storage and a
+disposable PostgreSQL database. Set SIX and TWELVE to the W17 and W19
+saved output directories, ROOT and OUT to new absolute paths, and CPU
+to the absolute interpreter path. Inspect the generated code and plan
+before confirming the build.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$PWD"
+example=examples/plume-jepa
+"$CPU" "$example/prepare_pattern.py" "$ROOT" "$SIX" "$TWELVE"
+git -C "$ROOT" init
+git -C "$ROOT" add code project
+git -C "$ROOT" commit -m "Capture frozen models for the pattern exchange"
+"$CPU" -m tuldok_project connect "$ROOT/project" cpu "$CPU"
+"$CPU" -m tuldok_project plan "$ROOT/project" steps/exchange
+"$CPU" -m tuldok_project build "$ROOT/project" steps/exchange
+"$CPU" -m tuldok_project products "$ROOT/project" --save-to "$OUT"
+"$CPU" "$example/verify_pattern.py" "$OUT" "$SIX" "$TWELVE"
+```
+
+## Evidence on December 29, 2026
+
+[Results and controls](../../research/jepa-pattern.md) and [all
+summaries](../../research/jepa-pattern.csv). E7a44690 preceded the
+analysis at b8b9ba97. The initial preparation stopped before prediction
+because I expected 264 earlier families in W17. Its actual splits had
+252. Preparation now checks each array of IDs against its generator.
+The sensitivity rule at 7df995ca followed the first summary. The
+nonnegativity check at dae09c73 followed the first plot.
+
+Two independent fresh Git projects used the original and replay
+exports of the same 36 models. Each used a private PostgreSQL 16
+database, Python 3.12.3, PyTorch 2.14.0+cpu, one thread on core 8, a
+3 GiB limit and no GPU. To make both original inventories discoverable
+on the Map we added the -products.json suffix and rebuilt both projects.
+The retained commits a4345774 and b96c2e3c used the corrected names.
+The two final prediction runs each took 8.6 s. Scoring took 2.1 and
+2.0 s respectively. Each subsequent plan required zero work.
+
+All four builds produced byte-identical forecasts, errors, fit rows and
+summary tables. With the same simulator and neural network, the verifier
+reloaded the original weights, contracted the channels in NumPy and
+used a 112-vector real sine and cosine basis, an independent scalar
+solve and a wrapped-padding gradient. It reproduced all 110,592 errors
+per build and the aggregate decisions. The clipping check agreed with
+the independently computed change in squared residuals on both exports.
+
+A new interpretation note scheduled no work. Adding sensitivity output
+to the scoring script selected one step. It completed and retained
+forecast run 5d5da21380fa4a3b8d57ad6e52f2d372. The private collection
+jepa-pattern-2026-12-29 retains both study bundles, outputs, analysis
+branch, verification logs and an offline viewer of the first test family.
+These are repeated software checks on one workstation.

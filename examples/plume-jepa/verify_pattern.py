@@ -86,6 +86,24 @@ def check_report(summary, rows, values, route, seeds, key):
         print(*key, 'pattern fails without', failed, 'raw winners', int(sum(gap[:, 0] > 0)), 'of', len(seeds))
 
 
+def check_floor(predictions, truth, errors, width, cohort, seeds):
+    """Post hoc control. Does enforcing nonnegative magnitude remove the gap?"""
+    target = magnitude(truth[64:])
+    energy = (target**2).sum(-1)
+    clipped = []
+    for side, arm in enumerate(('direct', 'jepa')):
+        values = np.stack([predictions[f'{width}/{cohort}/{s}/{arm}/magnitude'][32:] for s in seeds])
+        x = values.reshape(len(seeds), 128, 576)
+        fraction = (x < 0).mean()
+        scores = np.sqrt(((np.maximum(x, 0)-target)**2).sum(-1)/energy)
+        before = errors[f'{cohort}/{width}/learned'][:, 0, side].reshape(len(seeds), 128)
+        removed = np.where(x < 0, x*x-2*x*target, 0).sum(-1)/energy
+        close(scores**2, before**2-removed)
+        clipped.append(scores.mean(-1))
+        print(cohort, width, arm, 'negative, original, clipped', fraction, before.mean(), scores.mean())
+    print('Clipped direct minus JEPA', np.mean(clipped[0]-clipped[1]))
+
+
 @torch.no_grad()
 def verify(directory, six, twelve):
     torch.set_num_threads(1)
@@ -132,6 +150,7 @@ def verify(directory, six, twelve):
                         close(errors[f'{cohort}/{width}/{route}'][index], expected)
                         panel.append(expected.reshape(4, 2, -1).mean(-1))
                         count += expected.size
+                check_floor(predictions, truth, errors, width, cohort, seeds)
                 for route, panel in panels.items():
                     key = (cohort, width, route)
                     rows = [fits.pop((*key, str(seed))) for seed in seeds]
