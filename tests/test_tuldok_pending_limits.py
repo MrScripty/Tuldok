@@ -22,7 +22,7 @@ class PendingLimits(unittest.TestCase):
                     disk_unknown=0, wall_hours=.1666, wall_unknown=0)
         note = plan._storage_advice(steps, 31_000_000_000)
         self.assertIn('120 pending evaluations', note)
-        self.assertIn('19.992', note)
+        self.assertIn('19.992', plan.launch_summary(steps))
         text = ' '.join(_totals(made))
         self.assertIn('120', text)
         self.assertIn('30 GB', text)

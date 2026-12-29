@@ -1684,7 +1684,13 @@ def _totals(plan):
              'Disk: ' + declared(plan['disk_gb'], plan['disk_unknown'], ' GB'),
              'Time: ' + declared(plan['wall_hours'], plan['wall_unknown'], ' h')]
     disk_steps, wall_steps = plan.get('estimated_disk_steps', 0), plan.get('estimated_wall_steps', 0)
-    lines.append('Totals use declared figures only.')
+    from .plan import launch_summary
+    summary = launch_summary(plan['steps'])
+    if summary:
+        lines.append('The figures above count each build step once.')
+        lines += _wrapped(summary, '')
+    else:
+        lines.append('Totals use declared figures only.')
     parts = []
     if disk_steps:
         parts.append(f'disk ~{_size(round(plan["estimated_disk_gb"] * 1000 ** 3))} ({disk_steps} of {build} steps)')
@@ -1701,8 +1707,11 @@ def _plan_lines(plan, *, local_preview=False):
     lines = _wrapped(_opening(plan), '')
     if local_preview and plan['buildable'] and plan['counts']['build']:
         lines += _wrapped(_CONFIRMATION, '')
+    from .plan import launch_summary
+    summary = launch_summary(plan['steps'])
     for note in plan['notes']:
-        lines += _wrapped(note, '')
+        if note != summary:  # The CLI groups the combined limits with the totals.
+            lines += _wrapped(note, '')
     if plan['steps']:
         lines.append('')
         rows = [('#', 'action', 'gpu', 'disk', 'time', 'reference')]

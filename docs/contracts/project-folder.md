@@ -3054,6 +3054,20 @@ The totals count `build` steps only:
   seconds, and how many build steps each sum covers. These totals keep
   declared and estimated figures separate.
 
+Each build step counts once in these totals. When a repeated
+benchmark or sweep has an explicit per-command disk or time limit,
+the text footer and JSON notes also sum the declared limits over
+pending commands. A recipe counts once, a benchmark counts each
+pending evaluation and a sweep counts the recipe's limits up to its
+trial cap. The overall sweep time budget stays in the step totals.
+A partial sum lists how many commands lack a declaration. A resource
+with no declarations has no sum.
+
+For example, a benchmark with 120 pending subjects declaring 0.25 GB
+and 0.1666 hours each has combined limits of 30 GB and 19.992 run
+hours. The sum describes limits. Parallel execution can shorten elapsed
+time. Reuse or early stopping can reduce the actual work.
+
 ### Product disk check
 
 Before requesting work, read the first plan note. It compares current

@@ -558,23 +558,67 @@ def _finish_review(project, made, runtime, *, expected=None):
     return add_advice(project, made)
 
 
+def _pending_launches(steps):
+    """Keep command multiplicity and the matching resource declaration together."""
+    for step in steps:
+        if step['action'] != 'build':
+            continue
+        if step['kind'] == 'sweep':
+            yield step, step['trial_resources'], step['trials']
+        elif step['kind'] == 'benchmark':
+            count = len(step['subjects']['run'])
+            if count:
+                yield step, step['resources'], count
+        else:
+            yield step, step['resources'], 1
+
+
+def launch_totals(steps):
+    """Declared per-command limits across pending work. A sweep may run fewer trials."""
+    launches = disk_unknown = wall_unknown = 0
+    disks, hours = [], []
+    for _, resources, count in _pending_launches(steps):
+        launches += count
+        if resources['disk_gb'] is None:
+            disk_unknown += count
+        else:
+            disks.append(resources['disk_gb'] * count)
+        if resources['wall_hours'] is None:
+            wall_unknown += count
+        else:
+            hours.append(resources['wall_hours'] * count)
+    return dict(launches=launches, disk_gb=math.fsum(disks), disk_unknown=disk_unknown,
+                wall_hours=math.fsum(hours), wall_unknown=wall_unknown)
+
+
+def launch_summary(steps):
+    """Explain expanded workloads without changing the stored per-definition totals."""
+    if not any((count > 1 or step['kind'] == 'sweep') and
+               (resources['wall_hours'] is not None or resources['disk_gb'] is not None)
+               for step, resources, count in _pending_launches(steps)):
+        return ''
+    totals = launch_totals(steps)
+    count = totals['launches']
+    figures = []
+    for label, key, missing in [('GB', 'disk_gb', 'disk_unknown'), ('run hours', 'wall_hours', 'wall_unknown')]:
+        unknown = totals[missing]
+        if unknown < count:
+            suffix = f' ({unknown} undeclared)' if unknown else ''
+            figures.append(f'{totals[key]:.6g} {label}{suffix}')
+    if not figures:
+        return ''
+    return (f"Declared limits across up to {count} launches sum to " + ' and '.join(figures)
+            + '. Actual usage and elapsed time depend on reuse, stopping and parallelism.')
+
+
 def _storage_advice(steps, free):
     """Compare pending work with live capacity, without changing per-step totals or approval."""
     budget = unknown = evaluations = 0
     sweep = False
-    for step in steps:
-        if step['action'] != 'build':
-            continue
-        launches = 1
-        resources = step['resources']
+    for step, resources, launches in _pending_launches(steps):
         if step['kind'] == 'benchmark':
-            launches = len(step['subjects']['run'])
-            if not launches:
-                continue
             evaluations += launches
         elif step['kind'] == 'sweep':
-            resources = step['trial_resources']
-            launches = step['trials']
             sweep = True
         # Only explicit limits are budgets. An estimator runs once for the whole definition.
         declared = step['limits']['disk_bytes'] * launches if resources['disk_gb'] is not None else None
@@ -622,6 +666,8 @@ def add_advice(project, made):
             made['notes'].append(gpu_guard.advice(made.review.get('gpu_policy')))
         free = machine.free_bytes(machine.home(project.project_id))
         made['notes'].insert(0, _storage_advice(made['steps'], free))
+        if summary := launch_summary(made['steps']):
+            made['notes'].insert(1, summary)
         if not made.get('scratch'):
             made['notes'].append('Each launch requires a clean, approved checkout. Running custom steps and '
                                  'recipes with explicit sources can finish across unrelated edits. Use a separate '
