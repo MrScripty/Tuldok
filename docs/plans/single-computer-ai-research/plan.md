@@ -7667,6 +7667,34 @@ Before committing compute, choose a scientifically meaningful margin
 and predeclare a new design with fresh seeds. Test prospective costs
 and achieved precision separately. A narrow interval can include zero.
 
+## W14 · Compare two evaluations of each independently trained model
+
+From a6b32336, use the CPU uncertainty reader, CLI, tests and contract.
+Add an explicit within-fit unit for two distinct evaluation arguments
+of the same fit. Retain the conservative default. Reject inference
+for repeated seeds, different fits within a pair, reused training
+history across pairs, incomplete cases or incompatible settings.
+Keep the full list of shared runs and check both interval methods.
+
+Before generating new outcomes, fix the JEPA comparison. Reproduce
+the six original 687-update fits (71, 83, 97, 109, 127, 139) with a
+single CPU thread. Match backbones and readouts to retained tensors.
+Use step 16 labels of both branches of all 96 training families for
+calibration. Compare the full ridge readout fitted on predicted
+features with a scalar least squares adjustment of the corresponding
+teacher readout on those same predictions. Fit only scale and offset
+in the latter. Keep the teacher readout as a descriptive control.
+
+Reserve new families 2000000 through 2000063. Score endpoint relative
+L2 at step 16 from step 8 and eight commands. Give each future equal
+weight within a scene, each scene equal weight within a fit and each
+fit one vote. Use a paired 95% t interval for adjusted minus full on
+the fixed panel. Require the whole interval strictly inside ±0.01
+to support a practical match. A lower bound above 0.01 favors full
+refitting, an upper bound below −0.01 favors scalar adjustment. Treat
+other results as inconclusive. Check response error separately.
+Recompute from raw predictions and repeat with new storage.
+
 ## W6 Paired fit intervals for a fixed panel
 
 Start `feat/paired-fit-intervals` directly from `main` at `16c83a26`.
