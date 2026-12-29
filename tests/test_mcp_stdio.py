@@ -255,6 +255,27 @@ class SDKProcessTests(unittest.TestCase):
         self.assertIn(api.tool_definitions({'project.saved_case': 1})[0], old.definitions())
         self.assertEqual(old.add('evidence'), [])
 
+    def test_unavailable_named_preload_stops_startup_before_serving(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+
+        import agent_api as api
+        with patch.object(api.AgentClient, 'from_config') as connect, patch('anyio.run') as start:
+            client = connect.return_value
+            client.bootstrap.return_value = {'identity': {'kind': 'agent', 'scopes': ['inspect']}}
+            client.selected_contracts.return_value = {'project.summary': 1, 'project.request_build': 1}
+            for tool in ('project_request_build', 'project_saved_case'):
+                error = StringIO()
+                with self.subTest(tool=tool), redirect_stderr(error):
+                    result = bridge.main(['--config', 'private.json', '--project-tools', 'research',
+                                          '--project-tools', tool])
+                    self.assertEqual(result, 1)
+                    self.assertIn('available groups or tools', error.getvalue())
+                    self.assertNotIn('private.json', error.getvalue())
+            start.assert_not_called()
+            client.call.assert_not_called()
+
     def test_named_preload_is_callable_in_a_static_session(self):
         process = self.start(TULDOK_TEST_PROJECT='project_definition')
         self.send(process, initialize())

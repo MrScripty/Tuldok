@@ -5621,9 +5621,22 @@ the server's current permission and approval checks.
 The specialist menu gives examples for the negotiated operations
 available at startup. An inspect-only agent cannot gain permission
 to edit, save, cancel or request a build by loading a group. For a
-study handoff, preload `--project-tools evidence` to include the
-research tools and `project_saved_case` in the first listing when
-available. See [how to check the selected study](script-v1.md#open-a-project-with-its-research-question).
+study handoff that needs only one extra operation, preload it by
+its exact MCP name.
+
+```sh
+python mcp_stdio.py --config /private/agent.json --project-tools project_saved_case
+```
+
+The first listing includes the research tools and the negotiated
+`project_saved_case`. Use the selection from `project_summary` to
+[check the selected study](script-v1.md#open-a-project-with-its-research-question).
+A named tool must be available to this agent. Selecting it does not
+upgrade its version. Check its input schema before using optional arguments.
+
+If you expect to need other evidence tools too, preload
+`--project-tools evidence` to avoid another listing. Groups include
+only available members and may omit individual tools.
 
 To add specialists, call `tuldok_add_tools` with one available group,
 for example `{"group":"statistics"}`. This local call returns the group
@@ -5656,14 +5669,17 @@ use `fit` with the paired subject prefixes and metric on a fixed
 panel. Older versions only support case intervals. For those servers,
 use a compatible matrix report or local paired analysis.
 
-With clients that load tools only once, choose groups at startup.
-Research is always included. To start with definitions and training use
+With clients that load tools only once, choose groups or individual
+project tools at startup. Repeat the flag to mix both. Research is
+always included. To start with definitions and training use
 
 ```sh
 python mcp_stdio.py --config /private/agent.json --project-tools definitions --project-tools training
 ```
 
-Each connection starts fresh. Unavailable startup groups stop startup.
+Each connection starts fresh. An unknown or unavailable tool or group
+stops startup. Repeating a selection never duplicates a definition.
+The in-session loader accepts group names only.
 Omit the flag to restore the full negotiated profile. Owner and dataset
 catalog sessions use their existing profiles. This option changes only
 discovery and admission in the bridge. It grants no permissions.
