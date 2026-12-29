@@ -57,3 +57,21 @@ driver, screenshots and logs. This checks portability of recorded
 inputs. It does not measure human time or add history to earlier
 archives. The selected v2 inventory is trusted separately from the
 output bytes.
+
+## Integration checks after map refresh landed
+
+At b11f57a7 the scanner includes only v1 inventories in an analysis.
+Combining it with 067d4092 leaves v2 inventories invisible, including
+damaged input histories. The same project and commit short circuit
+can keep a missed source disconnected after upgrading.
+
+Before changing the reader, create an analysis from the retained small
+study's v2 inventory. Read the ten subject results through recorded
+producer IDs and trace the four adapter fits to their bases. Compare
+the two adapter predictions by held-out scene within seed. Check
+predicted labels and scores independently. Require the exact source
+revision in the map, even after a prior scan with the old reader.
+Keep the study ID, report, custom links and title. Verify preview,
+idempotence, changed inventory, mixed versions, ambiguous projects,
+broken lineage, safe failure and the existing library. Never infer
+that an analysis used every product in a referenced inventory.
