@@ -95,6 +95,7 @@ class Adopting(AdoptionCase):
         refused = self.run_cli('handoff', self.folder, '--validation', target)
         self.assertEqual(refused.returncode, 1, refused.stderr)
         self.assertIn('recovery', refused.stderr)
+        self.assertIn('--recover', refused.stderr)
         preview = self.run_cli('plan', self.folder, target, '--recover')
         self.assertEqual(preview.returncode, 0, preview.stderr)
         self.assertEqual(self.products(), original)
@@ -417,7 +418,7 @@ class Shown(AdoptionCase):
         self.assertTrue(done.stdout.startswith('Adopted 1 entry, skipped 0 that already have a product.\n'
                                                '1 file, '), done.stdout)
         run_id = self.runs()[0]['id']
-        self.assertIn(f'adopted  datasets/numbers  1 file', done.stdout)
+        self.assertIn('adopted  datasets/numbers  1 file', done.stdout)
         self.assertIn(f'run {run_id}', done.stdout)
         again = json.loads(self.run_cli('adopt', self.folder, path, '--json').stdout)
         self.assertEqual((again['dry_run'], again['counts']['skip'], again['entries'][0]['action']),

@@ -3063,7 +3063,14 @@ Each step:
 | `scratch` | true when the step's current product was made by a scratch run |
 | `blocked_by` | for a blocked step, up to five causes, each `{"reference", "rebuild", "reason"}`; empty otherwise |
 | `blocked_by_more` | how many more causes there are |
-| `subjects` | benchmarks only: `run`, the subject names that would run, and `skipped`, each `{"name", "recipe", "reason"}` |
+| `subjects` | For benchmarks, `run` lists subject names to run and `skipped` lists objects with `name`, `recipe` and `reason`. A partial build also sets `reuses_scratch` to true when it keeps an existing scratch evaluation. |
+
+After a successful benchmark build that reuses scratch or adopted
+products, the CLI suggests saving a private copy and previewing a
+recovery plan. Recovery can repeat training. Preview with
+`tu plan PROJECT benchmarks/NAME --recover` before deciding whether
+to rebuild for a verified handoff. Neither previewing the plan nor
+saving a copy changes which products are current.
 
 ## Environments
 
