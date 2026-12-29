@@ -8214,6 +8214,61 @@ Check the decomposition and intervals independently, repeat on CPU
 in fresh storage, and verify an evaluator-only revision reuses all
 12 fits. No new scientific hypothesis or independent sample.
 
+### W16 verification
+
+The new [sample comparison](../../contracts/project-folder.md#calibration-sample-sensitivity)
+recovered the original ranking change from the recorded benchmark
+runs. On sharp scenes the first calibration sample favored direct
+training by 2.46 percentage points and each of the other seven
+favored JEPA. All eight ordinary samples favored JEPA.
+[Per-sample gaps and effect sizes](w16-calibration.json) retain
+relative L2 errors as fractions. The table uses percentage points
+for differences and root mean square deviations.
+
+| Fixed panel | JEPA minus direct | Fit interval, 95% | Fit RMS | Sample RMS | Case RMS | Fit × sample RMS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | −4.47 | [−7.31, −1.62] | 2.48 | 1.22 | 2.47 | 0.98 |
+| Sharp | −5.19 | [−9.22, −1.16] | 3.51 | 3.22 | 5.22 | 3.03 |
+
+Both intervals are conditional on the eight specific calibration
+groups and 64 fixed cases, assuming approximately normal independent
+differences across six seed pairs. This rechecks a previously explored
+panel. It adds no independent seeds or evidence for a difference
+between widths. Sample effects describe variation among these choices.
+
+At `bb67a27a`, two separate CPU builds each produced 26 runs on
+disposable databases. Training saved the family IDs and coefficients
+of the eight frozen readouts. Evaluation received only the frozen
+artifact and held-out data. The retained reference models and all
+96 fitted readouts matched exactly. Per execution, 24,576 measurements
+matched the original values exactly. Independent NumPy projections
+recovered the seven mean square terms, their sum and the seed
+intervals within absolute and relative tolerances of 1e-9.
+
+The first 12 fits took 57.046 summed run seconds. Adding mean absolute
+errors to the evaluator used all the same input run IDs, reran 12
+evaluations in 23.091 summed run seconds and required no further
+build. These are observed process durations from one host with other
+work running. They are not end-to-end speed comparisons.
+
+The conditionally paired arithmetic, known orthogonal interactions,
+missing readings, nulls, ties, shared fits, damaged products and CLI
+parity were exercised along with the uncertainty, v1, matrix and CLI
+suites. All 110 tests passed, as did Ruff and whitespace checks. A
+200,000-row in-memory check at the reader limit recovered an additive
+grid with zero interactions in 0.321 seconds, peak process RSS
+148,240 KiB. This excludes opening the project and verifying products.
+
+The local `jepa-calibration-2026-12-28` archive includes project Git
+bundles, all products, Tuldok source, reports and replay scripts.
+A fresh extraction verified the 418-file manifest, both original
+product sets and the revised evaluation. Run
+`python audit.py study replay reference` to recheck the evidence.
+With a disposable database and the included CPU package list, run
+`bash ../repeat.sh /absolute/path/to/cpu/python` inside the extracted
+Tuldok source. The viewer passed checks at widths 375 and 1200 for
+both panels and all seven choices of individual or averaged seeds.
+
 ## W12 · Find case regressions hidden by averaging seeds
 
 At b9d3a54a the matrix reader only lists cases with a worse mean.
