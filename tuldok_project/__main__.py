@@ -82,6 +82,13 @@ class UsageError(Exception):
 
 # ------------------------------------------------------------- arguments
 
+class _OnePlan(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(self, 'choose one plan ID')
+        setattr(namespace, self.dest, values)
+
+
 class _ProjectParser(argparse.ArgumentParser):
     def parse_known_args(self, args=None, namespace=None):
         parsed, extra = super().parse_known_args(args, namespace)
@@ -648,7 +655,11 @@ def _parser(only=None):
     group.add_argument('--group-csv', nargs=5, metavar=('REV', 'CALIBRATION', 'EVALUATION', 'COLUMN', 'NAMESPACE'))
     restore = add('restore-evaluation', [reading], 'make a matching earlier evaluation current without running it')
     restore.add_argument('benchmark', help='benchmark name or reference')
-    restore.add_argument('--expect-plan', help='require the full plan ID from products --matching')
+    selection = restore.add_mutually_exclusive_group()
+    selection.add_argument('--expect-plan', action=_OnePlan, metavar='ID',
+                           help='require the newest match to have this full plan ID')
+    selection.add_argument('--from-plan', action=_OnePlan, metavar='ID',
+                           help='restore only this exact matching plan, even if older')
     listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
     listing_help = 'full reference or unique name among current definitions'
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
@@ -656,6 +667,8 @@ def _parser(only=None):
     listing_products.add_argument('reference', nargs='?', help=listing_help)
     listing_products.add_argument('--matching', action='store_true',
                                   help='find a complete benchmark matching committed code and current inputs')
+    listing_products.add_argument('--from-plan', action=_OnePlan, metavar='ID',
+                                  help='check only this benchmark plan from runs --json, even beyond the last 16')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
@@ -1927,7 +1940,8 @@ def _restore_evaluation(project, arguments):
     from . import replay
 
     reference = 'benchmarks/' + _bare(arguments.benchmark, 'benchmarks')
-    report = replay.restore_evaluation(project, reference, expect_plan=arguments.expect_plan)
+    report = replay.restore_evaluation(project, reference, expect_plan=arguments.expect_plan,
+                                       from_plan=arguments.from_plan)
     if arguments.json:
         _json(report)
     else:
@@ -1942,9 +1956,9 @@ def _restore_evaluation(project, arguments):
 def _products(project, arguments):
     from . import builds
 
-    if arguments.matching:
+    if arguments.matching or arguments.from_plan is not None:
         from . import replay
-        result = replay.matching_evaluations(project, arguments.reference)
+        result = replay.matching_evaluations(project, arguments.reference, from_plan=arguments.from_plan)
         if arguments.json:
             _json(result)
         else:
@@ -4566,7 +4580,8 @@ def _run_store(arguments, dsn):
         arguments.seconds = time.monotonic() - started
         if arguments.command != 'products' or arguments.save_to is None:
             return _STORE_COMMANDS[arguments.command](project, arguments)
-        selection = builds.products_for_copy(project, arguments.reference, matching=arguments.matching)
+        selection = builds.products_for_copy(project, arguments.reference, matching=arguments.matching,
+                                             from_plan=arguments.from_plan)
     # A large copy must not keep the project locked.
     return _saved_products(arguments, selection)
 

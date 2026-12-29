@@ -1282,11 +1282,11 @@ def products(project, reference=None):
     return _products(project, reference, with_digest=False)
 
 
-def products_for_copy(project, reference, *, matching=False):
+def products_for_copy(project, reference, *, matching=False, from_plan=None):
     """Capture the run IDs, locations and expected digests together before releasing the project."""
-    if matching:
+    if matching or from_plan is not None:
         from . import replay
-        products = replay.matching_evaluations(project, reference)['products']
+        products = replay.matching_evaluations(project, reference, from_plan=from_plan)['products']
     else:
         products = _products(project, reference, with_digest=True)
     return project.project_id, _code_root(project), products
