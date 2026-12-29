@@ -165,7 +165,7 @@ window.LabTree = (() => {
     container.textContent = '';
     const top = 44, laneH = 52, plotH = 120;
     // Reserve space for adjacent siblings even when the whole family is selected.
-    const sx = [], xOf = new Map(); let cursor = 55;
+    const left = 55, sx = [], xOf = new Map(); let cursor = left;
     for (const s of graph.sections) {
       const start = cursor;
       sx.push(start);
