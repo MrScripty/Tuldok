@@ -22,6 +22,7 @@ class Study:
     benchmark: dict
     pairs: list
     secondary: 'Study | None' = None
+    components: 'tuple[Study, ...]' = ()
 
 
 @dataclass(frozen=True)
@@ -172,7 +173,7 @@ def _observations(product, evidence, doc, metrics, remaining):
     return panels, len(raw)
 
 
-def read(project, metric, pairs, *, secondary_metric=None, factors=()):
+def read(project, metric, pairs, *, secondary_metric=None, factors=(), components=()):
     """Hold the project lock only for verified capture. Never consult the current summary cache."""
     if not isinstance(metric, str) or not metric:
         _invalid('Choose a benchmark metric.')
@@ -182,12 +183,12 @@ def read(project, metric, pairs, *, secondary_metric=None, factors=()):
         pairs = list(zip(*groups, strict=True))
     if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= MAX_PAIRS:
         _invalid(f'Choose 1 to {MAX_PAIRS} baseline and candidate run pairs.')
-    metrics = [metric]
+    metrics = [metric, *components]
     if secondary_metric is not None:
         if not isinstance(secondary_metric, str) or not secondary_metric or secondary_metric == metric:
             _invalid('Choose a different declared metric for the secondary analysis.')
         metrics.append(secondary_metric)
-    benchmark, secondary, panels, resolved = None, None, {}, []
+    benchmark, declared, panels, resolved = None, {}, {}, []
     remaining, total = MAX_BYTES, 0
     for pair in pairs:
         if not isinstance(pair, (list, tuple)) or len(pair) != 2:
@@ -204,10 +205,12 @@ def read(project, metric, pairs, *, secondary_metric=None, factors=()):
                 if benchmark is not None and protocol != benchmark:
                     _invalid('Use one benchmark revision, evaluator, environment and set of evaluation inputs.')
                 benchmark = protocol
-                if secondary_metric is not None and secondary is None:
-                    secondary = next((m for m in doc['metrics'] if m['id'] == secondary_metric), None)
-                    if secondary is None:
+                if not declared:
+                    declared = {m['id']: m for m in doc['metrics']}
+                    if secondary_metric is not None and secondary_metric not in declared:
                         _invalid('Choose a secondary metric declared by the benchmark.')
+                    if any(key not in declared for key in components):
+                        _invalid('Choose component metrics declared by the benchmark.')
                 panels[run], size = _observations(product, evidence, doc, metrics, remaining)
             except (ValueError, TypeError, KeyError, OSError, RecursionError, StopIteration) as error:
                 raise ProjectError(f'Cannot verify run {run}. Check recorded settings, product identity and '
@@ -225,9 +228,10 @@ def read(project, metric, pairs, *, secondary_metric=None, factors=()):
         return [tuple(panels[run][key] for run in ids) for ids in resolved]
 
     study = Study(benchmark, paired(metric))
-    if secondary is not None:
+    if secondary_metric is not None:
         # Both panels share the same verified evidence, including any recovery checks added by the matrix.
-        study.secondary = Study(dict(benchmark, metric=secondary), paired(secondary_metric))
+        study.secondary = Study(dict(benchmark, metric=declared[secondary_metric]), paired(secondary_metric))
+    study.components = tuple(Study(dict(benchmark, metric=declared[key]), paired(key)) for key in components)
     return study
 
 
