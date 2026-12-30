@@ -382,6 +382,43 @@ If any page has no rows, overlap is null and the CLI exits 1.
 Changing the page size, offset or group may change the list.
 This describes selected examples and gives no test of association.
 
+### Follow a named case across rankings
+
+To see how the same scene fared at different ranks, supply its ID.
+This also finds a case past the first 50 rows. For example, on the
+[plume pilot](../plans/single-computer-ai-research/b51-find-case.md)
+scene 50 ranked first on endpoint error and second on mass drift.
+
+```sh
+tu cases project validation --subject baseline --metric endpoint \
+  --also-metric mass --case validation-scene-50 --json
+```
+
+```python
+from tuldok_project import v1
+
+page = v1.case_readings("project", "validation", "baseline", "endpoint",
+                        case="validation-scene-50", also_metrics=["mass"])
+for outcome in (page, page["additional"]["mass"]):
+    if outcome["rows"]:
+        print(outcome["metric"], outcome["offset"] + 1, "of", outcome["total"])
+        print(outcome["trace"] or outcome["reason"])
+```
+
+Each ranking returns at most one row, its zero-based offset in the
+full ranking, the panel summary and the producing runs. To see extra
+values without ranking them, combine the ID with `--show-metric`.
+The CLI also accepts `--case` with `--baseline` and `--rank regression`.
+The comparison counts still cover the full panel.
+
+For grouped data copy the complete `group` from a result row, for
+example `--case item-03 --case-group 'region=west;season=winter'`
+or `case="item-03", case_group="region=west;season=winter"` in Python.
+Omitting the group selects only ungrouped rows. Use an exact selection
+without a group filter, a nonzero offset or seed pairing. An absent
+match leaves that page empty and the CLI exits 1. A recorded missing
+value keeps its row and reason. A trace requires a saved prediction.
+
 ### Rank scores and compare with a baseline
 
 ```sh

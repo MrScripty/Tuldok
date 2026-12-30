@@ -530,6 +530,8 @@ def _parser(only=None):
                        help='show another metric on these same cases for one subject (repeat up to seven times)')
     cases.add_argument('--also-metric', action='append', dest='also_metrics', metavar='ID',
                        help='rank another metric separately on the same run or comparison (repeat up to seven times)')
+    cases.add_argument('--case', help='locate this case in each ranking and show its trace')
+    cases.add_argument('--case-group', help='full group string for --case (default ungrouped)')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
     cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
     cases.add_argument('--rank', choices=('value', 'regression'),
@@ -1503,6 +1505,11 @@ def _shared_cases(shared):
 def _cases(project, arguments):
     from . import case_inspection
 
+    locate = None
+    if arguments.case is not None or arguments.case_group is not None:
+        if not arguments.case or arguments.pair_seeds or arguments.group or arguments.offset:
+            raise UsageError('Use --case ID with --subject and optional --case-group, without --offset or --group.')
+        locate = (arguments.case, arguments.case_group or '')
     if arguments.limit > case_inspection.PAGE:
         raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
     if not 0 <= arguments.offset < 2**31:
@@ -1515,6 +1522,7 @@ def _cases(project, arguments):
             raise UsageError('Use --rank regression with --baseline and --also-metric.')
         page = case_inspection.readings(project, arguments.benchmark, arguments.subject, arguments.metric,
                                         show_metrics=arguments.show_metrics, also_metrics=arguments.also_metrics,
+                                        case=arguments.case, case_group=arguments.case_group,
                                         group=arguments.group, offset=arguments.offset, limit=arguments.limit)
         pages = [page, *page.get('additional', {}).values()]
         if arguments.json:
@@ -1550,7 +1558,7 @@ def _cases(project, arguments):
         raise UsageError('Choose --baseline SUBJECT to rank regressions.')
     page = case_inspection.inspect(project, arguments.benchmark, arguments.subject, arguments.metric,
                                    group=arguments.group, offset=arguments.offset, baseline=arguments.baseline,
-                                   rank=arguments.rank, also_metrics=arguments.also_metrics)
+                                   rank=arguments.rank, also_metrics=arguments.also_metrics, locate=locate)
     doc = project.definition_record('benchmarks/' + arguments.benchmark)['document']
     pages = {arguments.metric: page, **page.get('additional', {})}
     for key, report in pages.items():
