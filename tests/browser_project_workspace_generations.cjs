@@ -502,6 +502,43 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.equal(await evaluate("!!document.querySelector('.library-parents')"),false);
   check('A source-only fork exposes Git history without inferring model inputs or study links');
   check('A named Git branch finds its indexed predecessor without claiming model inheritance');
+  const gitView = '.library-show-git';
+  const merge = study('merge','Join',{},{
+    revision:'9'.repeat(40),gitParents:[teacherFork.revision,gitBranch.revision]
+  });
+  await loadStudies([gitBase,teacherFork,gitBranch,merge,study('alone','Unrelated',{})]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Unrelated')"),'fork loaded');
+  assert.ok(await press(gitView),'show source history across all saved studies');
+  assert.deepEqual(await sourceRows(),[
+    [teacherFork.title,'From First · Child'],['Join','From Teacher neighborhood · Child'],
+    [gitBranch.title,'From First · 2 commits later'],['Join','From Forecast analysis · Child']
+  ]);
+  assert.ok(await evaluate("document.querySelector('.library-outline').textContent.includes('trial/三')"));
+  await press('.library-outline details:first-of-type button:last-child');
+  assert.deepEqual(await names('.library-git-earlier'),[teacherFork.title,gitBranch.title]);
+  await press(gitView);
+  assert.ok(await evaluate("document.activeElement.textContent.includes('From Forecast analysis')"));
+  await press(branchView);
+  assert.deepEqual(await sourceRows(),[]);
+  await press(branchView);
+  const shared = '8'.repeat(40);
+  const left = {...teacherFork, gitParents:[shared],gitFirstParentPath:[shared]};
+  const right = {...gitBranch, gitFirstParentPath:[gitBranch.gitParents[0],shared]};
+  await loadStudies([left,right,study('unrelated','Unrelated source',{})]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Unrelated source')"),'unindexed fork loaded');
+  await press(gitView);
+  const sharedText = await evaluate("document.querySelector('.library-outline details').textContent");
+  assert.ok(sharedText.includes('8888888888') && sharedText.includes('1 commit later') && sharedText.includes('2 commits later'));
+  assert.equal(await evaluate("document.querySelectorAll('.library-outline details:first-of-type button').length"),2);
+  assert.deepEqual(await sourceRows(),[]);
+  await press(gitView);
+  await loadStudies([left,right,{...gitBase,revision:shared},study('same','Ambiguous',{}, {revision:shared})]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Ambiguous')"),'ambiguous revision loaded');
+  await press(gitView);
+  assert.deepEqual(await sourceRows(),[]);
+  assert.ok(await evaluate("!document.querySelector('.library-outline').textContent.includes('Shared Git ancestor')"));
+  await press(gitView);
+  check('Git overview preserves both merge parents, separates research links and identifies a missing fork point');
   const live = saved.studies[0];
   const alternate = {...gitBranch,id:'fork',project:project.id,title:live.title,gitParents:[gitBase.revision],
     gitFirstParentPath:[gitBase.revision],links:{source:['Follow-up']}};
