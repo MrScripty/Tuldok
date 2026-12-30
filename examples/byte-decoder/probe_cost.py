@@ -25,7 +25,7 @@ def check_state(control, observed):
             raise ValueError('AdamW state diverged.')
 
 
-def measure(settings):
+def measure(settings, every):
     cfg = dict(settings, steps=WARMUP + PAIRS - FIT_WARMUP)
     fits = [Fit(cfg, Path('train.bin')) for _ in range(2)]
     cuda = cfg['device'] == 'cuda'
@@ -36,8 +36,9 @@ def measure(settings):
             states.append(torch.cuda.get_rng_state())
         return states
 
-    samples = []
+    samples, sampled_steps = [], []
     for index in range(WARMUP + PAIRS):
+        sample = index < WARMUP or (index + 1 - WARMUP) % every == 0
         initial = rng()
         rows, states, times = [None, None], [None, None], [None, None]
         for mode in ((0, 1) if index % 2 == 0 else (1, 0)):
@@ -47,7 +48,7 @@ def measure(settings):
                 torch.cuda.set_rng_state(initial[1])
                 torch.cuda.synchronize()
             start = perf_counter_ns()
-            if mode:
+            if mode and sample:
                 meter = MemoryMeter(fit.model, fit.optimizer)
                 rows[mode] = sample_update(fit, meter)
                 meter.summary()
@@ -60,12 +61,15 @@ def measure(settings):
         if rows[0] != rows[1] or any(not torch.equal(a, b) for a, b in zip(*states, strict=True)):
             raise ValueError(f'Training trace or random draws diverged at update {index + 1}.')
         if index >= WARMUP:
+            if sample:
+                sampled_steps.append(index + 1 - WARMUP)
             samples.append(times)
 
     peak = torch.cuda.max_memory_allocated() if cuda else None
     check_state(*fits)
     meter.publish()
-    return dict(torch=torch.__version__, updates=fits[0].step, parameters=sum(p.numel() for p in fits[0].model.parameters()),
+    return dict(torch=torch.__version__, updates=fits[0].step, every=every, sampled_steps=sampled_steps,
+                parameters=sum(p.numel() for p in fits[0].model.parameters()),
                 peak_allocated_bytes=peak, paired_ns=samples)
 
 
@@ -73,9 +77,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--device', choices=('cpu', 'cuda'), required=True)
+    parser.add_argument('--every', type=int, choices=(1, 5), default=1,
+                        help='sample every timed update or every fifth, after six sampled warmups')
     args = parser.parse_args()
     settings = json.loads(Path('decoder.json').read_bytes())['run']['settings']
     if settings['device'] != args.device:
         parser.error('Requested device differs from the prepared recipe.')
-    result = measure(settings)
+    result = measure(settings, args.every)
     (args.output / 'cost.json').write_text(json.dumps(result, allow_nan=False))
