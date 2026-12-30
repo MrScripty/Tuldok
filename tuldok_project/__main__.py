@@ -902,6 +902,10 @@ def _parser(only=None):
                             help='measurement group field and two values to compare within each case')
     conditions.add_argument('--split', required=True, nargs=3, metavar=('FIELD', 'FIRST', 'SECOND'),
                             help='second field to compare alongside the pooled result')
+    details = conditions.add_mutually_exclusive_group()
+    details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
+                         help='show both arm scores for this case, repeat for more cases')
+    details.add_argument('--all-cases', action='store_true', help='include every case in ID order')
     conditions.add_argument('--json', action='store_true', help='include evaluation identities and per-seed results')
     live_scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
     saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors products offline')
@@ -3463,7 +3467,8 @@ def _compare_saved_conditions(arguments):
     try:
         report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
                                              arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                             change=arguments.change, split=arguments.split, arm_type=arguments.arm_type)
+                                             change=arguments.change, split=arguments.split, arm_type=arguments.arm_type,
+                                             case_ids=arguments.case_ids, all_cases=arguments.all_cases)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3499,6 +3504,13 @@ def _compare_saved_conditions(arguments):
     for axis in ('seed', 'case'):
         if bounds := interaction[axis]['omit_one_range']:
             print(f"Omit one {axis} · {bounds[0]:+.6g} to {bounds[1]:+.6g}")
+    for detail in report.get('case_details', []):
+        print(f"Case {detail['case']!r} · {baseline}, {candidate}, paired gap")
+        for row in (detail['pooled'], *detail['levels']):
+            label = 'Pooled' if 'level' not in row else f"{field}={row['level']}"
+            for key, method in [('before', before), ('after', after)]:
+                cell = row[key]
+                print(f"  {label} · {method} · {cell['baseline']:.6g}, {cell['candidate']:.6g}, {cell['gap']:+.6g}")
     print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
     return 0
 

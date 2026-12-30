@@ -7248,6 +7248,25 @@ sensitivity. They have no confidence level. The report is descriptive.
 Use the original project history to verify training lineage, actual
 seed use, data independence and shared fits.
 
+To inspect one family under both commands, append
+`--case scene-8000030 --case scene-8000043` to the example above.
+Repeat `--case` for more distinct IDs, or use `--all-cases` for every
+case in ID order. Python accepts `case_ids=[...]` or `all_cases=True`.
+Unknown or repeated IDs fail the request. Every evaluation and case
+must still pass the full checks. The original summaries always use
+the whole panel.
+
+Either option adds `case_details` in the requested order. Each entry
+has `case`, `pooled` and two `levels` in split order. Within a level
+or the pool, `before` and `after` each contain the `baseline` and
+`candidate` mean scores, the mean paired `gap` and a `by_seed` array
+of the same three measurements in `pairs` order. A gap subtracts
+baseline from candidate on each matched reading before averaging.
+Use the recorded gap when rounding or cancellation might hide a
+difference. Terminal output shows means. JSON includes each seed.
+The [paired reading check](../plans/single-computer-ai-research/b62-paired-readings.md)
+shows how pooling can hide changes within either level.
+
 Limits are 64 seed pairs, 200,000 selected measurements and 64 MiB
 each for combined result files and combined recipe definitions with
 settings. Exit 0 returns a complete report. Invalid data, missing

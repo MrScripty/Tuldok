@@ -205,7 +205,39 @@ def _summarize(gaps, split, better):
     return dict(pooled=pooled, levels=[first, second], interaction=interaction)
 
 
-def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, arm_type='string'):
+def _case_details(cases, selected, panels, gaps, split):
+    positions = {case: i for i, case in enumerate(sorted(cases))}
+
+    def score(index, columns):
+        readings = []
+        for (base, candidate), differences in zip(panels, gaps, strict=True):
+            readings.append(dict(baseline=_mean([base[index][j] for j in columns]),
+                                 candidate=_mean([candidate[index][j] for j in columns]),
+                                 gap=_mean([differences[index][j] for j in columns])))
+        return dict(by_seed=readings, **{k: _mean([r[k] for r in readings])
+                                         for k in ('baseline', 'candidate', 'gap')})
+
+    rows = []
+    for case in positions if selected is None else selected:
+        if case not in positions:
+            raise ValueError(f'No reading for case {case!r} in the selected metric.')
+        i = positions[case]
+        # _panel stores each split level's before and after readings together.
+        levels = [dict(level=label, before=score(i, [j]), after=score(i, [j+1]))
+                  for label, j in zip(split[1:], (0, 2), strict=True)]
+        pooled = dict(before=score(i, [0, 2]), after=score(i, [1, 3]))
+        rows.append(dict(case=case, pooled=pooled, levels=levels))
+    return rows
+
+
+def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, arm_type='string',
+            case_ids=None, all_cases=False):
+    if type(all_cases) is not bool or (all_cases and case_ids is not None):
+        raise ValueError('Choose case IDs or set all_cases=True, never both.')
+    if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not case_ids
+                                 or not all(isinstance(k, str) and k for k in case_ids)
+                                 or len(set(case_ids)) != len(case_ids)):
+        raise ValueError('Choose a nonempty list of distinct case IDs.')
     arms, change, split = (factor(k, v) for k, v in [('arms', arms), ('change', change), ('split', split)])
     if not isinstance(seed_key, str) or not seed_key.strip() or arms[0] == seed_key or change[0] == split[0]:
         raise ValueError('Choose distinct arm and seed settings and distinct change and split fields.')
@@ -215,6 +247,7 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
             raise ValueError('Choose at most 200,000 measurements of the selected metric.')
         pairs = [dict(seed=seed, baseline=r[arms[1]], candidate=r[arms[2]]) for seed, r in roster.items()]
         cases, gaps = None, []
+        retained = [] if all_cases or case_ids is not None else None
         for pair in pairs:
             panels = []
             for side in ('baseline', 'candidate'):
@@ -224,8 +257,12 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
                     raise ValueError(f"Case IDs differ for {row['subject']}.")
                 cases = current
                 panels.append(panel)
+            if retained is not None:
+                retained.append(panels)
             gaps.append([tuple(b-a for a, b in zip(left, right, strict=True))
                          for left, right in zip(*panels, strict=True)])
+    if retained is not None:
+        context['case_details'] = _case_details(cases, case_ids, retained, gaps, split)
     return dict(format='tuldok_saved_conditions_v1', **context, change=change, split=split, pairs=pairs,
                 **_summarize(gaps, split, context['better']))
 
