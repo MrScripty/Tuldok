@@ -1,4 +1,5 @@
 """Private, independent copies of selected run outputs. No run-store access here."""
+from bisect import bisect_left
 from collections import deque
 from contextlib import contextmanager
 from functools import partial
@@ -188,9 +189,17 @@ def _destination(destination, protected, raw):
         raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
 
 
-def _inventory(root):
-    inventory = documents.decode(folder.read_relative(root, MANIFEST, LIMIT))
-    if set(os.listdir(root)) != _check(inventory) | {MANIFEST}:
+def _inventory(root, *, checked=None):
+    """A trace may reuse validation only for identical bytes within that request."""
+    raw = folder.read_relative(root, MANIFEST, LIMIT)
+    if checked is not None and raw in checked:
+        inventory, names = checked[raw]
+    else:
+        inventory = documents.decode(raw)
+        names = _check(inventory) | {MANIFEST}
+        if checked is not None:
+            checked[raw] = inventory, names
+    if set(os.listdir(root)) != names:
         raise ValueError('Saved run directories do not match the inventory.')
     return inventory
 
@@ -219,11 +228,23 @@ def _resolve(root, selectors):
 
 
 def _matches(inventory, selectors):
+    by_id, by_reference = {}, {}
+    for row in inventory['products']:
+        by_id[row['run_id']] = row
+        by_reference.setdefault(row['reference'], []).append(row)
+    ordered = None
     for selector in selectors:
         if documents.parse_reference(selector):
-            matches = [row for row in inventory['products'] if row['reference'] == selector]
+            matches = by_reference.get(selector, ())
         elif isinstance(selector, str) and re.fullmatch('[a-f0-9]{6,32}', selector):
-            matches = [row for row in inventory['products'] if row['run_id'].startswith(selector)]
+            if len(selector) == 32:
+                matches = [by_id[selector]] if selector in by_id else []
+            else:
+                # All matching IDs are adjacent. Two suffice to reject ambiguity.
+                if ordered is None:
+                    ordered = sorted(by_id)
+                start = bisect_left(ordered, selector)
+                matches = [by_id[key] for key in ordered[start:start + 2] if key.startswith(selector)]
         else:
             raise ValueError('Choose a full reference or at least six leading characters of a saved run ID.')
         if not matches:
@@ -325,7 +346,8 @@ def _input_chain(inventory, roots):
 
 def _verified_inputs(directory, runs):
     root = Path(directory)
-    inventory = _inventory(root)
+    checked = {}
+    inventory = _inventory(root, checked=checked)
     roots = [row['run_id'] for row in _matches(inventory, runs)]
     products = _input_chain(inventory, roots)
     for start in range(0, len(products), 16):
@@ -342,7 +364,7 @@ def _verified_inputs(directory, runs):
                 _verify_run(root, row, ahead=ahead)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
-    if _inventory(root) != inventory:
+    if _inventory(root, checked=checked) != inventory:
         raise ValueError('Saved run metadata changed during verification.')
     return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
 

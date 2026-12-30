@@ -97,6 +97,62 @@ class SelectProducts(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, ''))
         self.assertIn(first, result.stderr)
 
+    def test_trace_rechecks_bytes_but_validates_identical_graph_once_per_call(self):
+        _, _, score, other = self.linked()
+        with patch.object(saved_products.folder, 'read_relative',
+                          wraps=saved_products.folder.read_relative) as read, \
+                patch.object(saved_products, '_check_inputs', wraps=saved_products._check_inputs) as validate:
+            first = v1.verify_saved_inputs_many(self.root, [other, score[:6]])
+            first['products'][0]['inputs'].clear()
+            again = v1.verify_saved_inputs_many(self.root, [other, score[:6]])
+        self.assertTrue(again['products'][0]['inputs'])
+        self.assertEqual(read.call_count, 4)
+        self.assertEqual(validate.call_count, 2)
+
+    def test_trace_refuses_changed_membership_even_with_identical_inventory(self):
+        _, _, score, other = self.linked()
+        verify = saved_products._verify_run
+
+        def extra(*args, **kwargs):
+            verify(*args, **kwargs)
+            (self.root/'unexpected').touch()
+
+        with patch.object(saved_products, '_verify_run', side_effect=extra), \
+                self.assertRaisesRegex(v1.Error, 'directories'):
+            v1.verify_saved_inputs_many(self.root, [other, score])
+
+    def test_trace_revalidates_changed_bytes_including_cycles(self):
+        shared, fit, score, other = self.linked()
+        verify = saved_products._verify_run
+
+        def cycle(*args, **kwargs):
+            verify(*args, **kwargs)
+            self.inventory['inputs'][shared]['back'] = dict(run_id=fit, reference='recipes/right', output=None)
+            self.manifest.write_text(json.dumps(self.inventory))
+
+        with patch.object(saved_products, '_verify_run', side_effect=cycle), \
+                self.assertRaisesRegex(v1.Error, 'cycle'):
+            v1.verify_saved_inputs_many(self.root, [score, other])
+
+    def test_bulk_lookups_index_once_and_keep_ambiguous_ids_and_references(self):
+        scans = []
+
+        class Rows(list):
+            def __iter__(self):
+                scans.append(1)
+                return super().__iter__()
+
+        rows = Rows(dict(run_id=f'{i:032x}', reference='benchmarks/test') for i in range(256))
+        rows[0]['reference'] = 'recipes/one'
+        inventory = dict(project_id='a'*32, products=rows)
+        selections = ['recipes/one', *(row['run_id'] for row in rows[1:])]
+        matches = list(saved_products._matches(inventory, selections))
+        self.assertEqual(len(scans), 1)
+        self.assertEqual([m['run_id'] for m in matches], [r['run_id'] for r in rows])
+        for invalid in ('000000', 'benchmarks/test', 'ffffff', '00000', 'recipes/zero'):
+            with self.subTest(invalid), self.assertRaises(ValueError):
+                list(saved_products._matches(inventory, [selections[-1], invalid]))
+
     def test_shared_graph_verified_once_and_copy_keeps_nested_inputs(self):
         shared, fit, score, other = self.linked()
         with patch.object(integrity, 'tree_digest', wraps=integrity.tree_digest) as walk:
