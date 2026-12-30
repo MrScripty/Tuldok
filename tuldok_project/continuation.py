@@ -268,7 +268,13 @@ def confirm(output, choice):
     if (report.get('parent_run') != choice['run'] or report.get('parent_checkpoint') != choice['identity']
             or type(report.get('restored_step')) is not int or report['restored_step'] != choice['step']):
         raise ProjectError('The trainer reported a different checkpoint in continuation.json.', 'stale')
-    elapsed = report.get('restore_seconds')
+    timings = {'restore_seconds': _duration(report.get('restore_seconds'))}
+    if 'construction_seconds' in report:
+        timings['construction_seconds'] = _duration(report['construction_seconds'])
+    return timings
+
+
+def _duration(elapsed):
     if type(elapsed) in (int, float) and 0 <= elapsed <= 2**53 - 1 and math.isfinite(elapsed):
         return elapsed
     return None
@@ -446,7 +452,7 @@ def verify_stage(prepared):
 
 def record_confirmation(prepared, output):
     report = prepared['restoration']
-    report['restore_seconds'] = confirm(output, prepared['continuation'])
+    report.update(confirm(output, prepared['continuation']))
     report['status'] = 'confirmed'
     progress = prepared['progress']
     report.update(first_after_checkpoint=progress.first_after_checkpoint,

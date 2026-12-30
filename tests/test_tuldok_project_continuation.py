@@ -87,7 +87,7 @@ class Continuation(RequestCase):
             return plan.review(project, **self.options)
 
     def test_reviewed_worker_pins_an_older_step_and_preserves_parentage(self):
-        self.interrupt()
+        self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=0.01, construction_seconds=0.125'))
         served = self.service()
         reviewed = served.call('plan', self.options, AGENT, contract_version=2)
         self.assertEqual(reviewed['continuation'], self.selection)
@@ -111,6 +111,10 @@ class Continuation(RequestCase):
         self.assertEqual(child['continuation'], self.selection)
         self.assertEqual(child['restoration']['status'], 'confirmed')
         self.assertEqual(child['restoration']['restore_seconds'], 0.01)
+        self.assertEqual(child['restoration']['construction_seconds'], 0.125)
+        text = self.cli('run', self.folder, child['id']).stdout
+        self.assertIn('trainer-reported construction', text)
+        self.assertIn('0.125 s', text)
         self.assertIsNone(child['restoration']['logged_step_gap'])
         self.assertIsNone(child['restoration']['first_after_checkpoint'])
         self.assertIsNone(child['restoration']['first_after_parent'])
@@ -676,7 +680,7 @@ with Logger(out) as log:
         self.assertIsNone(report['first_after_parent'])
 
     def test_timing_is_optional_and_cannot_change_the_verified_selection(self):
-        self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=True'))
+        self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=True, construction_seconds=-1'))
         directory = self.source / 'training'
         directory.mkdir()
         (directory / 'metrics.jsonl').write_bytes(b'{"time":1,"step":1}\n')
@@ -687,6 +691,7 @@ with Logger(out) as log:
         self.assertEqual(report['last_logged_step'], 1)
         self.assertIsNone(report['logged_step_gap'])
         self.assertIsNone(report['restore_seconds'])
+        self.assertIsNone(report['construction_seconds'])
         self.assertIsNone(report['first_after_parent'])
 
     def test_cannot_change_selection_or_mix_modes(self):
@@ -1227,6 +1232,7 @@ if os.environ.get('TULDOK_RUN_ID') and '--resume-from' not in sys.argv:
         for name in ['staging_seconds', 'restore_seconds', 'verification_seconds']:
             self.assertGreater(report[name], 0)
         self.assertEqual(report['restore_seconds'], json.loads((child / 'continuation.json').read_bytes())['restore_seconds'])
+        self.assertNotIn('construction_seconds', report)
         text = self.cli('run', self.folder, child_id).stdout
         self.assertIn('logged step gap', text)
         self.assertIn('trainer-reported restore', text)

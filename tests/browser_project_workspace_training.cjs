@@ -168,7 +168,7 @@ with Logger(out) as log:
     item = checkpoints.inspect_checkpoint(source, 4)
     with checkpoints.open_checkpoint(source, 4, identity=item.identity, compatibility='drawer') as stream:
         restored = int(stream.read())
-    receipt = dict(parent_run=item.run_id, restored_step=restored, parent_checkpoint=item.identity, restore_seconds=0.015)
+    receipt = dict(parent_run=item.run_id, restored_step=restored, parent_checkpoint=item.identity, restore_seconds=0.015, construction_seconds=0.125)
     (out / 'continuation.json').write_text(json.dumps(receipt))
     log.log(restored + 1, loss=0.2)
     (out / 'weights.json').write_text('5')
@@ -182,6 +182,8 @@ with Logger(out) as log:
   execFileSync('git', [...git, 'init', '-q']); execFileSync('git', [...git, 'add', '-A']); execFileSync('git', [...git, 'commit', '-q', '-m', 'The fixture.']);
   const home = path.join(temporary, 'home'), catalog = path.join(temporary, 'catalog'); fs.mkdirSync(home);
   const env = { ...process.env, CUDA_VISIBLE_DEVICES: '', TULDOK_PROJECT_HOME: home, TULDOK_SETTINGS: path.join(temporary, 'settings.json') };
+  // The CPU stand-in requests the scheduling lock only. Keep host device probes out of this fixture.
+  for (const name of ['TULDOK_GPU_LIMIT_MIB', 'TULDOK_GPU_RESERVE_MIB', 'TULDOK_GPU_BACKGROUND_MIB']) delete env[name];
   owned = [folder, catalog]; dropOwned(folder, catalog);
   const cli = (...args) => execFileSync(python, ['-m', 'tuldok_project', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
   cli('connect', folder, 'test-python', python);
@@ -228,7 +230,8 @@ with Logger(out) as log:
   /** Opens a run's drawer on the Train tab in a theme with the address's settings (a page of its own). */
   const load = async (name, run, query) => {
     await theme(name);
-    await send('Page.navigate', { url: 'about:blank' }); await pause(100);
+    await send('Page.navigate', { url: 'about:blank' });
+    await until(() => evaluate("location.href === 'about:blank' && document.readyState === 'complete'"), 'blank page');
     await send('Page.navigate', { url: origin + '/?theme=' + name + (query ? '&' + query : '') + '#train/' + encodeURIComponent('run:' + run) });
     await until(() => evaluate(`document.readyState === 'complete' && !!document.getElementById('needs-btn') && !document.getElementById('needs-btn').disabled`), 'the project read', 1200);
     await until(() => evaluate(`!!document.querySelector('#aside .trn')`), 'the Training block');
@@ -577,6 +580,7 @@ with open("gpu.lock", "a") as slot:
     assert.match(reading, /Logged step gap 2/);
     assert.ok(reading.includes('Parent logged interval ' + span));
     assert.match(reading, /Trainer-reported restore 0.015 s/);
+    assert.match(reading, /Trainer-reported construction 0.125 s/);
     assert.match(reading, /First log seen past checkpoint · step 5 at [\d.]+ s from staging/);
     assert.match(reading, /First log seen past parent · unknown/);
     assert.ok(await evaluate(`document.querySelector('#aside').scrollWidth <= document.querySelector('#aside').clientWidth + 1`));
@@ -592,6 +596,7 @@ with open("gpu.lock", "a") as slot:
   console.log('Receipt in ' + report);
 })().catch(async error => {
   process.exitCode = 1;
+  console.error('Outstanding operations', [...calls.values()].map(c => c.name));
   console.error(error); if (serverErrors) console.error('Server:', serverErrors.slice(-4000));
   console.error('Script errors:', JSON.stringify(errors)); console.error('Failed requests:', JSON.stringify(failures));
   try { if (evaluate) { await shot('failure'); console.error('Drawer:', (await evaluate('document.getElementById("aside").innerText')).slice(0, 2500)); } } catch (_) { /* the page is gone */ }

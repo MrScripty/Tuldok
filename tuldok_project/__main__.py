@@ -2373,8 +2373,12 @@ def _show_run(row, event, folder):
             rows.append(('logged step gap', 'unknown' if gap is None else gap))
             if (interval := report.get('logged_interval_seconds')) is not None:
                 rows.append(('parent logged interval', f'{interval:.4g} s'))
-            for field, label in [('staging_seconds', 'staging'), ('restore_seconds', 'trainer-reported restore'),
+            for field, label in [('staging_seconds', 'staging'),
+                                 ('construction_seconds', 'trainer-reported construction'),
+                                 ('restore_seconds', 'trainer-reported restore'),
                                  ('verification_seconds', 'post-run verification')]:
+                if field not in report:
+                    continue
                 duration = report[field]
                 rows.append((label, 'unknown' if duration is None else f'{duration:.4g} s'))
             for field, label in [('first_after_checkpoint', 'checkpoint'), ('first_after_parent', 'parent')]:
