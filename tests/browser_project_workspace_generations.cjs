@@ -409,6 +409,26 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.equal(await evaluate("!!document.querySelector('.library-children')"),false);
   assert.ok(await press('.library-git-later button'));
   assert.equal(await evaluate("document.querySelectorAll('.library-models button').length"),0);
+  const teacherFork = study('fork','Teacher neighborhood',{},{
+    models:[recipe], revision:'7'.repeat(40), gitParents:[gitBase.revision], gitBranches:['teacher']
+  });
+  await loadStudies([gitBase,teacherFork]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Teacher neighborhood')"),'Git-only family');
+  await press('.library-studies button:last-child');
+  assert.equal(await selected(),recipe.id);
+  assert.ok(await evaluate("!document.querySelector('.library-switch').hidden"), 'A Git-only study needs visible history');
+  assert.ok(await press('.library-show-family'));
+  assert.equal(await evaluate("document.querySelector('.library-show-family').textContent"),'Git history');
+  assert.deepEqual(await names('.library-git-earlier'),[gitBase.title]);
+  assert.deepEqual(await names('.library-earlier'),[]);
+  assert.ok(await press('.library-family .library-git-earlier button'));
+  assert.deepEqual(await names('.library-git-later'),[teacherFork.title]);
+  assert.deepEqual(await names('.library-later'),[]);
+  assert.ok(await press('.library-family .library-git-later button'));
+  assert.ok(await press('.library-show-models'));
+  assert.equal(await selected(),recipe.id);
+  assert.equal(await evaluate("!!document.querySelector('.library-parents')"),false);
+  check('A source-only fork exposes Git history without inferring model inputs or study links');
   check('A named Git branch finds its indexed predecessor without claiming model inheritance');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');
