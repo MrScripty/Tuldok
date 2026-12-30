@@ -844,9 +844,9 @@ Choose **Map → Research library → Open maps** and select that file.
 Repeat after committing a branch, or run the second command in your
 launcher. Reopen the file to see changes. No build or database is needed.
 
-Each checkout contributes its current Git commit. Hidden directories,
-linked directories, nested checkouts inside a repository, other branches
-and uncommitted edits are outside discovery. Extract a bundle to a checkout
+By default each checkout contributes its current Git commit. Hidden directories,
+linked directories, nested checkouts inside a repository and uncommitted
+edits are outside discovery. Extract a bundle to a checkout
 before scanning it. Each new project ID or changed set of recipe files adds
 a snapshot. Repeated scans and changes confined to notes or code add none.
 Earlier snapshots remain available. These counts measure saved definitions,
@@ -859,12 +859,43 @@ titles, references, project and commit IDs, recipe hashes and inline integer
 seeds. Keep the file private. If it exceeds the 8 MiB library limit, split
 the checkouts into smaller collections.
 
+### Find experiments on other branches
+
+Run the following commands to include local branch tips alongside HEAD.
+The preview also reports existing entries with changed branch information
+under `updated`. It exits with 3 for pending metadata or link changes.
+
+```sh
+tu refresh-map "$HOME/studies.map.json" "$HOME/studies" --branches --check --json
+tu refresh-map "$HOME/studies.map.json" "$HOME/studies" --branches
+```
+
+Search Map for a branch name or part of a commit ID. In the research
+library open **Earlier Git revisions** or **Later Git revisions** to
+follow the source history. A direct parent can be a merge parent. If
+the first parent is missing, the viewer looks up to 64 commits back
+along the first-parent path in the same map. A revision with multiple
+study entries has no unique destination. The viewer leaves that link
+out. Check the parent hashes in the details. Model design, input and
+weight-transfer links have their own evidence.
+
+The scan reads up to 64 local branch refs per checkout (64 KiB of
+listing, UTF-8 names). It leaves your checkout in place. Tags and
+remote-tracking refs alone do not select a revision. Each observed
+project revision can add an entry even if only code or notes changed.
+Several branches at one commit share an entry. Saved names record
+where a commit was seen and remain after a branch moves or disappears.
+Keep the map private since it contains branch names and history.
+
 ### Analyses without training recipes
 
 A project containing only custom steps can appear in the library too.
+When neither recipes nor steps exist, the scanner indexes benchmark
+definitions instead. Script subjects stay at study level. For example,
+a comparison of restart times can be saved without adding model nodes.
 The scanner looks for saved product inventories named `products.json`
 or `*-products.json` among the files and directories listed in each
-step's `run.sources` under the committed code root. For example, keep
+selected definition's `run.sources` under the committed code root. For example, keep
 the inventories from two studies as `inputs/first-products.json` and
 `inputs/second-products.json` alongside their extracted arrays and list
 `inputs` as a source. A changed step definition or inventory adds a
