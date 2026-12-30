@@ -22,6 +22,7 @@ REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json':
                      'r23-decoder.json': DECODER_GPU_RUNNER, 'b39-decoder.json': DECODER_GPU_RUNNER,
                      'r28-decoder.json': DECODER_GPU_RUNNER, 'r28-memory-decoder.json': DECODER_GPU_RUNNER,
                      'b48-decoder.json': DECODER_GPU_RUNNER, 'b48-joint-decoder.json': DECODER_GPU_RUNNER,
+                     'g39-decoder.json': DECODER_GPU_RUNNER,
                      'g23a-decoder.json': SHARED_RUNNER}
 RECOMPUTATION_RECORDS = (*REFERENCE_RUNNERS, 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 

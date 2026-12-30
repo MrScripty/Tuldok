@@ -31,3 +31,28 @@ Require a helper inventory test without training packages and repeat
 the full source and evidence checks on the reference interpreter.
 Reject any difference beyond the approved file. This verification
 does not compare timing or establish CUDA overhead.
+
+## Results on 30 December 2026
+
+The first terminal job ended with status 143 after five recorded
+fits. A sixth trainer finished separately. We waited for its scope
+to become inactive and retained the partial record separately.
+The repeat ran as a single supervised service with a one-hour limit.
+
+All eight [completed fits](g39-decoder.json) reproduced the per-mode
+B48 joint fingerprints, rankings, checkpoint digests and activation
+storage. Each trained 50,563,072 parameters for 48 updates and saved
+at update 24. Only the memory logger changed in the
+[source inventory](g39-sources.json). Peak trainer RSS reached
+1,243,068 KiB. Every fit had at least one host load, wait or I/O
+flag. Use these records only for correctness.
+
+The application interpreter without PyTorch passed 29 tests with
+one training-dependent skip. On the CPU training interpreter all
+110 tests passed. With the repository and tests on PYTHONPATH and
+a fresh test database, repeat with
+
+```sh
+python -m unittest test_tuldok_decoder_benchmark test_tuldok_byte_decoder \
+    test_tuldok_checkpoints test_decoder_restore_overlap test_tuldok_project_memory
+```
