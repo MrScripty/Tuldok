@@ -197,6 +197,21 @@ def parent_checkpoint(project, reference, choice):
     return parent, item
 
 
+def _inherited_changes(previous, current, overrides):
+    """Describe only launcher-inherited names. Never render arbitrary keys or values."""
+    from . import builds
+    changes = []
+    for name in builds.PASSED_VARIABLES:
+        if name in overrides or previous.get(name) == current.get(name):
+            continue
+        action = 'added' if name not in previous else 'removed' if name not in current else 'changed'
+        changes.append(f'{action} {name}')
+    if changes:
+        return ('Inherited runtime settings differ from the parent (' + ', '.join(changes) + '). '
+                'Check the launch environment against the original run before continuing.')
+    return ''
+
+
 def bind(inspection, made, choice, selected):
     """Inspect metadata only. The copy and payload checks happen after approval."""
     from . import builds
@@ -235,6 +250,8 @@ def bind(inspection, made, choice, selected):
     made['notes'].append(f'Continue run {item.run_id} at step {item.step} from checkpoint {item.identity}. '
                          f'Allow {item.size} extra bytes in the disk budget for staging. The command receives '
                          '--resume-from, --step and --identity and must confirm restoration in continuation.json.')
+    if warning := _inherited_changes(parent['env'], os.environ, run.get('env') or {}):
+        made['notes'].append(warning)
     last, intervals = _logged_intervals(parent['output'], {item.step})
     gap = _logged_gap(last, item.step)
     if gap is None:
@@ -276,6 +293,8 @@ def prepare(project, prepared, choice):
 
     if (any(parent[key] != prepared[key] for key in ('definition', 'settings', 'dependencies', 'inputs', 'environment'))
             or runtime(parent) != runtime(prepared)):
+        if message := _inherited_changes(parent['env'], prepared['env'], ()):
+            raise ProjectError(message, 'stale')
         raise ProjectError('The recipe, input runs, sources, settings or runtime differ from the parent.', 'stale')
     staged = os.path.join(prepared['directory'], 'resume')
     prepared['argv'].extend(['--resume-from', staged, '--step', str(item.step), '--identity', item.identity])

@@ -8056,6 +8056,17 @@ The source attempt must have ended as failed, cancelled, timed-out,
 over-disk or unknown with no live processes detected. Choose a command
 recipe with the same definition and exact input runs already built. A
 continuation without `parent_commit` also requires pending work.
+A continuation plan warns when this process would inherit a different
+`PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL` or `TZ`. It names
+added, removed and changed settings without printing values. For
+example, a parent launched in an isolated environment can have no
+`LC_ALL` while the current shell supplies it. Check how the original
+trainer was launched. Never copy untrusted environment values into a
+shell. A setting supplied by the recipe overrides inheritance. The
+actual launcher checks the full runtime again and refuses a mismatch
+before copying a checkpoint. Review and execution can happen in
+different processes.
+
 Keep the recorded sources, settings, environment and runtime variables.
 An unrelated commit can change the snapshot ID. Tuldok checks declared
 dependencies, so declare every file the trainer reads. The trainer still
