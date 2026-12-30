@@ -435,6 +435,51 @@ stationary local copies. The page embeds names, paths, seeds and any
 inline settings named in `fields`. Keep the page private and regenerate
 it under a fresh name after changing the collection.
 
+## Exclude an invalid analysis from conclusions
+
+A successful command can produce unusable evidence. For example, the
+[JEPA control study](plans/single-computer-ai-research/w73-study-exclusion.md)
+produced complete files with the two mass labels reversed. Keep the
+run so others can diagnose it. Use an exclusion for a known flaw.
+A valid experiment that disproves a hypothesis is still evidence.
+
+In **Map → Research library**, open the study and copy **Project ID**
+and **Indexed revision**. Check the private library before citing a
+result. Use the full revision, even when two entries have the same title.
+
+```sh
+tu review-study "$LIBRARY" "$PROJECT_ID" "$REVISION"
+```
+
+The read exits 3 for **Excluded from conclusions** or **Review excluded
+source**. The latter means one or more recorded product inventories
+lead to an excluded revision. Inspect which inputs were actually used.
+The nearest matching exclusion is shown. Git parents, comparisons and
+project-only links do not carry a warning. Exit 1 means the check failed,
+including when the entry is missing. Exit 0 means no exclusion was found
+in this library. Missing source history can hide a problem.
+
+When you establish an error, keep a copy of the library, then record the
+reason in its JSON file. Anyone receiving that library can read the note.
+
+```sh
+tu review-study "$LIBRARY" "$PROJECT_ID" "$REVISION" --exclude "Mass labels were reversed."
+```
+
+Recording the same reason again succeeds without rewriting. A different
+reason is refused. For a mistaken note, edit a private copy of the JSON
+and remove the `exclusion` field from every matching entry. Recheck it
+before using that copy. Reload the collection to see changes. Search
+for **Excluded from conclusions**, **Review excluded source** or words
+in the reason. Include the library explicitly in a private backup to
+carry the decision forward.
+
+This check uses the named library. It cannot block an independent script
+or comparison that never consults the library. Ordinary product checks
+still report file integrity. Older viewers can omit the warning. For
+automation use the [Python check](contracts/script-v1.md#review-an-archived-study)
+or require the read command above to succeed before proceeding.
+
 ## Inspect and reproduce
 
 1. **Open project** and select `examples/text-intents/project/tuldok.json`.

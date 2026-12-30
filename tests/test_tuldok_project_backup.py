@@ -31,6 +31,8 @@ class Backup(BuildCase):
         data['studies'].append(dict(id='earlier', title='Pattern', models=[], links={}))
         entry['links']['earlier'] = ['Branched from pattern study']
         source.write_text(json.dumps(data, indent=4))
+        identity = entry["project"], entry["revision"]
+        v1.review_study(source, *identity, exclude="Swapped controls")
         ordinary = self.temporary / 'ordinary'
         self.assertNotIn('library', v1.backup_project(self.folder, ordinary))
         hidden = ordinary / 'payload/research.map.json'
@@ -44,6 +46,7 @@ class Backup(BuildCase):
         self.assertEqual(report['library']['studies'], 2)
         saved = self.target / 'payload/research.map.json'
         self.assertEqual(saved.read_bytes(), source.read_bytes())
+        self.assertEqual(v1.review_study(saved, *identity)["status"], "excluded")
         self.assertFalse((saved.parent / 'external.html').exists())
         source.unlink()
         with patch.dict(os.environ, TULDOK_DATABASE_URL='invalid'):
