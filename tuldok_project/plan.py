@@ -30,6 +30,7 @@ built.
 """
 from collections import deque
 import math
+import os
 
 from . import documents, graph, local_inputs, run_limits
 from . import local as machine   # make_plan's argument local is the recorded states
@@ -627,6 +628,26 @@ def launch_summary(steps):
             + '. Actual usage and elapsed time depend on reuse, stopping and parallelism.')
 
 
+def _cpu_advice(steps):
+    """Compare each pending launch with the planner's affinity, even for serial execution."""
+    try:
+        available = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return None
+    launches = peak = 0
+    for step, resources, count in _pending_launches(steps):
+        threads = resources.get('cpu_threads')
+        if count and threads and threads > available:
+            launches += count
+            if threads > peak:
+                peak, reference = threads, step['reference']
+    if launches:
+        return (f"Check CPU affinity for {launches} planned {'launch' if launches == 1 else 'launches'}. "
+                f"This process can use {available} logical CPU{'s' if available != 1 else ''} at once. "
+                f"{reference} requests {peak} CPU threads. Excess threads can slow execution. "
+                "Changing thread counts can affect numerical results.")
+
+
 def _storage_advice(steps, free):
     """Compare pending work with live capacity, without changing per-step totals or approval."""
     budget = unknown = evaluations = 0
@@ -684,6 +705,8 @@ def add_advice(project, made):
         made['notes'].insert(0, _storage_advice(made['steps'], free))
         if summary := launch_summary(made['steps']):
             made['notes'].insert(1, summary)
+        if cpu := _cpu_advice(made['steps']):
+            made['notes'].append(cpu)
         if not made.get('scratch'):
             made['notes'].append('Each launch requires a clean, approved checkout. Running custom steps and '
                                  'recipes with explicit sources can finish across unrelated edits. Use a separate '
