@@ -125,8 +125,12 @@ def train(data, cfg, out, *, bare=False, resume=None):
     out.mkdir(exist_ok=True)
     fit = Fit(data, cfg)
     logger = writer = meter = None
+    stopping = nullcontext()
     if not bare:
         from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter, checkpoints
+        from tuldok_log.checkpoint_stop import CheckpointStop
+
+        stopping = CheckpointStop()
 
         parent = fit.restore(*resume, out) if resume else None
         first = max(fit.step, WARMUP)
@@ -142,7 +146,7 @@ def train(data, cfg, out, *, bare=False, resume=None):
     metrics = out / 'training/metrics.jsonl'
     warmup_bytes = 0
     snapshots = []
-    with logger or nullcontext(), (out / 'trace.jsonl').open('x') as trace:
+    with logger or nullcontext(), (out / 'trace.jsonl').open('x') as trace, stopping as stop:
         while fit.step < fit.total:
             if fit.step == first:
                 if logger and not resume:
@@ -153,6 +157,10 @@ def train(data, cfg, out, *, bare=False, resume=None):
             print(json.dumps(row, allow_nan=False), file=trace, flush=True)
             if logger:
                 logger.log(fit.step, loss=row['loss'], grad=row['grad'], lr=row['lr'])
+            if stop is not None and first < fit.step < fit.total and stop.requested():
+                item = writer.save(fit.step, fit.write, window=meter.stop_window(fit.step))
+                logger.checkpoint(fit.step, item.path, loss=row['loss'])
+                stop.finish(item)
             if fit.step % cfg['save_every'] == 0 and fit.step < fit.total:
                 when = time.perf_counter()
                 if writer:

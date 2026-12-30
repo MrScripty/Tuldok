@@ -61,7 +61,7 @@ def prepare(root, profile, *, recompute_blocks=False, fit_seconds=None, effectiv
     shutil.copytree(HERE / 'code', code, ignore=shutil.ignore_patterns(*ignored))
     # Keep optional modules unused by this trainer out of its pinned inputs.
     shutil.copytree(HERE.parents[1] / 'tuldok_log', code / 'tuldok_log',
-                    ignore=shutil.ignore_patterns(*ignored, 'probes.py', 'checkpoint_stop.py'))
+                    ignore=shutil.ignore_patterns(*ignored, 'probes.py'))
     write(code / 'manifest.json', records)
 
     def definition(kind, name, title, **fields):
