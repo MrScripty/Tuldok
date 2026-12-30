@@ -769,11 +769,11 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
-def restore_study(collection, study, bundle, destination):
-    """Recover a mapped Git revision in a new directory without opening its run store."""
+def restore_study(collection, study, bundle, destination, *, keep_branches=False):
+    """Recover a mapped revision, optionally keeping the bundle's other local branches and tags."""
     from . import snapshot, study_sources
     try:
-        return study_sources.restore(collection, study, bundle, destination)
+        return study_sources.restore(collection, study, bundle, destination, keep_branches=keep_branches)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
@@ -994,6 +994,7 @@ def capabilities():
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
+                              'keep_branches': True,
                               'requires_database': False, 'executes_project_code': False,
                               'requires_new_directory': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),

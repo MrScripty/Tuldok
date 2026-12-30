@@ -21,12 +21,56 @@ def _entry(collection, study):
     return entry
 
 
-def _checkout(root, bundle, revision):
-    def git(action, *args):
-        return snapshot._git(root, action, '-c', 'core.hooksPath=/dev/null', *args, isolated=True)
+def _restore_branches(git, listing, revision):
+    """Keep only local branches and tags. Never replace an original tip with the mapped commit."""
+    refs = {}
+    head = None
+    for row in listing.splitlines():
+        oid, name = row.split(b' ', 1)
+        if name == b'HEAD':
+            head = oid
+        elif name.startswith((b'refs/heads/', b'refs/tags/')):
+            if name in refs:
+                raise ValueError('Repeated branch or tag in the bundle.')
+            refs[name] = oid
+
+    prefix = b'refs/heads/'
+    taken = {name[len(prefix):].split(b'/')[0] for name in refs if name.startswith(prefix)}
+
+    def add_branch(base, oid):
+        name = base
+        suffix = 1
+        while name in taken:
+            suffix += 1
+            name = base + b'-' + str(suffix).encode()
+        taken.add(name)
+        refs[prefix + name] = oid
+        return prefix + name
+
+    selected = revision.encode()
+    matches = sorted(name for name, oid in refs.items() if name.startswith(prefix) and oid == selected)
+    if prefix + b'study' in matches:
+        branch = prefix + b'study'
+    elif matches:
+        branch = matches[0]
+    else:
+        branch = add_branch(b'study', selected)
+    if head and all(oid != head for name, oid in refs.items() if name.startswith(prefix)):
+        add_branch(b'bundle-head', head)
+    # Git validates ref names, object types and namespace conflicts in one transaction.
+    commands = b''.join(b'create ' + name + b'\0' + oid + b'\0' for name, oid in refs.items())
+    git('restore local branches and tags', 'update-ref', '--stdin', '-z', input_data=commands)
+    git('select the study branch', 'symbolic-ref', 'HEAD', os.fsdecode(branch))
+    return os.fsdecode(branch[len(prefix):])
+
+
+def _checkout(root, bundle, revision, *, keep_branches):
+    def git(action, *args, input_data=None):
+        return snapshot._git(root, action, '-c', 'core.hooksPath=/dev/null', *args, isolated=True,
+                             input_data=input_data)
 
     git('start the local checkout', 'init', '--quiet', '--template=', '--initial-branch=study')
-    git('read the complete local study bundle', 'bundle', 'unbundle', bundle)
+    refs = git('read the complete local study bundle', 'bundle', 'unbundle', bundle)
     if git('find the saved revision in this bundle', 'cat-file', '-t', revision) != b'commit\n':
         raise ValueError('The saved revision must identify a commit.')
     with tempfile.TemporaryFile() as stream:
@@ -45,10 +89,15 @@ def _checkout(root, bundle, revision):
             raise ValueError('Use Git directly for a study containing links or submodules.')
         if name.split(b'/')[-1] == b'tuldok.json':
             manifests.append(root / os.fsdecode(name))
-    git('check out the selected commit', 'checkout', '--quiet', '-b', 'study', revision)
+    branch = 'study'
+    if keep_branches:
+        git('check out the selected commit', 'checkout', '--quiet', '--detach', revision)
+        branch = _restore_branches(git, refs, revision)
+    else:
+        git('check out the selected commit', 'checkout', '--quiet', '-b', branch, revision)
     if git('check for local changes', 'status', '--porcelain'):
         raise ValueError('The checkout differs from its saved revision.')
-    return manifests
+    return manifests, branch
 
 
 def _verify(root, manifests, entry, index):
@@ -94,8 +143,10 @@ def _definitions(entry):
     return recipes, entry.get('analysisDigest')
 
 
-def restore(collection, study, bundle, destination):
+def restore(collection, study, bundle, destination, *, keep_branches=False):
     """Trust only explicit local files. A map never supplies a clone URL or destination."""
+    if type(keep_branches) is not bool:
+        raise ValueError('Choose true or false for keep_branches.')
     entry = _entry(collection, study)
     bundle = Path(bundle).absolute()
     if bundle.is_symlink() or not bundle.is_file():
@@ -107,9 +158,12 @@ def restore(collection, study, bundle, destination):
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         checkout = Path(temp)/'source'
         checkout.mkdir(mode=0o700)
-        manifests = _checkout(checkout, bundle, entry['revision'])
+        manifests, branch = _checkout(checkout, bundle, entry['revision'], keep_branches=keep_branches)
         manifest = _verify(checkout, manifests, entry, Path(temp)/'index.json')
         # Claim the new name exclusively, including when someone created an empty folder during verification.
         target.mkdir(mode=0o700)
         checkout.replace(target)
-    return dict(study=study, project=entry['project'], revision=entry['revision'], manifest=str(target/manifest))
+    result = dict(study=study, project=entry['project'], revision=entry['revision'], manifest=str(target/manifest))
+    if keep_branches:
+        result['branch'] = branch
+    return result
