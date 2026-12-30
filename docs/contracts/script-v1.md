@@ -167,9 +167,11 @@ the argument keeps the ordinary layout and omits the field.
 
 Both calls return the `tuldok_project_backup_v1` receipt. Fields include
 `format`, project ID in `project`, relative project `folder`, Git `revision`,
-counts of `runs`, `products` and interrupted `checkpoints`, `warnings`,
+active Git `branch` (null for detached HEAD), counts of `runs`,
+`products` and interrupted `checkpoints`, `warnings`,
 the payload tree digest `payload_sha256` and the complete receipt identity
-`sha256`. The CLI equivalents are `tu backup-project PROJECT DIRECTORY --json`
+`sha256`. Earlier receipts have no `branch` field. Use a current verifier
+for new receipts. The CLI equivalents are `tu backup-project PROJECT DIRECTORY --json`
 and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
@@ -238,8 +240,11 @@ comes from the local profile. Both this call and `tu recover-project
 BACKUP CHECKOUT --expect SHA256 --json` return `tuldok_recovery_v1`.
 The report records the project ID (`project`), backup digest (`backup`),
 absolute project folder and store root (`folder`, `home`), selected Git
-revision and branch, counts of runs, products and interrupted checkpoints
-and the original backup warnings. A project folder can be nested under
+revision and branch (null for detached HEAD), counts of runs, products
+and interrupted checkpoints and any backup or recovery warnings. A
+recorded branch must point at the recorded revision in the bundle.
+Older receipts use the mapped study branch selection and include a
+warning to check the result before editing. A project folder can be nested under
 the checkout. No environment is installed or trainer invoked.
 
 The command verifies a private copy before loading the database.

@@ -21,7 +21,7 @@ def _entry(collection, study):
     return entry
 
 
-def _restore_branches(git, listing, revision):
+def _restore_branches(git, listing, revision, saved_branch):
     """Keep only local branches and tags. Never replace an original tip with the mapped commit."""
     refs = {}
     head = None
@@ -49,22 +49,30 @@ def _restore_branches(git, listing, revision):
 
     selected = revision.encode()
     matches = sorted(name for name, oid in refs.items() if name.startswith(prefix) and oid == selected)
-    if prefix + b'study' in matches:
+    # Empty means the source never recorded its active branch. None is a
+    # recorded detached HEAD. Preserve it even if a branch has the same tip.
+    if saved_branch != '':
+        branch = prefix + saved_branch.encode() if saved_branch is not None else None
+        if head != selected or (branch is not None and branch not in matches):
+            raise ValueError('The recorded branch and revision do not match the saved history.')
+    elif prefix + b'study' in matches:
         branch = prefix + b'study'
     elif matches:
         branch = matches[0]
     else:
         branch = add_branch(b'study', selected)
-    if head and all(oid != head for name, oid in refs.items() if name.startswith(prefix)):
+    if saved_branch == '' and head and all(oid != head for name, oid in refs.items() if name.startswith(prefix)):
         add_branch(b'bundle-head', head)
     # Git validates ref names, object types and namespace conflicts in one transaction.
     commands = b''.join(b'create ' + name + b'\0' + oid + b'\0' for name, oid in refs.items())
     git('restore local branches and tags', 'update-ref', '--stdin', '-z', input_data=commands)
+    if branch is None:
+        return None
     git('select the study branch', 'symbolic-ref', 'HEAD', os.fsdecode(branch))
     return os.fsdecode(branch[len(prefix):])
 
 
-def _checkout(root, bundle, revision, *, keep_branches):
+def _checkout(root, bundle, revision, *, keep_branches, saved_branch=''):
     def git(action, *args, input_data=None):
         return snapshot._git(root, action, '-c', 'core.hooksPath=/dev/null', *args, isolated=True,
                              input_data=input_data)
@@ -92,7 +100,7 @@ def _checkout(root, bundle, revision, *, keep_branches):
     branch = 'study'
     if keep_branches:
         git('check out the selected commit', 'checkout', '--quiet', '--detach', revision)
-        branch = _restore_branches(git, refs, revision)
+        branch = _restore_branches(git, refs, revision, saved_branch)
     else:
         git('check out the selected commit', 'checkout', '--quiet', '-b', branch, revision)
     if git('check for local changes', 'status', '--porcelain'):
