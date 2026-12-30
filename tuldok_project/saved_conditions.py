@@ -56,12 +56,13 @@ def _recipes(project, commit, manifest, subjects):
 
 def _arm_label(value, arm_type, field, subject):
     # Keep JSON object keys stable. Python considers True equal to 1.
-    if arm_type == 'string' and isinstance(value, str):
-        return value
-    if (arm_type == 'integer' and type(value) is int) or (arm_type == 'boolean' and type(value) is bool):
-        return json.dumps(value)
-    raise ValueError(f"Check {field} for {subject}. Expected setting type {arm_type}. "
-                     "Match --arm-type (arm_type in Python) to the recorded string, integer or boolean.")
+    recorded = {str: 'string', int: 'integer', bool: 'boolean'}.get(type(value))
+    if not recorded:
+        raise ValueError(f"Check {field} for {subject}. Each recipe needs a string, integer or boolean setting.")
+    if recorded != arm_type:
+        raise ValueError(f"Check {field} for {subject}. Expected {arm_type}, found {recorded}. "
+                         f"For {recorded} settings use --arm-type {recorded} (arm_type='{recorded}' in Python).")
+    return value if recorded == 'string' else json.dumps(value)
 
 
 def _roster(project, doc, manifest, rows, arms, seed_key, arm_type):

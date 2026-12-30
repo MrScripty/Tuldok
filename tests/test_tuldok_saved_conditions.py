@@ -279,7 +279,7 @@ class Conditions(unittest.TestCase):
                 self.assertEqual(cmd.returncode, 0, cmd.stderr)
                 self.assertEqual(json.loads(cmd.stdout), result)
             self.git('restore', 'code/config.json')
-            with self.assertRaisesRegex(v1.Error, 'arm-type'):
+            with self.assertRaisesRegex(v1.Error, f'--arm-type {kind}'):
                 self.seeds(arms=args['arms'])
 
     def test_arm_labels_do_not_cross_types(self):
