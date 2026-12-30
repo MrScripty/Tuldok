@@ -1,7 +1,7 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `326dde4a`. The three studies cleared the training
+work merged through `a5f68985` and the library recovery check below. The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
@@ -62,6 +62,14 @@ longer than direct PyTorch. All 21 launches matched the next three
 updates. The timing excludes staging and uses a different endpoint
 from the first-update comparison above.
 
+[Following five difficult cases](b56-follow-cases.md) cut plume
+trace retrieval time by 83–84% in two trials compared with the
+previous Tuldok API. [Verifying several saved results](b57-shared-inputs.md)
+together saved 36–80% over separate calls and matched all 400
+answers. Neither task reached the target of a 10% reduction against
+the faster direct Python control. Both supplied the starting inputs
+and excluded the time to prepare the direct readers.
+
 ## Evidence and remaining checks
 
 1. **Protect runs.** The [issue register](issues.md) records regression
@@ -78,8 +86,12 @@ from the first-update comparison above.
 2. **Plan one GPU.** The [forecast measurements](plan.md#g23-results)
    cover rotating checkpoints and growing logs. The [decoder sampling
    rehearsal](g34-decoder-sampling.md) reproduced the CPU memory report.
-   Active compute clients occupied the GPU throughout the admission check.
-   The CUDA sampling and exit trial remains open.
+   In the [CUDA follow-up](g35-decoder-meter.md), sampling memory
+   every fifth update added 1.30% to total time in one session.
+   Sampling every update added 15.92% in another. Both preserved
+   training state. The monitor stopped the third session on
+   unattributed GPU use. The fourth never ran. Repeat the measurements
+   and verify the remaining exit handling on the candidate.
 3. **Diagnose models.** [Full BF16 scans](m5-scans.json) reached a
    billion parameters per model. [Decoder inspection](m4-reference.html)
    links checkpoints to case changes and attention. Measure the remaining
@@ -98,8 +110,13 @@ from the first-update comparison above.
    For [seed 97](w63-seed-97.md), switching initial weights recovered
    4.833 of a 5.591-point sharp-density advantage. Switching the training
    stream recovered 0.402 points. This selected pair leaves the broader
-   cohort difference unexplained. Audit unknown source independence
-   case by case.
+   cohort difference unexplained. In a separate
+   [72-network experiment](../../research/jepa-command-access.md),
+   a teacher starting from different weights reduced the gain from
+   distinguishing two commanded futures. This accounted for 10.49
+   of 17.53 points of extra sharp-density error with the full teacher.
+   The original six versus twelve comparison remains open.
+   Audit unknown source independence case by case.
 5. **Unify the workflow.** The [native map](a49-native-library.md)
    can find JEPA from a different open project and
    [reopen the library](a55-library-session.md) after sign-in or reload.
@@ -113,7 +130,10 @@ from the first-update comparison above.
    [144-entry desktop copy](a57-saved-studies.md), automated checks
    followed Small research experiments to its Git parent and found the
    JEPA action study through library search. The index records links.
-   Recovery of every linked project remains open.
+   The [172-entry library audit](r31-library-recovery.md) restored
+   58 private backups. They match 31 entries by project and revision,
+   seven with checkpoints. The remaining entries need separate
+   evidence of run history wherever they represent trained models.
 6. **Prove breadth.** Alongside the three GPU studies, the
    [smaller CPU experiments](../../../examples/model-families/) exercise
    audio, multimodal queries, adapters, four-bit weights and control.
