@@ -1,4 +1,4 @@
-# B62 · Which condition changes the winner on one case?
+# B65 · Which condition changes the winner on one case?
 
 ## Decision before implementation
 
@@ -90,7 +90,7 @@ both exports' reports, comparison tables and checks.
 ### Reproduce
 
 Use a checkout at the W19 evaluation revision `5d24de06` and its
-verified product export. Run the [complete reconstruction](b62_replay.py)
+verified product export. Run the [complete reconstruction](b65_replay.py)
 from the application checkout. Columns named for each command and
 the pool give the reversal counts. The remaining numeric columns
 give the twelve-pair gaps in percentage points.
@@ -100,5 +100,5 @@ export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=''
 python -m tuldok_project compare-saved-conditions "$PROJECT" "$OUTPUTS" test ordinary \
   --arms objective direct jepa --change method magnitude density \
   --split future continue turn --case scene-8000030 --case scene-8000043
-python docs/plans/single-computer-ai-research/b62_replay.py "$PROJECT" "$OUTPUTS" > cases.csv
+python docs/plans/single-computer-ai-research/b65_replay.py "$PROJECT" "$OUTPUTS" > cases.csv
 ```

@@ -7264,7 +7264,7 @@ of the same three measurements in `pairs` order. A gap subtracts
 baseline from candidate on each matched reading before averaging.
 Use the recorded gap when rounding or cancellation might hide a
 difference. Terminal output shows means. JSON includes each seed.
-The [paired reading check](../plans/single-computer-ai-research/b62-paired-readings.md)
+The [paired reading check](../plans/single-computer-ai-research/b65-paired-readings.md)
 shows how pooling can hide changes within either level.
 
 Limits are 64 seed pairs, 200,000 selected measurements and 64 MiB
