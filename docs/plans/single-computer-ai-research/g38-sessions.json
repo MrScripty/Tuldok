@@ -1,0 +1,557 @@
+{
+  "rehearsalfifth": {
+    "seconds": 12.692,
+    "report": {
+      "memory_report": {
+        "format": "tuldok_memory_v1",
+        "samples": [
+          {
+            "phase": "mlp",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": null,
+                "tensor_bytes": 21693456,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": 49152
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "logits",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 1024,
+                "tensor_bytes": 21678352,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": 33024
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "backward",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": null,
+                "tensor_bytes": 28858896,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 7214592,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": null
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "update",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": null,
+                "tensor_bytes": 28858896,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 7214592,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": null
+              }
+            },
+            "skipped_tensors": 0
+          }
+        ]
+      }
+    }
+  },
+  "rehearsalevery": {
+    "seconds": 7.735,
+    "report": {
+      "memory_report": {
+        "format": "tuldok_memory_v1",
+        "samples": [
+          {
+            "phase": "mlp",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": null,
+                "tensor_bytes": 21693456,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": 49152
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "logits",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": 1024,
+                "tensor_bytes": 21678352,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 0,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": 33024
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "backward",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": null,
+                "tensor_bytes": 28858896,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 7214592,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": null
+              }
+            },
+            "skipped_tensors": 0
+          },
+          {
+            "phase": "update",
+            "devices": {
+              "cpu": {
+                "allocator": null,
+                "inputs_bytes": null,
+                "tensor_bytes": 28858896,
+                "buffers_bytes": 0,
+                "weights_bytes": 7214592,
+                "gradients_bytes": 7214592,
+                "optimizer_bytes": 14429712,
+                "temporary_bytes": null,
+                "activations_bytes": null
+              }
+            },
+            "skipped_tensors": 0
+          }
+        ]
+      }
+    }
+  },
+  "firstfifth": {
+    "observation_seconds_clients_mib": [
+      [
+        0.0,
+        2,
+        1051
+      ],
+      [
+        1.521,
+        2,
+        1056
+      ],
+      [
+        3.049,
+        2,
+        902
+      ],
+      [
+        4.571,
+        2,
+        1052
+      ],
+      [
+        6.094,
+        2,
+        1056
+      ],
+      [
+        7.616,
+        2,
+        1140
+      ],
+      [
+        9.144,
+        1,
+        636
+      ],
+      [
+        10.688,
+        1,
+        636
+      ],
+      [
+        12.232,
+        1,
+        636
+      ],
+      [
+        13.77,
+        1,
+        636
+      ],
+      [
+        15.3,
+        1,
+        636
+      ],
+      [
+        16.843,
+        1,
+        636
+      ],
+      [
+        18.376,
+        1,
+        636
+      ],
+      [
+        19.904,
+        1,
+        636
+      ],
+      [
+        21.441,
+        1,
+        636
+      ],
+      [
+        22.972,
+        2,
+        1735
+      ],
+      [
+        24.502,
+        2,
+        1900
+      ],
+      [
+        26.026,
+        2,
+        2286
+      ],
+      [
+        27.556,
+        2,
+        3319
+      ],
+      [
+        29.09,
+        2,
+        984
+      ],
+      [
+        30.622,
+        2,
+        2116
+      ],
+      [
+        32.143,
+        2,
+        1317
+      ],
+      [
+        33.665,
+        2,
+        3102
+      ],
+      [
+        35.191,
+        2,
+        1344
+      ],
+      [
+        36.718,
+        2,
+        1875
+      ],
+      [
+        38.245,
+        2,
+        1898
+      ],
+      [
+        39.792,
+        2,
+        1492
+      ],
+      [
+        41.327,
+        2,
+        865
+      ],
+      [
+        42.857,
+        1,
+        636
+      ],
+      [
+        44.378,
+        1,
+        636
+      ],
+      [
+        45.906,
+        2,
+        899
+      ],
+      [
+        47.476,
+        2,
+        646
+      ],
+      [
+        49.004,
+        1,
+        636
+      ],
+      [
+        50.524,
+        1,
+        636
+      ],
+      [
+        52.097,
+        4,
+        654
+      ],
+      [
+        53.623,
+        8,
+        1758
+      ],
+      [
+        55.149,
+        8,
+        1759
+      ],
+      [
+        56.671,
+        5,
+        1280
+      ],
+      [
+        58.201,
+        3,
+        1629
+      ],
+      [
+        59.726,
+        1,
+        636
+      ],
+      [
+        61.249,
+        1,
+        636
+      ],
+      [
+        62.771,
+        1,
+        636
+      ],
+      [
+        64.298,
+        1,
+        636
+      ],
+      [
+        65.819,
+        1,
+        636
+      ],
+      [
+        67.345,
+        1,
+        636
+      ],
+      [
+        68.866,
+        1,
+        636
+      ],
+      [
+        70.391,
+        1,
+        636
+      ],
+      [
+        71.922,
+        1,
+        636
+      ],
+      [
+        73.451,
+        1,
+        636
+      ],
+      [
+        74.976,
+        1,
+        636
+      ],
+      [
+        76.501,
+        2,
+        1115
+      ],
+      [
+        78.035,
+        2,
+        1648
+      ],
+      [
+        79.56,
+        2,
+        3682
+      ],
+      [
+        81.081,
+        1,
+        636
+      ],
+      [
+        82.603,
+        1,
+        636
+      ],
+      [
+        84.127,
+        1,
+        636
+      ],
+      [
+        85.648,
+        1,
+        636
+      ],
+      [
+        87.17,
+        1,
+        636
+      ],
+      [
+        88.692,
+        1,
+        636
+      ],
+      [
+        90.214,
+        1,
+        636
+      ],
+      [
+        91.737,
+        1,
+        636
+      ],
+      [
+        93.258,
+        1,
+        636
+      ],
+      [
+        94.779,
+        1,
+        636
+      ],
+      [
+        96.298,
+        1,
+        636
+      ],
+      [
+        97.819,
+        1,
+        636
+      ],
+      [
+        99.346,
+        1,
+        636
+      ],
+      [
+        100.869,
+        1,
+        636
+      ],
+      [
+        102.39,
+        1,
+        636
+      ],
+      [
+        103.911,
+        1,
+        636
+      ],
+      [
+        105.432,
+        1,
+        636
+      ],
+      [
+        106.955,
+        1,
+        636
+      ],
+      [
+        108.476,
+        1,
+        636
+      ],
+      [
+        109.997,
+        1,
+        636
+      ],
+      [
+        111.518,
+        1,
+        636
+      ],
+      [
+        113.04,
+        1,
+        636
+      ],
+      [
+        114.565,
+        1,
+        636
+      ],
+      [
+        116.087,
+        1,
+        636
+      ],
+      [
+        117.607,
+        1,
+        636
+      ],
+      [
+        119.129,
+        1,
+        636
+      ]
+    ]
+  }
+}
