@@ -127,6 +127,11 @@ selection. When a study draws on several sources, each appears under
 **Earlier sources** with its recorded role. Choose one to continue
 backwards. **Follow-ups** shows the next branches from the selection.
 **Compared studies** lets you move between controls in either direction.
+The same links appear under **Compared studies** in the model details.
+Use **Compared with** there for comparisons of individual models.
+From model details, a study link opens the other study at its first model
+or its family view when it has no models. A comparison alone says
+nothing about which model supplied weights.
 Choose **Models** to return to the model diagram when available.
 
 If the only recorded connections are Git revisions, choose **Git

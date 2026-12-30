@@ -340,6 +340,10 @@ window.LabLibrary = (() => {
       add(current,'small',null,'Selected study');
     }
 
+    function studyReference(other) {
+      return typeof other.revision === 'string' && other.revision ? other.revision.slice(0,10) : other.id;
+    }
+
     function studyFamily(gitOnly) {
       const visit = other => pick(other,undefined,false,!gitOnly || preferFamily);
       const group = (title,cls,edges) => {
@@ -348,7 +352,7 @@ window.LabLibrary = (() => {
         add(section,'h3',null,title);
         for (const {other,label} of edges) {
           const row = button(section,other.title,()=>visit(other),'library-row');
-          add(row,'small',null,typeof other.revision === 'string' && other.revision ? other.revision.slice(0,10) : other.id);
+          add(row,'small',null,studyReference(other));
           if (label) add(row,'small','library-role',label);
         }
       };
@@ -609,6 +613,14 @@ window.LabLibrary = (() => {
         }
         fact('Local source',model.source);
         fact(model.id.startsWith('recipes/') ? 'Recipe SHA-256' : 'Checkpoint SHA-256',model.sha256);
+      }
+      if (!history && study.peers.size) {
+        const group = add(detail,'div','library-study-comparisons');
+        add(group,'h4',null,'Compared studies');
+        for (const other of study.peers) {
+          const row = button(group,other.title,()=>pick(other),'library-row');
+          add(row,'small',null,studyReference(other));
+        }
       }
       relatives('Earlier studies',study.parents);
       relatives('Follow-up studies',study.children);
