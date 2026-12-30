@@ -74,7 +74,7 @@ rate nor attributes the difference to a particular internal mechanism.
 The comparison confirmed the inventory digests of the original and
 replay exports and used their separate Git bundles. Independently,
 NumPy recomputed relative L2 errors directly from the prediction and
-truth arrays. All 12,288 arm readings across two copies, two widths,
+truth arrays. All 24,576 arm readings across two copies, two widths,
 two methods, two commands, twelve paired fits, two arms and 64 families
 matched to absolute tolerance 1e-12. Pooled and per-level gaps, seed
 order and run identities also agreed. A matrix calculation reproduced
