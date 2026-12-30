@@ -156,6 +156,64 @@ class Conditions(unittest.TestCase):
         self.assertEqual(report['pooled']['reversals']['candidate_to_baseline'],
                          dict(case_mean=2, strict_majority=2, both=2, unanimous=2, by_seed=[2, 2]))
 
+    def test_case_details_retain_readings_and_full_report(self):
+        default = self.read()
+        self.assertNotIn('case_details', default)
+        report = self.read(case_ids=['2', '1'])
+        self.assertEqual(report, json.loads(self.cli('--case', '2', '--case', '1', '--json').stdout))
+        details = report.pop('case_details')
+        self.assertEqual(report, default)
+        self.assertEqual([d['case'] for d in details], ['2', '1'])
+        self.assertEqual(self.read(all_cases=True)['case_details'], details[::-1])
+        self.assertEqual(self.read(case_ids=['2'])['case_details'], details[:1])
+        pooled = details[0]['pooled']
+        self.assertEqual(pooled['before']['gap'], -1)
+        self.assertEqual(pooled['after']['gap'], 3.75)
+        levels = details[0]['levels']
+        self.assertEqual([r['level'] for r in levels], ['stay', 'turn'])
+        self.assertEqual(levels[1]['after']['by_seed'],
+                         [dict(baseline=200, candidate=202, gap=2), dict(baseline=200, candidate=209, gap=9)])
+        self.assertEqual(levels[0]['after']['candidate'], 202)
+        self.assertEqual(levels[1]['after']['baseline'], 200)
+        self.assertEqual(levels[1]['after']['gap'], 5.5)
+        reverse = self.read(case_ids=['2'], change=['read', 'b', 'a'], split=['move', 'turn', 'stay'],
+                            arms=['arm', 'y', 'x'])['case_details'][0]
+        self.assertEqual(reverse['levels'][0]['before']['gap'], -5.5)
+        text = self.cli('--case', '2').stdout
+        self.assertIn("Case '2'", text)
+        self.assertIn('move=turn', text)
+        self.assertNotIn("Case '1'", text)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_conditions']
+        self.assertEqual(set(default), set(spec['result_keys']))
+        self.assertIn('case_details', spec['optional_result_keys'])
+        self.assertIn('case_ids', spec['arguments']['properties'])
+
+    def test_case_selection_never_weakens_validation(self):
+        for selection in ([], ['1', '1'], ['1', 'missing'], '1', [True], [1]):
+            with self.subTest(selection=selection), self.assertRaises(v1.Error):
+                self.read(case_ids=selection)
+        with self.assertRaises(v1.Error):
+            self.read(case_ids=['1'], all_cases=True)
+        with self.assertRaises(v1.Error):
+            self.read(all_cases=1)
+        self.files[-1]['values'] = [v for v in self.files[-1]['values'] if v['case'] != '2']
+        self.save()
+        result = self.cli('--case', '1', '--json')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
+
+    def test_case_gaps_subtract_each_reading_before_averaging(self):
+        for i, data in enumerate(self.files):
+            for row in data['values']:
+                row['value'] = 1e20 if row['group']['move'] == 'turn' else int(i in (0, 3))
+        self.save()
+        with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as capture:
+            cell = self.read(all_cases=True)['case_details'][0]['pooled']['before']
+        self.assertEqual(capture.call_count, 4)
+        self.assertEqual(cell['baseline'], cell['candidate'])
+        self.assertEqual(cell['gap'], 0.5)
+        self.assertEqual(cell['by_seed'][1]['gap'], 0.5)
+
     def test_joint_reversal_needs_the_same_case_and_seed(self):
         # Case 1 reverses in the means but neither seed changes winner.
         # Case 2 reverses for seed 2 alone. Seed 9 ties on the second read.
