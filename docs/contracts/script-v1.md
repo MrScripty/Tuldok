@@ -162,6 +162,29 @@ and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
 
+## Trace a saved result
+
+```python
+from tuldok_project import v1
+
+report = v1.verify_saved_inputs("study", evaluation_run_id)
+runs = {row["run_id"]: row for row in report["products"]}
+model = runs[report["root"]]["inputs"].get("{recipe}")
+if model:
+    print(model["run_id"], runs[model["run_id"]]["commit"])
+```
+
+Use a trusted [export with recorded inputs](project-folder.md#trace-a-saved-result-offline).
+The `run` argument accepts a unique reference or run ID prefix of six
+or more characters. The `tuldok_saved_inputs_v1` result includes
+`project_id`, `root` (full run ID), `scope` and `products`. The selected
+product comes first. Each reachable run appears once, with its original
+product fields and an `inputs` object keyed by role. Each link gives
+`reference`, `run_id` and `output` (null for the whole product).
+An empty object means the run has no recorded inputs. Missing history
+or a failed verification raises `v1.Error`. The check covers selected
+trees and relies on the supplied inventory for attribution.
+
 ## Verify files in a saved export
 
 ```python

@@ -195,7 +195,7 @@ class SaveFromProject(AdoptionCase):
         self.assertNotIn(f'href="#run-{fit}"', page)
         self.assertNotIn(str(self.temporary), page)
 
-    def test_trace_checks_each_reachable_tree_once_and_rejects_a_changed_inventory(self):
+    def trace_export(self):
         self.assertTrue(self.build('benchmarks/score')['ok'])
         target = self.temporary / 'outputs'
         result = run('products', self.folder, '--with-lineage', '--save-to', target, '--json')
@@ -206,6 +206,10 @@ class SaveFromProject(AdoptionCase):
         fit = by_ref['recipes/fit-a', '']
         data = by_ref['datasets/numbers', '']
         other = by_ref['benchmarks/score', 'zero']
+        return target, inventory, score, fit, data, other
+
+    def test_trace_checks_each_reachable_tree_once(self):
+        target, inventory, score, fit, data, other = self.trace_export()
         (target/other['run_id']/'extra').touch()
         root = score['run_id']
         with patch.object(integrity, 'tree_digest', wraps=integrity.tree_digest) as walk:
@@ -230,6 +234,16 @@ class SaveFromProject(AdoptionCase):
             v1.verify_saved_inputs(target, 'benchmarks/score')
         with self.assertRaisesRegex(v1.Error, other['run_id']):
             v1.verify_saved_inputs(target, other['run_id'])
+        weights = target/fit['run_id']/'weights.json'
+        raw = weights.read_bytes()
+        weights.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+        result = run(*args, '--json', database=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn(fit['run_id'], result.stderr)
+
+    def test_trace_rejects_incomplete_changed_and_inconsistent_history(self):
+        target, inventory, score, fit, data, _ = self.trace_export()
+        root = score['run_id']
         missing = self.temporary / 'partial'
         saved_products.select(target, missing, runs=[root, fit['run_id']])
         with self.assertRaisesRegex(v1.Error, data['run_id']):
@@ -238,6 +252,13 @@ class SaveFromProject(AdoptionCase):
         with patch.object(saved_products, '_inventory', side_effect=[inventory, unexpected]):
             with self.assertRaisesRegex(v1.Error, 'changed'):
                 v1.verify_saved_inputs(target, root)
+        # The included fit has the right recipe but a different run ID.
+        subject = inventory['inputs'][root]['{recipe}']
+        subject['run_id'] = 'a'*32
+        (target/'products.json').write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, subject['run_id']):
+            v1.verify_saved_inputs(target, root)
+        subject['run_id'] = fit['run_id']
         invalid = inventory['inputs'][data['run_id']]
         invalid['loop'] = dict(run_id=fit['run_id'], reference=fit['reference'], output=None)
         (target/'products.json').write_text(json.dumps(inventory))
