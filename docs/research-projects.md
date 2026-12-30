@@ -863,6 +863,42 @@ then run
 For a scripted end-to-end check with a second application checkout see
 [Rehearse collaboration](../examples/text-intents/README.md#rehearse-collaboration-from-scratch).
 
+## Recover a private project in one command
+
+Use the directory made by `tu backup-project` and the SHA-256 you
+kept separately at capture. **Only recover a backup you trust.**
+The database dump can execute SQL with your local role's privileges.
+The digest establishes which bytes you selected. It cannot establish
+trust in the author or in the training code.
+
+Choose a fresh local profile for a rehearsal. Configure
+`TULDOK_DATABASE_URL` and `TULDOK_PROJECT_HOME` for that profile.
+Install Git and compatible PostgreSQL clients (`pg_restore` and
+`psql`) on PATH. The database role must be able to create schemas.
+Allow space for a private copy of the backup, an expanded database
+dump in temporary storage, the checkout and the restored database.
+Choose a new checkout outside both the project home and the backup.
+
+```sh
+tu recover-project "$BACKUP" "$CHECKOUT" --expect "$SAVED_SHA256"
+```
+
+Open the printed folder in the same profile. The operation keeps
+local Git branches, tags, recorded runs, saved products and interrupted
+checkpoints. It refuses an existing project schema, project storage
+directory or checkout. It leaves other projects alone.
+
+Check local interpreter bindings, external training data and paths
+in your own code before building. Review `tu doctor PROJECT`, your
+study verifier and `tu plan PROJECT TARGET`. Choose any continuation
+explicitly. Recovery doesn't start training.
+
+Keep the backup until you have checked the result. A crash or disk
+error can leave a directory or a temporary database schema behind.
+Check the profile before retrying and use fresh destinations if in
+doubt. See the [Python interface](contracts/script-v1.md#recover-a-private-project)
+and [two recovery checks](plans/single-computer-ai-research/r19-recover-project.md).
+
 ## Upgrading a beta project
 
 Commit or back up saved research and protect the existing database and
