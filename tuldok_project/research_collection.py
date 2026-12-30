@@ -492,7 +492,7 @@ def refresh(destination, roots, *, check=False, branches=False, revisions=()):
         if added or linked or updated:
             _save(path, fd, before, data, check)
         result = dict(repositories=repositories, projects=projects, studies=len(studies), added=added, linked=linked, check=check)
-        if branches or revisions:
+        if branches or updated:
             result['updated'] = updated
         return result
 
