@@ -32,6 +32,17 @@ class SeedGrid(unittest.TestCase):
         self.assertEqual(result['sufficient'], dict(initialization=True, stream=False))
         self.assertEqual(result['margins'][1], dict(seed=1, fixed_init=3.5, fixed_stream=6.5))
 
+    def test_teacher_axis_measures_a_column_switch(self):
+        cells = grid([1]*5, [4]*5, [5]*5)
+        result = module.contrasts(cells, 0, axes=('student', 'teacher'))
+        self.assertEqual(result['sufficient'], dict(student=False, teacher=True))
+        self.assertEqual(result['average'], dict(student=1, teacher=4, diagonal=5, interaction=0))
+        first = result['margins'][0]
+        self.assertAlmostEqual(first['fixed_student'], -3+20/6)
+        self.assertAlmostEqual(first['fixed_teacher'], -3+5/6)
+        with self.assertRaises(ValueError):
+            module.contrasts(cells, 0, axes=('teacher', 'teacher'))
+
     def test_both_switches_can_qualify_or_neither(self):
         for change, qualifies in [(0, False), (2, False), (3, True)]:
             result = module.contrasts(grid([change]*5, [change]*5, [4]*5), 0)

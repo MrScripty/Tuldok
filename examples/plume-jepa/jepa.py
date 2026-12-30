@@ -55,6 +55,12 @@ class JEPA(nn.Module):
         self.target = deepcopy(self.context).requires_grad_(False)
         self.predictor = nn.Sequential(spatial(width + 2 * HORIZON, width), nn.GELU(), spatial(width, width))
 
+    def start_teacher(self, seed):
+        """Replace only the frozen CPU target with a fresh encoder draw before training."""
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(seed)
+            self.target.load_state_dict(JEPA(self.context[0].out_channels).context.state_dict())
+
     def forward(self, frame, actions, conditioned):
         code = normalize(self.context(frame[:, None]))
         commands = actions.movedim(-1, 2).flatten(1, 2) * 4
@@ -109,13 +115,15 @@ def sampled_batches(cfg, size):
 
 
 def initialize(cfg):
-    """Use intact initial layers from two complete draws, including the encoder's frozen copy."""
+    """Use intact initial layers and default to a frozen copy of the initial encoder."""
     torch.manual_seed(cfg.get('encoder_seed', cfg['seed']))
     model = JEPA(cfg['width'])
     if 'predictor_seed' in cfg:
         # A standalone predictor would consume the wrong part of the random stream.
         torch.manual_seed(cfg['predictor_seed'])
         model.predictor = JEPA(cfg['width']).predictor
+    if 'teacher_seed' in cfg:
+        model.start_teacher(cfg['teacher_seed'])
     return model
 
 
