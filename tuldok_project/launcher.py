@@ -67,10 +67,19 @@ _NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}')
 _CONTROL = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f]')
 
 
+class CancelledBeforeLaunch(Exception):
+    """The builder saw an immediate stop request before starting the command."""
+
+
+def check_cancel(path):
+    if path and os.path.lexists(path):
+        raise CancelledBeforeLaunch()
+
+
 @dataclass(frozen=True)
 class Outcome:
     """How a run ended. exit_status is the command's return code (negative for
-    a signal), or None when it is not known; strays counts the processes the
+    a signal), or None if unknown or never started; strays counts the processes the
     final sweep had to kill; bytes is the run directory's size; problem explains
     an unknown outcome or gives a diagnostic hint for a failed command."""
     state: str
@@ -557,7 +566,8 @@ def _outcome_from(record):
             or type(record['bytes']) is not int or record['bytes'] < 0
             or (problem is not None and type(problem) is not str)):
         return None
-    if not (type(status) is int or (state == 'unknown' and status is None)):
+    never_started = state == 'cancelled' and record['seconds'] == 0 and record['strays'] == 0
+    if not (type(status) is int or (status is None and (state == 'unknown' or never_started))):
         return None
     if ((state == 'succeeded' and status != 0) or (state == 'failed' and status == 0)
             or (state not in ('failed', 'unknown') and problem is not None)):
@@ -579,7 +589,7 @@ def termination_hint(directory):
     if outcome is None or outcome.state in ('succeeded', 'unknown'):
         return None
     code = outcome.exit_status
-    if not -64 <= code <= 255 or outcome.seconds > 2**53 - 1:
+    if code is None or not -64 <= code <= 255 or outcome.seconds > 2**53 - 1:
         return None
     reason = f'signal {-code}' if code < 0 else f'exit code {code}'
     return (f'Unverified local launcher record reports {outcome.state} after {outcome.seconds:.3f} s '
@@ -650,6 +660,10 @@ def _open_log(directory, name):
 
 def _supervise(argv, cwd, env, run_id, directory, limits, requests, *, fast_cancel=False):
     """Start the command, watch it, stop it if asked, sweep, and return its Outcome."""
+    # A request can arrive after the builder's final check, including during
+    # custodian startup. Do not spawn a process just to signal it.
+    if requests or os.path.lexists(os.path.join(directory, CANCEL_FILE)):
+        return Outcome('cancelled', None, 0.0, 0, _directory_size(directory))
     started = time.monotonic()
     stdout = _open_log(directory, 'stdout')
     try:

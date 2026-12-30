@@ -1418,10 +1418,6 @@ def _locked(acquire, wait):
         project.close()
 
 
-class _CancelledBeforeLaunch(Exception):
-    """The run was cancelled before it could take the GPU slot."""
-
-
 @contextmanager
 def gpu_slot(needed, *, cancel_file=None):
     """Yield the reserved file descriptor for the custodian, or None for CPU work."""
@@ -1435,8 +1431,7 @@ def gpu_slot(needed, *, cancel_file=None):
         with ExitStack() as waiting:
             marker = None
             while True:
-                if cancel_file and os.path.lexists(cancel_file):
-                    raise _CancelledBeforeLaunch()
+                launcher.check_cancel(cancel_file)
                 try:
                     fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
@@ -1714,6 +1709,7 @@ class _Build:
     def _launch(self, prepared, project_id=None, *, estimate=False, fast_cancel=False, group=None):
         """Check the device under the slot and recheck the exact inputs before starting."""
         cancel = None if estimate else os.path.join(prepared['directory'], launcher.CANCEL_FILE)
+        launcher.check_cancel(cancel)
         arguments = dict(argv=prepared['argv'], cwd=self.code.code_root, env=prepared['env'],
                          run_id=prepared['id'], directory=prepared['directory'], limits=prepared['limits'])
         if group is not None:
@@ -1758,8 +1754,7 @@ class _Build:
                     if project_id is not None and project.project_id != project_id:
                         raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
                     self._verify_inputs(project, prepared, estimate=estimate)
-                if prepared['gpu'] and cancel and os.path.lexists(cancel):
-                    raise _CancelledBeforeLaunch()
+                launcher.check_cancel(cancel)
                 if group and group.interrupted:
                     return launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
                                             problem='Command interrupted before launch.')
@@ -2260,9 +2255,9 @@ class _Build:
             if 'checkpoint' in prepared:
                 continuation.stage(prepared, os.path.join(prepared['directory'], OUTPUT))
             outcome = self._launch(prepared, project_id, fast_cancel=fast_cancel, group=group)
-        except _CancelledBeforeLaunch:
+        except launcher.CancelledBeforeLaunch:
             outcome = launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),
-                                       problem='No command started while waiting for the GPU.')
+                                       problem='No command started.')
             started_problem = None
         except Exception as exc:  # launcher.run raises only before the command has started
             outcome = launcher.Outcome('failed', None, 0.0, 0, _size(prepared['directory']))
