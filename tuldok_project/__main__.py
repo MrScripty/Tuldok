@@ -1841,6 +1841,8 @@ def _launch_details(step):
     suffix = 'per trial' if step['kind'] == 'sweep' else 'per run'
     yield f'Launcher limits {suffix} (sampled)'
     yield f'  {wall} seconds' + (' (default)' if resources['wall_hours'] is None else '')
+    if margin := limits.get('checkpoint_before_timeout_seconds'):
+        yield f'  Request a checkpoint stop {margin} seconds before timeout. The trainer must support it.'
     yield f'  {limits["disk_bytes"]:,} bytes' + (' (default)' if resources['disk_gb'] is None else '')
     if resources['cpu_threads'] is not None:
         yield 'Requested ' + _plural(resources['cpu_threads'], 'CPU thread')
@@ -2615,6 +2617,10 @@ def _show_pilot_limits(item, hours, unit):
     capacity = _capacity(limits['wall_units'], unit)
     prefix = item['run'][:12]
     print(prefix, f"Pilot wall limit {wall:g} s · estimated work at cutoff: {capacity}")
+    if stop := limits.get('checkpoint_stop'):
+        print(prefix, f"Checkpoint stop requested at {stop['seconds']:g} s · estimated work {_capacity(stop['units'], unit)}")
+        if stop['target_fits'] is False:
+            print(prefix, 'Target exceeds the work expected before the checkpoint request.')
     if limits['target_fits_wall'] is False:
         print(prefix, 'Target exceeds the pilot wall limit. Reduce the target or review wall_hours before launching.')
     elif hours * 3600 > wall:
@@ -2650,7 +2656,8 @@ def _show_schedule(item, unit, target):
     if capacity is None:
         print('Capacity under pilot limits unavailable. Check phase measurements and count range.')
     else:
-        limit = {'hours': 'requested time', 'wall': 'pilot wall limit', 'disk': 'pilot disk limit'}[capacity['limit']]
+        limit = {'hours': 'requested time', 'wall': 'pilot wall limit', 'disk': 'pilot disk limit',
+                 'checkpoint': 'checkpoint request'}[capacity['limit']]
         print(f"Estimated capacity under pilot limits · {_plural(capacity['steps'], 'timed step')}"
               f" · {capacity['units']} {unit} · limited by {limit}")
         print('Check free space and allow for temporary files before launching.')

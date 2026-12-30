@@ -372,7 +372,17 @@ window.LabEditor = (() => {
       i.addEventListener('input', () => { const n = asNumber(i.value); if (n === undefined) return; setRes(r => { if (n === null) delete r[name]; else r[name] = n; }); });
       rg.appendChild(field(label, i, 'empty: not stated'));
     }
-    rs.appendChild(rg); f.appendChild(rs);
+    rs.appendChild(rg);
+    const margin = 'checkpoint_before_timeout_seconds';
+    const lead = input('number', isNumber(res[margin]) ? window.LabAuthor.numberText(res[margin]) : '', margin);
+    lead.step = 'any'; lead.min = '1';
+    lead.addEventListener('input', () => {
+      const n = asNumber(lead.value);
+      if (n !== undefined) setRes(r => { if (n === null) delete r[margin]; else r[margin] = n; });
+    });
+    rs.appendChild(field('Request a checkpoint stop this many seconds before timeout', lead,
+      'Optional. Set wall hours and allow time for a full update and save. Requires a committed recipe and a participating trainer. The time limit still applies.'));
+    f.appendChild(rs);
     return f;
   }
 

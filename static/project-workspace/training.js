@@ -546,6 +546,12 @@ window.LabTraining = (() => {
         const work = limits.wall_units == null ? 'work unknown' :
           'about ' + limits.wall_units.toLocaleString('en-US') + ' ' + unit;
         card.appendChild(h('span', 'small', 'Pilot wall limit ' + duration(limits.wall_seconds) + ' · ' + work));
+        const stop = limits.checkpoint_stop;
+        if (stop) {
+          const expected = stop.units == null ? 'work unknown' : 'about ' + stop.units.toLocaleString('en-US') + ' ' + unit;
+          card.appendChild(h('span', 'small', 'Checkpoint request at ' + duration(stop.seconds) + ' · ' + expected));
+          if (stop.target_fits === false) card.appendChild(h('span', 'reason', 'Target exceeds the work expected before the checkpoint request.'));
+        }
         if (limits.target_fits_wall === false) {
           card.appendChild(h('span', 'reason', 'Target exceeds the pilot wall limit. Reduce the target or review wall_hours before launching.'));
         } else if (hours * 3600 > limits.wall_seconds) {
@@ -565,7 +571,7 @@ window.LabTraining = (() => {
       if (schedule) {
         const capacity = schedule.capacity;
         if (capacity) {
-          const limit = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit'}[capacity.limit];
+          const limit = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit', checkpoint:'checkpoint request'}[capacity.limit];
           card.appendChild(h('strong', null, 'Estimated capacity under pilot limits · ' +
             capacity.steps.toLocaleString('en-US') + (capacity.steps === 1 ? ' timed step' : ' timed steps') +
             ' · ' + capacity.units.toLocaleString('en-US') + ' ' + unit + ' · limited by ' + limit));

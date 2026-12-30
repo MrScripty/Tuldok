@@ -161,7 +161,10 @@ def _task_notes(definitions, reference, document):
 def _resources(document):
     declared = _run(document).get('resources')
     declared = declared if isinstance(declared, dict) else {}
-    return {name: declared.get(name) for name in RESOURCES}
+    resources = {name: declared.get(name) for name in RESOURCES}
+    if run_limits.CHECKPOINT_MARGIN in declared:
+        resources[run_limits.CHECKPOINT_MARGIN] = declared[run_limits.CHECKPOINT_MARGIN]
+    return resources
 
 
 def _subjects(document, states):
@@ -407,6 +410,9 @@ class ReviewedPlan(dict):
         if working_files:
             self['scratch'] = True
             for step in made['steps']:
+                if run_limits.CHECKPOINT_MARGIN in step.get('limits', {}):
+                    raise ProjectError('Scheduled checkpoint stops require a committed recipe. '
+                                       'Commit the changes and build without working files.', 'invalid')
                 if step['action'] == 'build' and step['command'] and not step['step']:
                     ref = step.get('recipe', step['reference'])
                     self.working_sources[ref] = inspection.working_inputs(ref)

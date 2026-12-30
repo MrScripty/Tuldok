@@ -11,10 +11,17 @@ from .errors import ProjectError
 def request(row):
     if row['state'] != 'running' or row['scratch'] or not row['commit'] or not row['reference'].startswith('recipes/'):
         raise ProjectError('Choose a running, committed recipe that supports checkpoint stops.', 'invalid')
+    already = request_registered(row['directory'], row['id'])
+    return dict(id=row['id'], reference=row['reference'], subject=row['subject'], state=row['state'],
+                checkpoint_requested=True, already_asked=already)
+
+
+def request_registered(path, run_id):
+    """Place one request for this registered attempt. Return whether one was already pending."""
     try:
-        directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
+        directory = os.open(path, folder.DIRECTORY_FLAGS)
         try:
-            if folder.read(directory, protocol.READY, 32) != row['id'].encode('ascii'):
+            if folder.read(directory, protocol.READY, 32) != run_id.encode('ascii'):
                 raise ProjectError('The checkpoint stop registration belongs to another run.', 'stale')
             already = False
             try:
@@ -30,15 +37,16 @@ def request(row):
                            'cancel to stop immediately.', 'invalid') from exc
     except (OSError, folder.Unsafe) as exc:
         raise ProjectError(f'Cannot request a checkpoint stop. {exc}', 'invalid') from exc
-    return dict(id=row['id'], reference=row['reference'], subject=row['subject'], state=row['state'],
-                checkpoint_requested=True, already_asked=already)
+    return already
 
 
-def check_exit(outcome, directory, output, run_id):
+def check_exit(outcome, directory, output, run_id, *, disk_bytes):
     """After process cleanup, verify an acknowledged stop before recording cancellation."""
     if (outcome.state != 'failed' or outcome.exit_status != protocol.EXIT_STATUS
             or not os.path.lexists(os.path.join(directory, protocol.REQUEST))):
         return outcome
+    if outcome.bytes > disk_bytes:
+        return replace(outcome, state='over-disk', problem=None)
     try:
         root = os.open(directory, folder.DIRECTORY_FLAGS)
         try:

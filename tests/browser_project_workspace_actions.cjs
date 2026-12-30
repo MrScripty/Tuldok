@@ -198,7 +198,8 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
     json.dump({'constant': 2.0}, handle)
 `);
   const recipe = (title, script, extra, settingsFile) => JSON.stringify({ format: 'tuldok_definition_v1', kind: 'recipe', title, ...extra,
-    run: { command: ['python', script].concat(settingsFile ? ['--settings', '{settings}'] : [], ['--out', '{output}']), environment: 'environments/test-python', ...(settingsFile ? { settings_file: settingsFile } : {}),
+    run: { ...(script === 'hold_run.py' ? { resources: { wall_hours: 1, checkpoint_before_timeout_seconds: 30 } } : {}),
+      command: ['python', script].concat(settingsFile ? ['--settings', '{settings}'] : [], ['--out', '{output}']), environment: 'environments/test-python', ...(settingsFile ? { settings_file: settingsFile } : {}),
       outputs: { weights: { path: 'weights.json', role: 'weights' } }, sources: [script] } }, null, 2) + '\n';
   // The slow recipe reads its settings from a file holding a JSON object, so a branch of it carries them inline (T22).
   fs.writeFileSync(path.join(code, 'slow-settings.json'),
@@ -303,6 +304,7 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   await settled('plan');
   const plan = await evaluate(`({ lead: document.querySelector('#aside .plan-lead').textContent, steps: [...document.querySelectorAll('#aside .steps > li')].map(li => li.querySelector('.title').textContent), totals: [...document.querySelectorAll('#aside .plan-view h3 + p, #aside .plan-view h3 ~ p.small')].map(p => p.textContent), scratch: !!document.querySelector('#aside input[type="checkbox"]'), request: document.querySelector('#aside .act-group button').textContent })`);
   assert.ok(plan.steps.some(t => /Build · Held fit/.test(t)), JSON.stringify(plan)); assert.ok(plan.scratch); assert.equal(plan.request, 'Request build');
+  assert.match(await evaluate(`document.querySelector('#aside .plan-view').innerText`), /checkpoint stop 30 seconds before timeout/);
   await shots('plan-view');
   const stalePlan = allow(/\/api\/project\/request_build$/, 409);
   fs.appendFileSync(path.join(code, 'hold_run.py'), '# updated after review\n');
@@ -744,6 +746,8 @@ with open(os.path.join(out, 'weights.json'), 'w') as handle:
   const holdAgain = await api('request_build', { targets: ['recipes/hold'] });
   await until(async () => (await api('build_request', { request: holdAgain.id })).state === 'running', 'hold running again', 300);
   await hash('map/edit%3Arecipes%2Ffit-a');
+  await replace(byKey('editor:recipes/fit-a:wall_hours'), '1');
+  await replace(byKey('editor:recipes/fit-a:checkpoint_before_timeout_seconds'), '45');
   await press(byKey('editor:recipes/fit-a:description'));
   await send('Input.insertText', { text: 'Typed while a build runs' });
   await pause(4500);

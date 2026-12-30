@@ -406,6 +406,10 @@
               "type": "number",
               "exclusiveMinimum": 0
             },
+            "checkpoint_before_timeout_seconds": {
+              "type": "number",
+              "minimum": 1
+            },
             "wall_hours": {
               "type": "number",
               "exclusiveMinimum": 0

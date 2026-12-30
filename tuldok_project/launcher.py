@@ -34,7 +34,7 @@ import sys
 import threading
 import time
 
-from . import _file_events, usage
+from . import _file_events, run_limits, usage
 from .run_states import LAUNCH_OUTCOMES as STATES
 
 WATCH_INTERVAL = 0.5     # seconds between parent ticks and adopted child scans
@@ -193,6 +193,7 @@ class _Sweeper:
     """
 
     def __init__(self, run_id, leader=None):
+        self.run_id = run_id
         self.needle = f'{RUN_ID_VARIABLE}={run_id}'.encode()
         self.custodian = leader is not None
         self.leader = leader
@@ -350,13 +351,19 @@ def _check_arguments(argv, env, run_id, directory, limits):
     _check_run_id(run_id)
     if not os.path.isdir(directory):
         raise ValueError(f'The run directory {directory} does not exist.')
-    if not isinstance(limits, dict) or set(limits) != {'wall_seconds', 'disk_bytes'}:
-        raise ValueError("limits must be {'wall_seconds': number, 'disk_bytes': integer}.")
+    if not isinstance(limits, dict) or set(limits) - {run_limits.CHECKPOINT_MARGIN} != {'wall_seconds', 'disk_bytes'}:
+        raise ValueError('Expected wall_seconds, disk_bytes and an optional checkpoint stop margin.')
     wall, disk = limits['wall_seconds'], limits['disk_bytes']
     if type(wall) not in (int, float) or not math.isfinite(wall) or wall <= 0:
         raise ValueError('wall_seconds must be a positive number.')
     if type(disk) is not int or disk < 0:
         raise ValueError('disk_bytes must be a non-negative integer.')
+    if run_limits.CHECKPOINT_MARGIN in limits:
+        from tuldok_log import checkpoint_stop
+        margin = limits[run_limits.CHECKPOINT_MARGIN]
+        if (type(margin) not in (int, float) or not 1 <= margin < wall
+                or env.get(checkpoint_stop.VARIABLE) != os.fspath(directory)):
+            raise ValueError('Choose a registered checkpoint stop directory and a margin within the wall limit.')
 
 
 # --- the caller's side ----------------------------------------------------------
@@ -696,6 +703,10 @@ def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
     """Wait for the leader to exit or for a reason to stop it; return that reason or None."""
     cancel_path = os.path.join(directory, CANCEL_FILE)
     next_disk = started + DISK_INTERVAL
+    checkpoint_at = None
+    if run_limits.CHECKPOINT_MARGIN in limits:
+        from . import checkpoint_stop
+        checkpoint_at = started + (limits['wall_seconds'] - limits[run_limits.CHECKPOINT_MARGIN])
     next_scan = started + WATCH_INTERVAL
     while not _leader_exited(exited):
         now = time.monotonic()
@@ -708,6 +719,22 @@ def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
             if _directory_size(directory) > limits['disk_bytes']:
                 return 'over-disk'
         interval = min(WATCH_INTERVAL, CANCEL_INTERVAL)
+        if checkpoint_at is not None:
+            if now < checkpoint_at:
+                interval = min(interval, checkpoint_at - now)
+            else:
+                try:
+                    checkpoint_stop.request_registered(directory, sweeper.run_id)
+                except checkpoint_stop.ProjectError:
+                    # Registration can come late. Retry only until the existing hard stop.
+                    pass
+                else:
+                    checkpoint_at = None
+        if run_limits.CHECKPOINT_MARGIN in limits:
+            remaining = limits['wall_seconds'] - (time.monotonic() - started)
+            if remaining <= 0:
+                return 'timed-out'
+            interval = min(interval, remaining)
         if wake is not None:
             wake(interval)
         elif _leader_exited(exited, interval):
