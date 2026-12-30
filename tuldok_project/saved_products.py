@@ -211,7 +211,10 @@ def evaluation_metadata(root, benchmark, subjects=None):
         if row['scratch'] or row['adopted']:
             raise ValueError(f'Choose committed evaluation outputs for {subject}.')
         rows.append(row)
-    return inventory['project_id'], rows
+    links = None
+    if 'inputs' in inventory:
+        links = {row['run_id']: inventory['inputs'][row['run_id']] for row in rows}
+    return inventory['project_id'], rows, links
 
 
 def _resolve(root, selectors):

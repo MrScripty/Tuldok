@@ -88,6 +88,54 @@ class SavedCases(unittest.TestCase):
     def read(self, **kwargs):
         return v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', 'zero', 'error', **kwargs)
 
+    def links(self):
+        inputs = {row['run_id']: dict(data=dict(run_id='a'*32, reference='datasets/numbers', output='data'))
+                  for row in self.rows}
+        inputs[self.rows[0]['run_id']]['{recipe}'] = dict(run_id='b'*32, reference='recipes/fit-a', output=None)
+        self.manifest.update(format=saved_products.WITH_INPUTS, inputs=inputs)
+        self.record()
+        return [inputs[row['run_id']] for row in self.rows]
+
+    def test_only_historical_links_apply_to_a_subset_including_a_constant(self):
+        expected = self.read()
+        self.links()
+        self.doc['subjects'][0]['recipe'] = 'recipes/fit-b'
+        self.definition.write_text(json.dumps(self.doc))
+        self.commit()
+        self.assertEqual(self.read(), expected)
+        self.assertFalse(expected['fit_lineage_verified'])
+
+    def test_wrong_recorded_links_stop_before_scores_and_identify_the_run(self):
+        edits = [lambda a, b: a.pop('{recipe}'), lambda a, b: a['{recipe}'].update(reference='recipes/fit-b'),
+                 lambda a, b: b.update({'{recipe}': a['{recipe}']}), lambda a, b: b['data'].update(output=None),
+                 lambda a, b: a.update(extra=a['data']), lambda a, b: b.update(dataset=b.pop('data'))]
+        for index, edit in zip([0, 0, 1, 1, 0, 1], edits, strict=True):
+            with self.subTest(edit=edit):
+                edit(*self.links())
+                self.record()
+                with patch.object(integrity, 'verified_files', side_effect=AssertionError('read score first')):
+                    with self.assertRaises(v1.Error) as caught:
+                        self.read()
+                self.assertIn(self.rows[index]['run_id'], str(caught.exception))
+                self.assertIn(self.rows[index]['subject'], str(caught.exception))
+        cli = run('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error', '--json',
+                  database=False)
+        self.assertEqual((cli.returncode, cli.stdout), (1, ''))
+        self.assertIn(self.rows[1]['run_id'], cli.stderr)
+
+    def test_changed_input_run_id_during_read_invalidates_the_comparison(self):
+        model, _ = self.links()
+        capture = integrity.verified_files
+
+        def change(*args, **kwargs):
+            values = capture(*args, **kwargs)
+            model['{recipe}']['run_id'] = 'c'*32
+            self.record()
+            return values
+
+        with patch.object(integrity, 'verified_files', change), self.assertRaisesRegex(v1.Error, 'changed'):
+            self.read()
+
     def test_direction_group_counts_and_citations_survive_a_new_checkout_revision(self):
         self.doc['metrics'][0]['better'] = 'lower'
         self.definition.write_text(json.dumps(self.doc))

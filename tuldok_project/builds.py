@@ -64,6 +64,7 @@ from . import checkpoint_stop, continuation, definition_rows, definition_version
 from . import steps as steps_module
 from .definition_versions import digest as _sha256_text
 from .run_states import ACTIVE, ADOPTED
+from .documents import RECIPE_INPUT, benchmark_subjects as _subjects, declared_inputs as _declared_inputs, recorded_inputs
 
 BUILT_KINDS = ('dataset', 'recipe', 'step', 'benchmark')
 ENDED_BADLY = ('failed', 'timed-out', 'over-disk', 'unknown')
@@ -77,7 +78,6 @@ PYTHON_DEFAULTS = {'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUNBUFFERED': '1'}
 GPU_VARIABLE = 'CUDA_VISIBLE_DEVICES'
 COMMIT_VARIABLE = 'TULDOK_SNAPSHOT_COMMIT'
 PASSED_VARIABLES = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TZ')
-RECIPE_INPUT = '{recipe}'   # the inputs key of a benchmark subject's recipe; never a valid input name
 OPEN_WAIT_SECONDS = 60      # how long execute waits for a project another command has open
 PROBLEMS_SHOWN = 5
 RUN_PREFIX_MINIMUM = 6      # a run may be named by at least this many of its first characters
@@ -240,17 +240,6 @@ def _settings_file_text(code_root, path):
             return handle.read()
     except (OSError, UnicodeDecodeError):
         return None
-
-
-def _declared_inputs(document):
-    """{name: (reference, output or None)} of a definition's run.inputs."""
-    return {name: (reference, output) for name, reference, output, _ in documents.run_input_entries(document)}
-
-
-def _subjects(document):
-    subjects = document.get('subjects') if isinstance(document, dict) else None
-    return [subject for subject in (subjects if isinstance(subjects, list) else ())
-            if isinstance(subject, dict) and isinstance(subject.get('name'), str)]
 
 
 def runnable_subjects(document, held_states):
@@ -622,21 +611,6 @@ class _LineFiles:
 def _input_receipt(document, evidence, lines, source):
     """Portable execution inputs, excluding local run IDs, storage paths and output metadata."""
     return dependencies.fingerprint([documents.execution_digest(document), evidence, lines, source])
-
-
-def recorded_inputs(document, subject, inputs):
-    """Check recorded links against the declared inputs and any subject recipe."""
-    expected = _declared_inputs(document)
-    if subject:
-        entry = next((s for s in _subjects(document) if s['name'] == subject), None)
-        if not entry:
-            return False
-        if entry.get('recipe'):
-            expected[RECIPE_INPUT] = (entry['recipe'], None)
-    return (isinstance(inputs, dict) and inputs.keys() == expected.keys() and
-            all(isinstance(item, dict) and isinstance(item.get('run_id'), str) and item['run_id'] and
-                'output' in item and (item.get('reference'), item['output']) == expected[key]
-                for key, item in inputs.items()))
 
 
 def _measurement_identity(project, prepared, line_files, *, known=None):

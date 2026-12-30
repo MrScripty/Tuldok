@@ -6951,6 +6951,25 @@ Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
 
+#### Check which inputs a saved score names
+
+For an export made with `products --with-lineage`, the offline
+case, seed, condition and switch comparisons check each selected
+evaluation against its historical Git benchmark. The input names,
+references, named outputs and subject recipe must agree. A constant
+baseline must have no recipe link. A conflict stops the comparison
+before it reads scores. Use the reported evaluation ID and subject
+to find the original export. The reader checks the selected links
+again before returning.
+
+You can still compare a subset containing only evaluations.
+This check does not open the model or dataset files. To also verify
+their bytes, use [an input trace](#trace-a-saved-result-offline) on
+the complete export. An older v1 export has no recorded links to
+check. Neither check authenticates the inventory or proves which
+run the evaluator actually used. Preserve the original inventory
+and consult live run history before attributing a result to a fit.
+
 #### Compare saved seeds offline
 
 For saved seeds, conditions and cases, use the local Python package,
@@ -7132,6 +7151,7 @@ the roster and rejects missing subjects, duplicate pairs, scratch or
 adopted runs, and mixed evaluation commits. It cannot identify a
 substituted panel with the same count and IDs across all evaluations.
 Other benchmarks and training outputs are outside this check.
+See [which input links are checked](#check-which-inputs-a-saved-score-names).
 
 The gap is candidate minus baseline in the metric's own units.
 Each `levels` entry reports the gap before and after, then their
@@ -7191,7 +7211,9 @@ adopted evaluations lack the required provenance.
 
 The reader captures each declared results file (up to 64 MiB) while
 checking that evaluation's full output tree against the inventory.
-Protect the inventory separately. The report identifies both saved
+Protect the inventory separately. For a lineage export the reader
+also [checks input declarations](#check-which-inputs-a-saved-score-names).
+The report identifies both saved
 evaluations and the committed definition. It cannot establish the
 identity of upstream fits, datasets or the training environment.
 Check the live lineage before attributing a change to a model.
