@@ -412,13 +412,14 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   await until(() => evaluate("!!document.querySelector('.library-show-family[aria-pressed=true]')"), 'study family by keyboard');
   assert.ok(await evaluate("document.activeElement.matches('.library-show-family')"));
   const otherMap = [study('baseline','Other origin',{}),study('panel','<i>Other panel</i>',{baseline:['Branch']})];
-  await evaluate(`(() => {
+  const loadFiles = maps => evaluate(`(() => {
     const files = new DataTransfer(), input = document.querySelector('#research-library input[type=file]');
-    for (const [name,studies] of ${JSON.stringify([['a.json',studyMap],['b.json',otherMap]])}) {
+    for (const [name,studies] of ${JSON.stringify(maps)}) {
       files.items.add(new File([JSON.stringify({format:'tuldok_research_map_v1',studies})],name));
     }
     input.files = files.files; input.dispatchEvent(new Event('change'));
   })()`);
+  await loadFiles([['a.json',studyMap],['b.json',otherMap]]);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Other origin')"), 'separate files');
   await press(branchView);
   assert.equal((await sourceRows()).length,6);
@@ -537,6 +538,12 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   await press(gitView);
   assert.deepEqual(await sourceRows(),[]);
   assert.ok(await evaluate("!document.querySelector('.library-outline').textContent.includes('Shared Git ancestor')"));
+  await press(gitView);
+  await loadFiles([['left.json',[left]],['right.json',[{...right,gitBranches:['<i>separate</i>']}]]]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('<i>separate</i>')"),'separate maps loaded');
+  await press(gitView);
+  assert.ok(await evaluate("!document.querySelector('.library-outline').textContent.includes('Shared Git ancestor')"));
+  assert.ok(await evaluate("!document.querySelector('.library-outline i')"));
   await press(gitView);
   check('Git overview preserves both merge parents, separates research links and identifies a missing fork point');
   const live = saved.studies[0];

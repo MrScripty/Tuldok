@@ -81,6 +81,36 @@ window.LabLibrary = (() => {
       captured:new Date().toISOString(), links:{}, models:[...rows.values()]};
   }
 
+  // A Git checkout can have two new tips and no branch left at their fork.
+  // Group otherwise disconnected starts within this file only. A shared
+  // commit describes code history and never creates a study or a model.
+  function findForks(studies, revisions) {
+    const paths = new Map(), ancestors = new Map();
+    const commit = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+    for (const s of studies) {
+      s.gitFork = null;
+      if (s.gitEarlier.length || revisions.get(s.revision) !== s || !commit.test(s.revision)) continue;
+      const path = s.gitFirstParentPath || [];
+      paths.set(s,path);
+      for (const hash of path) {
+        if (revisions.has(hash) || !commit.test(hash)) break;
+        if (!ancestors.has(hash)) ancestors.set(hash,{hash,first:s,shared:false});
+        const ancestor = ancestors.get(hash);
+        if (ancestor.first !== s) ancestor.shared = true;
+      }
+    }
+    for (const [s,path] of paths) {
+      for (const [i,hash] of path.entries()) {
+        if (revisions.has(hash) || !commit.test(hash)) break;
+        const ancestor = ancestors.get(hash);
+        if (ancestor.shared) {
+          s.gitFork = {ancestor,distance:i+1};
+          break;
+        }
+      }
+    }
+  }
+
   function index(rows, filename) {
     function require(value) { if (!value) throw Error('Incomplete map'); }
     function text(s) { return typeof s === 'string' && s.length > 0; }
@@ -153,6 +183,7 @@ window.LabLibrary = (() => {
       const i = path.findIndex(hash => revisions.has(hash));
       if (i > 0 && !s.gitParents?.includes(path[i])) related(path[i],i+1);
     }
+    findForks(studies.values(), revisions);
     for (const study of studies.values()) {
       study.filename = filename;
       study.models = named(study.models);
@@ -281,7 +312,9 @@ window.LabLibrary = (() => {
     const error = add(box,'p','failure'); error.setAttribute('role','alert');
     if (failed) error.textContent = 'Cannot read the desktop collection. Open a saved map here or check the launcher’s JSON file.';
     const tools = add(box,'div','library-tools');
-    const branchButton = button(tools,'Study branches',()=>showBranches(outline.hidden),'btn sm library-show-branches');
+    let overview;
+    const branchButton = button(tools,'Study branches',()=>toggleBranches('study'),'btn sm library-show-branches');
+    const gitButton = button(tools,'Git branches',()=>toggleBranches('git'),'btn sm library-show-git');
     const coverage = add(tools,'select','library-backups');
     coverage.setAttribute('aria-label','Filter studies by recorded backups');
     for (const [key,label] of [['','All studies'],['backup','Backup recorded'],
@@ -396,23 +429,38 @@ window.LabLibrary = (() => {
       }
     }
 
-    function studyBranches() {
+    function studyBranches(git) {
       const entries = [...saved,...desktop];
-      const roots = entries.filter(s=>!s.parents.length && s.children.length);
-      const isolated = entries.filter(s=>!s.parents.length && !s.children.length);
-      const seen = new Set(isolated);
+      const parents = s => git ? s.gitEarlier : s.parents;
+      const children = s => git ? s.gitLater : s.children;
+      const starts = entries.filter(s=>!parents(s).length);
+      const groups = new Map(), isolated = [];
+      for (const s of starts) {
+        const key = git && s.gitFork ? s.gitFork.ancestor : s;
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(s);
+      }
+      for (const [key,group] of groups) {
+        if (group.length === 1 && !children(group[0]).length) {
+          groups.delete(key);
+          isolated.push(group[0]);
+        }
+      }
       const count = entries.length === 1 ? '1 saved study' : entries.length+' saved studies';
-      const starts = roots.length === 1 ? '1 starting point' : roots.length+' starting points';
-      add(outline,'h3',null,count+' · '+starts);
-      add(outline,'p',null,'Expand a starting point to see follow-ups. Choose a study to inspect its sources and models. Check model inputs for weight transfers.');
+      const points = groups.size === 1 ? '1 starting point' : groups.size+' starting points';
+      add(outline,'h3',null,(git ? 'Git branches · ' : '')+count+' · '+points);
+      add(outline,'p',null,git
+        ? 'Expand a revision to see where the code branched. A shared Git ancestor is a commit without a saved study. Check model inputs for weight transfers.'
+        : 'Expand a starting point to see follow-ups. Choose a study to inspect its sources and models. Check model inputs for weight transfers.');
 
+      const seen = new Set(isolated);
       let selectedRow;
       function row(host,s,depth,source,role) {
         const b = button(host,s.title,()=>{
           pick(s,undefined,false,true);
-          branchSource = source;
+          branchSource = {git,source};
         },'library-row');
-        if (s === study && !selectedRow && (!branchSource || source === branchSource)) {
+        if (s === study && !selectedRow && (!branchSource || git !== branchSource.git || source === branchSource.source)) {
           selectedRow = b;
           b.setAttribute('aria-current','true');
           host.open = true;
@@ -425,8 +473,13 @@ window.LabLibrary = (() => {
         const identity = typeof s.revision === 'string' && s.revision.slice(0,10);
         const count = s.models.size;
         const info = [count+' model'+(count === 1 ? '' : 's'), identity || s.id, s.filename];
-        if (s.parents.length > 1) info.unshift(s.parents.length+' sources');
-        if (seen.has(s) && s.children.length) info.unshift('Follow-ups shown above');
+        if (git && s.branchLabel) info.unshift('Seen on '+s.branchLabel);
+        if (git && !source && s.gitFork && groups.get(s.gitFork.ancestor)?.length > 1) {
+          const n = s.gitFork.distance;
+          info.unshift(n === 1 ? '1 commit later' : n+' commits later');
+        }
+        if (parents(s).length > 1) info.unshift(parents(s).length+(git ? ' earlier revisions' : ' sources'));
+        if (seen.has(s) && children(s).length) info.unshift(git ? 'Later revisions shown above' : 'Follow-ups shown above');
         add(b,'small',null,info.join(' · '));
       }
 
@@ -446,40 +499,53 @@ window.LabLibrary = (() => {
           row(group,other,depth,source,label);
           if (seen.has(other)) continue;
           seen.add(other);
-          for (let i = other.children.length-1; i >= 0; i--) {
-            stack.push({...other.children[i],source:other,depth:depth+1});
+          const edges = children(other);
+          for (let i = edges.length-1; i >= 0; i--) {
+            stack.push({...edges[i],source:other,depth:depth+1});
           }
         }
       }
 
-      for (const root of roots) {
-        const preview = root.children.slice(0,3).map(edge=>edge.other.title);
-        if (root.children.length > 3) preview.push('+'+(root.children.length-3)+' more');
-        walk(section(root.title,preview.join(' · ')),root);
+      for (const [key,group] of groups) {
+        const fork = group.length > 1;
+        const title = fork ? 'Shared Git ancestor · '+key.hash : group[0].title;
+        const next = fork ? group : children(group[0]).map(edge=>edge.other);
+        const preview = next.slice(0,3).map(s=>s.title);
+        if (next.length > 3) preview.push('+'+(next.length-3)+' more');
+        const host = section(title,preview.join(' · '));
+        for (const root of group) walk(host,root);
       }
       if (seen.size < entries.length) {
         const group = section('No starting point','Check the saved links for cycles');
         for (const s of entries) if (!seen.has(s)) walk(group,s);
       }
       if (isolated.length) {
-        const group = section('No study links · '+isolated.length,'These studies may still have Git history or model inputs.');
+        const group = git ? section('No Git links · '+isolated.length,'Check study branches and model inputs separately.')
+          : section('No study links · '+isolated.length,'These studies may still have Git history or model inputs.');
         for (const s of isolated) row(group,s,0);
       }
       return selectedRow || outline.querySelector('summary');
     }
 
-    function showBranches(show) {
-      branchButton.textContent = show ? 'Back to study list' : 'Study branches';
-      branchButton.setAttribute('aria-expanded',String(show));
+    function toggleBranches(view) {
+      showBranches(view === overview ? null : view);
+    }
+
+    function showBranches(view) {
+      overview = view;
+      const show = !!view;
+      for (const [control,key,title] of [[branchButton,'study','Study branches'],[gitButton,'git','Git branches']]) {
+        control.textContent = key === view ? 'Back to study list' : title;
+        control.setAttribute('aria-expanded',String(key === view));
+      }
       intro.hidden = show;
       outline.hidden = !show;
       coverage.hidden = show || ![...saved,...desktop].some(s=>s.projectBackups.length);
       grid.hidden = tree.hidden = search.hidden = show;
+      outline.replaceChildren();
       if (show) {
         outline.scrollTop = 0;
-        studyBranches().focus();
-      } else {
-        outline.replaceChildren();
+        studyBranches(view === 'git').focus();
       }
     }
 
@@ -492,7 +558,8 @@ window.LabLibrary = (() => {
 
     function paint() {
       branchButton.hidden = !(saved.length || desktop.length);
-      showBranches(false);
+      gitButton.hidden = ![...saved,...desktop].some(s=>s.gitEarlier.length || s.gitFork || s.branchLabel);
+      showBranches(null);
       forget.hidden = !saved.length;
       tree.replaceChildren(); studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
       family.replaceChildren(); versions.replaceChildren(); switcher.hidden = true;
