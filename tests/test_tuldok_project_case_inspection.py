@@ -112,6 +112,16 @@ class Trace(unittest.TestCase):
         self.assertIn('disagrees', self.read([dict(self.row, error=2)])[1])
         self.assertIn('no saved prediction', self.read([])[1])
 
+    def test_invalid_trace_is_decoded_once_and_never_confused_with_an_absent_file(self):
+        for raw in [b'{', b'null', b'[{}, 1]', b'[{}', b'\xff']:
+            trace = cases._TraceFile(raw)
+            with patch.object(json, 'loads', wraps=json.loads) as decode:
+                for metric in ('error', 'seconds'):
+                    rows, problem = cases._read_trace(trace, 'case', metric, 3, '', 1)
+                    self.assertFalse(rows)
+                    self.assertIn('Invalid', problem)
+                self.assertEqual(decode.call_count, 1)
+
     def test_trace_is_optional_bounded_and_never_follows_links(self):
         outside = self.root / 'different.json'
         outside.write_text(json.dumps([self.row]))
@@ -317,6 +327,34 @@ values.extend([
             damaged = read('error', also_metrics=['seconds'])
             self.assertEqual(damaged['rows'], [])
             self.assertEqual(damaged['additional']['seconds']['rows'], [])
+
+    def test_multimetric_traces_decode_once_per_producer_and_request(self):
+        source = (self.code / 'score.py').read_text()
+        self.write_code('score.py', source + """
+with open(os.path.join(arguments.out, 'predictions.json'), 'w') as stream:
+    json.dump([dict(case=row['case'], target='expected', prediction=arguments.name,
+                    error=row['value'], seconds=-1) for row in values if row['metric'] == 'error'], stream)
+""")
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][1].update(better='higher'))
+        self.commit('Save traces with a deliberate mismatch for the second metric.')
+        self.build_all()
+        original = json.loads
+        decoded = []
+
+        def decode(raw, *args, **kwargs):
+            if isinstance(raw, (bytes, bytearray)) and b'"target": "expected"' in raw:
+                decoded.append(raw)
+            return original(raw, *args, **kwargs)
+
+        with v1.Project(self.folder) as project, patch.object(json, 'loads', side_effect=decode):
+            for n in (1, 2):
+                page = project.compare('score', 'fit-a', 'zero', 'error', rank='regression', also_metrics=['seconds'])
+                self.assertEqual(page['trace'][0]['prediction'], 'fit-a')
+                self.assertEqual(page['comparison']['trace'][0]['prediction'], 'zero')
+                extra = page['additional']['seconds']
+                self.assertIn('disagrees', extra['reason'])
+                self.assertIn('disagrees', extra['comparison']['trace_reason'])
+                self.assertEqual(len(decoded), 2*n)
 
     def test_each_comparison_reads_its_own_checkout_once(self):
         self.build_all()
