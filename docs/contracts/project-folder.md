@@ -7385,6 +7385,43 @@ fails the whole request with exit 1. Use the raw ranking to diagnose
 coverage. Tuldok cannot detect a remaining group absent everywhere
 or decide whether the levels deserve equal scientific weight.
 
+#### Trace final regressions through earlier observations
+
+To find the five largest final declines, give the grouping field and
+all its levels in observation order. For example, on the full JEPA
+steering timeline, compare the same student with two starting teachers.
+
+```bash
+tu compare-saved-cases "$project" "$outputs" test jepa-s97-t71 jepa-s97-t97 field_forecast \
+  --trace-over update 0 8 32 64 128 256 512 687 --also raw_forecast --limit 5
+```
+
+In Python pass `trace_over=['update', '0', '8', '32', '64', '128', '256', '512', '687']`
+to `v1.compare_saved_cases`. The last listed level determines the ranking
+for each metric. The reader uses your order, including for nonnumeric
+labels. Check it against the experiment. It cannot infer chronology
+from labels. Give 2 to 64 distinct levels and a benchmark with a
+declared case count. The reader requires both subjects to have a
+numeric measurement for each case and combination of levels, with
+the same identities across requested metrics.
+
+Each case keeps its other group labels. To give one score per plume
+in this example, add `--average-over future continue turn`. This
+averages scores within each update before computing differences.
+Use a different field for averaging and tracing. An entirely absent
+case or group may be undetectable if another replaces it.
+
+The `tuldok_saved_case_traces_v1` report records `trace_over` and
+`average_over` (null if unused). For each metric, `pairs` counts case
+and remaining group combinations per level. Each displayed row
+contains a `trace` of paired scores and candidate minus baseline
+differences. The `levels` counts cover every pair before the display
+limit. Each level counts regressions, improvements, ties and
+`persistent` regressions. A persistent regression is worse at that
+observation and every later listed observation. A tie breaks the
+sequence. This describes the observations you supplied. It says
+nothing about steps between them or independence across fits.
+
 #### Compare two saved builds
 
 Use two private, stationary [exports](#saving-current-products) from the

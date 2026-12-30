@@ -123,16 +123,31 @@ def _rank(candidate, baseline, better, limit, declared):
                 complete=complete, missing_examples=gaps)
 
 
-def average_spec(option, doc):
+def _axis(option, doc, action):
     if (not isinstance(option, (tuple, list)) or not 3 <= len(option) <= 65
             or any(not isinstance(x, str) or not x or not x.isprintable() for x in option)
             or len(set(option[1:])) != len(option) - 1):
-        raise ValueError('Give a group field and 2 to 64 distinct levels to average over.')
+        raise ValueError(f'Give a group field and 2 to 64 distinct levels to {action} over.')
     if option[0] not in doc.get('summary', {}).get('group_by', []):
-        raise ValueError('Average over a declared benchmark group field.')
+        raise ValueError(f'{action.capitalize()} over a declared benchmark group field.')
     if doc.get('cases', {}).get('count') is None:
-        raise ValueError('Averaging requires a declared case count.')
+        raise ValueError('A declared case count is required to compare all levels.')
     return dict(field=option[0], levels=list(option[1:]))
+
+
+def average_spec(option, doc):
+    return _axis(option, doc, 'average')
+
+
+def _mean(scores):
+    # Validated values are finite floats. Scaling by two preserves rounding.
+    # Fall back to the exact ratio if the intermediate sum overflows.
+    if len(scores) == 2:
+        a, b = scores
+        total = a + b
+        if math.isfinite(total):
+            return total / 2 if total else 0.0
+    return statistics.mean(scores)
 
 
 def _means(values, metrics, spec, declared):
@@ -155,11 +170,53 @@ def _means(values, metrics, spec, declared):
         for key, scores in panel.items():
             if len(scores) != len(levels):
                 raise ValueError(f'Expected every requested {field} level for {metric} at {key!r}.')
-            panel[key] = statistics.mean(scores.values()), None
+            panel[key] = _mean(scores.values()), None
     return cells
 
 
-def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=(), average_over=None):
+def _trace(candidate, baseline, better, limit, declared, spec):
+    """Rank only at the last observation. Count suffixes before limiting the display."""
+    field, levels = spec['field'], spec['levels']
+    panels = {level: {} for level in levels}
+    for (case, group), (value, _) in candidate.items():
+        labels = dict(pair.split('=', 1) for pair in group.split(';') if pair)
+        level = labels.pop(field, None)
+        control = baseline[case, group][0]
+        if level not in panels or value is None or control is None:
+            raise ValueError(f'Expected paired numeric scores at every requested {field} level for {case!r}.')
+        delta = value - control
+        if not math.isfinite(delta):
+            raise ValueError('Rescale both subjects before comparing differences of this magnitude.')
+        panels[level][case, result_rows.group_key(labels.items())] = value, control, delta
+
+    final = panels[levels[-1]]
+    groups = {group for _, group in final}
+    if (len({case for case, _ in final}) != declared or len(final) != declared * len(groups)
+            or any(p.keys() != final.keys() for p in panels.values())):
+        raise ValueError(f'Expected all {declared} cases and the same remaining groups at every {field} level.')
+
+    direction = 1 if better == 'higher' else -1
+    persistent = set(final)
+    summaries = []
+    for level in reversed(levels):
+        panel = panels[level]
+        losses = {key for key, (_, _, delta) in panel.items() if direction*delta < 0}
+        ties = sum(delta == 0 for _, _, delta in panel.values())
+        persistent.intersection_update(losses)
+        summaries.append(dict(level=level, regressed=len(losses), improved=len(final) - len(losses) - ties,
+                              tied=ties, persistent=len(persistent)))
+    rows = []
+    for key in heapq.nsmallest(limit, final, key=lambda k: (direction*final[k][2], k)):
+        trace = []
+        for level in levels:
+            value, control, delta = panels[level][key]
+            trace.append(dict(level=level, candidate=value, baseline=control, difference=delta))
+        rows.append(dict(case=key[0], group=key[1], trace=trace))
+    return dict(complete=True, cases=declared, pairs=len(final), levels=summaries[::-1],
+                rows=rows, omitted=len(final) - len(rows))
+
+
+def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=(), average_over=None, trace_over=None):
     name = documents.bare_name(benchmark, 'benchmarks')
     if not all(documents.is_name(x) for x in (name, subject, baseline)) or subject == baseline:
         raise ValueError('Choose a benchmark and two distinct subject names.')
@@ -181,13 +238,17 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
             raise ValueError(f'Choose a declared metric with higher or lower as its better direction. Check {key!r}.')
         directions[key] = specs[0]['better']
 
-    spec = average_spec(average_over, doc) if average_over is not None else None
+    average = average_spec(average_over, doc) if average_over is not None else None
+    trace = _axis(trace_over, doc, 'trace') if trace_over is not None else None
+    if average and trace and average['field'] == trace['field']:
+        raise ValueError('Trace and average over different fields.')
+    spec = trace or average
     declared = doc.get('cases', {}).get('count')
 
     def scores(item):
         values, _ = _read(root, item, name, doc, path, result_rows.VALUES_LIMIT)
-        if spec:
-            return _means(values, metrics, spec, declared)
+        if average:
+            return _means(values, metrics, average, declared)
         groups = {m: {} for m in metrics}
         for row in values:
             if row.metric in groups:
@@ -198,9 +259,15 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
         return groups
 
     left, right = map(scores, rows)
-    if spec and any(left[m].keys() != right[m].keys() for m in metrics):
+    if average and any(left[m].keys() != right[m].keys() for m in metrics):
         raise ValueError('The two evaluations must match on case IDs and remaining group labels.')
-    rankings = {m: _rank(left[m], right[m], better, limit, declared) for m, better in directions.items()}
+    if trace:
+        if any(panel.keys() != left[metric].keys() for panels in (left, right) for panel in panels.values()):
+            raise ValueError('Use matching case and group labels for all traced subjects and metrics.')
+        rankings = {m: _trace(left[m], right[m], better, limit, declared, trace)
+                    for m, better in directions.items()}
+    else:
+        rankings = {m: _rank(left[m], right[m], better, limit, declared) for m, better in directions.items()}
     if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')
     header = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path)
@@ -210,6 +277,9 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
         return dict(format='tuldok_saved_cases_v1', **header, metric=metric, better=directions[metric],
                     **evidence, **rankings[metric])
     reports = [dict(metric=m, better=directions[m], **rankings[m]) for m in metrics]
+    if trace:
+        return dict(format='tuldok_saved_case_traces_v1', **header, **evidence,
+                    trace_over=trace, average_over=average, metrics=reports)
     if spec:
         return dict(format='tuldok_saved_case_means_v1', **header, **evidence, average_over=spec, metrics=reports)
     return dict(format='tuldok_saved_case_metrics_v1', **header, **evidence, metrics=reports)

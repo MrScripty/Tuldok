@@ -888,12 +888,13 @@ def compare_saved_products(directory, other_directory, *, limit=50, check_weight
         raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
 
 
-def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20, also=(), average_over=None):
-    """Rank saved evaluations offline. Share inputs with also or average over a field and its listed levels."""
+def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20, also=(),
+                        average_over=None, trace_over=None):
+    """Rank saved evaluations offline. Use trace_over for ordered groups and average_over for equal means."""
     from . import saved_cases, snapshot
     try:
         return saved_cases.compare(project, Path(directory), benchmark, subject, baseline, metric, limit,
-                                   also=also, average_over=average_over)
+                                   also=also, average_over=average_over, trace_over=trace_over)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
