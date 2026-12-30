@@ -5573,6 +5573,16 @@ still covers the whole window. The schedule changes the forecasts.
   `counts` for `target` and `budget`. Extend the pilot through every
   interval before relying on estimates. A missing occurrence makes
   duration, capacity, fit and scheduled storage null.
+- `schedule.capacity` estimates the largest number of complete timed
+  `steps` and corresponding `units` within both the requested hours and
+  the pilot's wall and disk limits. `limit` is `hours` or `wall` for the
+  shorter duration (hours wins ties), or `disk` when storage reduces
+  that count. `output_bytes` includes the [rotation allowance](#checkpoints-that-rotate-or-skip-the-last-update)
+  at this capacity. It is null for zero steps or an oversized byte count.
+  The whole estimate is null for missing costs or a unit count beyond
+  53 bits. Older forecasts can omit it. A work or FLOP target stays
+  separate. This estimate cannot change the requested study design.
+  Check current free space, other runs and temporary files separately.
 - Actual checks also require identical names, intervals and units per
   step. The pilot must have observed every phase. The optional
   `scheduled_output_error_bytes` uses the same signed convention.

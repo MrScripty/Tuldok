@@ -400,6 +400,8 @@ with open("gpu.lock", "a") as slot:
     assert.match(projected, /Growing output .* across 4 measured steps/);
     assert.match(projected, /Rotation reserve for save/);
     assert.match(projected, /Rotation may exceed the pilot disk limit/);
+    assert.match(projected, /3 timed steps · 12 tokens · limited by pilot disk limit/);
+    assert.match(projected, /3 timed steps · 36 tokens · limited by pilot disk limit/);
     assert.doesNotMatch(projected, /Scheduled output alone exceeds/);
     assert.ok(projected.includes('save × 8 (1 kept)') && projected.includes('save × 3 (1 kept)'));
     assert.ok(projected.includes('offset 1 · skip final step · keep last 1'));
