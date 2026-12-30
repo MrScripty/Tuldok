@@ -1,5 +1,4 @@
 """Exercise folder checks and plan/receipt input parity without launching work."""
-import ast
 from contextlib import redirect_stdout
 from io import StringIO
 import json
@@ -54,15 +53,7 @@ class RunInputParity(unittest.TestCase):
             reviewed = plan.make_plan(self.definitions, [CONSUMER],
                                       local={'environments/test-python': 'ready'})
 
-        # builds imports a required driver even for its pure receipt predicate.
-        # Execute only the production function bodies against their real documents helpers.
-        path = ROOT / 'tuldok_project' / 'builds.py'
-        functions = {node.name: node for node in ast.parse(path.read_text()).body
-                     if isinstance(node, ast.FunctionDef)}
-        names = ('_run_block', '_declared_inputs', 'recorded_inputs')
-        scope = dict(documents=documents)
-        exec(compile(ast.Module(body=[functions[name] for name in names], type_ignores=[]), str(path), 'exec'), scope)
-        predicate = scope['recorded_inputs']
+        predicate = documents.recorded_inputs
         record = dict(data=dict(reference=PRODUCER, output=output, run_id='a' * 32))
         return reviewed, predicate(self.original, '', record), predicate(
             self.original, '', dict(data={**record['data'], 'output': 'other'}))

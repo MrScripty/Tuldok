@@ -112,7 +112,7 @@ def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
         signature = json.dumps([subject.get('argument'), run], sort_keys=True)
         if signature != signatures.setdefault(scope, signature):
             raise ValueError(f'Recipe execution or subject argument varies beyond the matched settings in {arm}.')
-        pair[arm] = by_name[subject['name']]
+        pair[arm] = saved_products.product_identity(by_name[subject['name']])
     for index, pair in pairs.items():
         if len(pair) != len(labels):
             raise ValueError(f'Missing a paired arm at {index}.')
