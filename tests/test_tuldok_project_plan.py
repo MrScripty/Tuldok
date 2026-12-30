@@ -311,6 +311,36 @@ class Subjects(PlanCase):
 class Totals(PlanCase):
     """Section 4: build steps only, with how many declare no figure."""
 
+    def test_cpu_affinity_advice_counts_only_pending_launches(self):
+        steps = [
+            dict(reference='recipes/done', action='built', kind='recipe', resources=dict(cpu_threads=16)),
+            dict(reference='recipes/blocked', action='blocked', kind='recipe', resources=dict(cpu_threads=16)),
+            dict(reference='steps/pack', action='build', kind='step', resources=dict(cpu_threads=None)),
+            dict(reference='benchmarks/check', action='build', kind='benchmark', resources=dict(cpu_threads=4),
+                 subjects=dict(run=['a', 'b'])),
+            dict(reference='sweeps/rates', action='build', kind='sweep', trial_resources=dict(cpu_threads=3), trials=5),
+        ]
+        with mock.patch.object(os, 'sched_getaffinity', create=True, return_value={8}):
+            note = plan._cpu_advice(steps)
+            self.assertIn('7 planned launches', note)
+            self.assertIn('benchmarks/check requests 4 CPU threads', note)
+            self.assertIn('1 logical CPU', note)
+        with mock.patch.object(os, 'sched_getaffinity', create=True, return_value={0, 2, 4}):
+            self.assertIn('2 planned launches', plan._cpu_advice(steps))
+            steps[3]['subjects']['run'] = []
+            self.assertIsNone(plan._cpu_advice(steps))
+        with mock.patch.object(os, 'sched_getaffinity', create=True, side_effect=OSError):
+            self.assertIsNone(plan._cpu_advice(steps))
+
+    def test_cpu_affinity_note_is_advisory(self):
+        made = self.make('recipes/stepper-k1')
+        with mock.patch.object(plan.machine, 'free_bytes', return_value=10**10), \
+                mock.patch.object(plan.machine, 'home', return_value='/unused'), \
+                mock.patch.object(os, 'sched_getaffinity', create=True, return_value={2}):
+            shown = plan.add_advice(mock.Mock(), copy.deepcopy(made))
+        self.assertTrue(any('recipes/stepper-k1 requests 4 CPU threads' in n for n in shown['notes']))
+        self.assertEqual(shown, dict(made, notes=shown['notes']))
+
     def test_storage_advice_excludes_blocked_work_and_default_limits(self):
         self.mark('recipes/stepper-k2', 'needs-work')
         self.documents['benchmarks/rollout']['run']['resources'] = {'disk_gb': 1}

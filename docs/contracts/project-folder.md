@@ -3552,6 +3552,16 @@ continuation and queued builds keep a single recipe job.
 
 ### Score CPU subjects together
 
+On systems with CPU affinity, check the plan notes before launching.
+If a single pending command requests more CPU threads than the planning
+process has logical CPUs, the note counts the affected launches and
+names the largest request. Each pending subject and sweep trial counts
+separately. Check the executor's affinity if it differs from the planner's.
+Match the declared `cpu_threads` to the actual thread settings in your
+command and numerical libraries. A script can override the environment.
+The note leaves command settings and the review ID unchanged. It cannot
+detect undeclared threads, CPU time quotas or contention from other jobs.
+
 For an independent per-subject evaluator, try
 `tu build project benchmarks/validation --evaluation-jobs 2`.
 Choose 1 to 4. The default is 1. Review the plan and leave enough
