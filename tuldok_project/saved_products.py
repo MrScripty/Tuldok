@@ -3,6 +3,7 @@ from bisect import bisect_left
 from collections import deque
 from contextlib import contextmanager
 from functools import partial
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -189,9 +190,11 @@ def _destination(destination, protected, raw):
         raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
 
 
-def _inventory(root, *, checked=None):
+def _inventory(root, *, checked=None, expect=None):
     """A trace may reuse validation only for identical bytes within that request."""
     raw = folder.read_relative(root, MANIFEST, LIMIT)
+    if expect is not None and (not _hex(expect, 64) or hashlib.sha256(raw).hexdigest() != expect):
+        raise ValueError('Saved inventory digest differs from the expected SHA-256 of products.json.')
     if checked is not None and raw in checked:
         inventory, names = checked[raw]
     else:
@@ -351,11 +354,18 @@ def _input_chain(inventory, roots):
     return products
 
 
-def _verified_inputs(directory, runs):
+def _verified_inputs(directory, runs, *, benchmark=None, expect=None):
     root = Path(directory)
     checked = {}
-    inventory = _inventory(root, checked=checked)
-    roots = [row['run_id'] for row in _matches(inventory, runs)]
+    inventory = _inventory(root, checked=checked, expect=expect)
+    if benchmark is None:
+        roots = [row['run_id'] for row in _matches(inventory, runs)]
+    else:
+        roots = [row['run_id'] for row in inventory['products'] if row['reference'] == f'benchmarks/{benchmark}']
+        if not roots:
+            raise ValueError(f'No saved evaluations for benchmarks/{benchmark}.')
+        if len(roots) > 256:
+            raise ValueError('Choose at most 256 evaluation runs per trace. Select a subset by run ID.')
     products = _input_chain(inventory, roots)
     for start in range(0, len(products), 16):
         batch = products[start:start + 16]
@@ -371,7 +381,7 @@ def _verified_inputs(directory, runs):
                 _verify_run(root, row, ahead=ahead)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
-    if _inventory(root, checked=checked) != inventory:
+    if _inventory(root, checked=checked, expect=expect) != inventory:
         raise ValueError('Saved run metadata changed during verification.')
     return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
 
@@ -388,7 +398,17 @@ def verify_inputs_many(directory, runs):
     """Verify the union of the recorded inputs for distinct saved results."""
     if not isinstance(runs, (list, tuple)) or not 1 <= len(runs) <= 256:
         raise ValueError('Choose a list of 1 to 256 saved references or run IDs.')
-    project, roots, products = _verified_inputs(directory, runs)
+    return _input_report(*_verified_inputs(directory, runs))
+
+
+def verify_benchmark_inputs(directory, benchmark, *, expect=None):
+    """Trace every saved subject of one named benchmark under the same inventory check."""
+    if not documents.is_name(benchmark):
+        raise ValueError('Choose a benchmark name, for example test.')
+    return _input_report(*_verified_inputs(directory, None, benchmark=benchmark, expect=expect))
+
+
+def _input_report(project, roots, products):
     return dict(format='tuldok_saved_input_set_v1', project_id=project, roots=roots,
                 scope='Verified output trees of these runs and their recorded inputs only. '
                       'The inventory and its links are unauthenticated.', products=products)

@@ -1,4 +1,5 @@
 """An offline subset retains the identity and complete bytes of just the selected products."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -152,6 +153,56 @@ class SelectProducts(unittest.TestCase):
         for invalid in ('000000', 'benchmarks/test', 'ffffff', '00000', 'recipes/zero'):
             with self.subTest(invalid), self.assertRaises(ValueError):
                 list(saved_products._matches(inventory, [selections[-1], invalid]))
+
+    def test_trace_benchmark_offline_in_inventory_order(self):
+        _, _, score, other = self.linked()
+        expected = v1.verify_saved_inputs_many(self.root, [score, other])
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        spec = v1.capabilities()['offline_evidence']['verify_saved_benchmark_inputs']
+        self.assertEqual(set(spec['result_keys']), set(expected))
+        self.assertEqual(spec['arguments']['required'], ['directory', 'benchmark'])
+        self.assertIn('expect', spec['arguments']['properties'])
+        self.assertEqual(v1.verify_saved_benchmark_inputs(self.root, 'test', expect=pin), expected)
+        args = ('verify-products', self.root, '--trace-benchmark', 'test', '--expect-inventory', pin, '--json')
+        self.assertEqual(json.loads(run(*args, database=False).stdout), expected)
+        self.manifest.write_bytes(self.manifest.read_bytes() + b'\n')
+        with patch.object(integrity, 'tree_digest') as walk:
+            with self.assertRaisesRegex(v1.Error, 'digest'):
+                v1.verify_saved_benchmark_inputs(self.root, 'test', expect=pin)
+            walk.assert_not_called()
+        result = run(*args, database=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('digest', result.stderr)
+        self.assertEqual(v1.verify_saved_benchmark_inputs(self.root, 'test'), expected)
+        self.assertNotEqual(run('verify-products', self.root, '--expect-inventory', pin,
+                                database=False).returncode, 0)
+
+    def test_trace_one_benchmark_excludes_unrelated_outputs_and_refuses_missing_or_large_panels(self):
+        _, _, score, other = self.linked()
+        self.rows[-1]['reference'] = 'benchmarks/unused'
+        self.manifest.write_text(json.dumps(self.inventory))
+        (self.root/other/'.hidden').write_bytes(b'changed')
+        report = v1.verify_saved_benchmark_inputs(self.root, 'test')
+        self.assertEqual(report['roots'], [score])
+        self.assertNotIn(other, [row['run_id'] for row in report['products']])
+        for invalid in ('unused', 'missing', '../test', None, False):
+            with self.subTest(invalid), self.assertRaises(v1.Error):
+                v1.verify_saved_benchmark_inputs(self.root, invalid)
+        many = dict(products=[dict(self.rows[2], run_id=f'{i:032x}') for i in range(257)])
+        with patch.object(saved_products, '_inventory', return_value=many), self.assertRaisesRegex(v1.Error, '256'):
+            v1.verify_saved_benchmark_inputs(self.root, 'test')
+
+    def test_trace_benchmark_rechecks_pin_even_if_only_formatting_changes(self):
+        self.linked()
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        verify = saved_products._verify_run
+
+        def reformat(*args, **kwargs):
+            verify(*args, **kwargs)
+            self.manifest.write_text(json.dumps(self.inventory, indent=2))
+
+        with patch.object(saved_products, '_verify_run', side_effect=reformat), self.assertRaisesRegex(v1.Error, 'digest'):
+            v1.verify_saved_benchmark_inputs(self.root, 'test', expect=pin)
 
     def test_shared_graph_verified_once_and_copy_keeps_nested_inputs(self):
         shared, fit, score, other = self.linked()
