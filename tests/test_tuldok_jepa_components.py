@@ -23,11 +23,35 @@ class Components(unittest.TestCase):
         cls.addClassCleanup(torch.set_num_threads, torch.get_num_threads())
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), *sys.path]), patch.dict(sys.modules):
-            for name in ('verify_components', 'verify', 'simulate', 'jepa'):
+            for name in ('verify_components', 'verify_teacher', 'verify', 'simulate', 'jepa'):
                 sys.modules.pop(name, None)
             import verify_components
+            import verify_teacher
+            cls.teacher = verify_teacher
             from jepa import readout
             cls.check, cls.readout = verify_components, staticmethod(readout)
+
+    def test_teacher_decision_requires_the_original_gap_and_every_deletion(self):
+        metric = 'sharp_components'
+        rows = [dict(seed=i, direct={metric: 4}, jepa={metric: 2}, radial={metric: value})
+                for i, value in enumerate([2, 4, 5])]
+        score = self.teacher.decision(rows, metric, 'radial')
+        self.assertEqual(score['opposite_or_tied'], [0])
+        self.assertEqual(score['failed_omissions'], [2])  # Exactly half is insufficient.
+        self.assertFalse(score['passed'])
+        rows[0]['radial'][metric] = 3
+        self.assertTrue(self.teacher.decision(rows, metric, 'radial')['passed'])
+        for row in rows:
+            row['direct'][metric] = 1
+        self.assertFalse(self.teacher.decision(rows, metric, 'radial')['passed'])
+
+    def test_teacher_density_gap_closes_when_error_falls(self):
+        metric = 'ordinary_field'
+        rows = [dict(seed=i, direct={metric: 1}, jepa={metric: 5}, center={metric: 2})
+                for i in range(3)]
+        score = self.teacher.decision(rows, metric, 'center')
+        self.assertEqual((score['gap'], score['closure']), (4, 3))
+        self.assertTrue(score['passed'])
 
     def test_signed_components_wrap_both_axes(self):
         np = self.np
