@@ -11,7 +11,7 @@ from tuldok_log import checkpoints
 from tuldok_project import builds, continuation, integrity
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'code'))
-from compare import scene_data, write_viewer  # noqa: E402
+from compare import mass_trace, scene_data, write_viewer  # noqa: E402
 from evaluate import measure, relative  # noqa: E402
 from simulate import COUNTS, simulate  # noqa: E402
 from train import compatibility  # noqa: E402
@@ -112,7 +112,7 @@ def score(model, frames, actions):
     return scores, summary, np.concatenate([frames[:, :, :1], rollout], axis=2)
 
 
-def diagnose(root, run, destination):
+def diagnose(root, run, destination, *, mass_budget=False):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     cfg, dataset, parent, child = sources(root, run)
@@ -125,7 +125,7 @@ def diagnose(root, run, destination):
         for name, expected in [('ids', ids), ('frames', frames), ('actions', actions)]:
             np.testing.assert_array_equal(expected, saved[name])
     baseline = child['continuation']['step']
-    records, predictions = [], {}
+    records, predictions, budgets = [], {}, {}
     for row, item, output in trajectory(parent, child):
         model = restore(output, item, key, cfg['width'])
         scores, summary, fields = score(model, frames, actions)
@@ -133,6 +133,8 @@ def diagnose(root, run, destination):
         records.append(dict(run=row['id'], commit=row['commit'], step=item.step, checkpoint=item.identity,
                             cases=cases, **summary))
         predictions[item.step] = fields
+        if mass_budget:
+            budgets[item.step] = mass_trace(model, fields, actions)
     before = next(r for r in records if r['step'] == baseline)
     after = records[-1]
     require(after['step'] > baseline, 'No later checkpoint for comparison.')
@@ -142,7 +144,8 @@ def diagnose(root, run, destination):
                   from_step=baseline, to_step=after['step'], endpoint_change=float(np.mean(list(changes.values()))),
                   families_worse=sum(v > 0 for v in changes.values()), change_by_scene=changes)
     pair = (baseline, after['step'])
-    scenes = [scene_data(int(ids[k]), frames[k], [predictions[s][k] for s in pair], actions[k])
+    scenes = [scene_data(int(ids[k]), frames[k], [predictions[s][k] for s in pair], actions[k],
+                         [budgets[s][k] for s in pair] if mass_budget else None)
               for k in sorted(range(len(ids)), key=lambda k: -changes[str(ids[k])])]
     runs = {str(r['step']): {key: r[key] for key in ('run', 'commit', 'checkpoint')} for r in (before, after)}
     destination.mkdir()
@@ -157,7 +160,8 @@ if __name__ == '__main__':
     parser.add_argument('root', type=Path)
     parser.add_argument('run', help='Stopped continuation run ID or unique prefix')
     parser.add_argument('destination', type=Path, help='New private directory outside the project')
+    parser.add_argument('--mass-budget', action='store_true', help='trace source contributions on CPU')
     args = parser.parse_args()
-    result = diagnose(args.root, args.run, args.destination)
+    result = diagnose(args.root, args.run, args.destination, mass_budget=args.mass_budget)
     print(f"Validation endpoint error changed by {100 * result['endpoint_change']:+.2f} percentage points "
           f"across {len(result['change_by_scene'])} families.")

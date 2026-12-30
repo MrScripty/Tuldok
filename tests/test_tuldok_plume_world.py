@@ -84,6 +84,50 @@ class PlumeWorld(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'commands'):
                 self.compare.scene_data(33, reference, [predicted], bad)
 
+    def test_mass_budget_tracks_all_periodic_sources_in_both_rules(self):
+        torch, np = self.torch, self.np
+        density = torch.arange(1, 13, dtype=torch.float32).reshape(1, 3, 4)
+        weights = torch.eye(5)[torch.arange(12).reshape(1, 3, 4) % 5]
+        # Debit each source once, then explicitly visit each destination.
+        expected = -density.numpy().copy()
+        for y in range(3):
+            for x in range(4):
+                dx, dy = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)][(4*y+x) % 5]
+                src = (0, (y+dy) % 3, (x+dx) % 4)
+                expected[src] += density.numpy()[src]
+        np.testing.assert_array_equal(self.compare.source_balance(density, weights, False), expected)
+        np.testing.assert_array_equal(self.compare.source_balance(density, weights, True), 0)
+
+    def test_mass_trace_replays_the_actual_previous_forecast_and_refuses_mismatches(self):
+        torch, np = self.torch, self.np
+        frames, actions = self.sim.simulate([33])
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        torch.manual_seed(22)
+        for scatter in (False, True):
+            model = self.transport.Transport(8, scatter).eval()
+            previous = torch.from_numpy(frames[0, :, 0])
+            with torch.inference_mode():
+                follow = model.rollout(previous, torch.from_numpy(actions[0]))
+            forecast = np.concatenate([frames[:, :, :1], follow.numpy()[None]], axis=2)
+            before = len(model.net._forward_hooks)
+            balance = self.compare.mass_trace(model, forecast, actions)
+            self.assertEqual(balance.shape, (1, 2, 48, 24, 24))
+            if scatter:
+                self.assertLess(abs(balance).max(), 1e-6)
+            else:
+                self.assertTrue(np.any(balance != 0))
+            np.testing.assert_allclose(balance.sum((-2, -1), dtype='f8'),
+                                       np.diff(forecast.sum((-2, -1), dtype='f8'), axis=2), atol=1e-5)
+            with self.assertRaisesRegex(ValueError, 'replay'):
+                self.compare.mass_trace(model, forecast, np.roll(actions, 1, axis=2))
+            broken = forecast.copy()
+            broken[0, 0, 8, 3, 7] += 0.1
+            with self.assertRaisesRegex(ValueError, 'replay'):
+                self.compare.mass_trace(model, broken, actions)
+            with self.assertRaisesRegex(ValueError, 'positive'):
+                self.compare.mass_trace(model, np.zeros_like(forecast), actions)
+            self.assertEqual(len(model.net._forward_hooks), before)
+
     def test_cuda_study_uses_the_build_and_pins_the_distribution_version(self):
         destination = self.root / 'gpu'
         version = metadata.version
