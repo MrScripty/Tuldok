@@ -4877,7 +4877,7 @@ run's build is alive; use `cancel` for that.
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-switches PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --factors FIRST SECOND --anchor VALUE` | [Separate paired changes and their interaction offline](#compare-saved-switches-offline). |
-| `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
+| `compare-saved-seeds PROJECT DIRECTORY BENCHMARK (METRIC or --metrics METRIC ...) --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
@@ -7027,6 +7027,38 @@ and 64 MiB of results files combined. The saved comparison is
 descriptive. A recorded seed does not prove independence. The export
 cannot verify training lineage or prove that the arm setting was
 the only difference. Use live `uncertainty` for fit-level inference.
+
+##### Compare mean losses with losses on every seed
+
+Use `--metrics` in place of the single metric argument to see
+how consistently each case got worse. For example, after exporting
+the validation products of the two-arm image study, run
+
+```sh
+tu compare-saved-seeds project saved chars-validation --metrics energy mse agreement \
+  --arms gated false true --arm-type boolean --limit 5
+```
+
+Choose one to eight distinct directed metrics in one option. The
+first is primary. Every metric gets its own ranking. A case counts
+as worse on every seed only when the candidate strictly loses on
+that case's mean within each matched seed. A tie on one seed rules
+out unanimity. The counts include all cases before the display limit.
+
+For each additional metric the report follows the cases that got
+worse **on average** on the primary metric and counts how many got
+worse, improved or tied on average on the additional one. It also
+counts those that lost on every seed for both. Each metric uses
+its own direction and its own groups. Within a metric, the same
+reading keys must appear on every arm and seed. Across metrics,
+case IDs must match. For example, the JEPA test exports include
+two readouts per future for error and one reading per future for
+the change between readouts. Group means can conceal differences.
+Inspect individual groups before attributing a finding to one readout.
+
+The request shares the 64 MiB results and 200,000 selected reading
+limits across all outcomes. Any failed check stops the entire request.
+See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
 
 #### Compare saved switches offline
 

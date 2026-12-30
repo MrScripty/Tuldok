@@ -470,6 +470,8 @@ class Conditions(unittest.TestCase):
         (self.outputs/self.rows[0]['run_id']/'damage').touch()
         failed = run(*args, '--json', database=False)
         self.assertEqual((failed.returncode, failed.stdout), (1, ''))
+        self.assertIn(self.rows[0]['run_id'], failed.stderr)
+        self.assertIn(self.rows[0]['subject'], failed.stderr)
 
     def test_seed_metrics_refuse_invalid_selection_incomplete_group_or_shifted_cases(self):
         self.with_second_metric()

@@ -46,8 +46,11 @@ def benchmark_definition(project, project_id, reference, rows):
 
 
 def _read(root, item, name, benchmark, path, remaining):
-    captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
-                                        limit=remaining)
+    try:
+        captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
+                                            limit=remaining)
+    except OSError as exc:
+        raise OSError(f"Cannot verify saved evaluation {item['run_id']} for {item['subject']}. {exc}") from exc
     source = result_rows.ValuesSource(bytes(captured[path]))
     if source.document.get('subject') != item['subject']:
         raise ValueError(f"Expected results for {item['subject']} in {item['run_id']}.")
