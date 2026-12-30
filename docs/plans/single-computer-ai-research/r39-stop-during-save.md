@@ -1,4 +1,4 @@
-# R34 · Stop during a scheduled checkpoint
+# R39 · Stop during a scheduled checkpoint
 
 At 08999d2b the three reference trainers check for a stop after
 an update, before starting a scheduled save. A request during that

@@ -1,4 +1,4 @@
-"""Check the real stop protocol across the same two boundaries in all reference trainers."""
+"""Check the real stop protocol between saves and during a scheduled write in all reference trainers."""
 import json
 import os
 from unittest.mock import patch
@@ -52,6 +52,14 @@ def check_stops(case, *args):
     training.train(*args, direct, bare=True)
     pieces.append((resumed / 'trace.jsonl').read_bytes())
     case.assertEqual(b''.join(pieces), (direct / 'trace.jsonl').read_bytes())
+    _same_weights(case, load_file, direct, resumed)
+    for step in (8, 15):
+        with case.subTest(request_during_save=step):
+            _during_save(case, load_file, direct, step,
+                         *(dict(arg, save_every=step) if arg is case.cfg else arg for arg in args))
+
+
+def _same_weights(case, load_file, direct, resumed):
     files = {p.name for p in direct.glob('*.safetensors')}
     case.assertTrue(files)
     case.assertEqual(files, {p.name for p in resumed.glob('*.safetensors')})
@@ -61,9 +69,12 @@ def check_stops(case, *args):
         for key, tensor in expected.items():
             case.assertTrue(tensor.equal(actual[key]), key)
 
+
+def _during_save(case, load_file, direct, step, *args):
+    training = case.train
     # Deliver the request inside the scheduled write, after the normal
     # end-of-update check. The same bytes must serve both purposes.
-    directory = case.root / 'during-save'
+    directory = case.root / f'during-save-{step}'
     directory.mkdir()
     out = directory / 'output'
     writes = []
@@ -79,19 +90,15 @@ def check_stops(case, *args):
             patch.object(training.Fit, 'write', request_while_saving), case.assertRaises(SystemExit) as stopped:
         training.train(*args, out)
     case.assertEqual(stopped.exception.code, checkpoint_stop.EXIT_STATUS)
-    case.assertEqual(writes, [8])
+    case.assertEqual(writes, [step])
     case.assertFalse(list(out.glob('*.safetensors')))
-    item = checkpoints.inspect_checkpoint(out, 8)
+    item = checkpoints.inspect_checkpoint(out, step)
     case.assertEqual(json.loads((directory / checkpoint_stop.RECEIPT).read_bytes()),
-                     dict(step=8, identity=item.identity))
-    case.assertEqual(item.window['steps'], 6)
+                     dict(step=step, identity=item.identity))
+    case.assertEqual(item.window['steps'], step - 2)
     case.assertNotIn('stop_step', item.window)
     child = directory / 'resumed'
-    training.train(*args, child, resume=(out, 8, item.identity))
+    training.train(*args, child, resume=(out, step, item.identity))
     case.assertEqual((out / 'trace.jsonl').read_bytes() + (child / 'trace.jsonl').read_bytes(),
                      (direct / 'trace.jsonl').read_bytes())
-    for name in files:
-        expected, actual = load_file(direct / name), load_file(child / name)
-        case.assertEqual(expected.keys(), actual.keys())
-        for key, tensor in expected.items():
-            case.assertTrue(tensor.equal(actual[key]), key)
+    _same_weights(case, load_file, direct, child)
