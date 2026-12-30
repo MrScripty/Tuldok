@@ -502,6 +502,74 @@ if step == 2:
             project._execute("UPDATE {schema}.runs SET continuation = '42'::jsonb WHERE id = %s", (finished,))
             self.assertEqual(inspect(), dict(state='unavailable', selections=[]))
 
+    def test_cancel_a_restart_before_staging_or_launch(self):
+        self.interrupt()
+        original_copy = checkpoints.stage_checkpoint
+        verify = builds._Build._verify_inputs
+        for when in ('start', 'copy', 'inputs'):
+            with self.subTest(when=when):
+                def cancel(run):
+                    with self.opened() as project:
+                        self.assertEqual(builds.cancel(project, run)['state'], 'running')
+
+                def event(kind, item):
+                    if kind == 'start':
+                        current.append(item['run_id'])
+                        if when == 'start':
+                            cancel(item['run_id'])
+
+                def copy(*args):
+                    original_copy(*args)
+                    if when == 'copy':
+                        cancel(current[0])
+
+                def check(builder, project, prepared, **options):
+                    verify(builder, project, prepared, **options)
+                    if when == 'inputs' and 'staged_checkpoint' in prepared:
+                        builds.cancel(project, prepared['id'])
+
+                current = []
+                with mock.patch.object(checkpoints, 'stage_checkpoint', side_effect=copy) as copied, \
+                        mock.patch.object(builds._Build, '_verify_inputs', check), \
+                        mock.patch.object(launcher, 'run', wraps=launcher.run) as launch:
+                    result = builds.execute(self.folder, self.review(), confirm=lambda _: True, on_event=event)
+                step, = result['steps']
+                self.assertEqual(copied.call_count, int(when != 'start'))
+                self.assertEqual(launch.call_count, 0)
+                self.assertFalse(result['ok'])
+                self.assertEqual(step['state'], 'cancelled')
+                self.assertIn('No command started', step['problem'])
+                self.assertNotIn('GPU', step['problem'])
+                with self.opened() as project:
+                    row = builds.run_details(project, step['run_id'])
+                self.assertEqual(row['continuation'], self.selection)
+                self.assertIsNone(row['exit_status'])
+                self.assertEqual(row['restoration']['status'], 'not-staged' if when == 'start' else 'unconfirmed')
+                self.assertIsNone(row['restoration']['restore_seconds'])
+                self.assertFalse(Path(step['directory'], 'resume').exists())
+                self.assertFalse(Path(step['directory'], 'stdout.log').exists())
+                self.assertEqual(self.payload.read_bytes(), b'\x02')
+                self.assertFalse(self.products(FIT))
+        self.assertTrue(builds.execute(self.folder, self.review(), confirm=lambda _: True)['ok'])
+
+    def test_cancel_while_verifying_a_retained_copy_skips_the_next_copy(self):
+        self.interrupt()
+        item = checkpoints.inspect_checkpoint(self.source, 2)
+        staged = self.temporary / 'resume'
+        prepared = dict(directory=self.temporary, checkpoint=(self.source, staged, item),
+                        retained=(self.source, item), limits={'disk_bytes': 1 << 20})
+        verify = continuation._check_copy
+
+        def stop(*args):
+            verify(*args)
+            (self.temporary / launcher.CANCEL_FILE).touch()
+
+        with mock.patch.object(continuation, '_check_copy', side_effect=stop):
+            with self.assertRaises(launcher.CancelledBeforeLaunch):
+                continuation.stage(prepared, self.temporary)
+        self.assertEqual(prepared['restoration']['status'], 'not-staged')
+        self.assertFalse(staged.exists())
+
     def test_disk_exhaustion_during_staging_is_retryable(self):
         self.interrupt()
         for code, overlap in ((errno.ENOSPC, False), (errno.EDQUOT, False), (errno.ENOSPC, True)):

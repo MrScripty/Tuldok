@@ -350,6 +350,24 @@ class RunTests(LauncherCase):
         ''', limits={'wall_seconds': 30, 'disk_bytes': 50000})
         self.assertEqual((outcome.state, outcome.exit_status), ('over-disk', 0))
 
+    def test_cancel_seen_by_custodian_prevents_even_a_short_command(self):
+        (self.directory / launcher.CANCEL_FILE).touch()
+        for fast in (False, True):
+            with self.subTest(fast=fast):
+                result = self.run_script("open('started', 'w').close()", fast_cancel=fast)
+                self.assertEqual((result.state, result.exit_status), ('cancelled', None))
+                self.assertEqual((result.seconds, result.strays), (0, 0))
+                self.assertFalse((self.scratch / 'started').exists())
+                self.assertFalse((self.directory / 'stdout.log').exists())
+                self.assertIsNone(launcher.termination_hint(self.directory))
+
+    def test_pending_signal_during_custodian_startup_prevents_spawn(self):
+        with mock.patch.object(launcher.subprocess, 'Popen') as spawn:
+            result = launcher._supervise([], self.scratch, self.env(), self.run_id,
+                                         self.directory, GENEROUS, [signal.SIGTERM])
+        spawn.assert_not_called()
+        self.assertEqual((result.state, result.exit_status), ('cancelled', None))
+
     def test_cancel_file(self):
         def tick(elapsed):
             if elapsed > 0.2:
@@ -723,6 +741,15 @@ class OutcomeTests(unittest.TestCase):
             result = launcher._read_outcome(self.path, status, 'isolated', self.directory, time.monotonic())
         self.assertEqual(sweep.call_count, int(result.state == 'unknown'))
         return result
+
+    def test_missing_exit_status_requires_a_cancel_before_launch(self):
+        stopped = dict(self.success, state='cancelled', exit_status=None, seconds=0)
+        self.path.write_text(json.dumps(stopped))
+        self.assertEqual(self.read().state, 'cancelled')
+        for change in (dict(seconds=.1), dict(strays=1), dict(state='timed-out'), dict(problem='invalid')):
+            with self.subTest(change=change):
+                self.path.write_text(json.dumps(dict(stopped, **change)))
+                self.assertEqual(self.read().state, 'unknown')
 
     def test_only_a_successful_custodian_can_publish_an_outcome(self):
         self.path.write_text(json.dumps(self.success))

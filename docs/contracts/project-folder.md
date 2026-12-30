@@ -4252,6 +4252,15 @@ earlier step was not built.
 | wall time | `resources.wall_hours` | 24 hours |
 | disk | `resources.disk_gb`, in units of 10^9 bytes, for the whole run directory | 50 GB |
 
+An immediate cancellation observed before checkpoint staging skips
+the copy. A copy already in progress can finish. The builder checks
+again before launch and after verifying the inputs. The supervisor
+also checks for pending requests before starting the child. A run
+cancelled before launch has no command exit status. It publishes no
+product. A cancellation racing the last check can still reach an
+already started process. A request to save at a checkpoint uses a
+separate protocol and lets the trainer finish its current update.
+
 The supervisor normally checks wall time and the cancel file every
 half second. Trials that can stop early use the shorter interval
 described under [sweep inspection](#inspect-a-budgeted-search).
