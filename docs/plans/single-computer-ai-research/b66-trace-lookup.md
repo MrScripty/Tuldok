@@ -102,3 +102,30 @@ order, reject changed bytes before publication, preserve the 256-run
 limit and never mix unrelated benchmarks. Verify the four copies
 offline with the application interpreter. Keep this separate from
 the timed comparison above.
+
+## Named benchmark checks at 5b64a7ef
+
+Using the application interpreter with an unavailable database,
+look up the SHA-256 of products.json for the matching export in
+[Map](https://github.com/MrScripty/Tuldok/pull/611). Compare it to
+the independently retained export list. Use the
+[CLI](../../contracts/project-folder.md#trace-a-saved-result-offline)
+and [Python](../../contracts/script-v1.md#trace-a-saved-result)
+to trace the benchmark. Require both complete reports to equal
+the explicit run ID report and another CLI call with an incorrect
+digest to exit 1 with empty standard output.
+
+| Study in Map | Benchmark | Evaluations | Runs including inputs |
+| --- | --- | ---: | ---: |
+| Full and local attention | span-validation | 4 | 9 |
+| Character flow · paired validation | chars-validation | 4 | 9 |
+| Plume · paired validation | plume-validation | 4 | 9 |
+| JEPA · Starting teacher and student | test | 72 | 145 |
+
+All four reports matched and all four incorrect digests were refused.
+For instance the teacher-start check needed one benchmark name in
+place of 72 run IDs. It covered the 72 evaluations, 72 recipes and
+one shared dataset. No timing or human task claim follows from this
+check. A digest taken from an untrusted replacement export cannot
+establish that it is the intended copy. The private
+diagnosis-inputs-2026-12-30 archive holds the reports, scripts and logs.

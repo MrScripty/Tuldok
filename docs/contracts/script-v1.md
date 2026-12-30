@@ -248,6 +248,22 @@ runs come first. Shared dependencies appear once. Any failed check
 raises `v1.Error` without returning a partial report. See the
 [copy options](project-folder.md#take-selected-saved-runs-to-a-new-analysis).
 
+For a whole saved benchmark, use its name and optionally supply
+the lowercase SHA-256 of products.json from an independent record.
+
+```python
+report = v1.verify_saved_benchmark_inputs("study", "test", expect=inventory_sha256)
+for row in report["products"]:
+    if row["run_id"] in report["roots"]:
+        print(row["subject"], row["run_id"], row["inputs"])
+```
+
+The same set report lists the 1–256 saved subjects in inventory order.
+The check covers every recorded upstream run. It cannot tell whether
+the original study included additional subjects. A mismatched digest
+or missing subject history raises `v1.Error` before any report is returned.
+For the CLI and trust assumptions see [tracing saved inputs](project-folder.md#trace-a-saved-result-offline).
+
 ## Verify files in a saved export
 
 ```python

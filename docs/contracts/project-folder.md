@@ -5125,6 +5125,25 @@ Repeat `--trace` for up to 256 distinct runs. With multiple selections,
 JSON includes the full IDs in `roots` in request order. The shared
 inputs appear once. With one selection, JSON still uses `root`.
 
+To follow every saved evaluation of one benchmark, give its name.
+For example, for `benchmarks/test` in a trusted lineage export, set
+`DIGEST` to the independently recorded SHA-256 of products.json
+shown under Saved results in Map.
+
+```sh
+tu verify-products study --trace-benchmark test --expect-inventory "$DIGEST" --json
+```
+
+The report lists 1–256 evaluation IDs in inventory order in `roots`,
+even for a single subject. Shared inputs appear once. A missing
+benchmark or more than 256 saved subjects stops the request. For
+a subset, use explicit `--trace` selectors. The optional
+`--expect-inventory` applies only to `--trace-benchmark` and checks the
+exact manifest bytes before reading outputs and again before reporting.
+Use a lowercase 64-character digest. Without it, this command trusts
+the inventory in the supplied directory. An export can contain a subset
+of the original study. The trace describes only the subjects saved there.
+
 This checks inventory structure and membership across the copy,
 then verifies the complete output trees of the selected run and every
 recorded upstream run. Unrelated payloads stay unchecked. Keep the
