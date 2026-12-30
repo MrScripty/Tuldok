@@ -79,3 +79,14 @@ python -m unittest test_tuldok_project_saved_cases test_tuldok_saved_conditions 
   test_tuldok_saved_switches test_tuldok_project_saved_products \
   test_tuldok_project_offline_evidence_v1 test_project_recorded_lineage
 ```
+
+## CI follow-up
+
+[The full suite](https://github.com/MrScripty/Tuldok/actions/runs/52804424984/job/163449905711)
+found four errors in two input parity tests. Their fixture compiled
+selected function bodies from builds.py after the shared validator
+moved to documents.py. Reproduced the missing name locally. The tests
+now call the production validator directly, retaining the graph,
+plan, named output, invalid output and recorded dependency checks.
+Adding test_tuldok_project_run_input_parity to the command above
+passed all 89 tests on a disposable PostgreSQL 16 instance.
