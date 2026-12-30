@@ -114,9 +114,14 @@ Connect the interpreter, review and build all targets. Run
 It requires new run IDs and the same numerical evidence. Exact checks
 assume matching hardware, libraries and thread settings.
 
-For recovery, run `family_project run RUN_ID --json`. Use the actual
-checkpoint identity and midpoint of the affected recipe. A pilot control
-fit saves at 180 updates. Review the planned continuation before launch.
+For a planned interruption use `family_project cancel RUN_ID --checkpoint`
+from another terminal with the same project and function. The trainer
+saves after a complete update if the request reaches it in time.
+Short fits can finish first. After an interruption use
+`family_project run RUN_ID --verify-checkpoints --json`. Use the
+selected step and identity together. A pilot control fit automatically
+saves at 180 updates. Substitute the actual step if you requested a stop
+between saves. Review the planned continuation before launch.
 
 ```bash
 family_project plan recipes/control-s17 --continue-from RUN_ID 180 IDENTITY --save-review "$base/resume.json"

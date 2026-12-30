@@ -4146,6 +4146,9 @@ earlier ones:
 9. `TULDOK_MEMORY_REPORT`, the private path for optional
    [tensor storage snapshots](#tensor-storage-by-phase). The same reservation
    and estimate exclusion apply.
+10. `TULDOK_CHECKPOINT_STOP`, the run directory for a committed recipe's
+    optional [checkpoint stop](#stopping-at-a-safe-training-boundary).
+    No path is supplied to estimates or scratch builds. The name is reserved.
 
 A CPU step refuses an effective `CUDA_VISIBLE_DEVICES` override other
 than an empty string or `-1`. To select a device for a build with both
@@ -7168,6 +7171,38 @@ other's, with `status` `same`, `changed` (its class differs, or a tensor
 directly in it changed shape or is on one side only), `added` (here only) or
 `missing` (there only), both classes and parameter counts, `reshaped`,
 `only_here` and `only_there`; and `counts` by status.
+### Stopping at a safe training boundary
+
+For a planned interruption of a running committed recipe, use
+`tu cancel FOLDER RUN --checkpoint`. A participating trainer chooses
+when it can save all the state needed for continuation. The default
+`tu cancel FOLDER RUN` still requests immediate cancellation.
+
+The checkpoint option refuses queued runs, scratch builds and commands
+outside a registered training loop. Success means the request was
+placed. It does not wait or force a save. With `--json` it returns
+`id`, `reference`, `subject`, `state`, `checkpoint_requested: true` and
+`already_asked`. Repeating a pending request has no additional effect.
+Training can progress during command startup and may finish first.
+A trainer that stops polling may never respond. Ordinary cancellation
+and all resource limits still apply.
+
+Use [CheckpointStop in the trainer](../../examples/continuation/README.md#save-before-stopping).
+Its context registers the run ID in `checkpoint-ready` under the
+private run directory. Tuldok creates the empty `checkpoint-request`
+there. After publishing the state, the trainer writes `checkpoint-stopped`
+with the step and identity and exits with status 75. After cleanup the
+builder checks the receipt, run ID and checkpoint bytes. A verified
+stop records a cancelled run without a product. A failed save or
+unverifiable acknowledgement preserves failure. A zero exit follows
+ordinary completion rules. This protocol relies on trusted trainer code
+to serialize the correct state. It cannot prove what Python saved.
+
+Check the final state and saved steps with
+`tu run FOLDER RUN --verify-checkpoints` after the interruption.
+Review the continuation separately. A crash during saving still
+requires a previously published checkpoint.
+
 ### Continuing training from a checkpoint
 
 The [CPU PyTorch example](../../examples/continuation/README.md) shows how

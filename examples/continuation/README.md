@@ -61,6 +61,40 @@ Read through `open_checkpoint` as in [the example](train.py). Pass the
 verified parent to the new writer. If verification fails, stop and inspect
 the problem before selecting any other step.
 
+## Save before stopping
+
+When you need the computer for another experiment, ask a participating
+recipe to save at its next safe point. From a second terminal run
+`tu cancel FOLDER RUN --checkpoint`. From a local Python notebook use
+`v1.request_checkpoint_stop(folder, run_id)`. Watch the original build
+until it ends. A short fit can finish before the request arrives.
+For a cancelled run, inspect `tu run FOLDER RUN --verify-checkpoints`
+and review the exact step to continue.
+
+To add support, wrap the training loop once. Poll after each update
+whose full state you can serialize. Use the existing writer and combine
+the decisions so a scheduled save and a request never save twice.
+
+```python
+from tuldok_log.checkpoint_stop import CheckpointStop
+
+with CheckpointStop() as stop:
+    while fit.step < total:
+        fit.advance()
+        stopping = fit.step < total and stop.requested()
+        if stopping or fit.step % save_every == 0:
+            saved = fit.save(writer)
+            if stopping:
+                stop.finish(saved)
+```
+
+Let the exit from `finish` reach the command launcher. Do not publish
+final outputs on that path. For accumulation, either preserve the
+gradients as this trainer does or poll only after optimizer steps.
+Outside a managed recipe the helper never requests a stop. Keep
+periodic saves for crashes. See the [contract](../../docs/contracts/project-folder.md#stopping-at-a-safe-training-boundary)
+for races, limits and failure handling.
+
 ## Continue a project recipe
 
 This trainer already accepts the arguments Tuldok adds on continuation.

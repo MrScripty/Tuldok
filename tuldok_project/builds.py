@@ -60,7 +60,7 @@ from psycopg.types.json import Jsonb
 
 from . import annotations, check, dependencies, documents, environments, graph, integrity, launcher, local, local_inputs, result_rows, snapshot, store
 from . import folder as folder_reader
-from . import continuation, definition_rows, definition_versions, gpu_guard, run_limits, work_budget
+from . import checkpoint_stop, continuation, definition_rows, definition_versions, gpu_guard, run_limits, work_budget
 from . import steps as steps_module
 from .definition_versions import digest as _sha256_text
 from .run_states import ACTIVE, ADOPTED
@@ -1714,6 +1714,8 @@ class _Build:
             directory = prepared['directory']
             arguments['env'] = {**prepared['env'], work_budget.VARIABLE: os.path.join(directory, work_budget.FILENAME),
                                 work_budget.MEMORY_VARIABLE: os.path.join(directory, work_budget.MEMORY_FILENAME)}
+            if not self.scratch and prepared['kind'] == 'recipe':
+                arguments['env'][checkpoint_stop.protocol.VARIABLE] = directory
         with gpu_slot(prepared['gpu'], cancel_file=cancel) as reservation, ExitStack() as stack:
             monitor = None
             if prepared['gpu']:
@@ -1902,6 +1904,8 @@ class _Build:
                 for key in ('JAX_PLATFORM_NAME', 'JAX_CUDA_VISIBLE_DEVICES', 'JAX_DEFAULT_DEVICE'):
                     if key in env:
                         raise StepProblem(f'Remove {key} and select CUDA_VISIBLE_DEVICES before starting Tuldok.')
+            if checkpoint_stop.protocol.VARIABLE in env:
+                raise StepProblem(f'{checkpoint_stop.protocol.VARIABLE} is reserved for checkpoint stops.')
             for key in (work_budget.VARIABLE, work_budget.MEMORY_VARIABLE):
                 if key in env:
                     raise StepProblem(f'{key} is reserved for private work measurements.')
@@ -2260,6 +2264,9 @@ class _Build:
             raise
         else:
             started_problem = self.gpu_problem if outcome.state == 'failed' else None
+            if not started_problem and not self.scratch and prepared['kind'] == 'recipe':
+                directory = prepared['directory']
+                outcome = checkpoint_stop.check_exit(outcome, directory, os.path.join(directory, OUTPUT), prepared['id'])
             if 'checkpoint' in prepared:
                 try:
                     continuation.verify_stage(prepared)
@@ -2819,17 +2826,20 @@ def follow(folder, text, *, dsn=None, interval=None, rebind=False, on_conflict=N
         time.sleep(interval)
 
 
-def cancel(project, text):
+def cancel(project, text, *, checkpoint=False):
     """Ask a queued or running run to stop by creating its cancel file; its builder's launcher does the stopping.
 
     Raises ProjectError (not-active) for a run in any other state. Does not
-    wait. Returns {id, reference, subject, state, cancel_file, already_asked}.
+    wait. With checkpoint=True, require an opted-in trainer and return
+    checkpoint_requested instead of cancel_file. Never fall back to an immediate stop.
     """
     row = run_details(project, text)
     if row['state'] not in ACTIVE:
         hint = (' Its build is gone; stop kills anything it left running.' if row['state'] == 'unknown' else '')
         raise store.ProjectError(f'Run {row["id"]} ({row["reference"]}) is {row["state"]}; only a queued or running run '
                            f'can be cancelled.{hint}', 'not-active', references=[row['reference']])
+    if checkpoint:
+        return checkpoint_stop.request(row)
     os.makedirs(row['directory'], exist_ok=True)  # a queued run's directory may not be made yet
     path = os.path.join(row['directory'], launcher.CANCEL_FILE)
     already = os.path.lexists(path)

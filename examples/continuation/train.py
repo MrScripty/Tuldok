@@ -9,6 +9,7 @@ import time
 import torch
 
 from tuldok_log import Logger, checkpoints
+from tuldok_log.checkpoint_stop import CheckpointStop
 
 STEPS = 24
 ACCUMULATE = 3
@@ -121,15 +122,19 @@ def main():
         with (args.output / 'continuation.json').open('x') as handle:
             json.dump(report, handle, allow_nan=False)
     writer = checkpoints.CheckpointWriter(args.output, compatibility=fit.key, parent=fit.parent, keep_last=2)
-    with Logger(args.output) as log, (args.output / 'trace.jsonl').open('x') as trace:
+    with (Logger(args.output) as log, (args.output / 'trace.jsonl').open('x') as trace,
+          CheckpointStop() as stop):
         while fit.step < args.stop_after:
             row = fit.advance()
             print(json.dumps(row, allow_nan=False), file=trace, flush=True)
             log.log(fit.step, loss=row['loss'], lr=row['lr'], updates=fit.updates)
-            if fit.step % SAVE_EVERY == 0:
+            stopping = fit.step < args.stop_after and stop.requested()
+            if stopping or fit.step % SAVE_EVERY == 0:
                 item = fit.save(writer)
                 log.checkpoint(fit.step, item.path, loss=row['loss'])
                 print(f'Saved step {fit.step} with identity {item.identity}', flush=True)
+                if stopping:
+                    stop.finish(item)
 
 
 if __name__ == '__main__':

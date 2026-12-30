@@ -660,6 +660,17 @@ can still start afterwards. The optional `output` selects a recorded file
 or recipe weights by name. This read neither verifies the bytes nor
 certifies a finding or approves execution.
 
+## Ask a trainer to save and stop
+
+Use `v1.request_checkpoint_stop('project', run_id)` from a trusted local
+script with permission to interrupt a fit. Supply the run ID or an
+unambiguous prefix of at least six characters. The optional keywords
+are `dsn`, `rebind` and `on_conflict`. The result matches
+[`tu cancel --checkpoint --json`](project-folder.md#stopping-at-a-safe-training-boundary).
+An unavailable trainer raises `v1.Error`. This request never falls
+back to immediate cancellation. Wait for the run to end before
+inspecting its checkpoints. A short fit can complete during the request.
+
 ## Check recent training checkpoints
 
 For an interrupted committed recipe with no remaining processes,

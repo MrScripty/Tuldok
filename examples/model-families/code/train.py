@@ -57,8 +57,8 @@ class Fit:
     def restore(self, source, step, identity):
         from tuldok_log import checkpoints
         parent = checkpoints.inspect_checkpoint(source, step)
-        if parent.identity != identity or step != self.cfg['steps']//2:
-            raise ValueError('Choose the verified midpoint of this fit.')
+        if parent.identity != identity or not 0 < step < self.cfg['steps']:
+            raise ValueError('Choose a verified checkpoint before the final update.')
         with checkpoints.open_checkpoint(source, step, identity=identity, compatibility=self.key) as f:
             state = torch.load(f, map_location='cpu', weights_only=True)
         if state['key'] != self.key or state['step'] != step:
@@ -81,19 +81,23 @@ def train(cfg, out, base=None, *, bare=False, resume=None):
     out.mkdir(exist_ok=True)
     fit = Fit(cfg, base)
     logger = writer = meter = None
+    stopping_context = nullcontext()
     if not bare:
         from tuldok_log import Logger, WorkMeter, checkpoints
+
+        from tuldok_log.checkpoint_stop import CheckpointStop
 
         parent = fit.restore(*resume) if resume else None
         if parent:
             write(out / 'continuation.json', dict(parent_run=parent.run_id, parent_checkpoint=parent.identity,
                                                    restored_step=fit.step))
+        stopping_context = CheckpointStop()
         logger = Logger(out)
         writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent)
         meter = WorkMeter(cfg['task'], cfg['unit'], batch_size=cfg['batch'], precision='fp32')
     first = fit.step
     start = time.perf_counter()
-    with logger or nullcontext(), (out / 'trace.jsonl').open('x') as log:
+    with logger or nullcontext(), (out / 'trace.jsonl').open('x') as log, stopping_context as stop:
         while fit.step < cfg['steps']:
             with meter.step() if meter else nullcontext() as measurement:
                 if measurement:
@@ -102,10 +106,13 @@ def train(cfg, out, base=None, *, bare=False, resume=None):
             print(json.dumps(row, allow_nan=False), file=log, flush=True)
             if logger:
                 logger.log(fit.step, loss=row['loss'], grad=row['grad'])
-            if fit.step == cfg['steps']//2:
+            stopping = stop is not None and fit.step < cfg['steps'] and stop.requested()
+            if stopping or fit.step == cfg['steps']//2:
                 if writer:
                     cp = writer.save(fit.step, fit.save)
                     logger.checkpoint(fit.step, cp.path, loss=row['loss'])
+                    if stopping:
+                        stop.finish(cp)
                 else:
                     with (out / 'state.pt').open('xb') as f:
                         fit.save(f)
