@@ -23,3 +23,19 @@ Repeat the [R23 protocol](r23-decoder-reader.md) with CPU 8 for the
 fits and CPUs 8 and 10 for the recovery. Use a fresh directory and a
 separate database. The timing samples under host load provide no
 evidence for a speed comparison.
+
+## Interruption check
+
+The [parallel edit run](b39-recovery.json) logged update 26 before
+cancellation. The confirmed child used the 606,915,037 byte checkpoint
+at update 24. Its first new progress was update 27 at 10.044 seconds
+from starting the staging timer, including startup and the two
+repeated updates. R23 took 7.543 seconds under different host load
+and affinity. The recorded prefix, overlap, suffix, joined trace and
+full evaluation fingerprint were identical to R23. The concurrent
+commit, staged changes and draft all survived.
+
+The six R23 test modules plus test_checkpoint_staging_benchmark
+passed 95 tests on the combined tree. The original decoder, image
+and plume timing archives remain in restore-progress-2026-12-29
+alongside the comparison and parallel edit logs.

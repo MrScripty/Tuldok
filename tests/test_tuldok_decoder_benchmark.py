@@ -462,7 +462,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(report['restoration']['checkpoint_bytes'], current['first']['payload_bytes'])
 
     def test_checkpoint_reader_change_preserves_full_decoder_recovery(self):
-        for revision in ('b36', 'r23'):
+        for revision in ('b36', 'r23', 'b39'):
             with self.subTest(revision=revision):
                 source = study.b1.read(study.REFERENCE.with_name(f'{revision}-decoder.json'))['sources']
                 report = self.check_recovery(f'{revision}-recovery.json', sources=source)
