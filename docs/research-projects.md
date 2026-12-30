@@ -731,6 +731,64 @@ You can also compare two fits. For a baseline from a second copy, add
 outputs without loading the model or connecting to a database. Use
 `--json` for the complete [report and provenance](contracts/project-folder.md#compare-saved-weights-offline).
 
+## Make a private project backup
+
+Choose a trusted, clean Git checkout and its own connected database.
+Finish or cancel active work and pending approvals. Keep the checkout,
+database and storage stationary. Use a full Git clone with local branches
+for every recorded training commit. Install a compatible `pg_dump` on
+PATH. Choose a new directory on private local storage, outside the
+checkout and product homes. Allow space for the run trees, Git history,
+database dump and a temporary bare clone.
+
+```sh
+tu backup-project "$PROJECT" "$BACKUP"
+```
+
+Save the printed SHA-256 separately. Verify the backup after copying it
+to independent storage. This step works offline without a database.
+
+```sh
+tu verify-backup "$BACKUP" --expect "$SAVED_SHA256"
+```
+
+The backup includes the selected project schema, repository history
+from HEAD, local branches and tags, and recorded run directories. These
+include earlier attempts, logs and checkpoints. Private material can
+include deleted files, training data, paths, environment settings and
+secrets in trainer arguments or logs. Protect the directory as sensitive
+data. The backup is unencrypted. Use a reviewed export for sharing.
+
+Preserve external data, Python installations and packages, application
+versions, uncommitted scratch sources and other projects separately.
+Keep the original files until you have tested recovery. An interrupted
+write can leave a partial directory. A missing or invalid receipt fails
+verification. Retry in a new directory.
+
+### Rehearse recovery
+
+Use a trusted backup and a fresh, empty local database. Set PGHOST,
+PGPORT, PGUSER and PGDATABASE for that database and point
+TULDOK_DATABASE_URL at the same instance. Use standard PostgreSQL
+credential handling. Choose new paths for CHECKOUT and NEW_HOME.
+Use the verified receipt's `folder` under CHECKOUT as PROJECT.
+
+```sh
+tu verify-backup "$BACKUP" --expect "$SAVED_SHA256"
+git clone "$BACKUP/payload/project.bundle" "$CHECKOUT"
+pg_restore --no-owner --exit-on-error --dbname "$PGDATABASE" "$BACKUP/payload/history.dump"
+cp -aT --no-clobber "$BACKUP/payload/products" "$NEW_HOME"
+export TULDOK_PROJECT_HOME="$NEW_HOME"
+```
+
+The database records absolute run paths. For a new storage location use
+a version with `tu relocate-runs`. Preview with `tu relocate-runs "$PROJECT"`,
+check the proposed paths, then repeat with `--apply "$REVIEW"` using
+the printed review ID. Rebind a moved checkout separately with
+`tu runs "$PROJECT" --rebind`. Keep the source storage disconnected while
+checking results. Recheck environments and repeat the study verifier
+and plans before resuming work. See the [two recovery trials](plans/single-computer-ai-research/r18-project-backup.md).
+
 ## Hand off a revision
 
 Commit saved research files in the picker. Manage source, conflicts, large

@@ -449,6 +449,15 @@ def _parser(only=None):
     vary.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='supply local bindings again')
     vary.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
+    backup = commands.add_parser('backup-project', parents=[database],
+                                 help='save private Git history, project database and recorded run directories')
+    backup.add_argument('destination', help='new directory outside the checkout and product storage')
+    backup.add_argument('--json', action='store_true')
+    verify_backup = commands.add_parser('verify-backup', help='check a private backup without opening a database')
+    verify_backup.add_argument('directory')
+    verify_backup.add_argument('--expect', help='compare with the original backup SHA-256')
+    verify_backup.add_argument('--json', action='store_true')
+
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
     opening.add_argument('--rebind', action='store_true',
                          help='take the copy over from the folder it is bound to and bind it to this one')
@@ -5323,6 +5332,10 @@ def _database_command(arguments):
             return _comparison(arguments, dsn)
         if arguments.command in ('script', 'trial', 'vary'):
             return _script(arguments, dsn)
+        if arguments.command == 'backup-project':
+            from . import v1
+            report = v1.backup_project(arguments.folder, arguments.destination, dsn=dsn)
+            return _backup_report(report, arguments.json, saved=True)
         if arguments.command == 'forget':
             return _forget(arguments, dsn)
         if arguments.command == 'build':
@@ -5477,9 +5490,32 @@ def _decision_proposal(arguments):
     return 0
 
 
+def _backup_report(report, as_json, *, saved=False):
+    if as_json:
+        _json(report)
+    else:
+        print('Saved private backup.' if saved else 'Backup contents match the receipt.')
+        print(f"{_plural(report['runs'], 'run')}, {_plural(report['products'], 'product')}, "
+              f"{_plural(report['checkpoints'], 'checkpoint')} from interrupted training.")
+        print('Backup SHA-256', report['sha256'])
+        if saved:
+            print('Keep the checksum separately. Protect the database, history and logs as private data.')
+            print('Runtime packages and external files need separate copies.')
+            for warning in report['warnings']:
+                print(warning)
+    return 0
+
+
 def main(argv=None):
     arguments = _parse(argv)  # exits with status 2 on a usage error
     usage.note(name=arguments.command)
+    if arguments.command == 'verify-backup':
+        from . import v1
+        try:
+            return _backup_report(v1.verify_backup(arguments.directory, expect=arguments.expect), arguments.json)
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if arguments.command == 'restore-study':
         from . import v1
         try:

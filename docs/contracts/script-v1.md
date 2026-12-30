@@ -139,6 +139,29 @@ copy. Both return the original inventory and raise `v1.Error` on failure.
 Check for `product_layout` in `v1.capabilities()` on older installations.
 See [transfer limits and precautions](project-folder.md#carry-saved-products-through-git).
 
+## Back up a private project
+
+```python
+receipt = v1.backup_project('project', '/private/new-backup')
+print(receipt['sha256'])
+```
+
+`backup_project` accepts an optional `dsn`. Use a new destination.
+Keep the reported digest separately. On the receiving system call
+`v1.verify_backup(directory, expect=saved_digest)`. Verification reads
+the copy locally without opening a project, restoring SQL or executing
+the saved code. With no `expect` it checks internal agreement only.
+The digest provides no authentication of the original author.
+
+Both calls return the `tuldok_project_backup_v1` receipt. Fields include
+`format`, project ID in `project`, relative project `folder`, Git `revision`,
+counts of `runs`, `products` and interrupted `checkpoints`, `warnings`,
+the payload tree digest `payload_sha256` and the complete receipt identity
+`sha256`. The CLI equivalents are `tu backup-project PROJECT DIRECTORY --json`
+and `tu verify-backup DIRECTORY --expect DIGEST --json`.
+See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
+for data included, privacy and restore instructions.
+
 ## Verify files in a saved export
 
 ```python

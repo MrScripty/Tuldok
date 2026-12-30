@@ -126,6 +126,16 @@ jobs:
       - run: node --check static/experiment-lineage.js
       - run: node tests/test_experiment_lineage_controller.cjs
       - run: build/workspace-agent/bin/python -m unittest discover -s tests -p test_artifact_segments.py
+      - name: Use the PostgreSQL service's matching dump client for private backups
+        run: |
+          mkdir -p "$RUNNER_TEMP/backup-tools"
+          cat > "$RUNNER_TEMP/backup-tools/pg_dump" <<'SH'
+          #!/bin/sh
+          exec docker exec -e PGUSER -e PGDATABASE -e PGHOST -e PGPORT -e PGPASSWORD \
+            "${{ job.services.postgres.id }}" pg_dump "$@"
+          SH
+          chmod 700 "$RUNNER_TEMP/backup-tools/pg_dump"
+          echo "$RUNNER_TEMP/backup-tools" >> "$GITHUB_PATH"
       - run: python -m unittest discover -s tests
       - name: Verify composed trial-to-decision acceptance with PostgreSQL
         run: |
