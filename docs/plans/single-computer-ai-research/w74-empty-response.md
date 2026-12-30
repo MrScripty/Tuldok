@@ -51,3 +51,22 @@ Run as a CPU Tuldok project. Require a separately implemented check
 to 1e-9 on all observations, a clean rebuild, another preparation from
 replay inputs, a restored project with zero pending builds, and source
 and result links in the native research library.
+
+## Amendment after simulator check and before model scoring
+
+The first study revision b315425e stopped before the first forecast.
+The assumption that every cell scales failed on the first reduced
+panel. At 75% mass the maximum absolute difference was 0.009822.
+The diffusion coefficient depends on density. Keep the failed attempt.
+The conserved quantity is total mass. Check that instead, and use
+the actual resimulated future for every error, as in W72.
+
+Retain both offset orders and the original threshold on **all**
+growth from full to matched mass. Account for the target change first.
+The change in error gap between full and base at the reduced level
+is the effect of changing the simulated target and its norm with a
+proportionally scaled predictor. The offset and remainder terms then
+explain the rest. This sequential accounting makes no claim of
+unique causal shares. Check the simulated fields with a second
+implementation of the transport equation. Keep absolute tolerance
+1e-9 for scores.
