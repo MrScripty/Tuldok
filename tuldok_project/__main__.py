@@ -2278,10 +2278,13 @@ def _show_run(row, event, folder):
     check = row.get('checkpoint_check')
     if check:
         rows.append(('checkpoint check', f"{check['status']}, {check['count']} published, {check['omitted']} omitted"))
+        if 'last_logged_step' in check:
+            rows.append(('last logged step', check['last_logged_step']))
         for item in check['checkpoints']:
             message = item['status']
             if message == 'verified':
-                message += f"  {_size(item['bytes'])}  {item['identity']}"
+                gap = item.get('logged_step_gap')
+                message += f"  logged gap {gap if gap is not None else 'unknown'}  {_size(item['bytes'])}  {item['identity']}"
                 if not preview and not inspect_parent and (not selected or item['step'] > selected['step']):
                     preview = ['tu', 'plan', _positional_path(folder), row['reference'], '--continue-from',
                                row['id'], str(item['step']), item['identity']]
@@ -2295,6 +2298,10 @@ def _show_run(row, event, folder):
         rows.append(('checkpoint id', latest['identity']))
         if (not inspect_parent and row['commit'] and not row['scratch']
                 and row['state'] in (*builds.ENDED_BADLY, 'cancelled')):
+            if 'last_logged_step' in recovery:
+                rows.append(('last logged step', recovery['last_logged_step']))
+            gap = latest.get('logged_step_gap')
+            rows.append(('latest logged gap', gap if gap is not None else 'unknown'))
             choices = [item for item in recovery['checkpoints'] if not selected or item['step'] > selected['step']]
             if choices:
                 rows.append(('recent steps', ', '.join(str(item['step']) for item in choices[-8:])))

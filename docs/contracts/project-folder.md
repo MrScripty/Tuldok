@@ -7292,6 +7292,22 @@ bound to this run, `invalid` for rejected metadata or a foreign run,
 storage. Inspection never loads state. An inventory alone cannot authorize
 execution or establish compatibility.
 
+**Work to repeat.** On an interrupted run, compare the step gaps in
+Train before selecting a save. For example, at a last logged step of
+3,670, continuing from 3,500 spans 170 steps. Continuing from 3,000
+spans 670. Ordinary terminal output shows the latest gap. The explicit
+check below shows the gap for each verified save. The continuation
+plan includes the selected gap. Staging reads the log again.
+
+The listing and explicit check include `last_logged_step` when a
+bounded read finds a usable final complete metric record and there
+is a listed or verified save. An unfinished line is ignored. Each
+such save then includes `logged_step_gap`, the last logged step minus
+the saved step, or null if the log ends earlier. Missing and null gaps
+mean unknown. Zero means the recorded steps coincide. Sparse logs can
+miss later work, and the trainer defines what a step measures. These
+observations never select a checkpoint or establish its integrity.
+
 **Resource failures.** For a command that exits with a positive status,
 check `problem` in `tu run FOLDER RUN --json`. Tuldok looks at the last
 8 KiB of stderr for a reported storage or quota error, Python memory

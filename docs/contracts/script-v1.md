@@ -680,8 +680,15 @@ check the recent state files before reviewing a continuation.
 check = v1.verify_checkpoints('project', run_id)
 print(check['status'], check['omitted'])
 for item in check['checkpoints']:
-    print(item['step'], item['status'], item.get('identity'))
+    gap = item.get('logged_step_gap')
+    print(item['step'], item['status'], item.get('identity'),
+          'logged gap', gap if gap is not None else 'unknown')
 ```
+
+For a verified entry, the gap counts steps from the save to the last
+complete logged step. Missing or null means unknown. A zero gap can
+still omit unlogged work. The report may include `last_logged_step`
+for the interrupted run. Review the gap again if its log changes.
 
 Use the full ID or an unambiguous prefix of at least six characters.
 The local call opens the database briefly, then checks up to eight

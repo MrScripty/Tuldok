@@ -104,7 +104,10 @@ def verify_checkpoints(row):
             or launcher.strays(row['id'])):
         raise ProjectError('Choose an interrupted committed recipe run with no processes left.', 'invalid')
     try:
-        return checkpoints.verify_recent(os.path.join(row['directory'], builds.OUTPUT), row['id'])
+        output = os.path.join(row['directory'], builds.OUTPUT)
+        report = checkpoints.verify_recent(output, row['id'])
+        preview_gaps(report, output)
+        return report
     except (OSError, checkpoints.CheckpointError) as exc:
         raise ProjectError('Cannot list the checkpoint slots. Check the run output and try again.', 'stale') from exc
 
@@ -202,6 +205,14 @@ def bind(inspection, made, choice, selected):
     made['notes'].append(f'Continue run {item.run_id} at step {item.step} from checkpoint {item.identity}. '
                          f'Allow {item.size} extra bytes in the disk budget for staging. The command receives '
                          '--resume-from, --step and --identity and must confirm restoration in continuation.json.')
+    last = _last_logged_step(parent['output'])
+    gap = _logged_gap(last, item.step)
+    if gap is None:
+        made['notes'].append('Logged step gap unknown. No usable log entry at or after this checkpoint.')
+    else:
+        unit = 'step' if gap == 1 else 'steps'
+        made['notes'].append(f'This checkpoint is {gap} {unit} behind the last logged step ({last}). '
+                             'Sparse logs may miss later work.')
     if 'retained' in parent:
         made['notes'].append('The previous builder left no verification result. The retained staged checkpoint '
                              'must also pass verification before training starts.')
@@ -293,6 +304,21 @@ def _last_logged_step(output):
     return None
 
 
+def _logged_gap(last, step):
+    return last - step if last is not None and last >= step else None
+
+
+def preview_gaps(report, output):
+    """Use the same log observation for every listed or verified option."""
+    options = [item for item in report['checkpoints'] if 'identity' in item]
+    if options:
+        last = _last_logged_step(output)
+        if last is not None:
+            report['last_logged_step'] = last
+            for item in options:
+                item['logged_step_gap'] = _logged_gap(last, item['step'])
+
+
 class Progress:
     """Sample the log tail from the launcher. A single tick can cross both thresholds."""
 
@@ -320,7 +346,7 @@ class Progress:
 def stage(prepared, output):
     source, staged, item = prepared['checkpoint']
     last = _last_logged_step(source)
-    gap = last - item.step if last is not None and last >= item.step else None
+    gap = _logged_gap(last, item.step)
     report = prepared['restoration'] = dict(status='not-staged', checkpoint_bytes=item.size,
                                           last_logged_step=last, logged_step_gap=gap,
                                           restore_seconds=None, verification_seconds=None)
