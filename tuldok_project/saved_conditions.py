@@ -243,12 +243,13 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
     doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
-    revision, manifest = projects[rows[0]['commit']]
+    # Use the historical project from here on, including its code root.
+    project, manifest = projects[rows[0]['commit']]
     count = doc.get('cases', {}).get('count')
     specs = [m for m in doc['metrics'] if m['id'] == metric]
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
         raise ValueError('Declare cases.count and a metric with a better direction.')
-    roster = _roster(revision, doc, manifest, rows, arms, keys, arm_type)
+    roster = _roster(project, doc, manifest, rows, arms, keys, arm_type)
     remaining, budget = study_limits.MAX_BYTES, study_limits.MAX_ROWS
 
     def read(row):
