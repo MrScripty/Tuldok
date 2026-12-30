@@ -943,12 +943,13 @@ def contamination(directory, training, benchmark, *, train_split=None, benchmark
                           corpus_mib=corpus_mib)
 
 
-def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False, dsn=None):
+def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False,
+           checkpoint_every=None, dsn=None):
     """Project work, summarize repeated pilots or match estimated FLOPs and check observations."""
     from . import builds, work_budget
     with builds.opened(directory, dsn) as project:
         return work_budget.budget(project, runs, hours=hours, units=units, actual=actual, flops=flops, verify=verify,
-                                  repeats=repeats)
+                                  repeats=repeats, checkpoint_every=checkpoint_every)
 
 
 def _offline_evidence_capabilities(actions):
@@ -1096,7 +1097,7 @@ def capabilities():
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
                               'cli': 'tu contamination', 'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
-                            'compute_format': 'tuldok_compute_budget_v1',
+                            'compute_format': 'tuldok_compute_budget_v1', 'checkpoint_every': True,
                             'requires_database': True, 'executes_project_code': False},
             'local_trial': {'devices': ['cpu', 'cuda'], 'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
                             'from_preview': True,

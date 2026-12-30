@@ -914,6 +914,8 @@ def _parser(only=None):
     budget.add_argument('runs', nargs='+', metavar='RUN', help='one to sixteen measured run IDs or prefixes')
     budget.add_argument('--hours', type=float, default=8, help='time available in hours (default 8)')
     budget.add_argument('--units', type=int, help='total work target in the measured unit')
+    budget.add_argument('--checkpoint-every', type=int, action='append', metavar='STEPS',
+                        help='compare save intervals for one counted pilot with --units (repeatable)')
     budget.add_argument('--actual', metavar='RUN', help='check the forecast against another compatible measured run')
     budget.add_argument('--repeats', action='store_true',
                         help='summarize 3 to 16 matching pilots with --units or --actual')
@@ -3430,7 +3432,8 @@ def _budget(arguments, dsn):
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
         result = work_budget.budget(project, arguments.runs, hours=arguments.hours,
                                     units=arguments.units, actual=arguments.actual,
-                                    flops=arguments.flops, verify=arguments.verify, repeats=arguments.repeats)
+                                    flops=arguments.flops, verify=arguments.verify, repeats=arguments.repeats,
+                                    checkpoint_every=arguments.checkpoint_every)
     if arguments.json:
         _json(result)
         return 0
@@ -3478,6 +3481,16 @@ def _budget(arguments, dsn):
         if item.get('memory_report'):
             print(item['run'][:12], item['reference'])
             _show_memory(item['memory_report'])
+    if intervals := result.get('checkpoint_intervals'):
+        print('Checkpoint estimates in updates · pilot interval first · no settings changed')
+        table = [('every', 'saves', 'kept', 'last save', 'max replay', 'saving', 'total', 'output', 'with rotation')]
+        for p in intervals:
+            table.append((p['every'], p['saves'], p['retained'], p['last_save_step'] or 'none',
+                          p['max_replay_steps'], f"{p['saving_seconds']:.4g} s", f"{p['target_seconds']:.5g} s",
+                          *(_size(p[k]) if p[k] is not None else 'unknown'
+                            for k in ('output_bytes', 'with_rotation_bytes'))))
+        _columns(table)
+        print('Max replay includes warmup and failure before publication. Assumes blocking saves and readable history.')
     if repeat := result.get('repeats'):
         print(f"Median {repeat['median_seconds']:.5g} s · range {repeat['min_seconds']:.5g} to "
               f"{repeat['max_seconds']:.5g} s · {repeat['within_time']} of {len(result['runs'])} estimates within requested hours.")

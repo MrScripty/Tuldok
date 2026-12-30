@@ -485,7 +485,49 @@ def _median_actual(rows, predictions, observed):
     return result
 
 
-def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops=None, verify=None, repeats=False):
+def _checkpoint_intervals(row, target, choices):
+    """Vary future save boundaries while retaining the measured cost and count."""
+    report = _measured(row)
+    w = report['window']
+    try:
+        policy = work.recovery_schedule(w, prefix=False, start_step=0)
+    except ValueError:
+        policy = None
+    if row.get('continuation') or not policy or not w['phases']['checkpoint']['count']:
+        raise ProjectError('Use an uninterrupted counted pilot with a measured periodic checkpoint '
+                           'on global steps, skipping the final save.', 'invalid')
+    original, keep = policy
+    warmup = w['training']['warmup_steps']
+    if (type(choices) not in (list, tuple) or not 1 <= len(choices) <= MAX_RUNS
+            or any(type(n) is not int or not warmup < n <= work.MAX_INT for n in (original, *choices))):
+        raise ProjectError(f'Use 1 to {MAX_RUNS} whole checkpoint intervals. The pilot and all choices '
+                           f'must exceed the {warmup} warmup steps and be at most {work.MAX_INT}.', 'invalid')
+    phase = w['phases']['checkpoint']
+    results = []
+    for every in dict.fromkeys([original, *choices]):
+        # Only the projection uses the new interval. The divisor for time
+        # and retained bytes still comes from the original pilot.
+        projected = dict(w, phases={'checkpoint': dict(phase, every=every, offset=warmup)})
+        schedule = _schedule_projection(projected, report['output_bytes'], target, None)
+        steps = schedule['target_steps']
+        total = steps + warmup
+        if total > work.MAX_INT:
+            raise ProjectError('The training length including warmup exceeds the supported count.', 'invalid')
+        saves = schedule['counts']['checkpoint']['target']
+        retained = min(keep, saves) if keep is not None else saves
+        size = schedule['target_output_bytes']
+        rotation = schedule.get('target_rotation')
+        duration = _scheduled_time(projected, steps)
+        results.append(dict(every=every, saves=saves, retained=retained,
+                            last_save_step=every*saves if saves else None, max_replay_steps=min(every, total),
+                            saving_seconds=float(Fraction(saves*phase['elapsed_ns'], phase['count']*NS)),
+                            target_seconds=float((report['outside_ns'] + duration) / NS), output_bytes=size,
+                            with_rotation_bytes=rotation['output_bytes'] if rotation else size))
+    return results
+
+
+def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops=None, verify=None,
+           repeats=False, checkpoint_every=None):
     """Read only saved observations. Never launch a new job or infer work from log text."""
     if (type(runs) not in (list, tuple) or not 1 <= len(runs) <= MAX_RUNS
             or not all(type(run) is str and run for run in runs)):
@@ -503,6 +545,8 @@ def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops
             raise ProjectError('For a FLOP ceiling, omit units and use verify for observed runs.', 'invalid')
     elif verify is not None:
         raise ProjectError('Specify the FLOP ceiling when verifying a compute budget.', 'invalid')
+    if checkpoint_every is not None and (len(runs) != 1 or units is None or actual is not None or repeats):
+        raise ProjectError('For checkpoint intervals use one pilot and a units target without actual or repeats.', 'invalid')
     rows = [_observation(project, run) for run in runs]
     if len({row['id'] for row in rows}) != len(rows):
         raise ProjectError('Choose distinct runs.', 'invalid')
@@ -526,6 +570,8 @@ def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops
         units = count
     predictions = [_project(row, hours, units) for row in rows]
     extra = {}
+    if checkpoint_every is not None:
+        extra['checkpoint_intervals'] = _checkpoint_intervals(rows[0], units, checkpoint_every)
     checked = None
     if repeats:
         summary = repeat_summary(predictions)
