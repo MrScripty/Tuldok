@@ -2677,6 +2677,10 @@ def _show_pilot_limits(item, hours, unit):
               ' Review disk_gb before replacing a retained file.')
 
 
+_BUDGET_LIMITS = {'hours': 'requested time', 'wall': 'pilot wall limit', 'disk': 'pilot disk limit',
+                  'checkpoint': 'checkpoint request'}
+
+
 def _show_schedule(item, unit, target):
     schedule = item['schedule']
     key = 'target' if target else 'budget'
@@ -2700,8 +2704,7 @@ def _show_schedule(item, unit, target):
     if capacity is None:
         print('Capacity under pilot limits unavailable. Check phase measurements and count range.')
     else:
-        limit = {'hours': 'requested time', 'wall': 'pilot wall limit', 'disk': 'pilot disk limit',
-                 'checkpoint': 'checkpoint request'}[capacity['limit']]
+        limit = _BUDGET_LIMITS[capacity['limit']]
         print(f"Estimated capacity under pilot limits · {_plural(capacity['steps'], 'timed step')}"
               f" · {capacity['units']} {unit} · limited by {limit}")
         print('Check free space and allow for temporary files before launching.')
@@ -3604,6 +3607,17 @@ def _budget(arguments, dsn):
                           *(_size(p[k]) if p[k] is not None else 'unknown'
                             for k in ('output_bytes', 'with_rotation_bytes'))))
         _columns(table)
+        limits = [('every', f'capacity ({unit})', 'limited by', 'target under limits')]
+        for p in intervals:
+            cap = p['capacity']
+            verdict = 'fits' if p['fits_limits'] else 'unknown'
+            if p['exceeded_limits']:
+                verdict = 'over ' + ', '.join(_BUDGET_LIMITS[key] for key in p['exceeded_limits'])
+            if not p['saves']:
+                verdict += ' · no periodic save before target'
+            limits.append((p['every'], cap['units'] if cap else 'unknown',
+                           _BUDGET_LIMITS[cap['limit']] if cap else 'unknown', verdict))
+        _columns(limits)
         print('Max replay includes warmup and failure before publication. Assumes blocking saves and readable history.')
     if repeat := result.get('repeats'):
         print(f"Median {repeat['median_seconds']:.5g} s · range {repeat['min_seconds']:.5g} to "
