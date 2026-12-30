@@ -76,6 +76,7 @@ async function shot(name) { if (shots) fs.writeFileSync(path.join(shots, name + 
 const press = selector => evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false; e.click(); return true; })()`);
 
 (async () => {
+  await require('./test_research_library_startup.cjs').verifyLibraryStartup();
   // ---- The fixture: generations on the minimal project -------------------------------------------------------------
   fs.cpSync(path.join(root, 'tests', 'fixtures', 'tuldok_project', 'minimal'), path.join(temporary, 'fixture'), { recursive: true });
   const folder = path.join(temporary, 'fixture', 'project');

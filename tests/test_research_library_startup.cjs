@@ -1,0 +1,42 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+async function verifyLibraryStartup() {
+  const script = fs.readFileSync(path.join(__dirname,'../static/project-workspace/library.js'),'utf8');
+  function start(kind, search = '?library=1') {
+    const listeners = {}, requests = [];
+    const window = {
+      addEventListener(name, fn) { listeners[name] = fn; },
+      TuldokAuth: {
+        identity: () => kind ? {kind} : null,
+        fetch: url => new Promise(resolve => requests.push({url,resolve}))
+      }
+    };
+    vm.runInNewContext(script,{window,document:{getElementById:()=>null},location:{search},URLSearchParams});
+    function label() {
+      const button = {closest:()=>null,classList:{toggle(){}}};
+      window.LabLibrary.label(button,'JEPA');
+      return button.textContent;
+    }
+    return {listeners,requests,label};
+  }
+
+  for (const view of [start(null), start('agent'), start('owner','')]) assert.equal(view.requests.length,0);
+  const {listeners,requests,label} = start('owner');
+  assert.deepEqual(requests.map(r=>r.url),['/api/desktop/research-library']);
+  const reply = {ok:true,json:async()=>({format:'tuldok_research_map_v1',
+    studies:[{id:'exchange',title:'JEPA exchange',links:{},models:[]}]})};
+  requests[0].resolve(reply);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(label(),'Search library · 1 matching study');
+  const pending = listeners['tuldok-session']({detail:{kind:'owner'}});
+  listeners['tuldok-session-ended']();
+  requests[1].resolve(reply);
+  await pending;
+  assert.equal(label(),'Research library');
+}
+module.exports = {verifyLibraryStartup};
+if (require.main === module) verifyLibraryStartup();
