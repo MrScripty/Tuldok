@@ -446,3 +446,71 @@ def paired_trees(left, right):
             yield first['project_id'], tree(left, a.get(key), ahead), tree(right, b.get(key), ahead)
     if first != _inventory(left) or second != _inventory(right):
         raise ValueError('Saved run metadata changed during the comparison.')
+
+
+def _tree_conditions(root, products, names):
+    """Missing or unreadable trees must not suppress the other observations."""
+    states = {}
+    for start in range(0, len(products), 16):
+        paths = {}
+        for row in products[start:start + 16]:
+            run = row['run_id']
+            if run not in names:
+                states[run] = 'missing'
+                continue
+            path = root / run
+            try:
+                if stat.S_ISDIR(os.lstat(path).st_mode):
+                    paths[path] = row
+                else:
+                    states[run] = 'unreadable'
+            except OSError:
+                states[run] = 'unreadable'
+        ahead = integrity.ReadAhead(paths)
+        for path, row in paths.items():
+            try:
+                digest = integrity.tree_digest(path, ahead=ahead)
+            except OSError:
+                states[row['run_id']] = 'unreadable'
+            else:
+                states[row['run_id']] = 'verified' if digest == row['content_sha256'] else 'changed'
+    return states
+
+
+def diagnose(directory):
+    """Assess every declared tree and its recorded chain without authorizing use or repair."""
+    from graphlib import TopologicalSorter
+
+    root = Path(directory)
+    raw = folder.read_relative(root, MANIFEST, LIMIT)
+    inventory = documents.decode(raw)
+    expected = _check(inventory)
+    names = set(os.listdir(root))
+    products = inventory['products']
+    states = _tree_conditions(root, products, names)
+    if folder.read_relative(root, MANIFEST, LIMIT) != raw or set(os.listdir(root)) != names:
+        raise ValueError('Saved inventory or directory membership changed during diagnosis.')
+
+    # Propagate one bit per run. Recording just the direct impediments keeps
+    # shared inputs and long chains linear in the size of the recorded graph.
+    inputs = inventory.get('inputs', {})
+    sources = {run: {e['run_id'] for e in (inputs.get(run) or {}).values()} for run in expected}
+    complete = set()
+    results = {r['run_id']: dict(run_id=r['run_id'], reference=r['reference'], subject=r['subject'],
+                                 tree=states[r['run_id']]) for r in products}
+    for run in TopologicalSorter(sources).static_order():
+        if run not in expected:
+            continue  # External source. Its exact ID remains in the consumer's blocked_by.
+        blocked = sorted(sources[run] - complete)
+        history = 'verified' if not blocked else 'incomplete'
+        if inputs.get(run) is None:
+            history = 'unavailable'
+        if states[run] == 'verified' and history == 'verified':
+            complete.add(run)
+        results[run].update(inputs=history, blocked_by=blocked)
+    extra = len(names - expected - {MANIFEST})
+    return dict(format='tuldok_saved_diagnosis_v1', project_id=inventory['project_id'],
+                scope='Checks declared outputs and recorded inputs against an unauthenticated inventory. '
+                      'A verified output can still have incomplete input history.',
+                complete=not extra and complete == expected, unexpected_entries=extra,
+                products=list(results.values()))

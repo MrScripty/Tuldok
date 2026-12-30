@@ -812,6 +812,15 @@ def verify_backup(directory, *, expect=None, checkpoints=False):
     return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
 
 
+def diagnose_saved_products(directory):
+    """Report every declared output condition and input chain on a stable offline copy."""
+    from . import saved_products
+    try:
+        return saved_products.diagnose(directory)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot diagnose saved products: {exc}', 'invalid') from exc
+
+
 def verify_saved_inputs(directory, run):
     """Verify a saved run and all recorded upstream products without a database."""
     from . import saved_products
@@ -1064,6 +1073,9 @@ def _offline_evidence_capabilities(actions):
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
+            'diagnose_saved_products': operation('diagnose_saved_products', 'tu verify-products --diagnose',
+                ['directory'], 'tuldok_saved_diagnosis_v1',
+                ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
             'compare_saved_seed_metrics': seeds,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
