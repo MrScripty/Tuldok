@@ -397,7 +397,15 @@ with open("gpu.lock", "a") as slot:
     assert.match(intervals, /Every 2 updates · pilot/);
     assert.match(intervals, /Up to 4 updates to repeat · 4 saves/);
     assert.match(intervals, /Up to 18 updates to repeat · 0 saves/);
+    const alternatives = await evaluate("Array.from(document.querySelectorAll('.budget-interval'), e => e.innerText)");
+    assert.equal(alternatives.length, 3);
+    for (const [index, units] of [12, 28, 156].entries()) {
+      assert.ok(alternatives[index].includes(units + ' tokens · limited by pilot disk limit'), alternatives[index]);
+      assert.ok(alternatives[index].includes(index === 2 ? 'Target fits estimated limits' : 'Target exceeds pilot disk limit'));
+    }
     await fits();
+    assert.doesNotMatch(alternatives[0], /No periodic save/);
+    assert.match(alternatives[2], /No periodic save before the target/);
     await intoView('.budget-interval');
     await shot('checkpoint-intervals-' + width);
     await choose(byKey('budget-candidate'), larger);

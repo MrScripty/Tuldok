@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from tuldok_log import work
-from tuldok_project import work_budget
+from tuldok_project import run_limits, work_budget
 from tuldok_project.errors import ProjectError
 
 
@@ -55,6 +55,54 @@ class Intervals(unittest.TestCase):
                     self.assertEqual(p['output_bytes'], 20+2*(total-2)+100*retained)
                     self.assertEqual(p['with_rotation_bytes'], p['output_bytes']+100*(len(saved)>retained))
             self.assertEqual(row, pilot(keep))
+
+    def test_capacity_under_each_deadline_and_rotation_by_enumeration(self):
+        for keep in (2, None):
+            for seconds, wall, margin, time_limit in ((19, 30, 5, 'hours'), (32, 21, None, 'wall'),
+                                                      (25, 26, 5, 'checkpoint'), (21, 26, 5, 'hours')):
+                for disk in (21, 250, 340, 2000):
+                    row = pilot(keep)
+                    row['resources'] = dict(wall_hours=wall/3600, disk_gb=disk/1e9)
+                    if margin:
+                        row['resources'][run_limits.CHECKPOINT_MARGIN] = margin
+                    report = forecast(row, [3, 9, 80], units=59, hours=seconds/3600)
+                    choices = report['checkpoint_intervals']
+                    self.assertEqual(choices[0]['capacity'], report['runs'][0]['schedule']['capacity'])
+                    for plan in choices:
+                        feasible, timed = [], []
+                        for steps in range(1, max(wall, seconds)+1):
+                            saves = len(range(plan['every'], steps+2, plan['every']))
+                            duration = 4 + steps + 3*saves
+                            storage = 20 + 2*steps + 100*min(saves, keep+1 if keep else saves)
+                            if duration <= min(seconds, wall - (margin or 0)):
+                                timed.append(steps)
+                                if storage <= disk:
+                                    feasible.append((steps, storage))
+                            if steps == 12:
+                                exceeded = []
+                                if duration > seconds:
+                                    exceeded.append('hours')
+                                if duration > wall:
+                                    exceeded.append('wall')
+                                if margin and duration > wall - margin:
+                                    exceeded.append('checkpoint')
+                                if storage > disk:
+                                    exceeded.append('disk')
+                                self.assertEqual(plan['exceeded_limits'], exceeded)
+                                self.assertEqual(plan['fits_limits'], not exceeded)
+                        steps, size = feasible[-1] if feasible else (0, None)
+                        self.assertEqual(plan['capacity'], dict(steps=steps, units=5*steps, output_bytes=size,
+                                         limit='disk' if steps < len(timed) else time_limit))
+
+    def test_unknown_storage_does_not_hide_a_deadline_miss(self):
+        row = pilot()
+        row['work_report']['window']['phases']['checkpoint']['retained_bytes'] = None
+        rows = forecast(row, [3], hours=22/3600, units=60)['checkpoint_intervals']
+        self.assertIsNone(rows[0]['capacity'])
+        self.assertIsNone(rows[0]['fits_limits'])
+        self.assertEqual(rows[0]['exceeded_limits'], [])
+        self.assertEqual(rows[1]['exceeded_limits'], ['hours'])
+        self.assertFalse(rows[1]['fits_limits'])
 
     def test_missing_sizes_and_large_counts(self):
         row = pilot()

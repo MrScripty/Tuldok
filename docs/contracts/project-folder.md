@@ -5706,9 +5706,13 @@ must have measured a save. The pilot interval and each proposed
 interval must exceed the warmup length.
 
 The optional `checkpoint_intervals` list gives the pilot interval
-first, then distinct alternatives in order. The rest of the forecast,
-including capacity and launch limits, still describes the pilot.
-Each row includes
+first, then distinct alternatives in order. Compare the estimated
+capacity for each interval with your target. In a [decoder example](../plans/single-computer-ai-research/g35-checkpoint-capacity.md),
+a 76-second budget allowed 11,776 tokens with a save every 24 updates,
+but only 11,008 with a save every eight updates. The pilot card and
+`runs` list still describe the original schedule.
+
+Each interval includes
 
 - `every`, `saves`, `retained` and `last_save_step` (null for no saves).
 - `max_replay_steps`, the largest number of completed updates at risk
@@ -5721,6 +5725,21 @@ Each row includes
   a replacement. Unknown or unrepresentable sizes are null. Check
   available space separately, including temporary files, prior runs
   and any copy staged for continuation.
+- `capacity` for that interval under the requested hours, pilot wall
+  limit, optional checkpoint request and disk including rotation.
+  It gives timed `steps`, `units`, limiting constraint `limit` and
+  `output_bytes` at capacity. A zero capacity has no output estimate.
+  Capacity is null if storage is unknown or the unit count is too large.
+- `exceeded_limits` lists every known constraint the rounded target
+  exceeds, in order of `hours`, `wall`, `checkpoint`, `disk`.
+  `fits_limits` is false if any limit is exceeded, true if all checks
+  pass and null if a missing check leaves the answer uncertain. A
+  missing storage estimate cannot hide a deadline miss.
+
+Capacity assumes a complete fit ending at that size and skips the
+last periodic save. It does not predict the step reached during
+interruption of a longer fit. Leave time and space for the final
+checkpoint, shutdown and forecast error.
 
 These estimates assume the same update costs and checkpoint sizes.
 They exclude any crash, restart and replay time. A changed interval
