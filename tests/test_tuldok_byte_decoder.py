@@ -415,6 +415,20 @@ class ByteDecoder(unittest.TestCase):
         (last / 'trace.jsonl').write_bytes(b'{"step":2}\n')
         self.assertEqual(self.verify.trace(segments), [{'step': 1}, {'step': 2}])
 
+    def test_corrupt_resume_cannot_reach_deserialization_or_confirmation(self):
+        data = self.root / 'train.bin'
+        self.np.random.default_rng(71).integers(0, 256, (8192, 2), dtype='<u2').tofile(data)
+        key = self.train.compatibility(self.cfg, data)
+        item = checkpoints.publish(self.root, 8, lambda stream: stream.write(b'original'), compatibility=key)
+        (self.root/item.path).write_bytes(b'modified')
+        resumed = self.root / 'resumed'
+        with patch.object(checkpoints, '_can_overlap', return_value=True), patch.object(self.torch, 'load') as load:
+            with self.assertRaisesRegex(checkpoints.CheckpointError, 'digest mismatch'):
+                self.train.train(self.cfg, data, resumed, resume=(self.root, 8, item.identity))
+            load.assert_not_called()
+        self.assertFalse((resumed/'continuation.json').exists())
+        self.assertFalse((resumed/'trace.jsonl').exists())
+
     def test_bf16_interruption_after_update_ten_resumes_from_eight(self):
         self.check_interruption(self.cfg)
 
@@ -441,7 +455,12 @@ class ByteDecoder(unittest.TestCase):
         with self.assertRaisesRegex(checkpoints.CheckpointError, 'Incompatible'):
             changed = dict(cfg, recompute_blocks=not cfg.get('recompute_blocks', False))
             self.train.train(changed, data, self.root / 'changed-mode', resume=selection)
-        self.train.train(cfg, data, resumed, resume=selection)
+        # Force the large-file path with this small BF16 fixture on single-core CI too.
+        with patch.object(checkpoints, '_can_overlap', return_value=True):
+            self.train.train(cfg, data, resumed, resume=selection)
+        confirmation = json.loads((resumed / 'continuation.json').read_bytes())
+        self.assertGreaterEqual(confirmation['construction_seconds'], 0)
+        self.assertGreaterEqual(confirmation['restore_seconds'], 0)
         self.train.train(cfg, data, control)
         child = json.loads((resumed / 'fit.json').read_bytes())
         full = json.loads((control / 'fit.json').read_bytes())

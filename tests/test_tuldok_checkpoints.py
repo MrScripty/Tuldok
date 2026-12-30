@@ -42,6 +42,71 @@ class Checkpoints(unittest.TestCase):
             self.assertFalse(stream.writable())
             return stream.read()
 
+    def prepared(self, prepare, key=KEY):
+        return cp.open_checkpoint(self.output, 2, identity=self.previous.identity, compatibility=key, prepare=prepare)
+
+    @patch.object(cp, '_can_overlap', return_value=True)
+    def test_preparation_runs_on_caller_during_digest_and_load_waits_for_both(self, overlap):
+        started, ready, verified = threading.Event(), threading.Event(), threading.Event()
+        caller = threading.current_thread()
+        verify = cp._verify
+
+        def digest(*args):
+            self.assertIsNot(threading.current_thread(), caller)
+            started.set()
+            self.assertTrue(ready.wait(5))
+            verify(*args)
+            verified.set()
+
+        def prepare():
+            self.assertIs(threading.current_thread(), caller)
+            self.assertTrue(started.wait(5))
+            ready.set()
+
+        with patch.object(cp, '_verify', digest), self.prepared(prepare) as stream:
+            self.assertTrue(verified.is_set())
+            self.assertEqual(stream.read(), b'previous')
+        self.assertTrue(stream.closed)
+
+    def test_preparation_never_exposes_corruption_or_late_edits(self):
+        path = self.output / self.previous.path
+        called = []
+        with self.assertRaisesRegex(cp.CheckpointError, 'Incompatible'), self.prepared(
+                lambda: called.append(True), 'different'):
+            self.fail('Loaded incompatible bytes')
+        self.assertFalse(called)
+
+        def edit():
+            called.append(True)
+            path.write_bytes(b'modified')
+
+        with patch.object(cp, '_can_overlap', return_value=False), self.assertRaisesRegex(
+                cp.CheckpointError, 'changed'), self.prepared(edit):
+            self.fail('Loaded changed bytes')
+        self.assertEqual(called, [True])
+        with patch.object(cp, '_can_overlap', return_value=True), self.assertRaisesRegex(
+                cp.CheckpointError, 'digest mismatch'), self.prepared(lambda: None):
+            self.fail('Loaded damaged bytes')
+
+    @patch.object(cp, '_can_overlap', return_value=True)
+    def test_failed_preparation_joins_verification_and_releases_reader(self, overlap):
+        finished = threading.Event()
+        verify = cp._verify
+
+        def digest(*args):
+            verify(*args)
+            finished.set()
+
+        def fail():
+            raise RuntimeError('construction failed')
+
+        with patch.object(cp, '_verify', digest), self.assertRaisesRegex(RuntimeError, 'construction failed'):
+            with self.prepared(fail):
+                self.fail('Entered the loader')
+        self.assertTrue(finished.is_set())
+        with (self.output / self.previous.path).open('rb') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def stage(self, name='copy'):
         destination = self.output / name
         destination.mkdir()
