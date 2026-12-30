@@ -86,6 +86,11 @@ _TABLES = (
 # state.project: tuldok.json as last imported, for the map's groups and track (spec-w1.md).
 _MIGRATIONS = ('ALTER TABLE {schema}.state ADD COLUMN IF NOT EXISTS project jsonb',)
 
+# Only skip simple, complete additions. Any other migration runs as written.
+_ADD_COLUMN = re.compile(r'ALTER TABLE \{schema\}\.([a-z_0-9]+) ADD COLUMN IF NOT EXISTS ([a-z_0-9]+) '
+                         r'(?:text|jsonb|bigint)')
+
+
 _UPSERT = '''INSERT INTO {schema}.definitions
                  (directory, name, kind, title, text, document, file_sha256, unsaved, removed)
              VALUES (%s, %s, %s, %s, %s, %s, %s, %s, false)
@@ -364,7 +369,18 @@ class Project:
         statements = ('CREATE SCHEMA IF NOT EXISTS {schema}', *_TABLES, *environments.TABLES, *builds.TABLES,
                       *definition_versions.TABLES, *activity.TABLES, *build_requests.TABLES, *sweeps.TABLES,
                       *_MIGRATIONS)
-        self._execute(';\n'.join(statement.strip().rstrip(';') for statement in statements))   # one round trip
+        # Even an existing column takes an exclusive table lock under ADD COLUMN
+        # IF NOT EXISTS. Avoid blocking ordinary SQL readers on each CLI open.
+        # Consult the live catalog under the project lock, including on import.
+        columns = set(self._connection.execute(
+            """SELECT c.relname, a.attname
+               FROM pg_namespace n JOIN pg_class c ON c.relnamespace = n.oid
+               JOIN pg_attribute a ON a.attrelid = c.oid
+               WHERE n.nspname = %s AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped""",
+            (self.schema,)))
+        pending = (statement.strip().rstrip(';') for statement in statements
+                   if not (addition := _ADD_COLUMN.fullmatch(statement)) or addition.groups() not in columns)
+        self._execute(';\n'.join(pending))
 
     def _state(self):
         row = self._execute('SELECT project_id, name, folder, code_root, imported_at, project '

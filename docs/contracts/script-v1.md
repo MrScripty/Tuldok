@@ -305,6 +305,13 @@ It cannot verify matching, training ancestry, independence or provenance.
 
 ## Rank current cases
 
+If you are exploring runs in a SQL notebook, you can keep an ordinary
+read transaction open while ranking cases on an up-to-date project.
+An upgrade that adds a column can still need exclusive access. If
+PostgreSQL reports a lock timeout during that upgrade, finish your
+notebook transaction and retry. Tuldok still allows one owner of a
+project at a time. See the [open reader test](../plans/single-computer-ai-research/b50-reader-locks.md).
+
 ### Read other outcomes on the same cases
 
 When looking at one model, start with the outcome that defines the

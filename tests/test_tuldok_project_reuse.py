@@ -26,7 +26,7 @@ from psycopg import sql  # noqa: E402
 from metadata import connection_info  # noqa: E402
 import release_validation  # noqa: E402
 from tuldok_project import __main__, builds, connections, definition_rows, dependencies, folder, results  # noqa: E402
-from tuldok_project import kept, operations, result_rows, results, service, store  # noqa: E402
+from tuldok_project import kept, operations, result_rows, service, store  # noqa: E402
 import test_tuldok_project_store as stores  # noqa: E402
 
 
@@ -278,6 +278,32 @@ class KeptRows(stores.StoreCase):
         view = display._View(self.open())
         parts = [{'a': 1}, view.inspection.state['project'], view.inspection.texts, view.rows, view.local, view.status, []]
         self.assertEqual(view.key({'a': 1}, []), dependencies.fingerprint(copy.deepcopy(parts)))
+
+    def test_open_while_a_notebook_is_reading_the_runs(self):
+        self.close(self.open())
+        reader = self.database()
+        with reader.transaction():
+            reader.execute(sql.SQL('SELECT id FROM {}.runs LIMIT 1').format(sql.Identifier(self.schema)))
+            self.close(self.open())
+
+    def test_current_schema_needs_no_exclusive_table_locks(self):
+        project = self.open()
+        db = project._connection
+        with db.transaction():
+            project._create_schema()
+            exclusive = db.execute("""
+                SELECT c.relname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE l.pid = pg_backend_pid() AND l.mode = 'AccessExclusiveLock'
+                  AND n.nspname = %s""", (self.schema,)).fetchall()
+            self.assertEqual(exclusive, [])
+
+    def test_missing_migration_column_is_restored_on_open(self):
+        self.close(self.open())
+        db = self.database()
+        db.execute(sql.SQL('ALTER TABLE {}.runs DROP COLUMN gpu_report').format(sql.Identifier(self.schema)))
+        self.close(self.open())
+        db.execute(sql.SQL('SELECT gpu_report FROM {}.runs LIMIT 1').format(sql.Identifier(self.schema)))
 
     def test_a_table_changed_by_hand_is_brought_up_to_date_again(self):
         for _ in range(2):      # the import that makes the schema, then the first opening of it
