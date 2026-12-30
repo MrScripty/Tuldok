@@ -819,6 +819,15 @@ def verify_saved_inputs(directory, run):
         raise Error(f'Cannot verify saved inputs: {exc}', 'invalid') from exc
 
 
+def verify_saved_inputs_many(directory, runs):
+    """Verify up to 256 distinct saved runs with shared upstream products offline."""
+    from . import saved_products
+    try:
+        return saved_products.verify_inputs_many(directory, runs)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify saved inputs: {exc}', 'invalid') from exc
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -853,11 +862,11 @@ def restore_products(directory, destination):
         raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
 
 
-def select_saved_products(directory, destination, *, runs=None, recipes=False):
+def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
     try:
-        return saved_products.select(directory, destination, runs=runs, recipes=recipes)
+        return saved_products.select(directory, destination, runs=runs, recipes=recipes, with_inputs=with_inputs)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot select saved products: {exc}', 'invalid') from exc
 
@@ -996,8 +1005,15 @@ def _offline_evidence_capabilities(actions):
     files['arguments']['properties']['files'] = {
         'type': 'array', 'minItems': 1, 'maxItems': 256,
         'items': {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': {'type': 'string'}}}
+    traces = operation('verify_saved_inputs_many', 'tu verify-products --trace',
+                       ['directory', 'runs'], 'tuldok_saved_input_set_v1',
+                       ['format', 'project_id', 'roots', 'scope', 'products'])
+    traces['arguments']['properties']['runs'] = {
+        'type': 'array', 'minItems': 1, 'maxItems': 256, 'uniqueItems': True, 'items': {'type': 'string'}}
+    traces['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
             'verify_saved_files': files,
+            'verify_saved_inputs_many': traces,
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
