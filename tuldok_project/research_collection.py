@@ -69,10 +69,10 @@ def _projects(repository, revision=None):
         listing = stream.read((32 << 20) + 1)
     if len(listing) > (32 << 20):
         raise ValueError(f'Git file listing exceeds 32 MiB in {repository}.')
-    manifests, recipes, steps, inventories, blocked = {}, {}, {}, {}, set()
+    manifests, recipes, steps, benchmarks, inventories, blocked = {}, {}, {}, {}, {}, set()
     for entry in listing.split(b'\0'):
         mode, _, name = entry.partition(b'\t')
-        if name.split(b'/')[-1] in (b'recipes', b'steps'):
+        if name.split(b'/')[-1] in (b'recipes', b'steps', b'benchmarks'):
             blocked.add(PurePosixPath(os.fsdecode(name)).parent)
         if not name.endswith(b'.json'):
             continue
@@ -86,10 +86,12 @@ def _projects(repository, revision=None):
             recipes.setdefault(path.parent.parent, {})[path] = regular
         elif path.parent.name == 'steps':
             steps.setdefault(path.parent.parent, {})[path] = regular
+        elif path.parent.name == 'benchmarks':
+            benchmarks.setdefault(path.parent.parent, {})[path] = regular
     for base, regular in manifests.items():
         if base in blocked:
             raise ValueError(f'Expected regular definition directories at {repository / base}.')
-        files = recipes.get(base) or steps.get(base)
+        files = recipes.get(base) or steps.get(base) or benchmarks.get(base)
         if not files:
             continue
         manifest = base / folder.PROJECT_FILE
@@ -112,17 +114,18 @@ def _projects(repository, revision=None):
 
 
 def _analysis(tree, base, project, definitions, inventories):
-    """Keep a step-only project at study level. Inventory membership is not proof of use."""
+    """Keep analyses at study level. Inventory membership is not proof of use."""
     code = snapshot.committed_code_root(str(base), project.get('code_root', '.'))
     sources, hashes = set(), []
     for path, raw in definitions:
-        step = documents.decode(raw)
-        if (not documents.is_name(path.stem) or step.get('kind') != 'step'
-                or documents.schema_problems('step', step)):
-            raise ValueError(f'Invalid step at {path}.')
+        kind = 'step' if path.parent.name == 'steps' else 'benchmark'
+        definition = documents.decode(raw)
+        if (not documents.is_name(path.stem) or definition.get('kind') != kind
+                or documents.schema_problems(kind, definition)):
+            raise ValueError(f'Invalid {kind} at {path}.')
         hashes.append((path.name, hashlib.sha256(raw).hexdigest()))
         if code is not None:
-            for name in step.get('run', {}).get('sources', []):
+            for name in definition.get('run', {}).get('sources', []):
                 if documents.relative_path_problem(name):
                     raise ValueError(f'Invalid source path at {path}.')
                 sources.add(PurePosixPath(code) / name)
@@ -380,7 +383,7 @@ def refresh(destination, roots, *, check=False, branches=False):
                 ids.add(key)
                 known.add(identity)
         if not projects:
-            raise ValueError('No committed Tuldok recipes or steps found. Choose a Git checkout or its containing directory.')
+            raise ValueError('No committed Tuldok recipes, steps or benchmarks found. Choose a Git checkout or its directory.')
         linked = _link_analyses(studies, repaired)
         if added or linked or updated:
             encoded = documents.render_copy(data).encode()

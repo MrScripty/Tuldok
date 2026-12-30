@@ -164,6 +164,34 @@ class Refresh(unittest.TestCase):
         self.assertEqual(original['links'], edited['links'])
         self.assertEqual(edited['models'], [])
 
+    def test_benchmark_only_project_with_script_subjects_and_no_training(self):
+        root = self.repo/'project'
+        shutil.rmtree(root/'recipes')
+        shutil.rmtree(root/'steps')
+        file = root/'benchmarks/rollout.json'
+        benchmark = json.loads(file.read_bytes())
+        benchmark['subjects'] = [dict(name=key, title=key, argument=key) for key in ('control', 'trial')]
+        file.write_text(json.dumps(benchmark))
+        commit(self.repo)
+        self.assertEqual(self.update()['studies'], 1)
+        first = json.loads(self.path.read_bytes())['studies'][0]
+        self.assertEqual(first['models'], [])
+        self.assertEqual(first['links'], {})
+        self.assertEqual(first['inventorySources'], [])
+        self.assertIn('analysisDigest', first)
+        self.assertEqual(maps.refresh(self.path, [self.repo], branches=True)['studies'], 1)
+        benchmark['subjects'][1]['argument'] = 'alternative'
+        file.write_text(json.dumps(benchmark))
+        commit(self.repo)
+        self.assertEqual(self.update()['studies'], 2)
+        saved = self.path.read_bytes()
+        benchmark['kind'] = 'step'
+        file.write_text(json.dumps(benchmark))
+        commit(self.repo)
+        with self.assertRaisesRegex(ValueError, 'Invalid benchmark'):
+            self.update()
+        self.assertEqual(self.path.read_bytes(), saved)
+
     def test_cli_check_then_publish_once_without_database(self):
         args = 'refresh-map', self.path, self.root, self.repo, '--json'
         check = run(*args, '--check', database=False)
