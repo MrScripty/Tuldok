@@ -16,6 +16,7 @@ def benchmark_definition(project, project_id, reference, rows):
     path = reference + '.json'
     limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT, path: folder.DEFINITION_LIMIT}
     original = None
+    projects = {}
     for commit in dict.fromkeys(row['commit'] for row in rows):
         revision = snapshot.ProjectDocuments(project, commit=commit)
         snapshot.require_commit(revision.top, commit, exact=True)
@@ -28,6 +29,7 @@ def benchmark_definition(project, project_id, reference, rows):
             raise ValueError('The saved outputs belong to another project or its manifest is invalid.')
         if original is not None and raw != original:
             raise ValueError('The benchmark definitions differ between the two evaluation commits.')
+        projects[commit] = revision, metadata
         original = raw
 
     doc = documents.decode(original)
@@ -42,7 +44,7 @@ def benchmark_definition(project, project_id, reference, rows):
     paths = [spec['path'] for spec in outputs.values() if spec.get('role') == 'results']
     if len(paths) != 1:
         raise ValueError('Choose a benchmark with one declared results file.')
-    return doc, paths[0], hashlib.sha256(original).hexdigest(), metadata
+    return doc, paths[0], hashlib.sha256(original).hexdigest(), projects
 
 
 def _read(root, item, name, benchmark, path, remaining):

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from test_tuldok_project_cli import run
-from tuldok_project import integrity, saved_cases, saved_conditions, saved_products, study_limits, v1
+from tuldok_project import folder, integrity, saved_cases, saved_conditions, saved_products, snapshot, study_limits, v1
 
 
 class Conditions(unittest.TestCase):
@@ -244,6 +244,72 @@ class Conditions(unittest.TestCase):
 
         with patch.object(saved_cases, 'measurements', swap), self.assertRaisesRegex(v1.Error, 'identities changed'):
             self.read()
+
+    def external_settings(self):
+        paths = [self.settings]
+        for i in (1, 2, 3):
+            recipe = self.project/f'recipes/arm-{i}.json'
+            doc = json.loads(recipe.read_bytes())
+            path = self.settings.with_name(f'seed {4-i}.json')
+            path.write_text(json.dumps(doc['run'].pop('settings')))
+            doc['run']['settings_file'] = path.name
+            recipe.write_text(json.dumps(doc))
+            paths.append(path)
+        self.commit()
+        self.save()
+        return paths
+
+    def test_committed_settings_are_read_together_in_subject_order(self):
+        expected = self.seeds()['comparisons']
+        paths = self.external_settings()
+        paths[1].unlink()
+        paths[-1].write_text('wrong version')
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(self.seeds()['comparisons'], expected)
+        lists = [call.args for call in git.call_args_list if 'ls-tree' in call.args]
+        reads = [call.args for call in git.call_args_list if 'cat-file' in call.args]
+        self.assertEqual(sum('--show-prefix' in c.args for c in git.call_args_list), 1)
+        self.assertEqual(len(lists), 3)  # benchmark, recipes, settings
+        self.assertEqual(len(reads), 3)
+        self.assertIn('--batch', reads[-1])
+
+    def test_missing_or_invalid_last_settings_identify_the_path(self):
+        paths = self.external_settings()
+        for value in (None, 'not json', ' ' * (folder.DEFINITION_LIMIT + 1)):
+            if value is None:
+                paths[-1].unlink()
+            else:
+                paths[-1].write_text(value)
+            self.commit()
+            self.save()
+            with self.assertRaisesRegex(v1.Error, 'seed 1.json'):
+                self.read()
+
+    def test_repeated_settings_path_is_charged_and_decoded_per_recipe(self):
+        self.external_settings()
+        second = self.project/'recipes/arm-1.json'
+        doc = json.loads(second.read_bytes())
+        doc['run']['settings_file'] = self.settings.name
+        second.write_text(json.dumps(doc))
+        self.commit()
+        manifest = json.loads((self.project/'tuldok.json').read_bytes())
+        subjects = json.loads(self.definition.read_bytes())['subjects']
+        size = 0
+        for subject in subjects:
+            recipe = self.project/(subject['recipe']+'.json')
+            name = json.loads(recipe.read_bytes())['run']['settings_file']
+            size += recipe.stat().st_size + (self.root/'code'/name).stat().st_size
+
+        def read(limit):
+            with patch.object(study_limits, 'MAX_BYTES', limit):
+                return [run['settings'] for _, run in saved_conditions._recipes(
+                    snapshot.ProjectDocuments(self.project, commit=self.rows[0]['commit']), manifest, subjects)]
+
+        values = read(size)
+        self.assertEqual(values[0], values[1])
+        self.assertIsNot(values[0], values[1])
+        with self.assertRaisesRegex(ValueError, '64 MiB'):
+            read(size - 1)
 
     def test_historical_settings_link_refused(self):
         original = self.settings.rename(self.settings.with_name('real.json'))

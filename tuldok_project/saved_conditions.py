@@ -15,8 +15,7 @@ def factor(option, values):
     return list(values)
 
 
-def _recipes(project, commit, manifest, subjects):
-    revision = snapshot.ProjectDocuments(project, commit=commit)
+def _recipes(revision, manifest, subjects):
     paths = [s.get('recipe') for s in subjects]
     if (any(not documents.parse_reference(ref) or not ref.startswith('recipes/') for ref in paths)
             or len(set(paths)) != len(paths)):
@@ -24,34 +23,53 @@ def _recipes(project, commit, manifest, subjects):
     files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in paths}, {})
     if files is None:
         raise ValueError('Restore all recipe definitions at the evaluation commit.')
+    base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
     remaining = study_limits.MAX_BYTES
+    for batch, size in _recipe_groups(subjects, files, base):
+        remaining -= size
+        paths = [path for _, _, path in batch if path is not None]
+        settings = revision.required_regular(paths, folder.DEFINITION_LIMIT) if paths else iter(())
+        for subject, run, path in batch:
+            if path is not None:
+                raw = next(settings)
+                remaining -= len(raw)
+            if remaining < 0:
+                raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
+            if path is not None:
+                try:
+                    run['settings'] = documents.decode(raw)
+                except documents.DocumentError as exc:
+                    raise ValueError(f'Check {path} at {revision.commit}. {exc}') from exc
+            yield subject, run
+
+
+def _recipe_groups(subjects, files, base):
+    """Collect settings requests without retaining an entire study of decoded recipes."""
+    batch, size = [], 0
     for subject, raw in zip(subjects, files, strict=True):
-        remaining -= len(raw)
+        if batch and (len(batch) == 64 or size + len(raw) > 1 << 20):
+            yield batch, size
+            batch, size = [], 0
+        size += len(raw)
         doc = documents.decode(raw)
         if documents.schema_problems('recipe', doc) or doc.get('kind') != 'recipe':
             raise ValueError(f"Invalid recipe for {subject['name']}.")
         check.check_execution(doc, 'recipe', subject['recipe']+'.json', saved_cases.reject_error)
         run = dict(doc.get('run', {}))
-        if 'settings_file' in run and 'settings' in run:
-            raise ValueError('Use one source of recipe settings.')
+        path = None
         if 'settings_file' in run:
+            if 'settings' in run:
+                raise ValueError('Use one source of recipe settings.')
             path = run.pop('settings_file')
-            base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
             if base is None or documents.relative_path_problem(path):
                 raise ValueError('Use a regular settings file inside the committed code root.')
-            key = posixpath.join(base, path)
-            settings = revision.required({}, {key: folder.DEFINITION_LIMIT})
-            if settings is None:
-                raise ValueError(f'Restore {key} at the evaluation commit.')
-            raw = next(settings)
-            remaining -= len(raw)
-            run['settings'] = documents.decode(raw)
-        if remaining < 0:
-            raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
+            path = posixpath.join(base, path)
         words = [*run.get('command', []), *run.get('env', {}).values()]
         if not any('settings' in documents.placeholders(word) for word in words):
             raise ValueError(f"Expected {subject['name']} to read {{settings}}.")
-        yield subject, run
+        batch.append((subject, run, path))
+    if batch:
+        yield batch, size
 
 
 def _arm_label(value, arm_type, field, subject):
@@ -65,7 +83,7 @@ def _arm_label(value, arm_type, field, subject):
     return value if recorded == 'string' else json.dumps(value)
 
 
-def _roster(project, doc, manifest, rows, arms, keys, arm_type):
+def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
     """Use the benchmark roster, never infer pairings from subject names or run order."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
@@ -73,7 +91,7 @@ def _roster(project, doc, manifest, rows, arms, keys, arm_type):
         raise ValueError('Export every subject declared by this benchmark, including every arm of every seed.')
     field, *labels = arms
     pairs, signatures = {}, {}
-    for subject, run in _recipes(project, rows[0]['commit'], manifest, subjects):
+    for subject, run in _recipes(revision, manifest, subjects):
         settings = run.get('settings', {})
         if not isinstance(settings, dict):
             raise ValueError('Use an object for recipe settings.')
@@ -224,7 +242,9 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
     project_id, rows = saved_products.evaluation_metadata(root, reference)
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
-    doc, path, digest, manifest = saved_cases.benchmark_definition(project, project_id, reference, rows)
+    doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
+    # Use the historical project from here on, including its code root.
+    project, manifest = projects[rows[0]['commit']]
     count = doc.get('cases', {}).get('count')
     specs = [m for m in doc['metrics'] if m['id'] == metric]
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):

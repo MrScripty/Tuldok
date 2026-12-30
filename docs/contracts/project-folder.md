@@ -7161,6 +7161,16 @@ resolving any committed settings file and removing the seed.
 Differences **between** arms can include other settings. Check both
 recipes before attributing a result to one intervention.
 
+You can keep settings inline or use `run.settings_file`. For seed,
+condition and switch comparisons Tuldok reads the file from the
+evaluation commit, relative to its declared code root. A local edit
+or deletion will not change a saved comparison. Restore missing
+history before retrying. Settings must be regular files containing
+JSON objects. Git links are refused. A recipe and its settings file
+may each use up to 1 MiB. The panel allows 64 MiB for the combined
+definitions and settings, counting a shared file once per recipe
+even when Git reads the contents just once.
+
 The last two triples identify two measurement group keys and the exact
 labels expected for the metric. Every evaluation must have one numeric
 score in each of the four cells for every case, with the same case IDs,
