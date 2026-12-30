@@ -795,6 +795,18 @@ to independent storage. This step works offline without a database.
 tu verify-backup "$BACKUP" --expect "$SAVED_SHA256"
 ```
 
+If verification stops, keep the original and the separately saved
+SHA-256. Leave the receipt intact. The same checks run at the start
+of `recover-project`.
+
+| What failed | What to check |
+| --- | --- |
+| Directory or unreadable receipt | Select the folder containing only `backup.json` and `payload`. Check permissions and whether copying finished. |
+| Receipt digest | The receipt disagrees with its own digest. Verify the original and copy the complete backup again into a new directory. |
+| Separately recorded SHA-256 | Confirm which digest belongs to this backup. Never replace the saved value with one from a copy you are trying to verify. |
+| Receipt format or fields | Try the version of Tuldok that wrote the backup. A different version may know about additional fields. This message alone cannot establish that the backup is intact. |
+| Payload | Check the transfer, read permissions and space on the destination. Verify the original before retrying the copy. |
+
 The backup includes the selected project schema, repository history
 from HEAD, local branches and tags, and recorded run directories. These
 include earlier attempts, logs and checkpoints. Private material can
