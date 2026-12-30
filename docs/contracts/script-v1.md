@@ -153,6 +153,18 @@ the copy locally without opening a project, restoring SQL or executing
 the saved code. With no `expect` it checks internal agreement only.
 The digest provides no authentication of the original author.
 
+To preserve the entire private research library, pass the optional
+`library=path` keyword or use `--include-library FILE`. Check
+`capabilities()['backup_project'].get('include_library')` before
+using this option with an older installation. The file must be a valid
+research map of at most 8 MiB containing this project at the current
+commit. Both backup and verification then return a `library` object
+with the number of `studies` and the file's `sha256`. Verification
+checks the original bytes in `payload/research.map.json` as part of
+the sealed payload. External report files are outside the copy.
+Readers predating the option reject these extended backups. Omitting
+the argument keeps the ordinary layout and omits the field.
+
 Both calls return the `tuldok_project_backup_v1` receipt. Fields include
 `format`, project ID in `project`, relative project `folder`, Git `revision`,
 counts of `runs`, `products` and interrupted `checkpoints`, `warnings`,
@@ -772,14 +784,22 @@ check = v1.verify_checkpoints('project', run_id)
 print(check['status'], check['omitted'])
 for item in check['checkpoints']:
     gap = item.get('logged_step_gap')
+    seconds = item.get('logged_interval_seconds')
     print(item['step'], item['status'], item.get('identity'),
-          'logged gap', gap if gap is not None else 'unknown')
+          'logged gap', gap if gap is not None else 'unknown',
+          'elapsed seconds', seconds if seconds is not None else 'unknown')
 ```
 
 For a verified entry, the gap counts steps from the save to the last
 complete logged step. Missing or null means unknown. A zero gap can
 still omit unlogged work. The report may include `last_logged_step`
 for the interrupted run. Review the gap again if its log changes.
+
+The interval uses elapsed times logged at those exact steps in the
+same attempt. It includes any pauses and saving between the two rows.
+It can be unknown even for a known gap, for example when the saved
+step has no metric in the bounded tail. Do not use it as a restart
+time estimate.
 
 Use the full ID or an unambiguous prefix of at least six characters.
 The local call opens the database briefly, then checks up to eight

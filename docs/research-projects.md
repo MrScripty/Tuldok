@@ -820,6 +820,30 @@ Keep the original files until you have tested recovery. An interrupted
 write can leave a partial directory. A missing or invalid receipt fails
 verification. Retry in a new directory.
 
+### Keep edited titles and study relationships
+
+A Git scan can rediscover a parent commit. Your explanation of why
+a study branched, edited names and report links may live only in
+the research library. To keep them, use this form of the backup
+command with a new destination. It includes **the entire private
+library**, including entries about unrelated projects. It leaves
+linked files and other projects' training histories where they are.
+
+```sh
+tu backup-project "$PROJECT" "$BACKUP" --include-library "$LIBRARY"
+```
+
+Choose an existing research map JSON containing the current project
+and Git commit. If needed, preview changes with
+`tu refresh-map "$LIBRARY" "$CHECKOUT" --branches --check`, then
+refresh without `--check`. Keep copies of the linked reports separately.
+Use a Tuldok version supporting this option for verification and recovery.
+
+After verifying the backup, copy `payload/research.map.json` to a new
+private location. In **Map → Research library → Open maps**, select
+that copy. Leave the sealed original untouched. Refresh the working
+copy when you add new experiments.
+
 ### Rehearse recovery
 
 Use a trusted backup and a fresh, empty local database. Set PGHOST,
@@ -1031,6 +1055,13 @@ recipes. A checkpoint missing from the copy can go undetected unless a
 continuation selected it. An interrupted attempt can lack an independent
 digest for its output. A valid local manifest cannot authenticate the
 archive. Use an original file inventory or archive checksum too.
+
+If verification stops at a named checkpoint step, keep the original
+copy intact. Compare the Tuldok versions on the two machines first.
+An older reader can reject a valid save with newer measurement fields.
+Retry with the writer's version or a compatible release. If verification
+still fails, compare that step's files with a separately verified backup.
+See the [offline recovery check](plans/single-computer-ai-research/r22-offline-install.md).
 
 When the preview agrees, set REVIEW to the printed identifier and run
 

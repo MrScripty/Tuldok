@@ -30,7 +30,8 @@ const argv = process.argv.slice(2), option = name => { const i = argv.indexOf(na
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
-const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python') : 'python3';
+const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python')
+  : execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], {encoding:'utf8'}).trim();
 const WATCHED = ['summary', 'status', 'build_requests', 'environments', 'runs'];
 const STEPS = 60, LIVE_STEPS = 50, LIVE_SLEEP = 0.25;
 
@@ -158,6 +159,7 @@ from tuldok_log import Logger, checkpoints
 out = Path(sys.argv[1])
 with Logger(out) as log:
     if '--resume-from' not in sys.argv:
+        log.log(4, loss=0.4)
         checkpoints.publish(out, 4, lambda f: f.write(b'4'), compatibility='drawer')
         checkpoints.publish(out, 5, lambda f: f.write(b'5'), compatibility='drawer')
         log.log(6, loss=0.25)
@@ -193,6 +195,9 @@ with Logger(out) as log:
   assert.equal(later.step, 5);
   assert.equal(checkpoint.logged_step_gap, 2);
   assert.equal(later.logged_step_gap, 1);
+  assert.ok(Number.isFinite(checkpoint.logged_interval_seconds) && checkpoint.logged_interval_seconds >= 0);
+  assert.equal(later.logged_interval_seconds, null);
+  const span = Number(checkpoint.logged_interval_seconds.toPrecision(4)) + ' s';
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
@@ -512,6 +517,10 @@ with open("gpu.lock", "a") as slot:
   assert.ok(await evaluate(control('Review with original code') + '.disabled'));
   await choose(picker, checkpoint.identity);
   assert.ok((await readAside()).includes(checkpoint.identity));
+  assert.ok((await readAside()).includes('Logged interval ' + span));
+  await choose(picker, later.identity);
+  assert.ok((await readAside()).includes('Logged interval unknown.'));
+  await choose(picker, checkpoint.identity);
   assert.match(await readAside(), /2 steps behind the last logged step \(6\)/);
   await fits();
   await evaluate(control('Review continuation') + '.click(); true');
@@ -529,6 +538,7 @@ with open("gpu.lock", "a") as slot:
   const review = await readAside();
   assert.ok(review.includes('Continue from step 4') && review.includes(parent.id) && review.includes(checkpoint.identity));
   assert.ok(review.includes('Original trainer commit ' + parent.commit));
+  assert.ok(review.includes('Logged interval '));
   assert.ok(review.includes('2 steps behind the last logged step (6)'));
   assert.ok(!review.includes(later.identity) && !review.includes('Run from the code as it is on disk'));
   await fits();
@@ -554,6 +564,7 @@ with open("gpu.lock", "a") as slot:
     assert.ok(reading.includes('Original trainer commit ' + parent.commit));
     assert.match(reading, /Trainer confirmed restoration/);
     assert.match(reading, /Logged step gap 2/);
+    assert.ok(reading.includes('Parent logged interval ' + span));
     assert.match(reading, /Trainer-reported restore 0.015 s/);
     assert.match(reading, /First log seen past checkpoint · step 5 at [\d.]+ s from staging/);
     assert.match(reading, /First log seen past parent · unknown/);

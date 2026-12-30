@@ -3793,7 +3793,11 @@
       const distance = hasGap(item)
         ? gap + (gap === 1 ? ' step' : ' steps') + ' behind the last logged step (' + recovery.last_logged_step + '). Sparse logs may miss later work.'
         : 'Logged step gap unknown.';
-      detail.textContent = distance + '\nCheckpoint ' + item.identity + ' · ' + item.bytes + ' bytes';
+      const span = item.logged_interval_seconds;
+      const interval = Number.isFinite(span) && span >= 0
+        ? 'Logged interval ' + Number(span.toPrecision(4)) + ' s from the checkpoint step to the last metric. Includes time between records such as saving.'
+        : 'Logged interval unknown.';
+      detail.textContent = distance + '\n' + interval + '\nCheckpoint ' + item.identity + ' · ' + item.bytes + ' bytes';
     }, 'continuation-step');
     function reviewButton(label, source) {
       const control = button('btn sm', label, () => {

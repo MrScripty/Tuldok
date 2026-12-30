@@ -20,6 +20,64 @@ class Backup(BuildCase):
         return subprocess.run([sys.executable, '-m', 'tuldok_project', *args],
                               capture_output=True, text=True, timeout=60)
 
+    def test_library_requires_consent_and_keeps_the_exact_curated_map(self):
+        from tuldok_project import research_collection
+
+        source = self.temporary / 'research.map.json'
+        research_collection.refresh(source, [self.root], branches=True)
+        data = json.loads(source.read_bytes())
+        entry, = data['studies']
+        entry.update(title='Edited title', report='external.html')
+        data['studies'].append(dict(id='earlier', title='Pattern', models=[], links={}))
+        entry['links']['earlier'] = ['Branched from pattern study']
+        source.write_text(json.dumps(data, indent=4))
+        ordinary = self.temporary / 'ordinary'
+        self.assertNotIn('library', v1.backup_project(self.folder, ordinary))
+        hidden = ordinary / 'payload/research.map.json'
+        self.assertFalse(hidden.exists())
+        hidden.write_bytes(source.read_bytes())
+        with self.assertRaises(v1.Error):
+            v1.verify_backup(ordinary)
+        done = self.cli('backup-project', self.folder, self.target, '--include-library', source, '--json')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual(report['library']['studies'], 2)
+        saved = self.target / 'payload/research.map.json'
+        self.assertEqual(saved.read_bytes(), source.read_bytes())
+        self.assertFalse((saved.parent / 'external.html').exists())
+        source.unlink()
+        with patch.dict(os.environ, TULDOK_DATABASE_URL='invalid'):
+            self.assertEqual(v1.verify_backup(self.target, expect=report['sha256']), report)
+            checked = self.cli('verify-backup', self.target)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertIn('payload/research.map.json', checked.stdout)
+        saved.write_bytes(saved.read_bytes().replace(b'Edited', b'Hidden'))
+        with self.assertRaises(v1.Error):
+            v1.verify_backup(self.target)
+        saved.unlink()
+        with self.assertRaises(v1.Error):
+            v1.verify_backup(self.target)
+
+    def test_unrelated_stale_invalid_or_linked_library_fails_before_dump(self):
+        from tuldok_project import research_collection
+
+        source = self.temporary / 'library.json'
+        research_collection.refresh(source, [self.root], branches=True)
+        data = json.loads(source.read_bytes())
+        entry, = data['studies']
+        link = self.temporary / 'link.json'
+        link.symlink_to(source)
+        with patch('tuldok_project.project_backup._dump') as dump:
+            with self.assertRaises(v1.Error):
+                v1.backup_project(self.folder, self.target, library=link)
+            for raw in (json.dumps(dict(data, studies=[dict(entry, project='f'*32)])),
+                        json.dumps(dict(data, studies=[dict(entry, revision='0'*40)])), '{}', 'x' * (8 << 20) + 'x'):
+                source.write_text(raw)
+                with self.assertRaises(v1.Error):
+                    v1.backup_project(self.folder, self.target, library=source)
+                self.assertFalse(self.target.exists())
+            dump.assert_not_called()
+
     def test_interrupted_branch_and_offline_verification(self):
         self.git('checkout', '-b', 'fit')
         (self.code / 'train.py').write_text(TRAINER)
