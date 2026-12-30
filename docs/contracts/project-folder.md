@@ -4582,6 +4582,17 @@ earliest. A confirmed restoration records the trainer's acknowledgement.
 An intermediate attempt may have lost its report after selecting a
 checkpoint. Its restoration is then marked `unrecorded`.
 
+Each confirmed selection can show the time spent staging that checkpoint
+and the logged step gap between it and the parent’s final observation.
+The parent logged interval measures the time between those two records
+in the interrupted run. The first log past the parent measures elapsed
+time from the start of staging until the launcher first observed a later
+step in the child. For example, when a parent logged step 26 after
+saving step 24, seeing step 27 in the child shows that it passed the
+parent’s logged progress. Sparse logs and polling can hide intervening
+steps. Leave missing measurements unknown. The two intervals run on
+different clocks and can overlap in the work they describe.
+
 `tu cases` and `tu run FOLDER RUN_ID --lineage` show the same history.
 Each selection includes the supplying run, Git commit, step and checkpoint
 identity. These reads use recorded metadata. They cannot tell you whether

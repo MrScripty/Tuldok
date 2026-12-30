@@ -18,3 +18,38 @@ zero observations, earlier reports, missing payloads, truncation,
 separate baseline lineage and the original identities. Test CLI, Python
 and workspace views. Compare with the retained B48 decoder recovery.
 Use an isolated PostgreSQL 16 cluster and CPU-only readers.
+
+## Results on 30 December 2026
+
+Before the change, the two-stop test failed on the missing recovery
+object. After the change, comparisons and run histories returned the
+same two observations including zero values. A replaced current fit
+preserved the older history. A missing receipt omitted its observations.
+Tests also cover changed parentage, truncation, impossible step gaps,
+invalid durations and observations earlier than staging completion.
+
+The [B48](b48-restore-overlap.md) handoff restored four runs, three
+products and one checkpoint without warnings. The restored decoder’s
+lineage and case reader both returned the original five observations.
+The parent last logged step 26 after saving at step 24. Its intervening
+metric times spanned 3.077 seconds. Staging took 0.4299 seconds. The
+launcher observed step 27 at 7.459 seconds including staging. This
+reuses recorded measurements. No new trainer ran for that comparison.
+
+All 50 continuation tests passed with Python 3.12.3 and PostgreSQL 16.
+Run with the repository and tests on PYTHONPATH, TULDOK_DATABASE_URL
+pointing to a disposable instance and CUDA hidden. The ordinary suite
+skips two disk tests. Repeat those two in the
+[private 8 MiB mount](plan.md#r8-linux-verification).
+
+```sh
+python -m unittest test_tuldok_project_continuation
+node tests/test_workspace_approval_summary.cjs
+```
+
+The workspace test exercised baseline navigation with truncated history.
+An isolated Chromium component check rendered the restored case lineage
+at 390 and 1440 pixels. Both showed step 27 and its elapsed time without
+horizontal overflow. The private decoder-cpu-recovery-2026-12-30
+archive retains logs, the reader, run and case JSON and screenshots
+in r33. This check used the source panel separately from the full app.

@@ -27,6 +27,29 @@ def _validate(choice):
         raise ProjectError('Choose the full commit ID of the interrupted run from tu run --json.', 'invalid')
 
 
+def _recovery(step, report):
+    """Expose observed timing only when the saved parent boundary is consistent."""
+    observed = {}
+    staging = _duration(report.get('staging_seconds'))
+    if staging is not None:
+        observed['staging_seconds'] = staging
+    last, gap = report.get('last_logged_step'), report.get('logged_step_gap')
+    if (type(last) is not int or not step <= last < 2**53
+            or type(gap) is not int or gap != last - step):
+        return observed
+    observed.update(last_logged_step=last, logged_step_gap=gap)
+    interval = _duration(report.get('logged_interval_seconds'))
+    if interval is not None and (gap or interval == 0):
+        observed['logged_interval_seconds'] = interval
+    point = report.get('first_after_parent')
+    if isinstance(point, dict):
+        update, seconds = point.get('step'), _duration(point.get('seconds'))
+        if (type(update) is int and last < update < 2**53
+                and seconds is not None and (staging is None or seconds >= staging)):
+            observed['first_after_parent'] = dict(step=update, seconds=seconds)
+    return observed
+
+
 def describe_history(project, producers):
     """Attach recorded restoration paths to scored fits, separately from their product inputs.
 
@@ -40,7 +63,12 @@ def describe_history(project, producers):
     while pending:
         records = project._execute("""
             SELECT c.id, c.continuation, c.restoration ->> 'status', c.restoration IS NULL,
-                   p.commit, p.state, p.continuation IS NOT NULL OR p.restoration IS NOT NULL
+                   p.commit, p.state, p.continuation IS NOT NULL OR p.restoration IS NOT NULL,
+                   jsonb_build_object('staging_seconds', c.restoration -> 'staging_seconds',
+                                      'last_logged_step', c.restoration -> 'last_logged_step',
+                                      'logged_step_gap', c.restoration -> 'logged_step_gap',
+                                      'logged_interval_seconds', c.restoration -> 'logged_interval_seconds',
+                                      'first_after_parent', c.restoration -> 'first_after_parent')
             FROM {schema}.runs c LEFT JOIN {schema}.runs p
               ON p.id = c.continuation ->> 'run' AND p.reference = c.reference
              AND p.subject = '' AND NOT p.scratch AND p.definition = c.definition AND p.inputs = c.inputs
@@ -63,7 +91,7 @@ def describe_history(project, producers):
                 history['state'] = 'truncated'
                 continue
             remaining -= 1
-            choice, status, absent, commit, state, more = by_child[child]
+            choice, status, absent, commit, state, more, report = by_child[child]
             try:
                 _validate(choice)
             except ProjectError:
@@ -84,6 +112,8 @@ def describe_history(project, producers):
                 continue
             path.append(dict(run=choice['run'], commit=commit, step=choice['step'],
                              identity=choice['identity'], restoration=status))
+            if status == 'confirmed' and (observed := _recovery(choice['step'], report)):
+                path[-1]['recovery'] = observed
             if more:
                 pending.append((row, choice['run']))
 
