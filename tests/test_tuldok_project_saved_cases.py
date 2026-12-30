@@ -396,3 +396,21 @@ class SavedCases(unittest.TestCase):
         self.assertEqual(report['rows'][0]['group'], '')
         self.assertEqual(report['rows'][0]['trace'][-1]['candidate'], 44)
         self.assertEqual(report['levels'][1]['improved'], 6)
+
+    def test_paired_mean_agrees_with_exact_ratio_even_at_float_boundaries(self):
+        import itertools
+        import math
+        import random
+        import statistics
+        import struct
+        import sys
+        from tuldok_project.saved_cases import _mean
+        extremes = [0.0, -0.0, math.ulp(0.0), sys.float_info.min, 1.0, math.nextafter(1.0, 2.0),
+                    sys.float_info.max]
+        signed = extremes + [-x for x in extremes]
+        rng = random.Random(62)
+        pairs = (struct.unpack('dd', rng.randbytes(16)) for _ in range(2000))
+        for pair in itertools.chain(itertools.product(signed, repeat=2), pairs):
+            if all(map(math.isfinite, pair)):
+                self.assertEqual(_mean(pair).hex(), statistics.mean(pair).hex())
+        self.assertEqual(_mean([1e308, 1.0, -1e308]), 1/3)
