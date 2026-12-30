@@ -805,6 +805,46 @@ before rebuilding. The restored checkout keeps its original project
 ID. For copies already open elsewhere, use the existing project or
 a fresh profile to avoid moving the original binding.
 
+## Recover recorded runs under a different home
+
+Use this when you have a trusted database backup and a full copy of
+the run directories. Keep the originals. Close workers and use a separate
+database restored from the backup. Check that `TULDOK_DATABASE_URL`
+selects that database. A Git bundle and a product export alone cannot
+restore the run history.
+
+Put the copied directories under
+`NEW_HOME/PROJECT_ID/runs/RUN_ID`. If the history spans several old
+homes, bring every run together under the selected project ID. Keep
+the copy stationary. Select the parent of the project ID directory.
+
+```sh
+export TULDOK_PROJECT_HOME="$NEW_HOME"
+tu home
+tu relocate-runs "$PROJECT"
+```
+
+Check the project ID and old and new locations. Compare the inventory
+with your backup, especially for interrupted runs. Tuldok checks the
+recorded product digests and the checkpoints it finds in interrupted
+recipes. A checkpoint missing from the copy can go undetected unless a
+continuation selected it. An interrupted attempt can lack an independent
+digest for its output. A valid local manifest cannot authenticate the
+archive. Use an original file inventory or archive checksum too.
+
+When the preview agrees, set REVIEW to the printed identifier and run
+
+```sh
+tu relocate-runs "$PROJECT" --apply "$REVIEW"
+```
+
+This updates the database paths after another check. It never copies
+or deletes files. If the checkout moved too, use `tu runs "$PROJECT" --rebind`
+in the restored database to bind that checkout separately. Check the
+environments, verify checkpoints, repeat the study verifier and review
+the next plan before starting training. See the [Python interface](contracts/script-v1.md#relocate-a-restored-run-history)
+and [plume recovery checks](plans/single-computer-ai-research/r17-relocate-runs.md).
+
 ## Keep the research library current
 
 Use a dedicated private JSON file. Give Tuldok a trusted directory of

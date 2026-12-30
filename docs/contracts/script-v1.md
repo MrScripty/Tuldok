@@ -692,6 +692,35 @@ procedure](project-folder.md#continuing-training-from-a-checkpoint).
 Pass the selected step, its verified identity and the returned full
 run ID together when planning. No choice is made for you.
 
+## Relocate a restored run history
+
+Follow the [storage preparation](../research-projects.md#recover-recorded-runs-under-a-different-home)
+first. Use an idle, trusted database copy and stationary local files.
+
+```python
+preview = v1.relocate_runs('project')
+print(preview['previous_homes'], preview['home'], preview['review'])
+print(preview['without_output_digest'])
+```
+
+After reviewing that exact copy, pass the saved identifier as
+`v1.relocate_runs('project', apply=review_id)`. Both calls accept
+`dsn` and return the same fields as `tu relocate-runs PROJECT --json`.
+The `tuldok_relocate_runs_v1` report includes project ID, checkout,
+source homes, selected home, counts of runs, products and interrupted
+checkpoints, IDs lacking an original output digest, review and applied
+flag. Treat paths in the report as private.
+
+Each pass checks the whole recorded run history, including old products.
+The review binds the database instance, project, selected paths, run
+and product inventory and copied run trees. A database restart can
+require a new review. Pending requests, active work, missing published
+product digests, missing run directories, linked paths below the home,
+corrupt checkpoints and changed reviews prevent application. Successful
+application changes the run and product directory columns together.
+Historical commands retain their original arguments. Checkout binding,
+runtime connections, code caches and external data are separate.
+
 ## Local export review
 
 Local export uses the desktop's review and Git checks. Read the
