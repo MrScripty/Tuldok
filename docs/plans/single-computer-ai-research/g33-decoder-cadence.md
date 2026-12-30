@@ -63,3 +63,32 @@ probe, text and JSON CLI and local Python. Recreate the five-reading
 pattern with a simulated arrival and the same final byte total, then
 distinguish a replacement, an unreadable process and disabled sharing.
 Do not infer an identity or specific cause for the historical refusal.
+
+## Verification
+
+Run the admission tests on CPU with an isolated PostgreSQL 16 database.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+unset TULDOK_GPU_RESERVE_MIB TULDOK_GPU_LIMIT_MIB TULDOK_GPU_BACKGROUND_MIB
+python -m unittest -v test_tuldok_project_gpu_guard test_tuldok_project_cuda_trial
+```
+
+Before the change, reports lost the specific reason and the tests
+for an arrival, replacement and unavailable process failed. All
+70 tests passed after the change. All 11 status tests passed again
+after extending coverage to process exit, owner mismatch and a
+failed probe. Ruff and the whitespace check passed.
+
+The stand-in simulated an existing 53 MiB client. A second client
+raised the total to the recorded 169,648,128 bytes on reading five.
+The CLI and Python both reported the second allocation alone in
+`refused_compute` and kept the full total in the sample. In a separate
+check even a new client of 53 MiB with a 128 MiB allowance still
+blocked admission. These are tests of the decision and guidance.
+The policy, sample intervals and thresholds did not change.
+
+The private decoder-cadence-2026-12-30 archive includes the five-check
+status, CPU rehearsal and logs. Repeat the hardware schedule when the
+workstation is available for sustained training. Do not pool the CPU
+rehearsal or any future timing with the refused series.

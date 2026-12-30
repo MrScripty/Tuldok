@@ -4345,6 +4345,16 @@ wait for the current job. For `external`, check for competing work
 before considering a small background allowance. For `driver` or
 `timeout`, check device health before another attempt.
 
+For an `external` refusal with a driver allocation, `refused_compute`
+gives `bytes` for that client and a `reason`. The cause can be `disabled`
+(sharing is off), `new` (arrival after the first reading), `replaced`
+(changed process start time), `owner` (another user), `unavailable`
+(unverified process details) or `exited` (gone at inspection).
+A new arrival blocks observation even when all clients together fit
+the allowance. Wait until the GPU is quiet and check again. Use
+`samples[].client_bytes` for total compute client memory. Older
+responses may omit `refused_compute`. Keep the cause unknown then.
+
 When monitoring is enabled and a duration is requested, `samples`
 covers just the last check. The additional `observation` object
 records `requested_seconds`, `elapsed_seconds` since the first pass
