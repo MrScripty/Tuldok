@@ -7,6 +7,8 @@ window.LabLibrary = (() => {
   const configured = new URLSearchParams(location.search).get('library') === '1';
 
   function matches(m,q) {
+    const review = reviews.get(m);
+    if (review && (review.label+' '+review.reason).toLowerCase().includes(q)) return true;
     const src = m.origin || m.savedOrigin;
     return !q || [m.id,m.title,m.project,m.revision,m.branchLabel,m.backupDigests,m.seed == null ? '' : 'seed '+m.seed,
       src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
@@ -81,6 +83,55 @@ window.LabLibrary = (() => {
       captured:new Date().toISOString(), links:{}, models:[...rows.values()]};
   }
 
+  // Only exact inventory references carry a warning. History and comparisons stay independent.
+  const reviews = new WeakMap();
+  function indexReviews(studies, require) {
+    const affected = new Map(), consumers = new Map(), queue = [];
+    const identity = (project,revision) => {
+      require(typeof project === 'string' && /^[a-f0-9]{32}$/.test(project) &&
+        typeof revision === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision));
+      return project+'/'+revision;
+    };
+    for (const study of studies.values()) {
+      const record = study.exclusion;
+      if (record === undefined) continue;
+      require(record && Object.keys(record).length === 3 && record.project === study.project &&
+        record.revision === study.revision && typeof record.reason === 'string' && record.reason.trim() &&
+        [...record.reason].length <= 500 && !/[\p{C}\p{Z}]/u.test(record.reason.replaceAll(' ','')));
+      const key = identity(study.project,study.revision);
+      if (affected.has(key)) require(affected.get(key).reason === record.reason);
+      else {
+        affected.set(key,{source:study,reason:record.reason,distance:0});
+        queue.push(key);
+      }
+    }
+    if (!queue.length) return;
+    for (const study of studies.values()) {
+      if (!study.revision || study.inventorySources === undefined) continue;
+      require(Array.isArray(study.inventorySources));
+      for (const input of study.inventorySources) {
+        require(Array.isArray(input?.revisions));
+        for (const revision of input.revisions) {
+          const key = identity(input.project,revision);
+          if (!consumers.has(key)) consumers.set(key,[]);
+          consumers.get(key).push(identity(study.project,study.revision));
+        }
+      }
+    }
+    for (const key of queue) {
+      const parent = affected.get(key);
+      for (const child of consumers.get(key) || []) {
+        if (affected.has(child)) continue;
+        affected.set(child,{...parent,distance:parent.distance+1});
+        queue.push(child);
+      }
+    }
+    for (const study of studies.values()) {
+      const alert = affected.get(study.project+'/'+study.revision);
+      if (alert) reviews.set(study,{...alert,label:alert.distance ? 'Review excluded source' : 'Excluded from conclusions'});
+    }
+  }
+
   function index(rows, filename) {
     function require(value) { if (!value) throw Error('Incomplete map'); }
     function text(s) { return typeof s === 'string' && s.length > 0; }
@@ -116,6 +167,7 @@ window.LabLibrary = (() => {
     }
     const studies = named(rows);
     require(studies.size);
+    indexReviews(studies,require);
     local(studies);
     const revisions = new Map();
     for (const s of studies.values()) {
@@ -516,6 +568,7 @@ window.LabLibrary = (() => {
       back.hidden = study === here;
       for (const [s,visible] of options) {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
+        if (reviews.has(s)) add(b,'small','library-review',reviews.get(s).label);
         add(b,'small',null,s.filename);
         if (s.branchLabel) add(b,'small',null,'Seen on '+s.branchLabel);
         if (s.projectBackups.length) add(b,'small',null,s.hasCheckpoint ? 'Backup with checkpoints' : 'Backup recorded');
@@ -572,6 +625,16 @@ window.LabLibrary = (() => {
           if (target !== study && other.study) add(b,'small',null,target.title);
         }
       };
+      const review = reviews.get(study);
+      if (review) {
+        const notice = add(detail,'div','library-focus library-review');
+        add(notice,'strong',null,review.label);
+        add(notice,'p',null,review.reason);
+        if (review.distance) {
+          add(notice,'p',null,'An inventory path leads to this revision. Check which inputs were actually used.');
+          button(notice,review.source.title,()=>pick(review.source,undefined,false,true),'library-row');
+        }
+      }
       add(detail,'small',null,history ? 'Study details' : study.title);
       add(detail,'h3',null,history ? study.title : model ? model.title : 'Study details');
       if (history) {

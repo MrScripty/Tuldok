@@ -353,6 +353,22 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   ];
   const loadStudies = studies => load(JSON.stringify({format:'tuldok_research_map_v1',studies}));
   const identity = {project:'a'.repeat(32),revision:'f'.repeat(40)};
+  const reason = 'Mass labels reversed <i>even in the first fit</i>';
+  const excluded = study('excluded','Rejected controls',{}, {...identity,models:[recipe],exclusion:{...identity,reason}});
+  const corrected = study('fixed','Corrected controls',{}, {...identity,revision:'e'.repeat(40),gitParents:[identity.revision]});
+  const dependent = study('related','Check sources',{}, {project:'c'.repeat(32),revision:'d'.repeat(40),
+    inventorySources:[{project:identity.project,revisions:[identity.revision]}]});
+  await loadStudies([dependent,corrected,excluded]);
+  await until(()=>evaluate("document.querySelector('.library-studies').textContent.includes('Rejected controls')"),'review selection',60);
+  assert.equal(await evaluate("document.querySelectorAll('.library-studies .library-review').length"),2);
+  assert.ok(await press('.library-detail .library-review button'));
+  assert.equal(await evaluate("document.querySelector('.library-detail .library-review strong').textContent"),'Excluded from conclusions');
+  assert.equal(await evaluate("document.querySelector('.library-detail .library-review p').textContent"),reason);
+  assert.equal(await evaluate("!!document.querySelector('.library-review i')"),false);
+  await loadStudies([{...excluded,revision:corrected.revision}]);
+  await until(()=>evaluate("document.querySelector('#research-library [role=alert]').textContent"),'moved exclusion rejected',60);
+  assert.equal(await evaluate("document.querySelectorAll('.library-studies .library-review').length"),2);
+  check('Scientific exclusion follows inventory links, leaves the Git correction clear and rejects a moved reason');
   const receipt = {...identity,sha256:'b'.repeat(64),runs:5,products:4,checkpoints:2};
   const earlier = {...receipt,sha256:'c'.repeat(64),runs:4,checkpoints:0};
   const grid = study('grid','Grid',{}, {...identity,projectBackups:[earlier,receipt]});
