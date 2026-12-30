@@ -233,6 +233,18 @@ class Desktop(unittest.TestCase):
             with mock.patch.object(launcher, 'process_status', return_value=status), self.assertRaises(gpu_guard.Stop):
                 self.observe([self.client], running=True)
 
+    def test_unattributed_compute_keeps_only_the_refused_allocation_and_observation(self):
+        for status, reason in [(None, 'unavailable'), ((123, True), 'exited'), ((123, False), 'unattributed')]:
+            with self.subTest(status=status):
+                self.observe([])
+                with mock.patch.object(launcher, 'process_status', return_value=status), \
+                        self.assertRaises(gpu_guard.Stop) as stopped:
+                    self.observe([[os.getppid(), 17]], running=True)
+                self.assertEqual(stopped.exception.code, 'external')
+                self.assertEqual(self.monitor.report['refused_compute'], dict(bytes=17, reason=reason))
+                self.assertEqual(self.monitor.report['peak_background_bytes'], 0)
+                self.assertIsNone(self.monitor.report['peak_compute_bytes'])
+
     def test_other_user_is_not_an_eligible_client(self):
         with mock.patch.object(os, 'getuid', return_value=-1), self.assertRaises(gpu_guard.Stop):
             self.observe([self.client])
@@ -523,6 +535,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                 self.assertEqual(detail['gpu_report']['stop'], reason)
                 if reason == 'external':
                     self.assertIn('TULDOK_GPU_BACKGROUND_MIB', detail['problem'])
+                    self.assertEqual(detail['gpu_report']['refused_compute'], dict(bytes=1024, reason='disabled'))
+                    self.assertIn('1,024 bytes', run('run', self.folder, detail['id']).stdout)
                 self.assertFalse(detail['product'])
                 self.assertNotIn('None', detail['problem'])
 
@@ -581,6 +595,12 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                 record = self.detail()
                 self.assertEqual(record['gpu_report']['stop'], reason)
                 self.assertEqual(record['state'], 'failed')
+                if reason == 'external':
+                    report = record['gpu_report']
+                    self.assertEqual(report['refused_compute'], dict(bytes=100, reason='unattributed'))
+                    text = run('run', self.folder, record['id']).stdout
+                    self.assertIn('100 bytes', text)
+                    self.assertIn('outside the run', text)
                 self.assertLess(record['seconds'], 6)
                 self.assertEqual(launcher.strays(record['id']), [])
                 self.assertFalse(record['product'])

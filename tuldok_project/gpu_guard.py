@@ -28,7 +28,7 @@ ERRORS = {
     'driver': 'The NVIDIA management query failed. Check device health before retrying.',
     'timeout': 'The NVIDIA management query timed out. Check device health before retrying.',
     'invalid': 'The monitor returned incomplete or invalid GPU data.',
-    'external': ('Another compute process is using the GPU. Wait for it to finish. '
+    'external': ('GPU compute could not be attributed to the run or an admitted client. Check current GPU activity. '
                  f'For small desktop clients, review {BACKGROUND} before starting a new run.'),
     'ownership': 'A previously observed job process lost its run identity without a confirmed exit.',
     'background': 'Existing GPU clients exceeded the combined background memory allowance.',
@@ -232,6 +232,11 @@ class Monitor:
         if budget.get('background_mib'):
             self.report['peak_background_bytes'] = None
 
+    def _external(self, used, reason):
+        # The triggering driver row is neither a training nor a background peak.
+        self.report['refused_compute'] = dict(bytes=used, reason=reason)
+        return Stop('external')
+
     def _job_memory(self, compute, running):
         """Pin small clients on first admission. Never enroll a process after launch."""
         allowance = self.report['policy'].get('background_mib')
@@ -248,7 +253,8 @@ class Monitor:
                     if status and not status[1]:
                         jobs[pid] = status[0]
                 elif pid not in self.jobs:
-                    raise Stop('external')
+                    reason = 'unavailable' if not status else 'exited' if status[1] else 'unattributed'
+                    raise self._external(used, reason)
                 elif status and status[0] != self.jobs[pid]:
                     raise Stop('ownership')
                 else:
@@ -256,17 +262,21 @@ class Monitor:
                 # Count a final delayed reading once, without carrying the PID forward.
                 job_bytes = (job_bytes or 0) + used
                 continue
-            if not allowance or (not known and self.background is not None):
-                raise Stop('external')
+            if not allowance:
+                raise self._external(used, 'disabled')
+            if not known and self.background is not None:
+                raise self._external(used, 'new')
             try:
                 owner = os.stat(f'/proc/{pid}').st_uid
             except OSError as error:
-                raise Stop('external') from error
+                raise self._external(used, 'unavailable') from error
             status = launcher.process_status(pid)
-            if owner != os.getuid() or not status or status[1]:
-                raise Stop('external')
+            if owner != os.getuid():
+                raise self._external(used, 'owner')
+            if not status or status[1]:
+                raise self._external(used, 'exited' if status else 'unavailable')
             if known and self.background[pid] != status[0]:
-                raise Stop('external')
+                raise self._external(used, 'replaced')
             clients[pid] = status[0]
             background_bytes += used
         self.jobs = jobs
