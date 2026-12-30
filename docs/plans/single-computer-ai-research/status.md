@@ -1,7 +1,7 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `2de61efd`. The three studies cleared the training
+work merged through `326dde4a`. The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
@@ -55,12 +55,6 @@ from 122 to 19 ms. Direct Python took about 2 ms with a prepared index
 and 6 ms with a fresh one. The decoder gained less than 3% in either
 run because one call already returned its single ranking.
 
-[Verifying shared inputs](b57-shared-inputs.md) in a batch cut median
-time by 36–80% across four studies compared with single Tuldok calls.
-All 400 answers agreed. None of the batches reached the target of
-10% less time than the faster direct reader. These comparisons supply
-the run IDs and exclude the time to write the readers.
-
 [Overlapping decoder verification with trainer setup](b48-restore-overlap.md)
 saved 416.5 ms through restore. By the third new update Tuldok took 0.53%
 longer than direct PyTorch. All 21 launches matched the next three
@@ -78,17 +72,13 @@ from the first-update comparison above.
    lost 64 logged updates. On CPU, [two plume deadline stops](r28-deadline-stop.md)
    preserved 73 and 11 more updates than the periodic saves. Both resumed
    at the next step. [Interrupting a decoder write](b48-restore-overlap.md#integration-with-interrupted-writes)
-   preserved the previous verified checkpoint. [Command deadlines](r31-command-deadline.md)
-   now limit waits between checks even without an early save request.
-   Repeat the cancellation and recovery checks on the candidate GPU
-   trainers and measure lost work and recovery time.
+   preserved the previous verified checkpoint. Repeat these checks on the
+   candidate GPU trainers and measure lost work and recovery time.
 2. **Plan one GPU.** The [forecast measurements](plan.md#g23-results)
-   cover rotating checkpoints and growing logs. In the first
-   [decoder GPU trial](g35-decoder-meter.md), recording memory every
-   fifth update added 1.30% to total time. Recording every update
-   added 15.92%. The guard stopped the third session on unattributed
-   GPU use. Only one session per schedule completed. The GPU exit
-   handoff still needs verification.
+   cover rotating checkpoints and growing logs. The [decoder sampling
+   rehearsal](g34-decoder-sampling.md) reproduced the CPU memory report.
+   Active compute clients occupied the GPU throughout the admission check.
+   The CUDA sampling and exit trial remains open.
 3. **Diagnose models.** [Full BF16 scans](m5-scans.json) reached a
    billion parameters per model. [Decoder inspection](m4-reference.html)
    links checkpoints to case changes and attention. Measure the remaining
@@ -106,14 +96,9 @@ from the first-update comparison above.
    to test cases. No single factor met the dominance rule.
    For [seed 97](w63-seed-97.md), switching initial weights recovered
    4.833 of a 5.591-point sharp-density advantage. Switching the training
-   stream recovered 0.402 points.
-   [Comparing 72 frozen networks](../../research/jepa-command-access.md)
-   located a difference in how much steering information helped a
-   linear readout. With the full teacher, mismatching initial weights
-   reduced that benefit by 10.49 percentage points on sharp density
-   and 0.65 on edge strength. This compares starts within JEPA.
-   The original six versus twelve comparison with direct training
-   remains open. Audit unknown source independence case by case.
+   stream recovered 0.402 points. This selected pair leaves the broader
+   cohort difference unexplained. Audit unknown source independence
+   case by case.
 5. **Unify the workflow.** The [native map](a49-native-library.md)
    can find JEPA from a different open project and
    [reopen the library](a55-library-session.md) after sign-in or reload.
@@ -123,11 +108,11 @@ from the first-update comparison above.
    models. [Private backups](r25-library-backup.md) can preserve
    curated titles and links. [Agent handoff tests](a33-handoff-regression.md)
    measure retrieval and request cost. A [fresh offline installation](a56-library-picker.md)
-   recovered one project and its 137-entry index. A later
-   [branch audit](a59-retained-branches.md) found 19 missing recipe
-   sets. After repair the Map covered all 90 eligible sets from that
-   audit. An entry can preserve a design without its training history.
-   Check backup coverage separately.
+   recovered one project and its 137-entry index. In a separate
+   [144-entry desktop copy](a57-saved-studies.md), automated checks
+   followed Small research experiments to its Git parent and found the
+   JEPA action study through library search. The index records links.
+   Recovery of every linked project remains open.
 6. **Prove breadth.** Alongside the three GPU studies, the
    [smaller CPU experiments](../../../examples/model-families/) exercise
    audio, multimodal queries, adapters, four-bit weights and control.
@@ -151,15 +136,34 @@ from the first-update comparison above.
   An actual launch still requires headroom for forecast error,
   temporary files and other work.
 
-## What is still under review?
+## What changed in the latest studies?
 
-These measurements come from separate branches after the revision above.
+By [2a10bdf3](https://github.com/MrScripty/Tuldok/commit/2a10bdf334e62c0050622881e24a7943cd7d98de),
+[the seed comparison](https://github.com/MrScripty/Tuldok/blob/2a10bdf334e62c0050622881e24a7943cd7d98de/docs/plans/single-computer-ai-research/b58-seed-metrics.md) could distinguish average
+regressions from ones that recur for every seed. On sharp plumes,
+JEPA had higher mean error than direct training on 40 of 64 cases.
+Zero cases had higher error at all twelve seeds. This leaves the
+cause of the six versus twelve difference open.
 
-- [Recovery audit](https://github.com/MrScripty/Tuldok/pull/598) restored
-  58 private archives. Of 172 Map entries, 133 had a recorded revision.
-  Only 31 had a backup matching both project and revision. Seven of
-  those had a checkpoint. Other entries can include reports or editable
-  sources. An archive restore alone cannot establish scientific replay.
+[The branch audit](a59-retained-branches.md) located 19 missing
+recipe sets. After repair the Map covered all 90 eligible sets in
+that audit. An entry can record the ancestry of a design even when
+the training history is unavailable.
+
+### Measurements from separate branches
+
+- [The JEPA timeline](https://github.com/MrScripty/Tuldok/pull/604)
+  follows 72 networks at eight training states. The advantage of
+  matching student and teacher starting weights for distinguishing
+  commanded futures reached half its final value and stayed above
+  it from update 128 on ordinary density and 256 on sharp density.
+  This compares initializations within JEPA.
+- In Small research experiments, search the Map for **When does
+  steering diverge?** The desktop library after this study contained
+  176 entries. Of 137 with recorded revisions, 34 had a matching
+  project backup and seven had a checkpoint in one. This counts
+  recorded links. The earlier [full recovery audit](https://github.com/MrScripty/Tuldok/pull/598)
+  tested a different snapshot of 172 entries.
 - [Decoder memory trial](https://github.com/MrScripty/Tuldok/pull/600)
   measured 1.07% extra total GPU time with sampling every fifth update
   and 6.96% with continuous sampling. Continuous measurement still
