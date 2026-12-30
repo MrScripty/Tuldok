@@ -7,9 +7,9 @@ window.LabLibrary = (() => {
   const configured = new URLSearchParams(location.search).get('library') === '1';
 
   function matches(m,q) {
+    const src = m.origin || m.savedOrigin;
     const review = reviews.get(m);
     if (review && (review.label+' '+review.reason).toLowerCase().includes(q)) return true;
-    const src = m.origin || m.savedOrigin;
     return !q || [m.id,m.title,m.project,m.revision,m.branchLabel,m.backupDigests,m.seed == null ? '' : 'seed '+m.seed,
       src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
   }
@@ -81,55 +81,6 @@ window.LabLibrary = (() => {
     }
     return {id:summary.project_id, project:summary.project_id, title:summary.name,
       captured:new Date().toISOString(), links:{}, models:[...rows.values()]};
-  }
-
-  // Only exact inventory references carry a warning. History and comparisons stay independent.
-  const reviews = new WeakMap();
-  function indexReviews(studies, require) {
-    const affected = new Map(), consumers = new Map(), queue = [];
-    const identity = (project,revision) => {
-      require(typeof project === 'string' && /^[a-f0-9]{32}$/.test(project) &&
-        typeof revision === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision));
-      return project+'/'+revision;
-    };
-    for (const study of studies.values()) {
-      const record = study.exclusion;
-      if (record === undefined) continue;
-      require(record && Object.keys(record).length === 3 && record.project === study.project &&
-        record.revision === study.revision && typeof record.reason === 'string' && record.reason.trim() &&
-        [...record.reason].length <= 500 && !/[\p{C}\p{Z}]/u.test(record.reason.replaceAll(' ','')));
-      const key = identity(study.project,study.revision);
-      if (affected.has(key)) require(affected.get(key).reason === record.reason);
-      else {
-        affected.set(key,{source:study,reason:record.reason,distance:0});
-        queue.push(key);
-      }
-    }
-    if (!queue.length) return;
-    for (const study of studies.values()) {
-      if (!study.revision || study.inventorySources === undefined) continue;
-      require(Array.isArray(study.inventorySources));
-      for (const input of study.inventorySources) {
-        require(Array.isArray(input?.revisions));
-        for (const revision of input.revisions) {
-          const key = identity(input.project,revision);
-          if (!consumers.has(key)) consumers.set(key,[]);
-          consumers.get(key).push(identity(study.project,study.revision));
-        }
-      }
-    }
-    for (const key of queue) {
-      const parent = affected.get(key);
-      for (const child of consumers.get(key) || []) {
-        if (affected.has(child)) continue;
-        affected.set(child,{...parent,distance:parent.distance+1});
-        queue.push(child);
-      }
-    }
-    for (const study of studies.values()) {
-      const alert = affected.get(study.project+'/'+study.revision);
-      if (alert) reviews.set(study,{...alert,label:alert.distance ? 'Review excluded source' : 'Excluded from conclusions'});
-    }
   }
 
   function index(rows, filename) {
@@ -252,6 +203,55 @@ window.LabLibrary = (() => {
       yield [m,depth];
       const children = groups.get(m) || [];
       for (let i = children.length-1; i >= 0; i--) stack.push([children[i],depth+1]);
+    }
+  }
+
+  // Only exact inventory references carry a warning. History and comparisons stay independent.
+  const reviews = new WeakMap();
+  function indexReviews(studies, require) {
+    const affected = new Map(), consumers = new Map(), queue = [];
+    const identity = (project,revision) => {
+      require(typeof project === 'string' && /^[a-f0-9]{32}$/.test(project) &&
+        typeof revision === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision));
+      return project+'/'+revision;
+    };
+    for (const study of studies.values()) {
+      const record = study.exclusion;
+      if (record === undefined) continue;
+      require(record && Object.keys(record).length === 3 && record.project === study.project &&
+        record.revision === study.revision && typeof record.reason === 'string' && record.reason.trim() &&
+        [...record.reason].length <= 500 && !/[\p{C}\p{Z}]/u.test(record.reason.replaceAll(' ','')));
+      const key = identity(study.project,study.revision);
+      if (affected.has(key)) require(affected.get(key).reason === record.reason);
+      else {
+        affected.set(key,{source:study,reason:record.reason,distance:0});
+        queue.push(key);
+      }
+    }
+    if (!queue.length) return;
+    for (const study of studies.values()) {
+      if (!study.revision || study.inventorySources === undefined) continue;
+      require(Array.isArray(study.inventorySources));
+      for (const input of study.inventorySources) {
+        require(Array.isArray(input?.revisions));
+        for (const revision of input.revisions) {
+          const key = identity(input.project,revision);
+          if (!consumers.has(key)) consumers.set(key,[]);
+          consumers.get(key).push(identity(study.project,study.revision));
+        }
+      }
+    }
+    for (const key of queue) {
+      const parent = affected.get(key);
+      for (const child of consumers.get(key) || []) {
+        if (affected.has(child)) continue;
+        affected.set(child,{...parent,distance:parent.distance+1});
+        queue.push(child);
+      }
+    }
+    for (const study of studies.values()) {
+      const alert = affected.get(study.project+'/'+study.revision);
+      if (alert) reviews.set(study,{...alert,label:alert.distance ? 'Review excluded source' : 'Excluded from conclusions'});
     }
   }
 

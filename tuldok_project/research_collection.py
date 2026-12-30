@@ -372,20 +372,6 @@ def _read(fd, name):
         return None
 
 
-def review_study(collection, project, revision, *, exclude=None):
-    """Read exclusions or atomically record one in the chosen private library."""
-    from . import study_review
-
-    path = Path(collection)
-    with _locked(path.parent) as fd:
-        before = _read(fd, path.name)
-        data = _load(before)
-        result = study_review.review(data['studies'], project, revision, exclude)
-        if result['updated']:
-            _save(path, fd, before, data, False)
-    return result
-
-
 def _observations(repository, branches):
     if not branches:
         for project in _projects(repository):
@@ -483,6 +469,20 @@ def map_backups(destination, backups, *, check=False):
         if updated:
             _save(path, fd, before, data, check)
     return dict(matched=len(matched), unmatched=sorted(unmatched), updated=updated, check=check)
+
+
+def review_study(collection, project, revision, *, exclude=None):
+    """Read exclusions or atomically record one in the chosen private library."""
+    from . import study_review
+
+    path = Path(collection)
+    with _locked(path.parent) as fd:
+        before = _read(fd, path.name)
+        data = _load(before)
+        result = study_review.review(data['studies'], project, revision, exclude)
+        if result['updated']:
+            _save(path, fd, before, data, False)
+    return result
 
 
 def _save(path, fd, before, data, check):
