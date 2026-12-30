@@ -28,3 +28,60 @@ gain on this task. Report step 25 and peak memory as well. These clocks
 exclude staging, post-training state checks and project selection.
 This is a shared-host CPU screening experiment. A changed trainer would
 require fresh qualification before adoption.
+
+## Results on 30 December 2026
+
+The prototype passed both screening targets. Empty allocation reduced
+the managed median through restore by 11.9%. It reached update 27 in
+6.506 seconds, 17.3% sooner than the faster direct median. All
+[20 launches](b63-starts.json) reproduced the three uninterrupted
+updates. Their final state fingerprints agreed, including optimizer,
+scheduler and RNG. Times are medians in seconds after warmup. Peak
+RSS includes warmups and the final fingerprint check.
+
+| Method | Restored | Step 25 | Step 27 | Step 27 range | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Managed | 3.006 | 4.421 | 7.033 | 6.181–12.987 | 1209 |
+| Managed empty | 2.648 | 3.975 | 6.506 | 6.115–9.103 | 1228 |
+| Direct | 3.355 | 4.958 | 8.646 | 6.513–9.878 | 1219 |
+| Direct empty | 3.386 | 5.044 | 7.870 | 6.151–8.110 | 1210 |
+
+The host varied substantially. Ten-second CPU pressure before measured
+launches ranged from 2.57% to 38.39%. Managed empty beat ordinary
+managed through restoration in three of four rounds. At update 27 it
+beat direct empty in three rounds, with a margin of only 35 ms in
+the last. Direct empty itself took slightly longer to restore than
+ordinary direct by median. Four rounds cannot separate the overall
+gain from scheduling effects.
+
+This warrants a repeat on a quieter host. Before changing the example,
+check resume with a freshly qualified trainer and compare with
+Accelerate as well as direct PyTorch, including project staging and
+a real interruption. The [B33](b33-restart-progress.md) recovery
+result remains the reference. This experiment does not measure GPU
+recovery. Fresh fits still need ordinary initialization.
+
+## Reproduce the screening experiment
+
+Use Linux, Python 3.12.3, CPU PyTorch 2.14.0 and NumPy 2.3.5. Start
+from the trusted B48 starts directory after verifying its checksums.
+The replay uses the original generated trainer including its benchmark
+print statement. It overrides construction inside the worker process.
+Never point the script at the archived directory. It creates a cache
+and writes continuation metadata. Set SOURCE to the B48 starts
+directory and WORK to an empty private directory outside the checkout.
+
+```bash
+mkdir "$WORK/starts"
+cp -a "$SOURCE"/{restore.json,template,train.bin,saved,checkpoints-v1,report.json} "$WORK/starts/"
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD:$PWD/tests"
+plan=docs/plans/single-computer-ai-research
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 taskset -c 4,6 \
+  python "$plan/b63_replay.py" "$WORK/starts"
+python -m unittest test_decoder_empty_restore test_decoder_restore_overlap \
+  test_tuldok_restarts test_tuldok_decoder_benchmark
+```
+
+The four suites passed 46 tests. The private decoder-empty-restart-2026-12-30
+archive contains the protocol, replay inputs, logs and results.
