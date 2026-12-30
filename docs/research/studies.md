@@ -72,6 +72,8 @@ on one seed. The original test result above is unchanged.
 
 ## Smaller experiments and negative findings
 
+* [Does steering explain the JEPA reversal?](jepa-steering.md)
+  Both groups kept the same winners when we removed uniform steering.
 * [Does the JEPA ranking flip on the same plumes?](jepa-case-overlap.md)
   Changing spatial access while holding supervision fixed flipped
   the mean ranking on all 64 sharp families in each cohort. The
