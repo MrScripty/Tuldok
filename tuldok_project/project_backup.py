@@ -36,34 +36,56 @@ def _seal(report):
     return dict(report, sha256=hashlib.sha256(content).hexdigest())
 
 
-def verify(directory, expect=None):
-    root = Path(directory)
+def _read_receipt(root, expect):
     try:
         if root.is_symlink() or set(os.listdir(root)) != {RECEIPT, 'payload'}:
-            raise ValueError('Incomplete backup or unexpected entries.')
+            raise ValueError('Unexpected backup layout.')
+    except (OSError, ValueError) as exc:
+        raise ProjectError('Choose a readable backup directory containing only backup.json and payload.', 'stale') from exc
+
+    try:
         report = documents.decode(folder.read_relative(root, RECEIPT, RECEIPT_LIMIT))
         digest = report.pop('sha256', None)
-        if (set(report) != {'format', 'project', 'revision', 'folder', 'runs', 'products', 'checkpoints',
-                            'warnings', 'payload_sha256'}
-                or report['format'] != FORMAT or digest != _seal(report)['sha256']
-                or not isinstance(report['project'], str) or not re.fullmatch('[0-9a-f]{32}', report['project'])
+        if digest != _seal(report)['sha256']:
+            raise ProjectError('The receipt digest does not match backup.json. Check the original backup '
+                               'and copy the entire directory again.', 'stale')
+        if expect is not None and expect != digest:
+            raise ProjectError('This backup does not match the SHA-256 recorded separately. Check the '
+                               'backup selection and the original digest before recovering.', 'stale')
+
+        required = {'format', 'project', 'revision', 'folder', 'runs', 'products', 'checkpoints',
+                    'warnings', 'payload_sha256'}
+        if set(report) != required or report['format'] != FORMAT:
+            raise ProjectError('This Tuldok version cannot read the backup receipt format or fields. '
+                               'Keep the original files and try the version that wrote the backup.', 'stale')
+        if (not isinstance(report['project'], str) or not re.fullmatch('[0-9a-f]{32}', report['project'])
                 or not isinstance(report['revision'], str) or not snapshot._COMMIT.fullmatch(report['revision'])
                 or not isinstance(report['folder'], str) or not report['folder']
                 or Path(report['folder']).is_absolute() or '..' in Path(report['folder']).parts
                 or not isinstance(report['warnings'], list) or not all(isinstance(x, str) for x in report['warnings'])
                 or any(type(report[k]) is not int or report[k] < 0 for k in ('runs', 'products', 'checkpoints'))
-                or report['products'] > report['runs']
-                or (expect is not None and expect != digest)):
-            raise ValueError('The backup receipt differs from the expected identity.')
+                or report['products'] > report['runs']):
+            raise ValueError('Invalid receipt fields.')
+        return dict(report, sha256=digest)
+    except (OSError, folder.Unsafe, ValueError, RecursionError) as exc:
+        raise ProjectError('Cannot read backup.json as a valid receipt. Check permissions and compare '
+                           'the copy with the original backup.', 'stale') from exc
+
+
+def verify(directory, expect=None):
+    root = Path(directory)
+    report = _read_receipt(root, expect)
+    try:
         payload = root / 'payload'
         if (integrity.tree_digest(payload) != report['payload_sha256']
                 or set(os.listdir(payload)) != {'history.dump', 'project.bundle', 'products'}
                 or not (payload / 'history.dump').is_file() or not (payload / 'project.bundle').is_file()
                 or len(os.listdir(payload / 'products' / report['project'] / 'runs')) != report['runs']):
             raise ValueError('Backup content changed.')
-        return dict(report, sha256=digest)
+        return report
     except (OSError, folder.Unsafe, ValueError, RecursionError) as exc:
-        raise ProjectError('Cannot verify this backup. Check the receipt and all copied files.', 'stale') from exc
+        raise ProjectError('Cannot verify the backup payload against its receipt. Check for missing, '
+                           'unreadable or changed files and retry with a complete copy.', 'stale') from exc
 
 
 def _dump(project, target):
