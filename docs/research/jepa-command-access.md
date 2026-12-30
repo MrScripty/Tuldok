@@ -66,7 +66,7 @@ This locates a difference in what a linear readout can extract after
 training. The starting frame alone is a poor forecast for both groups.
 Similar errors there cannot show that their encoders learned identical
 representations. Separate probes may also compensate for some changes.
-We still need to determine when the difference developed.
+The [timeline study](jepa-command-timeline.md) follows this difference during training.
 
 These fits share a training stream, test scenes and matching controls.
 They compare starting states within JEPA. The [original six versus

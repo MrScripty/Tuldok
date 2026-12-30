@@ -8,11 +8,28 @@ import numpy as np
 from safetensors.torch import load_file
 import torch
 
-from verify import products, read, require
+from verify import JEPA, error, products, read, require
+from verify_access import close, design
+from verify_components import gradient, solve
 from verify_teacher import SEEDS, check_data, check_fit, same_arrays
 from verify_teacher_start import training_trace
 from command_access import SOURCES, TARGETS, VIEWS, WIDTHS
 from jepa import initialize
+
+
+def recalculate(states, steps, scores, calibration, test):
+    """Solve a separate augmented least-squares system and check every future."""
+    model = JEPA(16).eval()
+    for step, measured in zip(steps, scores, strict=True):
+        model.load_state_dict({key: states[f'{step}.{key}'] for key in model.state_dict()})
+        sources, density = design(model, calibration, 'ordinary')
+        weights = [solve(x, density) for x in sources]
+        for w, width in enumerate(WIDTHS):
+            panels, truth = design(model, test, width)
+            for t, target in enumerate((truth, np.hypot(*gradient(truth)))):
+                for k, x in enumerate(panels):
+                    prediction = x @ weights[k][:-1, t] + weights[k][-1, t]
+                    close(measured[w, t, k], error(prediction, target).reshape(len(test['ids']), 2))
 
 
 def check_states(recipe, original, replay, steps, cfg):
@@ -33,6 +50,7 @@ def check_states(recipe, original, replay, steps, cfg):
             torch.testing.assert_close(states[f'{step}.{key}'], target[key], rtol=0, atol=0)
     if replay:
         torch.testing.assert_close(load_file(replay/'timeline.safetensors'), states, rtol=0, atol=0)
+    return states
 
 
 def check_scores(folder, name, ids, steps, replay):
@@ -63,15 +81,15 @@ def check_scores(folder, name, ids, steps, replay):
 
 
 @torch.no_grad()
-def collect(directory, parent, quick=False, replay=None, access=None):
+def collect(directory, parent=None, quick=False, replay=None, access=None, refit=False):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     profile = 'quick' if quick else 'six'
     seeds = SEEDS[profile]
     steps = (0, 2, 4, 8) if quick else (0, 8, 32, 64, 128, 256, 512, 687)
-    runs, original = products(directory), products(parent)
+    runs, original = products(directory), products(parent) if parent else {}
     repeat = products(replay) if replay else {}
-    require(len(runs) == 1+4*len(seeds)**2 and original.keys() == runs.keys(), 'Wrong grid inventory.')
+    require(len(runs) == 1+4*len(seeds)**2 and (not parent or original.keys() == runs.keys()), 'Wrong grid inventory.')
     data = runs['datasets/plumes', '']
     check_data(data, profile, None)
     if replay:
@@ -83,16 +101,20 @@ def collect(directory, parent, quick=False, replay=None, access=None):
             for split in ('train', 'validation', 'test'):
                 with np.load(data/(split+'.npz')) as arrays:
                     same_arrays(arrays, reference['datasets/plumes', '']/(split+'.npz'))
-    with np.load(data/'test.npz') as panel:
+    with np.load(data/'test.npz') as panel, np.load(data/'validation.npz') as calibration:
         ids = panel['ids']
+        if refit:
+            panels = dict(calibration), dict(panel)
     grid = np.empty((2, len(seeds), len(seeds), len(steps), 2, 2, 4, len(ids), 2))
     for a, i, j in product(range(2), range(len(seeds)), range(len(seeds))):
         name = f'{VIEWS[a]}-s{seeds[i]}-t{seeds[j]}'
         key = 'recipes/'+name, ''
         cfg = dict(seed=seeds[i], teacher_seed=seeds[j], stream=307 if quick else 97, objective=VIEWS[a])
-        check_states(runs[key], original[key], repeat.get(key), steps, cfg)
+        states = check_states(runs[key], original.get(key), repeat.get(key), steps, cfg)
         key = 'benchmarks/test', name
         grid[a, i, j] = check_scores(runs[key], name, ids, steps, repeat.get(key))
+        if refit:
+            recalculate(states, steps, grid[a, i, j], *panels)
     # Before training the forecast must be identical across all teacher seeds.
     for j in range(1, len(seeds)):
         np.testing.assert_array_equal(grid[:, :, j, 0], grid[:, :, 0, 0])
@@ -112,21 +134,23 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path, help='Timeline product export')
-    parser.add_argument('parent', type=Path, help='Teacher-start product export')
+    parser.add_argument('--parent', type=Path, help='Teacher-start product export')
     parser.add_argument('table', type=Path, help='Destination CSV, must be new')
     parser.add_argument('--quick', action='store_true')
     parser.add_argument('--access', type=Path, help='Frozen command-access product export')
     parser.add_argument('--replay', type=Path, help='Independent replay product export')
+    parser.add_argument('--refit', action='store_true', help='Independently recompute all probes with NumPy')
     args = parser.parse_args()
-    if bool(args.access) == args.quick:
-        parser.error('Supply --access for the full study only.')
-    scores, seeds, steps = collect(args.directory, args.parent, args.quick, args.replay, args.access)
+    if args.access and args.quick:
+        parser.error('The frozen access study is available only for the six-seed grid.')
+    scores, seeds, steps = collect(args.directory, args.parent, args.quick, args.replay, args.access, args.refit)
     rows, decisions = effects(scores, seeds, steps)
     with args.table.open('x', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
     print(json.dumps(dict(seeds=seeds, steps=steps, replay=bool(args.replay),
+                          parent=bool(args.parent), access=bool(args.access), refit=args.refit,
                           fits=2*len(seeds)**2, decisions=decisions), indent=2, allow_nan=False))
 
 
