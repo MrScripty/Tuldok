@@ -1,9 +1,11 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `27453d79`.
-The measurements below come from individual study revisions. They have not all been repeated together
-on one release candidate.
+work merged through `326dde4a`. The three studies cleared the training
+speed floor on individual revisions. Only the image project cleared
+the CPU restart target. The decoder and plume projects still need a
+competitive advantage in recovery, iteration or diagnosis. All three
+need verification on the same release candidate.
 
 All three reference projects completed training, interruption, checkpoint
 continuation, held-out evaluation and replay in fresh storage on the same
@@ -41,9 +43,24 @@ calls for images and 5.77 times as fast for plumes. A direct Python
 index still won all three projects. [Offline diagnosis](b45-offline-startup.md)
 also works without a database driver. Median time fell 42–47% across
 four studies, with direct Python still faster on every one.
-The next comparison should include a new or changed project where
-someone must construct or update that index. Report both setup and
-repeat costs.
+
+[Building the index on every request](b49-new-study.md) still left
+the CLI 13.1% slower on the decoder, 59.0% slower on images and 30.4%
+slower on plumes. All 63 answers agreed. The Python reader trusted
+database flags and omitted checkout checks and prediction traces.
+
+[Following one case across metrics](b51-find-case.md) now takes one
+call even when its rank changes. On a plume study with forecast traces,
+median time fell from 833 to 293 ms. Python with a fresh index took
+215 ms and a prepared index took 103 ms. All 144 answers agreed across
+the four studies and four methods. The comparison supplied the case ID
+and excluded the time to write the Python reader.
+
+[Overlapping decoder verification with trainer setup](b48-restore-overlap.md)
+saved 416.5 ms through restore. By the third new update Tuldok took 0.53%
+longer than direct PyTorch. All 21 launches matched the next three
+updates. The timing excludes staging and uses a different endpoint
+from the first-update comparison above.
 
 ## Evidence and remaining checks
 
@@ -53,12 +70,16 @@ repeat costs.
    time between the saved step and the last recorded step. Two decoder
    steps spanned 5.44 seconds and 170 plume steps spanned 2.77 seconds.
    One [real GPU cancellation](g27-cancel-exit.md)
-   still lost 64 logged updates. Measure the cost of stopping and recovering
-   each candidate trainer, including writes in progress.
+   lost 64 logged updates. On CPU, [two plume deadline stops](r28-deadline-stop.md)
+   preserved 73 and 11 more updates than the periodic saves. Both resumed
+   at the next step. [Interrupting a decoder write](b48-restore-overlap.md#integration-with-interrupted-writes)
+   preserved the previous verified checkpoint. Repeat these checks on the
+   candidate GPU trainers and measure lost work and recovery time.
 2. **Plan one GPU.** The [forecast measurements](plan.md#g23-results)
-   cover rotating checkpoints and growing logs. Test the remaining
-   desktop contention and budget cases with bounded workloads. Keep
-   simulated failures separate from observed device behavior.
+   cover rotating checkpoints and growing logs. The [decoder sampling
+   rehearsal](g34-decoder-sampling.md) reproduced the CPU memory report.
+   Active compute clients occupied the GPU throughout the admission check.
+   The CUDA sampling and exit trial remains open.
 3. **Diagnose models.** [Full BF16 scans](m5-scans.json) reached a
    billion parameters per model. [Decoder inspection](m4-reference.html)
    links checkpoints to case changes and attention. Measure the remaining
@@ -74,7 +95,11 @@ repeat costs.
    attributed 1.19 points of a 2.53-point difference in the effect
    of changing the teacher to the fits, 1.06 to calibration and 0.28
    to test cases. No single factor met the dominance rule.
-   Audit unknown source independence case by case.
+   For [seed 97](w63-seed-97.md), switching initial weights recovered
+   4.833 of a 5.591-point sharp-density advantage. Switching the training
+   stream recovered 0.402 points. This selected pair leaves the broader
+   cohort difference unexplained. Audit unknown source independence
+   case by case.
 5. **Unify the workflow.** The [native map](a49-native-library.md)
    can find JEPA from a different open project and
    [reopen the library](a55-library-session.md) after sign-in or reload.
@@ -83,8 +108,12 @@ repeat costs.
    [study family](a53-study-family.md) also shows analyses without
    models. [Private backups](r25-library-backup.md) can preserve
    curated titles and links. [Agent handoff tests](a33-handoff-regression.md)
-   measure retrieval and request cost. Verify recovery and navigation
-   on a fresh candidate installation without the original storage.
+   measure retrieval and request cost. A [fresh offline installation](a56-library-picker.md)
+   recovered one project and its 137-entry index. In a separate
+   [144-entry desktop copy](a57-saved-studies.md), automated checks
+   followed Small research experiments to its Git parent and found the
+   JEPA action study through library search. The index records links.
+   Recovery of every linked project remains open.
 6. **Prove breadth.** Alongside the three GPU studies, the
    [smaller CPU experiments](../../../examples/model-families/) exercise
    audio, multimodal queries, adapters, four-bit weights and control.

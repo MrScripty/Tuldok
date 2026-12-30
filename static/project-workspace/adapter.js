@@ -303,6 +303,7 @@ window.TuldokProject = (() => {
       generation: m.generation || null,   // its data generation, when it has one (spec-generations.md)
       // Never built: drawn hollow and dashed (spec-w3 section 3.2).
       ...history.get(m.build_history),
+      failedRun: m.failed_run || null,
       needsBuild: ['not-built', 'out-of-date', 'failed'].includes(m.state)
     }));
     // A draft (editor.js) is a model of the page only, after its parent's models.

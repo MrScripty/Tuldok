@@ -486,6 +486,8 @@ window.LabTraining = (() => {
   }
   const storage = n => n == null ? 'unknown' : window.LabScreens.parts.bytes(n);
 
+  const budgetLimits = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit', checkpoint:'checkpoint request'};
+
   function budgetResult(forecast) {
     const box = h('div', 'budget-results'), {unit, hours, actual, target_units, target_flops} = forecast;
     const target = target_units != null || !!target_flops;
@@ -514,8 +516,19 @@ window.LabTraining = (() => {
             plan.saves + (plan.saves === 1 ? ' save' : ' saves') + ' (' + plan.retained + ' kept)'),
           h('div', null, duration(plan.target_seconds) + ' total including ' + duration(plan.saving_seconds) + ' saving'),
           h('div', null, storage(plan.output_bytes) + ' output · ' + storage(plan.with_rotation_bytes) + ' with rotation'));
-        if (disk != null && plan.with_rotation_bytes > disk)
+        if (plan.exceeded_limits) {
+          const cap = plan.capacity;
+          row.appendChild(h('div', null, cap ? 'Estimated capacity · ' + cap.units.toLocaleString('en-US') +
+            ' ' + unit + ' · limited by ' + budgetLimits[cap.limit] : 'Capacity under pilot limits unavailable'));
+          const verdict = plan.exceeded_limits.length ?
+            'Target exceeds ' + plan.exceeded_limits.map(key => budgetLimits[key]).join(', ') :
+            plan.fits_limits ? 'Target fits estimated limits' : 'Target fit unknown';
+          row.appendChild(h('strong', plan.exceeded_limits.length ? 'reason' : null, verdict));
+        } else if (disk != null && plan.with_rotation_bytes > disk) {
           row.appendChild(h('span', 'reason', 'Rotation may exceed the pilot disk limit.'));
+        }
+        if (plan.saves === 0)
+          row.appendChild(h('div', 'reason', 'No periodic save before the target. An interruption could cost the entire fit.'));
         box.appendChild(row);
       }
     }
@@ -571,7 +584,7 @@ window.LabTraining = (() => {
       if (schedule) {
         const capacity = schedule.capacity;
         if (capacity) {
-          const limit = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit', checkpoint:'checkpoint request'}[capacity.limit];
+          const limit = budgetLimits[capacity.limit];
           card.appendChild(h('strong', null, 'Estimated capacity under pilot limits · ' +
             capacity.steps.toLocaleString('en-US') + (capacity.steps === 1 ? ' timed step' : ' timed steps') +
             ' · ' + capacity.units.toLocaleString('en-US') + ' ' + unit + ' · limited by ' + limit));

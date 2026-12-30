@@ -174,7 +174,7 @@ test('The first live run remains unbuilt and a rerun preserves its previous prod
   const { P, state } = fixture();
   state.models = [
     { reference: 'recipes/first', state: 'running', build_history: 'none' },
-    { reference: 'recipes/failed', state: 'failed', build_history: 'none' },
+    { reference: 'recipes/failed', state: 'failed', build_history: 'none', failed_run: 'exact-attempt' },
     { reference: 'recipes/damaged', state: 'out-of-date', build_history: 'built' },
     { reference: 'recipes/rerun', state: 'running', build_history: 'built', trained_at: null },
     { reference: 'recipes/adopted', state: 'running', build_history: 'adopted', adopted: true }
@@ -184,6 +184,7 @@ test('The first live run remains unbuilt and a rerun preserves its previous prod
   assert.equal(map.byId.get('recipes/first').planned, true);
   assert.equal(map.byId.get('recipes/first').needsBuild, false);
   assert.equal(map.byId.get('recipes/failed').planned, true);
+  assert.equal(map.byId.get('recipes/failed').failedRun, 'exact-attempt');
   assert.equal(map.byId.get('recipes/failed').needsBuild, true);
   assert.equal(map.byId.get('recipes/damaged').planned, false);
   assert.equal(map.byId.get('recipes/damaged').needsBuild, true);

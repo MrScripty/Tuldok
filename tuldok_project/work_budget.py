@@ -495,7 +495,23 @@ def _median_actual(rows, predictions, observed):
     return result
 
 
-def _checkpoint_intervals(row, target, choices):
+def _interval_limits(projection):
+    limits = projection['pilot_limits']
+    fits = {'hours': projection['target_fits'], 'wall': limits['target_fits_wall']}
+    if stop := limits.get('checkpoint_stop'):
+        fits['checkpoint'] = stop['target_fits']
+    exceeds_disk = limits['scheduled_output_exceeds_disk']
+    if not exceeds_disk and 'rotation_exceeds_disk' in limits:
+        exceeds_disk = limits['rotation_exceeds_disk']
+    fits['disk'] = None if exceeds_disk is None else not exceeds_disk
+    missed = [name for name, ok in fits.items() if ok is False]
+    verdict = not missed
+    if not missed and None in fits.values():
+        verdict = None
+    return dict(capacity=projection['schedule']['capacity'], exceeded_limits=missed, fits_limits=verdict)
+
+
+def _checkpoint_intervals(row, hours, target, choices):
     """Vary future save boundaries while retaining the measured cost and count."""
     report = _measured(row)
     w = report['window']
@@ -518,7 +534,8 @@ def _checkpoint_intervals(row, target, choices):
         # Only the projection uses the new interval. The divisor for time
         # and retained bytes still comes from the original pilot.
         projected = dict(w, phases={'checkpoint': dict(phase, every=every, offset=warmup)})
-        schedule = _schedule_projection(projected, report['output_bytes'], target, None)
+        projection = _project(dict(row, work_report=dict(report, window=projected)), hours, target)
+        schedule = projection['schedule']
         steps = schedule['target_steps']
         total = steps + warmup
         if total > work.MAX_INT:
@@ -527,12 +544,12 @@ def _checkpoint_intervals(row, target, choices):
         retained = min(keep, saves) if keep is not None else saves
         size = schedule['target_output_bytes']
         rotation = schedule.get('target_rotation')
-        duration = _scheduled_time(projected, steps)
         results.append(dict(every=every, saves=saves, retained=retained,
                             last_save_step=every*saves if saves else None, max_replay_steps=min(every, total),
                             saving_seconds=float(Fraction(saves*phase['elapsed_ns'], phase['count']*NS)),
-                            target_seconds=float((report['outside_ns'] + duration) / NS), output_bytes=size,
-                            with_rotation_bytes=rotation['output_bytes'] if rotation else size))
+                            target_seconds=projection['target_seconds'], output_bytes=size,
+                            with_rotation_bytes=rotation['output_bytes'] if rotation else size,
+                            **_interval_limits(projection)))
     return results
 
 
@@ -581,7 +598,7 @@ def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops
     predictions = [_project(row, hours, units) for row in rows]
     extra = {}
     if checkpoint_every is not None:
-        extra['checkpoint_intervals'] = _checkpoint_intervals(rows[0], units, checkpoint_every)
+        extra['checkpoint_intervals'] = _checkpoint_intervals(rows[0], hours, units, checkpoint_every)
     checked = None
     if repeats:
         summary = repeat_summary(predictions)

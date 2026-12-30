@@ -100,6 +100,14 @@ holding one JSON object. The checker refuses:
 read-only copy of only those paths at the commit it runs from, and only
 changes to tracked files under them stop a run that is not a scratch run.
 
+A tracked file can differ from the commit even when Git status appears
+clean. If Tuldok reports a change you cannot see, run `git ls-files -v`
+from the code root. A lowercase letter marks an assumed-unchanged file.
+`S` or `s` marks a skip-worktree file. Tuldok checks those paths using a
+temporary index and leaves your index and flags intact. Files omitted
+by sparse checkout remain available from the commit. Checking thousands
+of flagged files can take longer than an ordinary status check.
+
 The **code root** is the directory that commands run in and that code paths in
 definitions are relative to. It must be an existing directory. A folder kept at
 `projects/surrogate-lab/` inside the code repository uses `../..`.
@@ -5711,9 +5719,13 @@ must have measured a save. The pilot interval and each proposed
 interval must exceed the warmup length.
 
 The optional `checkpoint_intervals` list gives the pilot interval
-first, then distinct alternatives in order. The rest of the forecast,
-including capacity and launch limits, still describes the pilot.
-Each row includes
+first, then distinct alternatives in order. Compare the estimated
+capacity for each interval with your target. In a [decoder example](../plans/single-computer-ai-research/g35-checkpoint-capacity.md),
+a 76-second budget allowed 11,776 tokens with a save every 24 updates,
+but only 11,008 with a save every eight updates. The pilot card and
+`runs` list still describe the original schedule.
+
+Each interval includes
 
 - `every`, `saves`, `retained` and `last_save_step` (null for no saves).
 - `max_replay_steps`, the largest number of completed updates at risk
@@ -5726,6 +5738,21 @@ Each row includes
   a replacement. Unknown or unrepresentable sizes are null. Check
   available space separately, including temporary files, prior runs
   and any copy staged for continuation.
+- `capacity` for that interval under the requested hours, pilot wall
+  limit, optional checkpoint request and disk including rotation.
+  It gives timed `steps`, `units`, limiting constraint `limit` and
+  `output_bytes` at capacity. A zero capacity has no output estimate.
+  Capacity is null if storage is unknown or the unit count is too large.
+- `exceeded_limits` lists every known constraint the rounded target
+  exceeds, in order of `hours`, `wall`, `checkpoint`, `disk`.
+  `fits_limits` is false if any limit is exceeded, true if all checks
+  pass and null if a missing check leaves the answer uncertain. A
+  missing storage estimate cannot hide a deadline miss.
+
+Capacity assumes a complete fit ending at that size and skips the
+last periodic save. It does not predict the step reached during
+interruption of a longer fit. Leave time and space for the final
+checkpoint, shutdown and forecast error.
 
 These estimates assume the same update costs and checkpoint sizes.
 They exclude any crash, restart and replay time. A changed interval
@@ -6366,6 +6393,7 @@ and result keys of each operation are in its contract.
 | `decline_build` | owner | Decline a build request awaiting approval, with a reason. |
 | `cancel_build` | cancel | Cancel a build request, stopping its build when it is running. |
 | `cancel_run` | cancel | Ask a queued or running run to stop. |
+| `request_checkpoint_stop` | cancel | Ask a registered trainer to save at its next safe boundary and stop. |
 | `stop_run` | cancel | Kill what a run whose build is gone left running, and mark it unknown. |
 | `served` | inspect | List the serving sessions on this machine, newest first, the recipes that declare serve with whether each is built, and the machine's limits. |
 | `serve_session` | inspect | Read one serving session with its timing summary and its newest requests' lines. |
@@ -6451,6 +6479,12 @@ or failed attempt does not itself establish a build. `state` reports
 current activity and availability. A rerun can be running while a
 previous build is recorded. A damaged product keeps its history.
 Use a reviewed plan to determine whether the product can be reused.
+
+When a recipe is failed, the Map model includes `failed_run`, the full
+ID of the attempt responsible for that state. Train keeps first attempts
+under **Planned** and includes those needing a build in the **To build**
+total. **Inspect failure** opens that run even when it has left the recent
+runs list. It does not start another attempt.
 
 For products imported with `tu adopt --from-products` since source
 tracking was added, expand **Imported from** in the Map drawer.
@@ -7487,6 +7521,21 @@ For a planned interruption of a running committed recipe, use
 `tu cancel FOLDER RUN --checkpoint`. A participating trainer chooses
 when it can save all the state needed for continuation. The default
 `tu cancel FOLDER RUN` still requests immediate cancellation.
+
+In **Train**, open the running recipe and choose **Save checkpoint and
+stop** once the trainer registers. Confirm the request. You can reload
+the run while it waits for the trainer. **Cancel run** can interrupt a
+save and lose progress since the last checkpoint. When the run ends,
+check **Stop details** for the verified step. Select the saved state
+and **Review continuation** before requesting approval.
+
+Agents with the `cancel` scope can call `project.request_checkpoint_stop`
+with `run` set to the full 32-character run ID. The result has the same
+fields as the CLI JSON below. While the trainer is registered,
+`project.progress` reports `run.checkpoint_stop` as `ready` or `requested`.
+Reading progress never requests a save. The field can disappear as the
+trainer exits. Check the final run and inspect `project.training` version 2 for
+`recovery.checkpoints` before planning a continuation.
 
 The checkpoint option refuses queued runs, scratch builds and commands
 outside a registered training loop. Success means the request was
