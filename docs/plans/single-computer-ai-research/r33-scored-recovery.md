@@ -71,3 +71,36 @@ Count commands and stdout bytes. Require one fewer invocation and a
 10% lower median time to call this an improvement on the earlier CLI.
 Keep all pairs and check both orders. This compares two Tuldok versions
 on a single saved project. It cannot qualify a competitive advantage.
+
+### Lookup results
+
+The [26 requests including warmups](r33-lookup.json) returned the
+same parent, checkpoint, revision, timing and step information.
+All four run IDs, commits and states remained unchanged after each
+lookup. One early attempt stopped during warmup because the audit
+used the confirmation field parent_commit instead of the lineage
+field commit. After correcting the comparison we restarted with
+both warmups. Block zero contains the excluded pair.
+
+| CLI workflow | Commands | Stdout bytes | Median ms | Range ms |
+| --- | ---: | ---: | ---: | ---: |
+| Read score, then fit | 2 | 16,409 | 917 | 835–996 |
+| Read score with recovery | 1 | 7,845 | 462 | 439–550 |
+
+The new path finished first in all twelve pairs. The median fell
+49.6% overall, 49.9% with the older version first and 49.6% with
+the new version first. The first reply itself grew by 376 bytes.
+The saving comes from avoiding the second command when the question
+concerns the fit that produced this score.
+
+To repeat, recover the trusted B48 backup into a new local profile.
+Run each checkout with its root on PYTHONPATH and the same Python,
+settings, database and project home. Start the clock before calling
+`python -m tuldok_project run "$PROJECT" "$SCORE" --lineage --json`.
+Select the recipes/decoder row in lineage.runs. For the old version
+also call `python -m tuldok_project run "$PROJECT" "$FIT" --json`
+with that row's run ID. Extract the five observations from restoration
+or from checkpoint_history.selections[0].recovery in the new path.
+Stop the clock before checking the answer or listing runs. Alternate
+the starting version beginning with the new one for warmup and the
+old one for pair one. The private lookup.py retains the full check.
