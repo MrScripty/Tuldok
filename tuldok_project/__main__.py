@@ -450,12 +450,12 @@ def _parser(only=None):
     vary.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
     backup = commands.add_parser('backup-project', parents=[database],
-                                 help='save private Git history, project database and recorded run directories')
+                                 help='back up private Git history, database and run folders')
     backup.add_argument('destination', help='new directory outside the checkout and product storage')
     backup.add_argument('--include-library', metavar='FILE',
                         help='include the full private research map JSON, including other studies and excluding linked files')
     backup.add_argument('--json', action='store_true')
-    verify_backup = commands.add_parser('verify-backup', help='check a private backup without opening a database')
+    verify_backup = commands.add_parser('verify-backup', help='check a private backup offline')
     verify_backup.add_argument('directory')
     verify_backup.add_argument('--expect', help='compare with the original backup SHA-256')
     verify_backup.add_argument('--checkpoints', action='store_true',
@@ -715,7 +715,7 @@ def _parser(only=None):
     source.add_argument('--keep-branches', action='store_true',
                         help='keep all local branches and tags from the trusted bundle for future backups')
     source.add_argument('--json', action='store_true', help='print the manifest path, revision and project ID')
-    recovery = commands.add_parser('recover-project', help='restore a trusted private backup into unused storage')
+    recovery = commands.add_parser('recover-project', help='restore a trusted backup to new storage')
     recovery.add_argument('archive', help='trusted backup directory, including a database dump that can execute SQL')
     recovery.add_argument('destination', help='new checkout path outside the backup and product home')
     recovery.add_argument('--expect', required=True, help='SHA-256 recorded separately when making the backup')
