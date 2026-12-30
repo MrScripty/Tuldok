@@ -17,6 +17,66 @@ from tuldok_project import builds, local, store, v1, work_budget
 
 
 class Meter(unittest.TestCase):
+    def test_requested_stop_preserves_global_phase_and_excludes_partial_work(self):
+        from tuldok_log import checkpoints, work
+
+        def start(offset, warmup, steps):
+            phase = tuldok_log.PhaseSchedule(4, offset=offset, skip_last=True, keep_last=2)
+            return tuldok_log.WorkMeter('study', 'tokens', schedule={'checkpoint': phase},
+                                        measured_steps=steps, training=tuldok_log.TrainingCost('dense', 'a', 3, warmup))
+
+        meter = start(2, 2, 9)
+        with meter.step() as step:
+            step.compute(8)
+            with self.assertRaises(ValueError):
+                meter.stop_window(3)
+        with self.assertRaises(ValueError):
+            meter.checkpoint_window()
+        with self.assertRaises(ValueError):
+            meter.stop_window(4)
+        prefix = meter.stop_window(3)
+        self.assertEqual(prefix['stop_step'], 3)
+        self.assertEqual(prefix['training']['total_flops'], '9')
+        self.assertEqual(prefix['phases']['checkpoint']['count'], 0)
+        with self.assertRaises(ValueError):
+            work.validate(prefix)
+        with tempfile.TemporaryDirectory() as root:
+            def write(f):
+                f.write(b'payload')
+
+            checkpoints.publish(root, 3, write, compatibility='v1', window=prefix)
+            self.assertEqual(checkpoints.inspect_checkpoint(root, 3).window, prefix)
+            for step in (2, 4, 7):
+                with self.assertRaises(checkpoints.CheckpointError):
+                    checkpoints.publish(root, step, write, compatibility='v1', window=prefix)
+            resumed = start(3, 0, 8)
+            with resumed.step() as step:
+                step.compute(8)
+            due = resumed.checkpoint_window()
+            self.assertEqual(resumed.stop_window(4), due)
+            checkpoints.publish(root, 4, write, compatibility='v1', window=due)
+            with resumed.phase('checkpoint') as phase:
+                phase.retain_total(7)
+            with self.assertRaises(ValueError):
+                resumed.stop_window(4)
+            with resumed.step() as step:
+                step.compute(8)
+            second = resumed.stop_window(5)
+            self.assertEqual(second['phases']['checkpoint']['count'], 1)
+            checkpoints.publish(root, 5, write, compatibility='v1', window=second)
+            with self.assertRaises(ValueError):
+                work.recovery_schedule(second, prefix=True, start_step=2)
+            with self.assertRaises(ValueError):
+                work.recovery_schedule(second, prefix=False, start_step=3)
+        final = start(1, 0, 1)
+        with final.step() as step:
+            step.compute(8)
+        with self.assertRaises(ValueError):
+            final.stop_window(6)
+        self.assertEqual(work.recovery_schedule(final.summary(), prefix=False, start_step=5), (4, 2))
+        with self.assertRaises(ValueError):
+            work.recovery_schedule(final.summary(), prefix=False, start_step=4)
+
     def test_step_output_is_opt_in_and_applies_only_to_whole_steps(self):
         meter = tuldok_log.WorkMeter('demo', 'images')
         for _ in range(3):

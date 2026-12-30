@@ -346,6 +346,14 @@ to the solver on these weights.
 
 ## Recover an interrupted fit
 
+For a planned stop, use `character_project cancel RUN_ID --checkpoint`
+in another terminal after the managed trainer starts. Wait for the
+attempt to end and inspect the verified step. The trainer saves after
+a complete measured update. It can advance during the request or finish
+first. Resume from the actual saved step, which can fall between
+periodic saves. Keep the same trainer revision for continuation.
+See [measured stops](../../docs/contracts/project-folder.md#interrupted-training-in-a-matrix).
+
 By default the matrix requires uninterrupted fits. To compare model
 quality after the same number of retained updates, pass
 `--effective-updates` to `prepare.py`. This sets
