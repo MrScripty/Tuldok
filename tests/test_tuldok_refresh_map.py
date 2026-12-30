@@ -36,6 +36,128 @@ class Refresh(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(['git', '-C', self.repo, *args], text=True).strip()
 
+    def external(self):
+        recipe = json.loads(self.recipe.read_bytes())
+        path = self.repo/'code'/'fit settings.json'
+        path.parent.mkdir()
+        path.write_text(json.dumps(recipe['run'].pop('settings')))
+        recipe['run']['settings_file'] = path.name
+        self.recipe.write_text(json.dumps(recipe))
+        commit(self.repo)
+        return path
+
+    def test_settings_file_changes_create_snapshots_from_committed_bytes_only(self):
+        path = self.external()
+        raw = path.read_bytes()
+        path.write_text('dirty')
+        self.update()
+        first, = json.loads(self.path.read_bytes())['studies']
+        old = first['models'][-1]
+        self.assertEqual(old['seed'], 2)
+        self.assertEqual(old['settingsSha256'], hashlib.sha256(raw).hexdigest())
+        self.assertNotIn(path.name, self.path.read_text())
+        path.write_text('{"seed": 17, "notes": "do not export"}')
+        commit(self.repo)
+        self.assertEqual(self.update()['studies'], 2)
+        second = json.loads(self.path.read_bytes())['studies'][1]
+        model = second['models'][-1]
+        self.assertEqual(model['sha256'], old['sha256'])
+        self.assertEqual(model['seed'], 17)
+        self.assertNotEqual(model['settingsSha256'], old['settingsSha256'])
+        self.assertNotIn('do not export', self.path.read_text())
+        self.assertEqual(self.update()['added'], [])
+
+    def test_same_recipe_can_have_different_seed_on_an_inactive_branch(self):
+        path = self.external()
+        self.git('switch', '-qc', 'other')
+        path.write_text('{"seed": 29}')
+        commit(self.repo)
+        self.git('switch', '-q', '-')
+        path.unlink()
+        maps.refresh(self.path, [self.repo], branches=True)
+        studies = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual([s['models'][-1]['seed'] for s in studies], [2, 29])
+        self.assertFalse(path.exists())
+
+    def test_repair_a_matching_settings_snapshot_retains_curation(self):
+        self.external()
+        self.update()
+        data = json.loads(self.path.read_bytes())
+        study, = data['studies']
+        study.update(title='My study', report='results.html')
+        for row in study['models']:
+            row.pop('settingsSha256', None)
+            row.pop('seed', None)
+        self.path.write_text(json.dumps(data))
+        before = self.path.read_bytes()
+        args = ('refresh-map', self.path, self.repo)
+        self.assertEqual(run(*args, '--check', database=False).returncode, 3)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.update()['updated'], ['My study'])
+        restored, = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(restored['models'][-1]['seed'], 2)
+        for key in ('id', 'title', 'report', 'links', 'revision'):
+            self.assertEqual(restored[key], study[key])
+        self.assertEqual(run(*args, '--check', database=False).returncode, 0)
+        study['models'][-1]['sha256'] = '1'*64
+        self.path.write_text(json.dumps(data))
+        maps.refresh(self.path, [self.repo], branches=True)
+        self.assertNotIn('seed', json.loads(self.path.read_bytes())['studies'][0]['models'][-1])
+
+    def test_conflicting_saved_seed_does_not_acquire_a_settings_digest(self):
+        self.external()
+        self.update()
+        data = json.loads(self.path.read_bytes())
+        model = data['studies'][0]['models'][-1]
+        del model['settingsSha256']
+        model['seed'] = 97
+        self.path.write_text(json.dumps(data))
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'stepper-k2'):
+            self.update()
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_file_settings_can_be_non_json_or_unavailable(self):
+        path = self.external()
+        for raw in (b'seed: 71', b'{"seed": true}', b'{"seed": 1,"seed": 2}', b'\xff',
+                    b'{"seed": 11}' + b' '*folder.DEFINITION_LIMIT, None):
+            if raw:
+                path.write_bytes(raw)
+            else:
+                path.unlink()
+            commit(self.repo)
+            _, _, models, _, _ = next(maps._projects(self.repo))
+            self.assertNotIn('seed', models[-1])
+            self.assertEqual('settingsSha256' in models[-1], bool(raw and len(raw) <= folder.DEFINITION_LIMIT))
+        target = path.with_name('target.json')
+        target.write_text('{"seed": 39}')
+        path.symlink_to(target.name)
+        commit(self.repo)
+        _, _, models, _, _ = next(maps._projects(self.repo))
+        self.assertNotIn('seed', models[-1])
+        self.assertNotIn('settingsSha256', models[-1])
+
+    def test_shared_settings_and_code_root_outside_the_repository(self):
+        path = self.external()
+        another = self.recipe.with_name('stepper-k1.json')
+        other = json.loads(another.read_bytes())
+        other['run'].pop('settings', None)
+        other['run']['settings_file'] = path.name
+        another.write_text(json.dumps(other))
+        commit(self.repo)
+        _, _, models, _, _ = next(maps._projects(self.repo))
+        matching = [m for m in models if 'settingsSha256' in m]
+        self.assertEqual([m['seed'] for m in matching], [2, 2])
+        manifest = self.repo/'project/tuldok.json'
+        project = json.loads(manifest.read_bytes())
+        project['code_root'] = '../../code'
+        manifest.write_text(json.dumps(project))
+        (self.root/'code').mkdir()
+        (self.root/'code'/path.name).write_text('{"seed": 95}')
+        commit(self.repo)
+        _, _, models, _, _ = next(maps._projects(self.repo))
+        self.assertFalse(any('settingsSha256' in m for m in models))
+
     def test_scan_branches_without_switching_or_inventing_model_links(self):
         self.git('branch', '-M', 'base')
         initial = self.git('rev-parse', 'HEAD')

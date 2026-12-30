@@ -185,6 +185,10 @@ function render() {
     add(detail,'h3','Local source'); add(detail,'code',model.source);
     add(detail,'h3',checkpoint(model)?'Checkpoint SHA-256':'Recipe SHA-256');
     add(detail,'code',model.sha256);
+    if (model.settingsSha256) {
+      add(detail,'p','Settings file SHA-256');
+      add(detail,'code',model.settingsSha256);
+    }
     if (study.project) {
       add(detail,'h3','Project ID and indexed revision');
       add(detail,'code',study.project); add(detail,'code',study.revision);
