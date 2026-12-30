@@ -111,7 +111,7 @@ def _rank(candidate, baseline, better, limit, declared):
                 complete=complete, missing_examples=gaps)
 
 
-def _average_spec(option, doc):
+def average_spec(option, doc):
     if (not isinstance(option, (tuple, list)) or not 3 <= len(option) <= 65
             or any(not isinstance(x, str) or not x or not x.isprintable() for x in option)
             or len(set(option[1:])) != len(option) - 1):
@@ -169,7 +169,7 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
             raise ValueError(f'Choose a declared metric with higher or lower as its better direction. Check {key!r}.')
         directions[key] = specs[0]['better']
 
-    spec = _average_spec(average_over, doc) if average_over is not None else None
+    spec = average_spec(average_over, doc) if average_over is not None else None
     declared = doc.get('cases', {}).get('count')
 
     def scores(item):

@@ -891,6 +891,17 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
+def compare_saved_switches(project, directory, benchmark, metric, *, arms, factors, anchor,
+                           average_over=None, majority=None, arm_type='string'):
+    """Measure paired changes in an arm gap after switching either or both integer settings."""
+    from . import saved_switches, snapshot
+    try:
+        return saved_switches.compare(project, Path(directory), benchmark, metric, arms=arms, factors=factors,
+                                      anchor=anchor, average_over=average_over, majority=majority, arm_type=arm_type)
+    except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare saved switches: {exc}', 'invalid') from exc
+
+
 def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed',
                              arm_type='string'):
     """Compare complete paired two-by-two evaluations by committed recipe settings, offline."""

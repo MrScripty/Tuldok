@@ -864,13 +864,23 @@ def _parser(only=None):
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
-    conditions.add_argument('project', help='project folder in the Git checkout containing the evaluation commit')
-    conditions.add_argument('directory', help='directory from products --save-to')
-    conditions.add_argument('benchmark', help='benchmark name or reference')
-    conditions.add_argument('metric', help='metric to compare')
-    conditions.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
+    switches = commands.add_parser('compare-saved-switches', help='separate two changes in a paired gap offline')
+    switches.add_argument('--factors', required=True, nargs=2, metavar=('FIRST', 'SECOND'),
+                          help='two integer settings with matching alternatives')
+    switches.add_argument('--anchor', type=int, required=True, help='starting value shared by both settings')
+    switches.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
+                          help='sole group field and every level to average within each case')
+    switches.add_argument('--majority', choices=('increase', 'decrease'),
+                          help='check whether each switch consistently recovers over half the joint gap change')
+    switches.add_argument('--json', action='store_true', help='include all paired scores, run IDs and omissions')
+    for reader in (conditions, switches):
+        reader.add_argument('project', help='project folder in the Git checkout containing the evaluation commit')
+        reader.add_argument('directory', help='directory from products --save-to')
+        reader.add_argument('benchmark', help='benchmark name or reference')
+        reader.add_argument('metric', help='metric to compare')
+        reader.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
                             help='recipe setting and two arm labels')
-    for reader in (seeds, conditions):
+    for reader in (seeds, conditions, switches):
         reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'), default='string',
                             help='type of the recipe setting, default string. Use false and true for booleans')
     conditions.add_argument('--seed-key', default='seed', help='integer recipe setting to pair on (default seed)')
@@ -3325,6 +3335,52 @@ def _compare_saved_seeds(arguments):
     return 0
 
 
+def _compare_saved_switches(arguments):
+    from . import v1
+
+    if arguments.average_over and len(arguments.average_over) != 1:
+        print('Give one group field and all levels together in --average-over.', file=sys.stderr)
+        return 2
+    try:
+        report = v1.compare_saved_switches(
+            arguments.project, arguments.directory, arguments.benchmark, arguments.metric,
+            arms=arguments.arms, factors=arguments.factors, anchor=arguments.anchor, arm_type=arguments.arm_type,
+            average_over=arguments.average_over[0] if arguments.average_over else None, majority=arguments.majority)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _compact_json(report, ensure_ascii=True, allow_nan=False)
+        return 0
+    _, baseline, candidate = report['arms']
+    first, second = report['factors']
+    print(f"{report['metric']} · {report['better']} is better · {report['cases']} cases")
+    print(f"{candidate} minus {baseline} at {report['anchor']} · {report['anchor_gap']:+.6g}")
+    print(f"Change in gap · {first} alone · {second} alone · both · interaction")
+
+    def show(label, row):
+        print(f"{label} · {row['first']:+.6g} · {row['second']:+.6g} · {row['both']:+.6g} · {row['interaction']:+.6g}")
+
+    for row in report['changes']:
+        show(row['alternative'], row)
+    show('Mean', report['mean'])
+    for row in report['omissions']:
+        show(f"Omit {row['omitted']}", row)
+    if check := report['majority']:
+        verdict = {True: 'passes', False: 'fails', None: 'needs more alternatives'}
+        print(f"Strict majority of joint {check['direction']}")
+        for label, result in ((first, check['first']), (second, check['second'])):
+            print(f"  {label} · {verdict[result['passed']]}")
+            if not result['overall_majority']:
+                print('    Mean fails the majority rule')
+            if result['wrong_direction']:
+                print(f"    Opposite direction or tied at {result['wrong_direction']}")
+            if result['failed_omissions']:
+                print(f"    Majority rule fails when omitting any one of {result['failed_omissions']}")
+    print('Descriptive only. Alternatives share an anchor. Fit lineage is unverified.')
+    return 0
+
+
 def _compare_saved_conditions(arguments):
     from . import v1
 
@@ -5744,6 +5800,8 @@ def main(argv=None):
         return _compare_saved_cases(arguments)
     if arguments.command == 'compare-saved-seeds':
         return _compare_saved_seeds(arguments)
+    if arguments.command == 'compare-saved-switches':
+        return _compare_saved_switches(arguments)
     if arguments.command == 'compare-saved-conditions':
         return _compare_saved_conditions(arguments)
     if arguments.command == 'compare-saved-weights':
