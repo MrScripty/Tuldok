@@ -207,14 +207,18 @@ values.extend([
         for args in [('--baseline', 'zero'), ('--also-metric', 'seconds'), ('--rank', 'regression')]:
             self.ranked('--show-metric', 'seconds', *args, status=2)
         self.assertTrue(read(show_metrics=['seconds'])['rows'])
+        chosen = read()['selected']
+        self.assertTrue(read(case=chosen)['rows'])
         weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
         original = weights.read_bytes()
         weights.write_bytes(b'?' + original[1:])
         self.assertFalse(read(show_metrics=['seconds'])['rows'])
+        self.assertFalse(read(case=chosen)['rows'])
         weights.write_bytes(original)
         self.assertTrue(read(show_metrics=['seconds'])['rows'])
         self.write_code('score.py', '# pending evaluator edit')
         self.assertFalse(read(show_metrics=['seconds'])['rows'])
+        self.assertFalse(read(case=chosen)['rows'])
 
     def test_single_run_rankings_share_verification_and_match_full_group_on_visible_pages(self):
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
@@ -240,6 +244,23 @@ values.extend([
             self.assertEqual(revision.call_count, 1)
         self.assertEqual(both, self.ranked(*args, '--json'))
         self.assertIn('Cases on multiple pages', self.ranked(*args))
+        selection = ('--case', 'repeat', '--case-group', 'region=d')
+        located = self.ranked(*args, *selection, '--json')
+        self.assertEqual(located, read(case='repeat', case_group='region=d', also_metrics=['seconds']))
+        self.assertEqual(located['shared_cases'], [dict(case='repeat', group='region=d',
+                                                       positions=dict(error=4, seconds=2))])
+        self.assertEqual(located['rows'], both['rows'][3:])
+        self.assertEqual(located['additional']['seconds']['offset'], 1)
+        self.assertEqual(self.ranked('--show-metric', 'seconds', *selection, '--json')
+                         ['rows'][0]['readings']['seconds']['value'], 80)
+        missing = self.ranked(*args, '--case', 'repeat', '--case-group', 'region=c', '--json', status=1)
+        self.assertEqual(missing['offset'], 2)
+        self.assertIsNone(missing['shared_cases'])
+        self.assertIsNone(missing['additional']['seconds']['selected'])
+        self.assertFalse(self.ranked('--case', 'repeat', '--json', status=1)['rows'])
+        for bad in [('--case-group', 'region=d'), ('--case', 'repeat', '--offset', '1'),
+                    ('--case', 'repeat', '--group', 'region=a')]:
+            self.ranked(*bad, status=2)
         self.assertEqual(both.pop('shared_cases'), [
             dict(case='repeat', group='region=a', positions=dict(error=1, seconds=1)),
             dict(case='repeat', group='region=d', positions=dict(error=4, seconds=2))])
@@ -485,6 +506,10 @@ document = """))
         first = self.ranked(*options, '--limit', '50', '--json')
         last = self.ranked(*options, '--offset', '50', '--limit', '50', '--json')
         combined = first['rows'] + last['rows']
+        found = self.ranked(*options, '--case', 'item-01', '--json')
+        self.assertEqual((found['total'], found['offset'], found['rows']), (65, 64, combined[-1:]))
+        self.assertEqual(found['comparison']['counts'], first['comparison']['counts'])
+        self.assertEqual(self.ranked('--case', 'item-64', '--json')['offset'], 64)
         self.assertEqual([r['difference'] for r in combined], list(range(64, 1, -1)) + [-10, None])
         self.assertEqual([r['outcome'] for r in combined], ['worse'] * 63 + ['better', 'missing'])
         self.assertEqual(first['selected'], 'item-64')
@@ -555,6 +580,9 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
 """ + source[source.index('document = '):])
         self.commit('Record predictions for repeated cases')
         self.build_all()
+        target = self.ranked('--case', 'case-2', '--case-group', 'region=lower', '--json')
+        self.assertEqual(target['offset'], 1)
+        self.assertEqual(target['trace'][0]['prediction'], 5)
         with self.opened() as project:
             def inspect(**selection):
                 return cases.inspect(project, 'score', 'fit-a', 'error', case='case-2', **selection)
@@ -646,6 +674,11 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         self.assertEqual(changes['comparison']['counts'], dict(lower=1, higher=1, equal=0, missing=2))
         self.assertEqual(changes['trace'][0]['prediction'], 3)
         self.assertEqual(changes['comparison']['trace'][0]['prediction'], 2)
+        west = self.ranked('--baseline', 'zero', '--rank', 'regression', '--case', 'same',
+                           '--case-group', 'region=west', '--json')
+        self.assertEqual((west['offset'], west['rows']), (1, changes['rows'][1:2]))
+        self.assertEqual(west['trace'][0]['prediction'], 1)
+        self.assertEqual(west['comparison']['trace'][0]['prediction'], 5)
         filtered = self.ranked(*options, '--rank', 'regression', '--json')
         self.assertEqual(filtered['rows'][0]['difference'], -4)
         self.assertEqual(filtered['total'], 1)

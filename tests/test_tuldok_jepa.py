@@ -27,7 +27,7 @@ class PlumeJEPA(unittest.TestCase):
         cls.addClassCleanup(torch.set_num_threads, torch.get_num_threads())
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE.parent / 'plume-world/code'), *sys.path]), patch.dict(sys.modules):
-            for name in ('prepare', 'simulate', 'jepa', 'evaluate', 'fit_readouts', 'readout_data',
+            for name in ('prepare', 'simulate', 'jepa', 'forecast_trace', 'evaluate', 'fit_readouts', 'readout_data',
                          'score_readouts', 'verify', 'prepare_readouts', 'verify_readouts', 'verify_crossed'):
                 sys.modules.pop(name, None)
             import evaluate
@@ -310,6 +310,25 @@ class PlumeJEPA(unittest.TestCase):
         self.assertEqual(scores['response'][0], 1.)
         self.assertEqual(scores['swapped'][0], scores['endpoint'][0])
 
+    def test_inspector_shows_only_the_observed_forecast_step(self):
+        import numpy as np
+        from safetensors.torch import save_file
+        torch = self.torch
+        frames, commands = self.sim.simulate([1])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            np.savez(root / 'scene.npz', ids=[1], frames=frames, actions=commands)
+            state = self.study.JEPA(8).state_dict()
+            state.update(readout=torch.zeros(8, dtype=torch.float64), bias=torch.tensor(0.5),
+                         conditioned=torch.tensor(False))
+            save_file(state, root / 'model.safetensors')
+            self.evaluation.evaluate(root / 'scene.npz', 'test', root / 'model.safetensors', 'blind', 'final', root)
+            row, = json.loads((root / 'predictions.json').read_bytes())
+            self.assertEqual((row['case'], row['step']), ('test-scene-1', 16))
+            self.assertEqual(row['prediction'], 'continue 0.5 at (0, 0) | turn 0.5 at (0, 0)')
+            for result in json.loads((root / 'results.json').read_bytes())['values']:
+                self.assertEqual(row[result['metric']], result['value'])
+
     def test_training_has_no_evaluator_or_held_out_dependency(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'study'
@@ -317,10 +336,14 @@ class PlumeJEPA(unittest.TestCase):
             run = json.loads((root / 'project/recipes/jepa.json').read_text())['run']
             self.assertEqual(run['inputs'], {'data': {'from': 'datasets/plumes', 'output': 'train'}})
             self.assertNotIn('evaluate.py', run['sources'])
+            self.assertNotIn('forecast_trace.py', run['sources'])
+            self.assertTrue((root / 'code/forecast_trace.py').is_file())
             for split in ['validation', 'test']:
                 bench = json.loads((root / f'project/benchmarks/{split}.json').read_text())
                 self.assertEqual(bench['run']['inputs']['data']['output'], split)
                 self.assertIn('evaluate.py', bench['run']['sources'])
+                self.assertIn('forecast_trace.py', bench['run']['sources'])
+                self.assertEqual(bench['run']['outputs']['predictions']['path'], 'predictions.json')
             design = json.loads((root / 'design.json').read_text())
             self.assertEqual([arm['flops_per_step'] for arm in design['arms']], ['205848576'] * 2)
             self.assertEqual(int(design['ceiling_flops']), 205848576 * 512)

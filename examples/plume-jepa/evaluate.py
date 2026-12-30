@@ -8,6 +8,7 @@ import numpy as np
 from safetensors.torch import load_file
 import torch
 
+from forecast_trace import observation
 from jepa import HORIZON, JEPA
 from simulate import FORK
 
@@ -44,6 +45,9 @@ def evaluate(data, split, model_file, subject, benchmark, out):
     result = dict(format='tuldok_results_v1', benchmark=benchmark, subject=subject,
                   produced=date.today().isoformat(), commit='', values=rows)
     (out / 'results.json').write_text(json.dumps(result, allow_nan=False))
+    trace = [observation(f'{split}-scene-{scene}', FORK + HORIZON, future[i], predicted[i], measures, i)
+             for i, scene in enumerate(ids)]
+    (out / 'predictions.json').write_text(json.dumps(trace, allow_nan=False))
     np.savez(out / 'fields.npz', ids=ids, initial=initial, predicted=predicted, future=future)
 
 

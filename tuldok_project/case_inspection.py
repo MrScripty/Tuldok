@@ -155,42 +155,53 @@ def _compare(project, name, subject, baseline, metric, page, *, exact):
     return dict(zip(('lower', 'higher', 'equal', 'missing'), counts, strict=True))
 
 
-def _changes(project, name, subject, baseline, metric, group, offset, order):
+def _ranked(project, query, parameters, by, offset, locate):
+    # Filtering before the window would make every requested case rank first.
+    if locate is not None:
+        return project._execute(f'''SELECT * FROM (
+            SELECT panel.*, row_number() OVER (ORDER BY {by}) - 1 AS position
+            FROM ({query}) panel
+        ) ranked WHERE case_id = %s AND grp = %s''', (*parameters, *locate)).fetchall()
+    return project._execute(f'SELECT * FROM ({query}) panel ORDER BY {by} LIMIT %s OFFSET %s',
+                            (*parameters, PAGE, offset)).fetchall()
+
+
+def _changes(project, name, subject, baseline, metric, group, offset, order, locate):
     """Sort the entire paired panel. Keep the candidate's case multiplicity across all groups."""
     from psycopg.errors import NumericValueOutOfRange
 
     try:
         with project._connection.transaction():
-            return project._execute(f'''WITH candidate AS (
+            query = '''WITH candidate AS (
                   SELECT case_id, grp, value, reason, count(*) OVER (PARTITION BY case_id) AS occurrences
-                  FROM {{schema}}.result_values WHERE benchmark = %s AND subject = %s AND metric = %s
+                  FROM {schema}.result_values WHERE benchmark = %s AND subject = %s AND metric = %s
                 )
                 SELECT c.case_id, c.grp, c.value, c.reason, count(*) OVER (), c.occurrences,
                        c.value - b.value AS difference
-                FROM candidate c LEFT JOIN {{schema}}.result_values b
+                FROM candidate c LEFT JOIN {schema}.result_values b
                   ON b.benchmark = %s AND b.subject = %s AND b.metric = %s
                   AND b.case_id = c.case_id AND b.grp = c.grp
-                WHERE %s = '' OR %s = ANY(string_to_array(c.grp, ';'))
-                ORDER BY difference {order} NULLS LAST, c.case_id COLLATE "C", c.grp COLLATE "C"
-                LIMIT %s OFFSET %s''',
-                                    (name, subject, metric, name, baseline, metric, group, group, PAGE, offset)).fetchall()
+                WHERE %s = '' OR %s = ANY(string_to_array(c.grp, ';'))'''
+            params = (name, subject, metric, name, baseline, metric, group, group)
+            by = f'difference {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C"'
+            return _ranked(project, query, params, by, offset, locate)
     except NumericValueOutOfRange as exc:
         raise ProjectError('Rescale both subjects before comparing differences of this magnitude.', 'invalid') from exc
 
 
-def _values(project, name, subject, metric, group, offset, order, run, case, case_group):
+def _values(project, name, subject, metric, group, offset, order, run, case, case_group, locate):
     # A pinned lookup can narrow by ID before counting all its groups, never by group before counting.
     where = ' AND case_id = %s' if run is not None else ''
     selection = 'grp = %s' if run is not None else "(%s = '' OR %s = ANY(string_to_array(grp, ';')))"
     filters = (case, case_group) if run is not None else (group, group)
-    return project._execute(f'''WITH measurements AS (
+    query = f'''WITH measurements AS (
           SELECT case_id, grp, value, reason, count(*) OVER (PARTITION BY case_id) AS occurrences
           FROM {{schema}}.result_values WHERE benchmark = %s AND subject = %s AND metric = %s{where}
         )
         SELECT case_id, grp, value, reason, count(*) OVER (), occurrences
-        FROM measurements WHERE {selection}
-        ORDER BY value {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C" LIMIT %s OFFSET %s''',
-                            (name, subject, metric, *filters, PAGE, offset)).fetchall()
+        FROM measurements WHERE {selection}'''
+    by = f'value {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C"'
+    return _ranked(project, query, (name, subject, metric, *filters), by, offset, locate)
 
 
 def _metrics(metric, also_metrics):
@@ -242,7 +253,7 @@ class _MetricEvidence:
 
 
 def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None,
-            run=None, baseline_run=None, rank='value', also_metrics=None, limit=None):
+            run=None, baseline_run=None, rank='value', also_metrics=None, limit=None, locate=None):
     name = documents.bare_name(benchmark, 'benchmarks')
     reference = 'benchmarks/' + name
     traces = _Predictions(reference, subject, baseline)
@@ -265,6 +276,12 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
         raise ProjectError('Rank regressions with a baseline and a metric declaring lower or higher as better.', 'invalid')
     if ';' in group or results._group_problems(group, doc.get('summary', {}).get('group_by', [])):
         raise ProjectError('Choose one declared key=value group or all groups.', 'invalid')
+    if locate is not None:
+        identifier, full_group = locate
+        if (case is not None or run is not None or offset or group or not isinstance(identifier, str)
+                or not identifier or not isinstance(full_group, str) or '\0' in identifier or '\0' in full_group
+                or results._group_problems(full_group, doc.get('summary', {}).get('group_by', []))):
+            raise ProjectError('Choose a case ID and its full group without an offset or group filter.', 'invalid')
     if case_group is not None and case is None:
         raise ProjectError('A measurement group requires a case.', 'invalid')
     subjects = (subject,) if baseline is None else (subject, baseline)
@@ -276,7 +293,7 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     def page(key):
         result = _page(evidence, traces, doc, specs[key],
                        offset=offset, case=case, case_group=case_group,
-                       run=run, baseline_run=baseline_run, rank=rank)
+                       run=run, baseline_run=baseline_run, rank=rank, locate=locate)
         if limit is not None:
             result['rows'] = result['rows'][:limit]
         return result
@@ -287,7 +304,7 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     return primary
 
 
-def _page(evidence, traces, doc, spec, *, offset, case, case_group, run, baseline_run, rank):
+def _page(evidence, traces, doc, spec, *, offset, case, case_group, run, baseline_run, rank, locate):
     """Keep selection, missing pairs and traces local to this outcome."""
     inspection, group, baseline = evidence.inspection, evidence.group, evidence.baseline
     name, subject = evidence.name, evidence.subject
@@ -323,9 +340,13 @@ def _page(evidence, traces, doc, spec, *, offset, case, case_group, run, baselin
         control = evidence.control()
         if control.get('reason'):
             return dict(result, reason=control['reason'], comparison=control)
-        rows = _changes(project, name, subject, baseline, metric, group, offset, order)
+        rows = _changes(project, name, subject, baseline, metric, group, offset, order, locate)
     else:
-        rows = _values(project, name, subject, metric, group, offset, order, run, case, case_group)
+        rows = _values(project, name, subject, metric, group, offset, order, run, case, case_group, locate)
+    if locate is not None:
+        if not rows:
+            return dict(result, reason='No matching case and full group for this metric. Check the case ID and group.')
+        result['offset'] = rows[0][-1]
     if run is not None and not rows:
         raise ProjectError('The checked case and group are unavailable. Check the comparison again.', 'stale')
     if not rows:
@@ -385,7 +406,8 @@ def _shared_cases(pages):
             for (case, group), ranks in sorted(positions.items()) if len(ranks) > 1]
 
 
-def readings(project, benchmark, subject, metric, *, show_metrics=None, also_metrics=None, group='', offset=0, limit=10):
+def readings(project, benchmark, subject, metric, *, show_metrics=None, also_metrics=None, group='', offset=0,
+             limit=10, case=None, case_group=None):
     """Rank a subject once with extra columns or independently on each requested outcome."""
     if type(limit) is not int or not 1 <= limit <= PAGE or type(offset) is not int or not 0 <= offset < 2**31:
         raise ProjectError(f'Choose a limit of 1 to {PAGE} and an offset of 0 to 2147483647.', 'invalid')
@@ -395,7 +417,8 @@ def readings(project, benchmark, subject, metric, *, show_metrics=None, also_met
         raise ProjectError('Choose extra columns or separate rankings.', 'invalid')
     keys = _metrics(metric, show_metrics)
     name = documents.bare_name(benchmark, 'benchmarks')
-    page = inspect(project, name, subject, metric, group=group, offset=offset, also_metrics=also_metrics)
+    locate = None if case is None and case_group is None else (case, '' if case_group is None else case_group)
+    page = inspect(project, name, subject, metric, group=group, offset=offset, also_metrics=also_metrics, locate=locate)
     doc = project.definition_record('benchmarks/' + name)['document']
     specs = {m['id']: m for m in doc['metrics']}
     if any(key not in specs for key in keys):

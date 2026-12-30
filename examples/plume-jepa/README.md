@@ -104,6 +104,14 @@ git -C "$root" commit -m 'Retain validation results'
 jepa_matrix --finalist action
 ```
 
+Run `jepa_project cases forecast-validation --subject forecast-action-s17 --metric endpoint --json`
+to inspect the highest-error scene for that fit. The `trace` shows
+the reference and decoded peak density and zero-based (row, column)
+on each branch. Ties use the first maximum in row order. This model
+predicts step 16 from step 8 in one pass. There are no intermediate
+forecasts. All metrics use full fields. Swapping the branches is a
+scoring check, and the display retains the original branch order.
+
 Use the new review ID. The final plan should reuse every fit.
 
 ```bash
