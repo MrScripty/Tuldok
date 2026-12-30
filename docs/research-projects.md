@@ -1143,22 +1143,39 @@ By default each checkout contributes its current Git commit. Hidden directories,
 linked directories, nested checkouts inside a repository and uncommitted
 edits are outside discovery. Extract a bundle to a checkout
 before scanning it. Each new project ID or changed set of recipe files adds
-a snapshot. Repeated scans and changes confined to notes or code add none.
-Earlier snapshots remain available. These counts measure saved definitions,
-not independent fits. For earlier commits, scan separate worktrees.
+a snapshot. Changes to the contents of an indexed settings file also add
+a snapshot. Edits confined to notes or training code add none. Earlier
+snapshots remain available. Several snapshots can describe the same fit.
+For earlier commits, scan separate worktrees.
 
 Design parents come from `derived_from`. Recipe inputs show which output
 a child expects to use. Comparisons are recorded separately. Refresh preserves
 existing import evidence and never infers weight transfers. It includes
-titles, references, project and commit IDs, recipe hashes and inline integer
+titles, references, project and commit IDs, recipe hashes and integer
 seeds. Keep the file private. If it exceeds the 8 MiB library limit, split
 the checkouts into smaller collections.
+
+Search for `seed 17` to find recipes with a top-level integer `seed`
+in their settings. For `run.settings_file` the scanner uses the committed
+code root at the indexed revision. Select a model to see the settings
+file SHA-256 alongside the recipe SHA-256. The library retains only the
+digest and any integer seed from a JSON object. Non-JSON settings get a
+digest only. No project code runs. Missing files, symbolic links, paths
+outside the repository and files over 1 MiB are skipped. Changes confined
+to skipped files can be invisible to the default scan. Use `--branches`
+to distinguish their Git tips.
+
+Refresh can fill in missing settings details in an older map for the
+same project, commit and recipe digest. Check `updated` in the JSON
+preview. A conflict with an existing seed or settings digest stops
+publication. Check the named recipe and restore a consistent map
+before retrying.
 
 ### Find experiments on other branches
 
 Run the following commands to include local branch tips alongside HEAD.
-The preview also reports existing entries with changed branch information
-under `updated`. It exits with 3 for pending metadata or link changes.
+The preview also reports existing entries with changed branch or settings
+information under `updated`. It exits with 3 for pending metadata or link changes.
 
 ```sh
 tu refresh-map "$HOME/studies.map.json" "$HOME/studies" --branches --check --json
