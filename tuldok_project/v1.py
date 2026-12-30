@@ -770,7 +770,7 @@ def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, met
 
 def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',
                     dsn=None, rebind=False, on_conflict=None):
-    """Scan all matched SafeTensors values in two local products. Check coverage and nonfinite counts."""
+    """Compare local SafeTensors. With engine='exact' check stored bytes and coverage, without numerical analysis."""
     from . import builds, inside, inside_weights
 
     def product(project, selector):
@@ -960,7 +960,7 @@ def compare_saved_conditions(project, directory, benchmark, metric, *, arms, cha
 
 def compare_saved_weights(directory, run, path, other_run, other_path, *, other_directory=None,
                           select_layers=None, engine='python'):
-    """Compare selected SafeTensors products in trusted saved copies without a database."""
+    """Compare saved SafeTensors offline. Use engine='exact' for stored byte identity instead of numerical analysis."""
     from . import inside, inside_weights, saved_products
 
     def capture():
@@ -1169,9 +1169,11 @@ def capabilities():
             'recurring_cases': {'format': 'tuldok_recurring_cases_v1', 'python': 'recurring_cases',
                                 'cli': 'tu cases --pair-seeds', 'max_additional_metrics': 7,
                                 'requires_database': True, 'executes_project_code': False},
-            'weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
+            'weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
+                            'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
                             'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
-            'saved_weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',
+            'saved_weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
+                                  'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',
                                   'cli': 'tu compare-saved-weights', 'requires_database': False,
                                   'executes_project_code': False},
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',

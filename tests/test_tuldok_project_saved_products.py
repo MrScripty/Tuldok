@@ -164,6 +164,15 @@ class SaveFromProject(AdoptionCase):
         self.assertTrue(report.pop('saved_products')['candidate']['adopted'])
         self.assertEqual(report, live)
         self.assertEqual(report['total']['difference_norm'], 1)
+        exact = v1.compare_weights(self.folder, *args, engine='exact')
+        self.assertFalse(exact['total']['identical'])
+        offline = run('compare-saved-weights', second, *args, '--other-directory', first,
+                      '--engine', 'exact', '--json', database=False)
+        self.assertEqual(offline.returncode, 4, offline.stderr)
+        report = json.loads(offline.stdout)
+        self.assertEqual(report.pop('saved_products')['baseline']['run_id'], baseline)
+        self.assertEqual(report, exact)
+        self.assertEqual(v1.capabilities()['saved_weight_scan']['exact_format'], exact['format'])
 
     def test_guide_follows_recorded_inputs(self):
         self.assertTrue(self.build('benchmarks/score')['ok'])

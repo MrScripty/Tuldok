@@ -963,6 +963,34 @@ class Operations(WeightsProducts):
         self.assertIsNone(report['total']['difference_norm'])
         self.assertEqual(len(report['tensors']), 26)
 
+    def test_exact_cli_distinguishes_match_change_and_no_verdict(self):
+        from test_tuldok_project_cli import run
+        from tuldok_project import v1
+
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors'
+        for folder, value in ((before, 0), (after, 1)):
+            (folder / path).write_bytes(safetensors([
+                ('head.w', 'I64', [1], struct.pack('<q', 2**60 + value)),
+                ('body.w', 'F32', [1], packed('F32', [2])),
+                ('bad', 'unknown', [1], b'x')]))
+        args = ['compare-weights', self.folder, second, path, first, path, '--engine', 'exact']
+        shown = run(*args)
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertIn('Incomplete selection', shown.stdout)
+        self.assertIn('inconclusive', shown.stdout)
+        shown = run(*args, '--layer', 'body')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Selected layers only', shown.stdout)
+        self.assertIn('identical', shown.stdout)
+        shown = run(*args, '--layer', 'head')
+        self.assertEqual(shown.returncode, 4, shown.stderr)
+        self.assertIn('head.w', shown.stdout)
+        report = json.loads(run(*args, '--layer', 'head', '--json').stdout)
+        self.assertEqual(report['format'], v1.capabilities()['weight_scan']['exact_format'])
+        self.assertFalse(report['total']['identical'])
+        self.assertFalse(report['coverage']['complete'])
+
     def test_local_weight_scan_resolves_historical_runs_and_keeps_partial_coverage_visible(self):
         from test_tuldok_project_cli import run
         from tuldok_project import v1
