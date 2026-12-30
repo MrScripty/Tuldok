@@ -693,6 +693,27 @@ The new project treats those weights as adopted inputs. Keep the source
 project for training history. Results that depend on the import stay
 local as exploratory work.
 
+### Which saved runs match files in an analysis?
+
+An analysis can rename a trained probe or combine several experiments.
+Start with its project directory containing `tuldok.json` and the full
+commit ID shown in the Map. Use the saved output directories and
+original inventory digests for **every** inventory declared in the
+analysis sources. For example, to preview a study with two exports, run
+
+```sh
+tu map-results "$LIBRARY" --match-inputs "$analysis" "$revision" \
+  --products "$fits" "$FITS_SHA256" --products "$scores" "$SCORES_SHA256" --check
+```
+
+Omit `--check` to save. In **Map → Research library**, search for
+**Matched inputs**, a file SHA-256 or a run ID. Expand a file to see
+every matching run. Open its recipe when the Map links to the exact
+source revision and contains the recipe. Multiple runs can produce
+identical bytes. A stopped analysis can contain the same files as a
+successful one. Check the analysis run separately before drawing
+conclusions about what it used.
+
 ### Did the replay change the model?
 
 Save each build to its own directory. Compare the copies offline.
