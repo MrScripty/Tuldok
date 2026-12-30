@@ -120,6 +120,22 @@ sources and follow-ups. Open **Study branches** again to return to
 the same occurrence. Entries without study links have a separate
 section. **Back to study list** restores your previous search.
 
+To see where the code split, choose **Git branches**. The overview
+uses recorded commits from each map file separately. A merge can
+appear below both earlier revisions. If two starting revisions share
+an unindexed commit on their recorded first-parent paths, look for
+**Shared Git ancestor**. The heading gives its full commit ID. Read
+the distance on each row to see how far the branch advanced. The
+overview groups starts by their nearest shared ancestor. Earlier
+history outside the recorded paths can be missing.
+
+For example, search for **Scalar calibration fits** in the retained
+collection, then choose **Git branches**. The selected JEPA study and
+the direct prediction study share a starting commit. In
+**Study branches** they have no recorded follow-ups. To add
+branches from another checkout, [refresh the
+collection](#find-experiments-on-other-branches) first.
+
 Choose **Study family** in the middle column to trace a question across
 studies. An analysis without models opens in this view automatically.
 Read the **Study path** from the earliest linked study down to the
