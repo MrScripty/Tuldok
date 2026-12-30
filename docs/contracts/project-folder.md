@@ -6389,6 +6389,7 @@ and result keys of each operation are in its contract.
 | `decline_build` | owner | Decline a build request awaiting approval, with a reason. |
 | `cancel_build` | cancel | Cancel a build request, stopping its build when it is running. |
 | `cancel_run` | cancel | Ask a queued or running run to stop. |
+| `request_checkpoint_stop` | cancel | Ask a registered trainer to save at its next safe boundary and stop. |
 | `stop_run` | cancel | Kill what a run whose build is gone left running, and mark it unknown. |
 | `served` | inspect | List the serving sessions on this machine, newest first, the recipes that declare serve with whether each is built, and the machine's limits. |
 | `serve_session` | inspect | Read one serving session with its timing summary and its newest requests' lines. |
@@ -7516,6 +7517,21 @@ For a planned interruption of a running committed recipe, use
 `tu cancel FOLDER RUN --checkpoint`. A participating trainer chooses
 when it can save all the state needed for continuation. The default
 `tu cancel FOLDER RUN` still requests immediate cancellation.
+
+In **Train**, open the running recipe and choose **Save checkpoint and
+stop** once the trainer registers. Confirm the request. You can reload
+the run while it waits for the trainer. **Cancel run** can interrupt a
+save and lose progress since the last checkpoint. When the run ends,
+check **Stop details** for the verified step. Select the saved state
+and **Review continuation** before requesting approval.
+
+Agents with the `cancel` scope can call `project.request_checkpoint_stop`
+with `run` set to the full 32-character run ID. The result has the same
+fields as the CLI JSON below. While the trainer is registered,
+`project.progress` reports `run.checkpoint_stop` as `ready` or `requested`.
+Reading progress never requests a save. The field can disappear as the
+trainer exits. Check the final run and inspect `project.training` version 2 for
+`recovery.checkpoints` before planning a continuation.
 
 The checkpoint option refuses queued runs, scratch builds and commands
 outside a registered training loop. Success means the request was

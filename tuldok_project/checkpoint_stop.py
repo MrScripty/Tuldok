@@ -8,8 +8,33 @@ from . import documents, folder
 from .errors import ProjectError
 
 
+def _eligible(row):
+    return (row['state'] == 'running' and not row['scratch'] and row['commit']
+            and row['reference'].startswith('recipes/') and row.get('builder_alive', True))
+
+
+def status(row):
+    """Inspect registration without creating a request. Only the final outcome verifies a save."""
+    if not _eligible(row) or not row['directory']:
+        return None
+    try:
+        directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
+        try:
+            if folder.read(directory, protocol.READY, 32) != row['id'].encode('ascii'):
+                return None
+            try:
+                folder.read(directory, protocol.REQUEST, 0)
+            except folder.Missing:
+                return 'ready'
+            return 'requested'
+        finally:
+            os.close(directory)
+    except (OSError, folder.Unsafe):
+        return None
+
+
 def request(row):
-    if row['state'] != 'running' or row['scratch'] or not row['commit'] or not row['reference'].startswith('recipes/'):
+    if not _eligible(row):
         raise ProjectError('Choose a running, committed recipe that supports checkpoint stops.', 'invalid')
     already = request_registered(row['directory'], row['id'])
     return dict(id=row['id'], reference=row['reference'], subject=row['subject'], state=row['state'],

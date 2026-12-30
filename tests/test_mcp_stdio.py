@@ -182,6 +182,7 @@ class SDKProcessTests(unittest.TestCase):
             self.assertEqual('Inspect only' in menu['description'], scopes == ['inspect'])
             self.assertEqual('save' in entries['definitions'].split(', '), 'edit' in scopes)
             self.assertEqual('cancel runs' in entries['training'], 'cancel' in scopes)
+            self.assertEqual('save before stopping' in entries['training'], 'cancel' in scopes)
             for group in profile.offered:
                 profile.add(group)
             self.assertNotIn('approve_build', entries['setup'])

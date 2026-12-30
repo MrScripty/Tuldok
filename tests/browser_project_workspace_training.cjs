@@ -613,6 +613,85 @@ with open("gpu.lock", "a") as slot:
   }
   check('8. Confirmed restoration and its exact parent opened at desktop and phone widths');
 
+  // Reuse this recipe after the earlier staged-edit check. The trainer waits for the test
+  // to release each boundary so registration, pending, and verified cannot race the UI.
+  const initial = execFileSync('git', [...git, 'show', 'HEAD:code/restore.py'], {encoding:'utf8'});
+  const resumed = initial.slice(initial.indexOf('    source = '));
+  assert.ok(resumed.startsWith('    source = '));
+  fs.writeFileSync(path.join(code, 'restore.py'), `import json, sys, time
+from pathlib import Path
+from tuldok_log import Logger, checkpoints
+from tuldok_log.checkpoint_stop import CheckpointStop
+
+out = Path(sys.argv[1])
+deadline = time.monotonic() + 90
+def wait_for(name):
+    while not (out.parent / name).exists():
+        if time.monotonic() > deadline:
+            raise TimeoutError(name)
+        time.sleep(0.05)
+
+with Logger(out) as log:
+    if '--resume-from' not in sys.argv:
+        log.log(3, loss=0.5)
+        wait_for('register')
+        with CheckpointStop() as stop:
+            wait_for('release')
+            assert stop.requested()
+            log.log(4, loss=0.4)
+            stop.finish(checkpoints.publish(out, 4, lambda f: f.write(b'4'), compatibility='drawer'))
+${resumed}`);
+  execFileSync('git', [...git, 'add', 'code/restore.py']);
+  execFileSync('git', [...git, 'commit', '-q', '-m', 'Register for a checkpoint stop']);
+  const saving = await api('request_build', {targets:['recipes/restore']});
+  const liveSave = await until(async () => (await api('build_request', {request:saving.id})).runs.find(r =>
+    r.reference === 'recipes/restore' && r.state === 'running'), 'the participating trainer', 300);
+  const savingRun = await api('run', {run:liveSave.id});
+  const key = 'run:' + liveSave.id + ':checkpoint';
+  await size(1440, 900); await load('light', liveSave.id);
+  const visible = label => evaluate('!!' + control(label));
+  assert.equal(await visible('Save checkpoint and stop'), false);
+  fs.writeFileSync(path.join(savingRun.directory, 'register'), '');
+  await until(() => visible('Save checkpoint and stop'), 'live registration', 200);
+  await fits(); await shot('checkpoint-ready-1440');
+  await size(390, 900); await load('dark', liveSave.id);
+  await click(byKey(key));
+  assert.match(await readAside(), /next safe step/);
+  assert.equal((await api('progress', {run:liveSave.id})).run.checkpoint_stop, 'ready');
+  await fits(); await shot('checkpoint-confirm-390');
+  await click(byKey(key + ':confirm'));
+  const requested = () => until(async () => (await readAside()).includes('Checkpoint requested.'), 'pending stop', 200);
+  await requested();
+  await load('dark', liveSave.id); await requested();
+  assert.equal(await visible('Save checkpoint and stop'), false);
+  assert.equal(await visible('Cancel run'), true);
+  assert.equal(fs.existsSync(path.join(savingRun.directory, 'cancel')), false);
+  await fits(); await shot('checkpoint-pending-390');
+  fs.writeFileSync(path.join(savingRun.directory, 'release'), '');
+  await until(async () => (await readAside()).includes('Verified the requested checkpoint at step 4.'), 'verified save', 300);
+  const stopped = await api('run', {run:liveSave.id});
+  assert.equal(stopped.state, 'cancelled');
+  assert.equal(stopped.product, null);
+  const [saved] = (await api('training', {run:liveSave.id})).recovery.checkpoints;
+  assert.equal(saved.step, 4);
+  assert.equal(saved.logged_step_gap, 0);
+  await choose(picker, saved.identity);
+  await evaluate(control('Review continuation') + '.click(); true');
+  await planReady();
+  assert.ok((await readAside()).includes(saved.identity));
+  await evaluate(control('Save for approval') + '.click(); true');
+  await until(() => evaluate('!!' + control('Approve')), 'approval of saved step', 120);
+  await evaluate(control('Approve') + '.click(); true');
+  const continued = await until(async () => (await api('runs')).runs.find(r =>
+    r.reference === 'recipes/restore' && r.id !== restored.id && r.state === 'succeeded'), 'restoration after a checkpoint stop', 300);
+  await load('light', continued.id);
+  const confirmation = await readAside();
+  assert.ok(confirmation.includes(liveSave.id) && confirmation.includes(saved.identity));
+  assert.match(confirmation, /Trainer confirmed restoration/);
+  assert.match(confirmation, /First log seen past checkpoint · step 5/);
+  await fits();
+  check('9. Requested a stop after live registration, reloaded while pending and continued the verified step with no logged gap');
+
   assert.deepEqual(errors, [], 'Script errors');
   assert.deepEqual(failures, [], 'Failed requests');
   check('No script error, no failed request');

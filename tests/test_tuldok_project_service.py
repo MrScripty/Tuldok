@@ -48,7 +48,7 @@ class Table(unittest.TestCase):
 
     def test_every_operation_is_declared_once(self):
         names = [operation.name for operation in operations.OPERATIONS]
-        self.assertEqual(len(names), 124)
+        self.assertEqual(len(names), 125)
         self.assertEqual(operations.by_name('matching_cases').who, 'inspect')
         self.assertIs(operations.by_name('matching_cases').mutation, False)
         proposal_plan = operations.by_name('decision_proposal_plan')
@@ -95,7 +95,7 @@ class Table(unittest.TestCase):
                                      'set_definition', 'remove_definition', 'revert_definition', 'save', 'resolve_conflict',
                                      'import_values', 'check_environment', 'connect_environment',
                                      'disconnect_environment', 'request_build', 'approve_build', 'decline_build',
-                                     'cancel_build', 'cancel_run', 'stop_run', 'set_annotation', 'revert_annotations',
+                                     'cancel_build', 'cancel_run', 'request_checkpoint_stop', 'stop_run', 'set_annotation', 'revert_annotations',
                                      'set_endpoint', 'set_embedder', 'keep_annotation',
                                      'serve_start', 'serve_approve', 'serve_stop', 'serve_values'})
         owner = {operation.name for operation in operations.OPERATIONS if operation.who == 'owner'}
@@ -889,6 +889,42 @@ class Changes(ServiceCase):
         outcomes = [(row['operation'], row['outcome']) for row in self.activity()]
         self.assertEqual(outcomes, [('resolve_conflict', 'invalid'), ('resolve_conflict', 'done'),
                                     ('set_definition', 'done')])
+
+    def test_checkpoint_stop_checks_registration_and_cancel_scope_and_records_the_attempt(self):
+        from tuldok_project import builds
+
+        self.build('recipes/fit-a')
+        run_id = self.runs('recipes/fit-a')[0]['id']
+        args = {'run': run_id}
+        op = 'request_checkpoint_stop'
+        self.assertEqual(self.refused(op, args, actor=agent('inspect', 'execute')).code, 'forbidden')
+        self.assertEqual(self.refused(op, {'run': run_id[:8]}).code, 'invalid')
+        self.assertEqual(self.refused(op, args).code, 'not-active')
+        with self.opened() as project:
+            row = builds.run_details(project, run_id)
+        row.update(state='running', builder_alive=True)
+        root = Path(row['directory'])
+        ready = root / 'checkpoint-ready'
+        with patch.object(builds, 'run_details', return_value=row):
+            def status():
+                return self.call('progress', args)['run'].get('checkpoint_stop')
+
+            self.assertIsNone(status())
+            self.assertEqual(self.refused(op, args).code, 'invalid')
+            ready.write_text('x' * 32)
+            self.assertIsNone(status())
+            self.assertEqual(self.refused(op, args).code, 'stale')
+            ready.write_text(run_id)
+            self.assertEqual(status(), 'ready')
+            self.assertFalse((root / 'checkpoint-request').exists())
+            first = self.call(op, args, actor=agent('cancel'))
+            self.assertEqual(first, dict(id=run_id, reference='recipes/fit-a', subject='', state='running',
+                                         checkpoint_requested=True, already_asked=False))
+            self.assertTrue(self.call(op, args)['already_asked'])
+            self.assertEqual(status(), 'requested')
+            self.assertFalse((root / 'cancel').exists())
+            self.assertEqual([(item['target'], item['outcome']) for item in self.activity()[:2]],
+                             [(run_id, 'done'), (run_id, 'done')])
 
     def test_cancel_and_stop_a_finished_run(self):
         self.build('datasets/numbers')
