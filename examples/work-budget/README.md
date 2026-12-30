@@ -223,6 +223,15 @@ one snapshot. Save a forecast for 850 measured steps.
 ```bash
 tu run project "$PERIODIC"
 tu budget project "$PERIODIC" --units 652800 --json > ../scheduled-forecast.json
+```
+
+Before starting the extended trial, check `runs[0].schedule.capacity`
+in the saved forecast. Compare its timed steps with 850. If the pilot
+disk limit is binding, check how often you save and how many states you
+keep. Replacing a checkpoint can briefly require room for both copies.
+Allow extra space for temporary files and check the drive before launch.
+
+```bash
 tu trial --env "PYTHONPATH=$TULDOK_ROOT" --seconds 60 --output weights=weights.pt project extended -- python fit.py '{output}' --steps 850 --batch 8 --context 96 --precision fp32 --scheduled
 ```
 

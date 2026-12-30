@@ -446,6 +446,7 @@ class Observations(unittest.TestCase):
         at_eight = project(40)
         self.assertEqual(at_eight['schedule']['target_rotation'], dict(phase='preview', extra_bytes=21, output_bytes=144))
         self.assertFalse(at_eight['pilot_limits']['rotation_exceeds_disk'])
+        self.assertEqual(at_eight['schedule']['capacity'], dict(steps=11, units=55, output_bytes=144, limit='disk'))
         for units in (56, None):
             result = project(units)
             key = 'target' if units else 'budget'
@@ -454,6 +455,7 @@ class Observations(unittest.TestCase):
             self.assertTrue(result['pilot_limits']['rotation_exceeds_disk'])
         row['resources']['disk_gb'] = 149e-9
         self.assertFalse(project(60)['pilot_limits']['rotation_exceeds_disk'])
+        self.assertEqual(project(60)['schedule']['capacity']['limit'], 'hours')
 
     def test_rotation_preserves_byte_rounding_and_unavailable_limits(self):
         phase = dict(every=4, offset=0, skip_last=False, keep_last=2, count=3,
@@ -517,6 +519,25 @@ class Observations(unittest.TestCase):
                     hours = (seconds * ns + delta) / (3600 * ns)
                     self.assertEqual(work_budget._capacity(window, 0, hours), 3 * expected)
             self.assertEqual(work_budget._capacity(window, 2 * ns, 1 / 3600), 0)
+
+    def test_capacity_combines_time_and_disk_without_changing_the_target(self):
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.periodic(), memory_report=None, resources=dict(wall_hours=5/3600, disk_gb=123e-9))
+
+        def capacity(seconds=60):
+            return work_budget._project(row, seconds / 3600, 600)['schedule']['capacity']
+
+        self.assertEqual(capacity(), dict(steps=12, units=60, output_bytes=123, limit='wall'))
+        self.assertEqual(capacity(4), dict(steps=8, units=40, output_bytes=103, limit='hours'))
+        self.assertEqual(capacity(1), dict(steps=0, units=0, output_bytes=None, limit='hours'))
+        row['resources']['disk_gb'] = 122e-9
+        self.assertEqual(capacity(), dict(steps=11, units=55, output_bytes=103, limit='disk'))
+        row['resources']['disk_gb'] = 62e-9
+        self.assertEqual(capacity(), dict(steps=0, units=0, output_bytes=None, limit='disk'))
+        row['work_report'] = self.periodic(retained_bytes=None)
+        self.assertIsNone(capacity())
+        row['work_report'] = self.periodic(every=100, count=0, elapsed_ns=0, retained_bytes=None)
+        self.assertIsNone(capacity())
 
     def test_launcher_limits_are_separate_from_the_selected_budget(self):
         row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
@@ -613,6 +634,11 @@ class Observations(unittest.TestCase):
                     self.assertIs(item['pilot_limits']['target_fits_wall'], True)
                     if kind == 'scheduled':
                         self.assertIsNone(item['schedule']['budget_steps'])
+                        self.assertIsNone(item['schedule']['capacity'])
+                        # The disk ceiling may still yield a representable count.
+                        limited = dict(row, resources={'disk_gb': 123e-9})
+                        self.assertEqual(work_budget._project(limited, 8, None)['schedule']['capacity'],
+                                         dict(steps=15, units=15 * 10**11, output_bytes=123, limit='disk'))
                     predictions.append(item)
                 self.assertEqual(work_budget.repeat_summary(predictions)['within_time'], 3)
 
@@ -897,6 +923,7 @@ meter.publish()"""))
         detail = run('run', self.folder, pilot)
         self.assertIn('offset 1 · skip final step · keep last 1', detail.stdout)
         shown = run('budget', self.folder, pilot, '--actual', actual)
+        self.assertIn('Estimated capacity under pilot limits', shown.stdout)
         self.assertIn('3 (1 kept)', shown.stdout)
         self.assertIn('Rotation reserve for save', shown.stdout)
         self.assertIn('300 B extra', shown.stdout)

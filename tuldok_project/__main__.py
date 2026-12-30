@@ -2627,6 +2627,14 @@ def _show_schedule(item, unit, target):
         elif reserve['phase']:
             print(f"Rotation reserve for {reserve['phase']} · {_size(reserve['extra_bytes'])} extra"
                   f" · {_size(reserve['output_bytes'])} including scheduled output")
+    capacity = schedule['capacity']
+    if capacity is None:
+        print('Capacity under pilot limits unavailable. Check phase measurements and count range.')
+    else:
+        limit = {'hours': 'requested time', 'wall': 'pilot wall limit', 'disk': 'pilot disk limit'}[capacity['limit']]
+        print(f"Estimated capacity under pilot limits · {_plural(capacity['steps'], 'timed step')}"
+              f" · {capacity['units']} {unit} · limited by {limit}")
+        print('Check free space and allow for temporary files before launching.')
     if not window['phases']:
         return
     rows = [('phase', 'every (steps)', 'observed', 'total (s)', 'retained', 'projected count')]

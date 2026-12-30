@@ -84,6 +84,18 @@ def _scheduled_time(window, steps):
     return _scheduled_cost(window, steps, 'elapsed_ns', window['elapsed_ns'])
 
 
+def _last_step(upper, fits):
+    """Find the longest fitting prefix for a nondecreasing cost."""
+    low, high = 0, upper + 1
+    while high - low > 1:
+        mid = (low + high) // 2
+        if fits(mid):
+            low = mid
+        else:
+            high = mid
+    return low
+
+
 def _capacity(window, outside_ns, hours):
     """Keep the exact count for deadline checks, even if JSON cannot carry it."""
     available = max(0, round(hours * 3600 * NS) - outside_ns)
@@ -92,14 +104,9 @@ def _capacity(window, outside_ns, hours):
             return None
         # Each step costs at least its share of compute. Search complete
         # steps only, including all phases due at the last boundary.
-        low, high = 0, available * window['steps'] // window['compute_ns'] + 1
-        while high - low > 1:
-            mid = (low + high) // 2
-            if _scheduled_time(window, mid) <= available:
-                low = mid
-            else:
-                high = mid
-        return low * (window['units'] // window['steps'])
+        upper = available * window['steps'] // window['compute_ns']
+        steps = _last_step(upper, lambda n: _scheduled_time(window, n) <= available)
+        return steps * (window['units'] // window['steps'])
     count = available * window['units'] // window['elapsed_ns']
     if 'training' in window:
         per_step = window['units'] // window['steps']
@@ -163,37 +170,56 @@ def _schedule_projection(w, output_bytes, target, capacity):
     result = dict(units_per_step=per_step, target_steps=steps, budget_steps=budget_steps,
                   unobserved=sorted(name for name, p in w['phases'].items() if not p['count']),
                   counts=counts)
-    rotating = {name: p for name, p in w['phases'].items() if p.get('keep_last') is not None}
+    rotating = any(p.get('keep_last') is not None for p in w['phases'].values())
     for key, total in (('target', steps), ('budget', budget_steps)):
-        size = _scheduled_cost(w, total, 'retained_bytes', output_bytes) if total is not None else None
-        result[key + '_output_bytes'] = _reported_count(math.ceil(size)) if size is not None else None
+        size, phase, extra = _scheduled_storage(w, total, output_bytes)
+        result[key + '_output_bytes'] = _reported_count(size)
         if rotating:
-            result[key + '_rotation'] = _rotation(rotating, counts, key, size)
+            result[key + '_rotation'] = None if size is None else dict(
+                phase=phase, extra_bytes=extra, output_bytes=_reported_count(size + extra))
     return result
 
 
-def _rotation(phases, counts, key, size):
-    """Allow one incoming payload before retirement. Metered phases run serially."""
+def _scheduled_storage(window, steps, output_bytes):
+    """Round retained output and one incoming replacement independently."""
+    size = _scheduled_cost(window, steps, 'retained_bytes', output_bytes) if steps is not None else None
     if size is None:
-        return None
+        return None, None, None
     replacements = {name: Fraction(p['retained_bytes'], _kept(p, p['count']))
-                    for name, p in phases.items() if counts[name][key] > p['keep_last']}
+                    for name, p in window['phases'].items()
+                    if p.get('keep_last') is not None and work.phase_count(p, steps) > p['keep_last']}
     # Break ties by name so database key order cannot change the forecast.
     phase = max(sorted(replacements), key=replacements.get, default=None)
-    extra = math.ceil(replacements.get(phase, 0))
-    return dict(phase=phase, extra_bytes=extra, output_bytes=_reported_count(math.ceil(size) + extra))
+    return math.ceil(size), phase, math.ceil(replacements.get(phase, 0))
 
 
-def _pilot_limits(row, target, schedule):
+def _joint_capacity(report, time_units, limit, disk_bytes):
+    """Apply the disk ceiling to the tighter of the two exact time capacities."""
+    window = report['window']
+    if time_units is None or any(p['retained_bytes'] is None for p in window['phases'].values()):
+        return None
+    per_step = window['units'] // window['steps']
+    upper = time_units // per_step
+
+    def storage(steps):
+        size, _, extra = _scheduled_storage(window, steps, report['output_bytes'])
+        return size + extra
+
+    # Retained counts and the largest serial replacement never decrease.
+    steps = upper
+    if upper and storage(upper) > disk_bytes:
+        steps = _last_step(upper - 1, lambda n: storage(n) <= disk_bytes)
+        limit = 'disk'
+    units = steps * per_step
+    if units > work.MAX_INT:
+        return None
+    return dict(steps=steps, units=units, limit=limit,
+                output_bytes=_reported_count(storage(steps)) if steps else None)
+
+
+def _pilot_limits(limits, capacity, target, schedule):
     """Apply the launcher's thresholds independently of the researcher's time budget."""
-    resources = row.get('resources') or {}
-    limits = run_limits.for_run(resources)
-    report = row['work_report']
     wall = limits['wall_seconds']
-    # The launcher accepts finite limits beyond the range of a nanosecond
-    # conversion. Leave such projections unavailable.
-    capacity = (_capacity(report['window'], report['outside_ns'], wall / 3600)
-                if wall <= work.MAX_INT else None)
     key = 'target' if target is not None else 'budget'
     output = schedule.get(key + '_output_bytes')
     extra = {}
@@ -220,6 +246,10 @@ def _project(row, hours, target):
 
     exact_capacity = _capacity(w, outside, hours)
     capacity = _reported_count(exact_capacity)
+    limits = run_limits.for_run(row.get('resources') or {})
+    wall = limits['wall_seconds']
+    # Very large finite wall limits cannot be converted to nanoseconds.
+    wall_capacity = _capacity(w, outside, wall / 3600) if wall <= work.MAX_INT else None
     seconds = None
     extra = {}
     if 'training' in w and target is not None:
@@ -230,6 +260,8 @@ def _project(row, hours, target):
         extra['planned_units'] = target
     if 'phases' in w:
         schedule = _schedule_projection(w, report['output_bytes'], target, capacity)
+        time_units, limit = (wall_capacity, 'wall') if wall < hours * 3600 else (exact_capacity, 'hours')
+        schedule['capacity'] = _joint_capacity(report, time_units, limit, limits['disk_bytes'])
         extra['schedule'] = schedule
         if target is not None:
             target = schedule['target_steps'] * schedule['units_per_step']
@@ -243,7 +275,7 @@ def _project(row, hours, target):
                 units_per_second=report['units_per_second'], outside_seconds=outside / NS,
                 budget_units=capacity, budget_linear_output_bytes=scaled(capacity), target_seconds=seconds,
                 target_fits=None if target is None or exact_capacity is None else target <= exact_capacity,
-                pilot_limits=_pilot_limits(row, target, extra.get('schedule', {})),
+                pilot_limits=_pilot_limits(limits, wall_capacity, target, extra.get('schedule', {})),
                 fixed_output_bytes=report['output_bytes'], linear_output_bytes=scaled(target),
                 peak_compute_bytes=(row.get('gpu_report') or {}).get('peak_compute_bytes'),
                 **extra,

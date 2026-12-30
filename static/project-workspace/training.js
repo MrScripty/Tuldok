@@ -547,6 +547,16 @@ window.LabTraining = (() => {
         item.total_steps + ' including warmup · ' + forecast.unused_flops +
         (forecast.unused_flops === '1' ? ' FLOP unused' : ' FLOPs unused')));
       if (schedule) {
+        const capacity = schedule.capacity;
+        if (capacity) {
+          const limit = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit'}[capacity.limit];
+          card.appendChild(h('strong', null, 'Estimated capacity under pilot limits · ' +
+            capacity.steps.toLocaleString('en-US') + (capacity.steps === 1 ? ' timed step' : ' timed steps') +
+            ' · ' + capacity.units.toLocaleString('en-US') + ' ' + unit + ' · limited by ' + limit));
+          card.appendChild(h('span', 'small', 'Check free space and allow for temporary files before launching.'));
+        } else if (capacity === null) {
+          card.appendChild(h('span', 'reason', 'Capacity under pilot limits unavailable. Check phase measurements and count range.'));
+        }
         if (schedule.unobserved.length) card.appendChild(h('span', 'reason',
           'Extend the pilot to measure ' + schedule.unobserved.join(', ') + '.'));
         const key = target ? 'target' : 'budget';
