@@ -323,3 +323,76 @@ class SavedCases(unittest.TestCase):
         self.record()
         with self.assertRaisesRegex(v1.Error, 'Expected results'):
             self.read()
+
+    def test_trace_final_losses_through_reversals_before_limiting(self):
+        # Non-lexical order. An early large loss on case 2 recovers by the end.
+        scores = [[0, 1, 0], [1, 0, 0], [-9, 2, 3], [0, 0, 1], [1, 0, 2], [0, 0, 0]]
+        levels = ['0', '8', '16']
+        rows = [(str(i), level, x) for i, series in enumerate(scores) for level, x in zip(levels, series)]
+        control = [(case, label, 1) for case, label, _ in reversed(rows)]
+        self.save(0, rows, rows)
+        self.save(1, control, control)
+        trace = ['view', *levels]
+        report = self.read(trace_over=trace, also=['seconds'], limit=1)
+        self.assertEqual(report['format'], 'tuldok_saved_case_traces_v1')
+        self.assertFalse(report['fit_lineage_verified'])
+        self.assertEqual(report['trace_over'], dict(field='view', levels=levels))
+        high, low = report['metrics']
+        self.assertEqual(high['omitted'], 5)
+        self.assertEqual([s['regressed'] for s in high['levels']], [4, 4, 3])
+        self.assertEqual([s['persistent'] for s in high['levels']], [1, 2, 3])
+        self.assertEqual(high['rows'][0]['case'], '0')
+        self.assertEqual([p['difference'] for p in high['rows'][0]['trace']], [-1, 0, -1])
+        self.assertEqual(low['rows'][0]['case'], '2')
+        self.assertEqual([p['difference'] for p in low['rows'][0]['trace']], [-10, 1, 2])
+        self.assertEqual([s['persistent'] for s in low['levels']], [0, 1, 2])
+        args = ('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'zero', 'error',
+                '--trace-over', *trace, '--also', 'seconds', '--limit', '1')
+        done = run(*args, '--json', database=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), report)
+        text = run(*args, database=False)
+        self.assertEqual(text.returncode, 0)
+        self.assertIn('16', text.stdout)
+        self.assertIn('persistent', text.stdout)
+        self.assertEqual(run(*args, '--trace-over', *trace, database=False).returncode, 2)
+        for bad in (trace[:-1], trace+['24'], trace+['8'], ['not-declared', *levels], ['view', 0, 8], 'view'):
+            with self.assertRaises(v1.Error):
+                self.read(trace_over=bad)
+        with self.assertRaises(v1.Error):
+            self.read(trace_over=trace, average_over=trace)
+        for broken in (rows[1:], rows[3:], [('0', '0', None), *rows[1:]], [('9', '0', 1), *rows[1:]]):
+            self.save(0, broken)
+            with self.assertRaises(v1.Error):
+                self.read(trace_over=trace)
+        self.save(0, rows, rows)
+        (self.root / self.rows[1]['run_id'] / 'extra').write_text('changed')
+        damaged = run(*args, '--json', database=False)
+        self.assertEqual((damaged.returncode, damaged.stdout), (1, ''))
+
+    def test_trace_preserves_remaining_labels_or_averages_them_explicitly(self):
+        self.doc['summary']['group_by'].append('update')
+        self.definition.write_text(json.dumps(self.doc))
+        commit = self.commit()
+        for i, entry in enumerate(self.rows):
+            entry['commit'] = commit
+            self.save(i, [(str(c), side, (c+1 if side == 'l' else 10) if not i else 4)
+                          for c in range(6) for side in 'lr'])
+            path = self.root / entry['run_id'] / 'values.json'
+            doc = json.loads(path.read_bytes())
+            doc['values'] = [dict(v, group=dict(v['group'], update=k), value=v['value']*k)
+                             for v in doc['values'] for k in (0, 8)]
+            path.write_text(json.dumps(doc))
+            entry['content_sha256'] = integrity.tree_digest(path.parent)
+        self.record()
+        trace = ('update', '0', '8')
+        report, = self.read(trace_over=trace)['metrics']
+        self.assertEqual(len(report['rows']), 12)
+        self.assertEqual(report['rows'][0]['group'], 'view=l')
+        self.assertEqual(report['levels'][0]['tied'], 12)
+        combined = self.read(trace_over=trace, average_over=['view', 'l', 'r'])
+        report, = combined['metrics']
+        self.assertEqual(len(report['rows']), 6)
+        self.assertEqual(report['rows'][0]['group'], '')
+        self.assertEqual(report['rows'][0]['trace'][-1]['candidate'], 44)
+        self.assertEqual(report['levels'][1]['improved'], 6)

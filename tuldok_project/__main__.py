@@ -854,6 +854,8 @@ def _parser(only=None):
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--also', action='append', metavar='METRIC', default=[],
                        help='rank another metric on this pair (repeat for up to 16 total)')
+    cases.add_argument('--trace-over', action='append', nargs='+', metavar='LABEL',
+                       help='give a group field and levels in order to trace cases ranked at the last level')
     cases.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
                        help='name a group field and all its levels to average within each case before ranking')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs per metric, default 20')
@@ -3272,6 +3274,9 @@ def _compare_products(arguments):
 def _compare_saved_cases(arguments):
     from . import v1
 
+    if arguments.trace_over and len(arguments.trace_over) > 1:
+        print('Use --trace-over once with a group field and all its levels in order.', file=sys.stderr)
+        return 2
     if arguments.average_over and len(arguments.average_over) > 1:
         print('Use --average-over once with one group field and all its levels.', file=sys.stderr)
         return 2
@@ -3279,6 +3284,7 @@ def _compare_saved_cases(arguments):
         report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.candidate, arguments.baseline, arguments.metric,
                                         limit=arguments.limit, also=arguments.also,
+                                        trace_over=arguments.trace_over[0] if arguments.trace_over else None,
                                         average_over=arguments.average_over[0] if arguments.average_over else None)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
@@ -3293,14 +3299,33 @@ def _compare_saved_cases(arguments):
             row = report[role]
             print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
         print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
-        if 'average_over' in report:
+        if report.get('average_over'):
             spec = report['average_over']
             print(f"Equal-weight means over {spec['field']} · {spec['levels']!r} within each case and remaining group")
         for result in metrics:
             if 'metrics' in report:
                 print(f"{result['metric']} · {result['better']} is better")
-            _print_saved_case_ranking(result)
+            if 'trace_over' in report:
+                _print_saved_traces(result, report['trace_over'])
+            else:
+                _print_saved_case_ranking(result)
     return 0 if all(m['complete'] for m in metrics) else 3
+
+
+def _print_saved_traces(report, spec):
+    print(f"{report['cases']} cases · {report['pairs']} pairs per {spec['field']} level")
+    print('A persistent decline is worse here and at every later listed level.')
+    for point in report['levels']:
+        print(f"{point['level']!r} · {point['regressed']} worse · {point['improved']} better · "
+              f"{point['tied']} tied · {point['persistent']} persistent")
+    print(f"Ranked at {spec['levels'][-1]!r} · candidate minus baseline")
+    for row in report['rows']:
+        print(f"{row['case']!r} {row['group']!r}")
+        for point in row['trace']:
+            print(f"  {point['level']!r} · {point['candidate']:.6g} vs {point['baseline']:.6g} "
+                  f"· {point['difference']:+.6g}")
+    if report['omitted']:
+        print(f"{report['omitted']} more pairs")
 
 
 def _print_saved_case_ranking(report):
