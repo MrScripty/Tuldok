@@ -207,6 +207,13 @@ These are six returns per small CPU project, with edits already committed.
 
 ## How does Tuldok compare on other research tasks?
 
+* [Recovering after the evaluator failed](../plans/single-computer-ai-research/b47-evaluator-failure.md)
+  reused every fit across Tuldok, Metaflow and direct Python. All 27
+  retries reproduced the case scores. Tuldok's median retry took
+  2.5–21.4% less time than the local Metaflow flow and 18.5–33.2%
+  more time than direct commands with the right paths supplied.
+  The failed evaluator had already written complete scores, making
+  the producing run's exit status important when reusing results.
 * [MLflow and a direct Python index](https://github.com/MrScripty/Tuldok/pull/358)
   returned the same ordered results as Tuldok for all 108 paired cases.
   Tuldok opened and answered faster than MLflow, then took slightly
