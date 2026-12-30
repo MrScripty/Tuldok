@@ -481,6 +481,8 @@ OPERATIONS = (
               'inspect', False, _arguments(['runs'], runs=_BUDGET_RUNS, actual=_PRODUCER, verify=_BUDGET_RUNS,
                                           hours={'type': 'number', 'minimum': 1 / 3600, 'maximum': 8760},
                                           units=_limit(2**53 - 1), repeats=_FLAG,
+                                          checkpoint_every={'type': 'array', 'items': _limit(2**53 - 1),
+                                                            'minItems': 1, 'maxItems': 16},
                                           flops={'type': 'string', 'maxLength': 40, 'pattern': '^[1-9][0-9]*$',
                                                  'not': {'pattern': '[^0-9]'}}),
               ('forecast', 'candidates', 'truncated')),
