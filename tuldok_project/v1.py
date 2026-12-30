@@ -789,6 +789,15 @@ def relocate_runs(directory, *, apply=None, dsn=None):
     return relocate.relocate(*_checkout(directory), dsn, apply)
 
 
+def review_study(collection, project, revision, *, exclude=None):
+    """Check a mapped revision or record a scientific exclusion with an explicit reason."""
+    from . import research_collection
+    try:
+        return research_collection.review_study(collection, project, revision, exclude=exclude)
+    except (ValueError, OSError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot review study. {exc}', 'invalid') from exc
+
+
 def restore_study(collection, study, bundle, destination, *, keep_branches=False):
     """Recover a mapped revision, optionally keeping the bundle's other local branches and tags."""
     from . import snapshot, study_sources

@@ -721,6 +721,12 @@ def _parser(only=None):
                           help='recover only Git source, branches and tags without a database or research Map')
     recovery.add_argument('--database-url', help=f'the local Postgres database, default ${DATABASE_VARIABLE}')
     recovery.add_argument('--json', action='store_true')
+    review = commands.add_parser('review-study', help='check a saved revision for scientific exclusions in Map')
+    review.add_argument('map', help='private research library JSON')
+    review.add_argument('project', help='full project ID')
+    review.add_argument('revision', help='full Git commit ID')
+    review.add_argument('--exclude', metavar='REASON', help='record an exclusion for this exact project revision')
+    review.add_argument('--json', action='store_true', help='show the decision and nearest recorded exclusion')
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
@@ -5927,6 +5933,24 @@ def main(argv=None):
             for digest in result['unmatched']:
                 print('No matching project and revision for', digest)
         return 3 if arguments.check and result['updated'] else 0
+    if arguments.command == 'review-study':
+        from . import v1
+        try:
+            result = v1.review_study(arguments.map, arguments.project, arguments.revision, exclude=arguments.exclude)
+        except v1.Error as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        elif result['status'] == 'no-exclusion':
+            print('No exclusion found in this library. Scientific validity remains unchecked.')
+        else:
+            if result['distance']:
+                print('An inventory leads to an excluded revision. Check which inputs the analysis used.')
+            record = result['exclusion']
+            print('Excluded from conclusions', record['project'], record['revision'])
+            print(record['reason'])
+        return 3 if arguments.exclude is None and result['exclusion'] else 0
     if arguments.command == 'refresh-map':
         from . import folder as project_folder, research_collection, snapshot
         try:

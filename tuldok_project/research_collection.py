@@ -319,6 +319,8 @@ def _check_backups(study):
 
 
 def _load(raw):
+    from . import study_review
+
     if raw is None:
         return dict(format=FORMAT, studies=[])
     data = documents.decode(raw, preserve_numbers=True)
@@ -333,6 +335,7 @@ def _load(raw):
             raise ValueError('Invalid study in the saved collection.')
         _check(entry['models'])
         _check_backups(entry)
+    study_review.exclusions(data['studies'])
     suppliers = {s['id']: (s.get('project'), {m['id'] for m in s['models']}) for s in data['studies']}
     for entry in data['studies']:
         for model in entry['models']:
@@ -367,6 +370,20 @@ def _read(fd, name):
         return folder.read(fd, name, MAP_LIMIT)
     except folder.Missing:
         return None
+
+
+def review_study(collection, project, revision, *, exclude=None):
+    """Read exclusions or atomically record one in the chosen private library."""
+    from . import study_review
+
+    path = Path(collection)
+    with _locked(path.parent) as fd:
+        before = _read(fd, path.name)
+        data = _load(before)
+        result = study_review.review(data['studies'], project, revision, exclude)
+        if result['updated']:
+            _save(path, fd, before, data, False)
+    return result
 
 
 def _observations(repository, branches):
