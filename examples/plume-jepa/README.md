@@ -148,3 +148,7 @@ the ranking on the same plumes. The analysis reuses both readout studies.
 
 [Which plumes change the answer?](../../docs/research/jepa-panel-exchange.md)
 crosses the frozen teacher models with both calibration and test panels.
+
+[Why did seed 97 favor the full teacher?](../../docs/research/jepa-seed-97.md)
+separates the initial weights from the sampled training windows in
+the six-pair study. [Build the grid or run its pilot](../../docs/plans/single-computer-ai-research/w63-seed-97.md).
