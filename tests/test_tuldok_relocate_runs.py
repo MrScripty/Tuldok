@@ -1,4 +1,5 @@
 """Relocate an idle database copy without opening the project or changing trainer history."""
+import hashlib
 import json
 import os
 import shutil
@@ -89,6 +90,27 @@ class Relocation(BuildCase):
         with self.assertRaises(v1.Error):
             v1.relocate_runs(self.folder)
         self.assertEqual(self.runs(), self.before)
+
+    def test_unreadable_checkpoint_names_the_step_without_repeating_manifest_data(self):
+        self.copy(interrupted=True)
+        slot = (self.output / checkpoints.inspect_checkpoint(self.output, 4).path).parent
+        original, = slot.glob('*.json')
+        fields = json.loads(original.read_bytes())
+        original.unlink()
+        for version, hint in [('future-private-format', 'unsupported'), ('tuldok_checkpoint_work_v1', 'verify')]:
+            with self.subTest(version=version):
+                raw = json.dumps(dict(fields, format=version, window={'private-label': 1})).encode()
+                manifest = slot / (hashlib.sha256(raw).hexdigest() + '.json')
+                manifest.write_bytes(raw)
+                result = self.cli()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(self.fit['id'], result.stderr)
+                self.assertIn('checkpoint at step 4', result.stderr)
+                self.assertIn(hint, result.stderr.lower())
+                self.assertIn('Tuldok version', result.stderr)
+                self.assertNotIn('private', result.stderr)
+                self.assertEqual(self.runs(), self.before)
+                manifest.unlink()
 
     def test_missing_linked_or_damaged_product(self):
         self.copy()
