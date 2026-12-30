@@ -37,3 +37,22 @@ scan on these files and check whether it can answer an exact question.
 Use Python 3.12, private PostgreSQL 16, hidden CUDA, one math thread,
 one CPU for comparisons, 4 GiB client memory, no swap and trusted
 local backup copies. Keep original research and checkpoints intact.
+
+## Before a stronger comparison
+
+The first 24 rounds put the decoder live median at 36.445 ms,
+against 116.518 ms with PyTorch byte views and 251.215 ms with NumPy.
+None of the smaller studies met the target. The live reader might
+benefit from the direct readers comparing one byte at a time. Test
+three direct alternatives on all five tasks before interpreting that
+result. Keep the original study and its conclusions separate.
+
+Use SafeTensors with PyTorch integer views at the original word width,
+SafeTensors with PyTorch memory mapped tensors and zero-copy NumPy
+views at the same width, and a direct Python reader comparing chunks
+by name using the recorded offsets. The last reader only needs to
+handle these known valid, unsharded FP32 files. Require exact shape,
+dtype, counts and per-tensor agreement with the original byte oracle.
+Keep the original live method and order design, including 24 balanced
+rounds, 10% target, same paths, CPU, memory and warmup. Compare
+against the fastest median in the second study. Record losses too.
