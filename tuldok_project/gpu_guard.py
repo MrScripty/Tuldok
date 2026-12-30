@@ -20,7 +20,8 @@ BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
 IDLE_PCT = 10
 TRANSIENT_PCT = 20
 EXIT_WAIT_SECONDS = 0.2
-CANCEL_EXIT_WAIT_SECONDS = 0.5
+TEARDOWN_WAIT_SECONDS = 0.5
+TEARDOWN_FOLLOWUP_SECONDS = 1.5
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
@@ -262,8 +263,36 @@ def check_available():
             raise ProjectError(str(error), 'not-ready') from error
 
 
-def _confirmed_exit(pid, start, deadline):
-    """Linux can release the environment before signaling the process descriptor."""
+class _TrainerExit:
+    """Keep one validated PID descriptor across supervision ticks, never a reusable PID."""
+
+    def __init__(self):
+        self.descriptor = None
+
+    def hold(self, descriptor, poller, deadline):
+        if self.descriptor is not None:
+            raise Stop('ownership')
+        self.descriptor = descriptor
+        self.poller = poller
+        self.deadline = deadline
+
+    def close(self):
+        if self.descriptor is not None:
+            os.close(self.descriptor)
+            self.descriptor = None
+
+    def check(self, *, final=False):
+        if self.descriptor is None:
+            return
+        events = self.poller.poll(0)
+        if any(flags & select.POLLIN for _, flags in events):
+            self.close()
+        elif events or final or time.monotonic() >= self.deadline:
+            raise Stop('ownership')
+
+
+def _wait_or_watch_exit(pid, start, deadline, *, watch=None):
+    """Require exit now or transfer the still-open descriptor to a final check."""
     try:
         descriptor = os.pidfd_open(pid)
     except ProcessLookupError:
@@ -277,9 +306,17 @@ def _confirmed_exit(pid, start, deadline):
         exited = select.poll()
         exited.register(descriptor, select.POLLIN)
         remaining = max(0, int((deadline - time.monotonic()) * 1000))
-        return any(events & select.POLLIN for _, events in exited.poll(remaining))
+        events = exited.poll(remaining)
+        if any(flags & select.POLLIN for _, flags in events):
+            return True
+        if not events and watch is not None and launcher.last_thread_exiting(pid, start):
+            watch.hold(descriptor, exited, deadline + TEARDOWN_FOLLOWUP_SECONDS)
+            descriptor = None  # ownership moved to the supervisor
+            return True
+        return False
     finally:
-        os.close(descriptor)
+        if descriptor is not None:
+            os.close(descriptor)
 
 
 class Monitor:
@@ -372,7 +409,7 @@ class Monitor:
         if total > 3 * IDLE_PCT or utilization > IDLE_PCT:
             raise Stop('idle')
 
-    def _sample(self, probe, running):
+    def _sample(self, probe, running, *, watch=None):
         total, free, utilization, compute = probe.read()
         report = self.report
         if report['total_bytes'] is None:
@@ -396,28 +433,42 @@ class Monitor:
         if limit and (report['peak_compute_bytes'] or 0) > limit:
             raise Stop('limit')
         if pending:
-            # The custodian enforces a requested cancellation independently.
-            # Give Linux one sampling period to finish teardown after SIGTERM.
+            # One shared deadline. A slow exit must not extend the wait for a live worker.
+            began = time.monotonic()
             cancelling = self.cancel_path is not None and os.path.lexists(self.cancel_path)
-            deadline = time.monotonic() + (CANCEL_EXIT_WAIT_SECONDS if cancelling else EXIT_WAIT_SECONDS)
+            teardown = cancelling or all(launcher.last_thread_exiting(pid, start) for pid, start in pending)
+            deadline = began + (TEARDOWN_WAIT_SECONDS if teardown else EXIT_WAIT_SECONDS)
+            if cancelling or not teardown or len(pending) != 1:
+                watch = None
             for pid, start in pending:
-                if not _confirmed_exit(pid, start, deadline):
+                if not _wait_or_watch_exit(pid, start, deadline, watch=watch):
                     raise Stop('ownership')
         return utilization
 
     def run(self, probe, arguments):
         self.cancel_path = os.path.join(arguments['directory'], launcher.CANCEL_FILE)
 
+        watch = _TrainerExit()
+
         def tick(elapsed):
             try:
-                self.sample(probe, running=True)
+                self._sample(probe, running=True, watch=watch)
+                watch.check()
             except Stop as stop:
                 self.report['stop'] = stop.code
                 return launcher.STOP
             if observe := arguments.get('on_tick'):
                 return observe(elapsed)
 
-        outcome = launcher.run(**dict(arguments, on_tick=tick))
+        try:
+            outcome = launcher.run(**dict(arguments, on_tick=tick))
+            if not self.report['stop']:
+                try:
+                    watch.check(final=True)
+                except Stop as stop:
+                    self.report['stop'] = stop.code
+        finally:
+            watch.close()
         if outcome.state == 'cancelled' and os.path.lexists(self.cancel_path):
             return outcome
         if self.report['stop'] and outcome.state != 'unknown':

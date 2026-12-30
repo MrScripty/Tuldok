@@ -139,6 +139,17 @@ def process_status(pid):
         return None
 
 
+def last_thread_exiting(pid, start):
+    """A Linux teardown hint for the GPU wait budget. Never proof of exit."""
+    try:
+        # /proc/PID/stat fields 9 (flags), 20 (threads), 22 (start time).
+        # PF_EXITING in linux/sched.h refers to the leader alone.
+        fields = _stat_fields(pid)
+        return int(fields[19]) == start and int(fields[17]) == 1 and bool(int(fields[6]) & 0x00000004)
+    except (OSError, ValueError, IndexError):
+        return False
+
+
 def owner_start_ticks():
     status = process_status(os.getpid())
     return status[0] if status else None

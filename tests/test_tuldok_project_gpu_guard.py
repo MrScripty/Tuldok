@@ -420,7 +420,7 @@ class TrainerExit(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.monitor = gpu_guard.Monitor(self.budget, 'trial')
                 pid = self.finish()
-                with mock.patch.object(gpu_guard, '_confirmed_exit') as wait, self.assertRaises(gpu_guard.Stop) as stop:
+                with mock.patch.object(gpu_guard, '_wait_or_watch_exit') as wait, self.assertRaises(gpu_guard.Stop) as stop:
                     self.sample(pid, **options)
                 wait.assert_not_called()
                 self.assertEqual(stop.exception.code, expected)
@@ -428,12 +428,45 @@ class TrainerExit(unittest.TestCase):
     def test_outsider_preempts_a_pending_exit(self):
         pid = self.finish()
         self.probe.read.return_value = gpu_guard.checked(reading(12000, compute=[[pid, 1], [os.getpid(), 1]]))
-        with mock.patch.object(gpu_guard, '_confirmed_exit') as wait, self.assertRaises(gpu_guard.Stop) as stop:
+        with mock.patch.object(gpu_guard, '_wait_or_watch_exit') as wait, self.assertRaises(gpu_guard.Stop) as stop:
             self.monitor.sample(self.probe, running=True)
         self.assertEqual(stop.exception.code, 'external')
         wait.assert_not_called()
 
-    def test_only_requested_cancellation_allows_a_slow_confirmed_exit(self):
+    def test_last_thread_exiting_still_requires_exit_confirmation(self):
+        pid = os.getpid()
+        fields = launcher._stat_fields(pid)
+        for threads, flags, delay, allowed in [(1, 4, 350, True), (1, 4, 600, False),
+                                                (2, 4, 350, False), (1, 0, 350, False)]:
+            with self.subTest(threads=threads, flags=flags, delay=delay):
+                fields[17], fields[6] = str(threads).encode(), str(flags).encode()
+                with mock.patch.object(launcher, 'carries_run', return_value=True):
+                    self.sample(pid)
+                with mock.patch.object(launcher, '_stat_fields', return_value=fields), \
+                        mock.patch.object(launcher, 'carries_run', return_value=False), \
+                        mock.patch.object(gpu_guard.select, 'poll') as poll:
+                    poll.return_value.poll.side_effect = lambda ms: [(1, select.POLLIN)] if ms >= delay else []
+                    if allowed:
+                        self.sample(pid)
+                    else:
+                        with self.assertRaises(gpu_guard.Stop) as stopped:
+                            self.sample(pid)
+                        self.assertEqual(stopped.exception.code, 'ownership')
+
+    def test_teardown_hint_requires_a_matching_start_and_readable_flags(self):
+        pid = os.getpid()
+        fields = launcher._stat_fields(pid)
+        start = int(fields[19])
+        fields[17], fields[6] = b'1', b'4100'
+        with mock.patch.object(launcher, '_stat_fields', return_value=fields):
+            self.assertTrue(launcher.last_thread_exiting(pid, start))
+            self.assertFalse(launcher.last_thread_exiting(pid, start + 1))
+            fields[6] = b'?'
+            self.assertFalse(launcher.last_thread_exiting(pid, start))
+        with mock.patch.object(launcher, '_stat_fields', side_effect=PermissionError):
+            self.assertFalse(launcher.last_thread_exiting(pid, start))
+
+    def test_cancellation_allows_a_slow_confirmed_exit_without_a_teardown_hint(self):
         # Model a driver row surviving the loss of /proc/environ. The custodian
         # has its own cancellation loop and does not depend on the next tick.
         for cancelled, exit_ms, expected in [(False, 350, 'ownership'), (True, 350, None),
@@ -459,20 +492,75 @@ class TrainerExit(unittest.TestCase):
                 self.assertEqual(monitor.report['peak_compute_bytes'], 512)
                 self.assertEqual(monitor.report['samples'], 2)
 
+    def test_custodian_checks_late_exit_without_suspending_other_protections(self):
+        pid = os.getpid()
+        job = gpu_guard.checked(reading(12000, compute=[[pid, 512]]))
+        idle = gpu_guard.checked(reading(12000))
+        for case, stop in [('late', None), ('final', None), ('unconfirmed', 'ownership'),
+                           ('deadline', 'ownership'),
+                           ('pressure', 'reserve'), ('repeat', 'external'), ('error', None)]:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                monitor = gpu_guard.Monitor(self.budget, 'trial')
+                extra = {'repeat': job, 'pressure': gpu_guard.checked(reading(8000))}.get(case, idle)
+                self.probe.read.side_effect = [job, job, extra]
+                clock = mock.Mock(return_value=10.0)
+                opened = []
+
+                def pin(target):
+                    fd = original(target)
+                    opened.append(fd)
+                    return fd
+
+                def launch(*, on_tick, directory):
+                    self.assertIsNone(on_tick(1))
+                    self.assertIsNone(on_tick(2))
+                    self.assertTrue(opened)
+                    os.fstat(opened[0])
+                    if case == 'error':
+                        raise RuntimeError('trainer error')
+                    clock.return_value += 2.1 if case == 'deadline' else 0.6
+                    if case not in ('unconfirmed', 'final'):
+                        self.assertIs(on_tick(3), launcher.STOP if stop else None)
+                    self.assertIsNone(monitor.jobs.get(pid))
+                    return launcher.Outcome('succeeded', 0, 2.5, 0, 100)
+
+                original = os.pidfd_open
+                with mock.patch.object(launcher, 'run', launch), \
+                        mock.patch.object(launcher, 'carries_run', side_effect=[True, False, False]), \
+                        mock.patch.object(launcher, 'last_thread_exiting', return_value=True), \
+                        mock.patch.object(os, 'pidfd_open', side_effect=pin), \
+                        mock.patch.object(gpu_guard.time, 'monotonic', clock), \
+                        mock.patch.object(gpu_guard.select, 'poll') as poll:
+                    poll.return_value.poll.side_effect = lambda ms: (
+                        [(opened[0], select.POLLIN)] if ms == 0 and clock.return_value > 10
+                        and case in ('late', 'final') else [])
+                    if case == 'error':
+                        with self.assertRaisesRegex(RuntimeError, 'trainer error'):
+                            monitor.run(self.probe, dict(directory=directory))
+                    else:
+                        outcome = monitor.run(self.probe, dict(directory=directory))
+                        self.assertEqual(outcome.state, 'failed' if stop else 'succeeded')
+                        self.assertEqual(monitor.report['stop'], stop)
+                with self.assertRaises(OSError):
+                    os.fstat(opened[0])
+
     def test_exiting_processes_share_one_wait_budget(self):
         pids = [os.getpid(), os.getppid()]
         self.probe.read.return_value = gpu_guard.checked(reading(12000, compute=[[pid, 1] for pid in pids]))
-        with mock.patch.object(launcher, 'carries_run', return_value=True):
-            self.monitor.sample(self.probe, running=True)
-        with mock.patch.object(launcher, 'carries_run', return_value=False), \
-                mock.patch.object(gpu_guard.time, 'monotonic', side_effect=[10, 10, 10.125]), \
-                mock.patch.object(gpu_guard.select, 'poll') as poll:
-            poll.return_value.poll.side_effect = lambda ms: [(1, gpu_guard.select.POLLIN)] if ms > 0 else []
-            self.monitor.sample(self.probe, running=True)
-            first, second = [call.args[0] for call in poll.return_value.poll.call_args_list]
-            self.assertIn(first, (199, 200))
-            self.assertIn(second, (74, 75))
-            self.assertFalse(self.monitor.jobs)
+        for hints, budget in [([False, False], 200), ([True, False], 200), ([True, True], 500)]:
+            with self.subTest(hints=hints):
+                with mock.patch.object(launcher, 'carries_run', return_value=True):
+                    self.monitor.sample(self.probe, running=True)
+                with mock.patch.object(launcher, 'carries_run', return_value=False), \
+                        mock.patch.object(launcher, 'last_thread_exiting', side_effect=hints), \
+                        mock.patch.object(gpu_guard.time, 'monotonic', side_effect=[10, 10, 10.125]), \
+                        mock.patch.object(gpu_guard.select, 'poll') as poll:
+                    poll.return_value.poll.side_effect = lambda ms: [(1, select.POLLIN)] if ms > 0 else []
+                    self.monitor.sample(self.probe, running=True)
+                    first, second = [call.args[0] for call in poll.return_value.poll.call_args_list]
+                    self.assertIn(first, (budget - 1, budget))
+                    self.assertIn(second, (budget - 126, budget - 125))
+                    self.assertFalse(self.monitor.jobs)
 
     def test_unreaped_trainer_must_match_the_recorded_start_time(self):
         with self.trainer() as job:
@@ -481,7 +569,7 @@ class TrainerExit(unittest.TestCase):
             os.waitid(os.P_PID, job.pid, os.WEXITED | os.WNOWAIT)
             start, exited = launcher.process_status(job.pid)
             self.assertTrue(exited)
-            self.assertFalse(gpu_guard._confirmed_exit(job.pid, start + 1, time.monotonic()))
+            self.assertFalse(gpu_guard._wait_or_watch_exit(job.pid, start + 1, time.monotonic()))
             self.sample(job.pid, mib=300)
             self.assertEqual(self.monitor.report['peak_compute_bytes'], 300 * gpu_guard.MIB)
 
