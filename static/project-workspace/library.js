@@ -42,9 +42,9 @@ window.LabLibrary = (() => {
     dialog?.close();
     refreshButton();
   }
-  window.addEventListener('tuldok-session', async event => {
+  async function loadSession(kind) {
     clear();
-    if (!configured || event.detail?.kind !== 'owner') return;
+    if (!configured || kind !== 'owner') return;
     const current = generation;
     loading = true; refreshButton();
     try {
@@ -59,8 +59,11 @@ window.LabLibrary = (() => {
     } finally {
       if (current === generation) { loading = false; refreshButton(); }
     }
-  });
+  }
+  window.addEventListener('tuldok-session', event => loadSession(event.detail?.kind));
   window.addEventListener('tuldok-session-ended', clear);
+  // On reload the session check can finish before this deferred script runs.
+  if (configured) loadSession(window.TuldokAuth.identity()?.kind);
 
   function snapshot({summary, map}) {
     const rows = new Map();
