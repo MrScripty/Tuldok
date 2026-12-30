@@ -1,6 +1,6 @@
 # Single-computer research
 
-[Goal and full scope](../../goals/single-computer-ai-research.md) · [Issues](issues.md)
+[Progress and remaining checks](status.md) · [Goal and full scope](../../goals/single-computer-ai-research.md) · [Issues](issues.md)
 
 Status Active. Acceptance pending. R4 covers the integrity of interrupted
 continuations and recovery reports in the CLI, service and workspace.
