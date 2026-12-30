@@ -56,3 +56,61 @@ those reflections and at most 2.23e-16 with axes swapped.
 Use cell-centered vectors throughout. Reflect their component signs
 and swap their axes with the scalar grid. Keep every threshold and
 comparison fixed. Keep the failed commit and run for diagnosis.
+
+## December 30 results
+
+The [selected families](../../research/jepa-orientation.md) failed
+the planned criterion. The correction passed the original transport
+checks. The original orientation matched W19 fields and the W70 counts
+for all families and both widths. A separate quarter-turn and diagonal
+reflection implementation independently evaluated 98,304 scores per
+export. The maximum discrepancy was below 1.56e-13 percentage points.
+All 1,024 summary rows and the subset counts agreed.
+
+The corrected study at 6f2bae3f, its clean bundle run and the project
+ee5c235d prepared from independent replay inventories had different
+run IDs. Both output files matched byte for byte. The study backup
+preserves the failed attempt at 5a956541 and the corrected run.
+A fourth PostgreSQL database restored both attempts with no rebuilds
+and identical exported products. All three source restore commands
+matched the saved revisions. The CPU JEPA suite passed 64 tests.
+
+The installed workspace followed both research sources from each
+working study and followed the Git parent to the failed revision
+and back. The JEPA picker opened the editable study. The local guide
+exercised 384 choices at both 1440 and 390 pixels. Refresh of 117
+repositories left the 313 entries unchanged. The private archive
+retains both source inventories, all four databases as dumps, the
+failed physics assertion, code, scores, backup receipts and browser
+checks.
+
+### Reproduce
+
+Use trusted W19 and W70 product exports from the same experiment
+or their respective replays. Compare their manifest digests with
+separate records. Choose an empty ROOT, a fresh OUT destination
+and isolated storage. Use Python 3.12 with CPU PyTorch, SafeTensors
+and NumPy. The code and notes are committed before the build.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+ex=examples/plume-jepa
+python "$ex/prepare_orientation.py" "$ROOT" "$W19" "$W70"
+mkdir -p "$ROOT/project/notes"
+cp docs/plans/single-computer-ai-research/w71-orientation.md "$ROOT/project/notes/protocol.md"
+git -C "$ROOT" init -b orientation
+git -C "$ROOT" add project code
+git -C "$ROOT" commit -m 'Verify orientation on frozen plume models'
+python -m tuldok_project connect "$ROOT/project" python "$(python -c 'import sys;print(sys.executable)')"
+python -m tuldok_project plan "$ROOT/project" steps/orientation --save-review "$ROOT-plan.json"
+python -m tuldok_project build "$ROOT/project" --review "$ROOT-plan.json" --yes
+python -m tuldok_project products "$ROOT/project" --save-to "$OUT" --with-lineage
+python "$ex/verify_orientation.py" "$W19" "$OUT"
+python -m unittest discover -s tests -p 'test*jepa*.py'
+```
+
+The error array axes are width, orientation, seed pair, arm
+(direct, JEPA), route (learned, derived), family and command
+(continue, turn). Multiply the scores by 100 for percentage points.
+In the CSV, swap exchanges axes before the indicated x or y reflection.

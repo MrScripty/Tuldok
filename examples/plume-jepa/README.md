@@ -177,3 +177,10 @@ the six-pair study. [Build the grid or run its pilot](../../docs/plans/single-co
 crosses intact students with six starting teachers. The first-batch
 check removes motion and prediction separately.
 [Run the study and replay](../../docs/plans/single-computer-ai-research/w66-teacher-start.md#reproduction).
+
+## Does orientation change the readout ranking?
+
+[Rotate and reflect the plumes and velocities together](../../docs/research/jepa-orientation.md)
+to test a frozen model on physically equivalent inputs. The
+[reproduction guide](../../docs/plans/single-computer-ai-research/w71-orientation.md#reproduce)
+includes the independent check and axis order.
