@@ -36,9 +36,10 @@ def git(*args):
     return subprocess.check_output(['git', *args])
 
 
-def bundled(path, revision):
+def bundled(path, revision, reference=None):
     with TemporaryDirectory() as scratch:
-        git('clone', '--quiet', '--bare', path, scratch)
+        options = ['--reference', reference] if reference else []
+        git('clone', '--quiet', '--bare', *options, path, scratch)
         files = git('-C', scratch, 'ls-tree', '-rz', '--name-only', revision)
         names = [PurePosixPath(s.decode()) for s in files.split(b'\0') if s]
         projects = {p.parent for p in names if p.name == 'tuldok.json'}
@@ -52,7 +53,7 @@ def bundled(path, revision):
             yield tuple(sorted(group)), f'{path} at {revision} / {project}'
 
 
-def inventory(roots):
+def inventory(roots, *, reference=None):
     sources = {}
     heads = {}
     for root in roots:
@@ -68,10 +69,12 @@ def inventory(roots):
                 tips = {ref: sha for sha, ref in (line.split() for line in refs)}
                 if not tips:
                     raise ValueError(f'No revisions found in {p}')
-                for head in [tips['HEAD']] if 'HEAD' in tips else set(tips.values()):
-                    heads.setdefault(head, p)
+                # HEAD can be detached or one of several independent experiments.
+                for ref, head in tips.items():
+                    if 'HEAD' not in tips or ref == 'HEAD' or ref.startswith('refs/heads/'):
+                        heads.setdefault(head, p)
     for head, path in heads.items():
-        for key, label in bundled(path, head):
+        for key, label in bundled(path, head, reference):
             sources.setdefault(key, label)
     return sources
 
@@ -99,5 +102,6 @@ if __name__ == '__main__':
     parser.add_argument('map', type=Path)
     parser.add_argument('roots', nargs='+', type=Path)
     parser.add_argument('--exclude', action='append', default=[], help='exact recipe set digest to omit')
+    parser.add_argument('--reference', type=Path, help='trusted local Git repository supplying incremental bundle history')
     args = parser.parse_args()
-    raise SystemExit(int(bool(check(inventory(args.roots), args.map, args.exclude))))
+    raise SystemExit(int(bool(check(inventory(args.roots, reference=args.reference), args.map, args.exclude))))
