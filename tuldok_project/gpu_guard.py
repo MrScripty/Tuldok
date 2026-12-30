@@ -1,4 +1,5 @@
 """Optional, host-owned GPU admission and sampled limits for local builds."""
+from contextlib import ExitStack
 from dataclasses import replace
 import json
 import os
@@ -19,16 +20,18 @@ BACKGROUND = 'TULDOK_GPU_BACKGROUND_MIB'
 IDLE_PCT = 10
 TRANSIENT_PCT = 20
 EXIT_WAIT_SECONDS = 0.2
+CANCEL_EXIT_WAIT_SECONDS = 0.5
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
+MAX_OBSERVE_SECONDS = 300
 ERRORS = {
     'missing': 'The optional nvidia-ml-py binding is missing from the Tuldok interpreter.',
     'inventory': 'Monitoring requires one physical NVIDIA GPU without MIG and a readable process list.',
     'driver': 'The NVIDIA management query failed. Check device health before retrying.',
     'timeout': 'The NVIDIA management query timed out. Check device health before retrying.',
     'invalid': 'The monitor returned incomplete or invalid GPU data.',
-    'external': ('Another compute process is using the GPU. Wait for it to finish. '
+    'external': ('GPU compute could not be attributed to the run or an admitted client. Check current GPU activity. '
                  f'For small desktop clients, review {BACKGROUND} before starting a new run.'),
     'ownership': 'A previously observed job process lost its run identity without a confirmed exit.',
     'background': 'Existing GPU clients exceeded the combined background memory allowance.',
@@ -164,10 +167,49 @@ class _StatusProbe(Probe):
         return total, free, utilization, compute
 
 
-def status():
-    """Try the launch policy once under the usual slot. Never run CUDA."""
+def _observe(report, seconds):
+    """Keep the first client identities and release the project slot between checks."""
+    from . import builds
+
+    monitor = Monitor(report['policy'], None)
+    samples = report['samples']
+    window = report['observation'] = dict(requested_seconds=seconds, elapsed_seconds=0.0,
+                                          checks_passed=0, readings=0, min_free_bytes=None, peak_client_bytes=None)
+    started = None
+    probe = None
+    with ExitStack() as stack:
+        while True:
+            samples.clear()
+            try:
+                with builds.gpu_slot(True):
+                    if probe is None:
+                        probe = stack.enter_context(_StatusProbe(samples))
+                    monitor.sample(probe, running=False)
+            finally:
+                for sample in samples:
+                    window['readings'] += 1
+                    free, used = sample['free_bytes'], sample['client_bytes']
+                    if window['min_free_bytes'] is None or free < window['min_free_bytes']:
+                        window['min_free_bytes'] = free
+                    window['peak_client_bytes'] = max(window['peak_client_bytes'] or 0, used)
+                if started is not None:
+                    window['elapsed_seconds'] = time.monotonic() - started
+            window['checks_passed'] += 1
+            if started is None:
+                started = time.monotonic()
+            remaining = seconds - window['elapsed_seconds']
+            if remaining <= 0:
+                return
+            time.sleep(min(0.5, remaining))
+
+
+def status(*, observe_seconds=None):
+    """Check host admission now, optionally repeating after a pass. Never run CUDA."""
     from . import builds, local
 
+    if observe_seconds is not None and (type(observe_seconds) is not int or
+                                        not 1 <= observe_seconds <= MAX_OBSERVE_SECONDS):
+        raise ProjectError(f'Choose a whole observation period from 1 to {MAX_OBSERVE_SECONDS} seconds.', 'invalid')
     report = dict(format='tuldok_gpu_status_v1', policy=None, samples=[])
     try:
         budget = policy()
@@ -177,8 +219,11 @@ def status():
         return dict(report, status='disabled', message=advice(None))
     report['policy'] = budget
     try:
-        with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
-            Monitor(budget, None).sample(probe, running=False)
+        if observe_seconds is not None:
+            _observe(report, observe_seconds)
+        else:
+            with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
+                Monitor(budget, None).sample(probe, running=False)
     except Stop as error:
         return dict(report, status=error.code, message=ERRORS[error.code])
     except ProjectError as error:
@@ -224,6 +269,7 @@ class Monitor:
 
     def __init__(self, budget, run_id):
         self.run_id = run_id
+        self.cancel_path = None
         self.background = None
         self.jobs = {}
         self.report = dict(format='tuldok_gpu_v1', policy=budget, samples=0, total_bytes=None,
@@ -231,6 +277,11 @@ class Monitor:
                            peak_utilization_pct=None, stop=None)
         if budget.get('background_mib'):
             self.report['peak_background_bytes'] = None
+
+    def _external(self, used, reason):
+        # The triggering driver row is neither a training nor a background peak.
+        self.report['refused_compute'] = dict(bytes=used, reason=reason)
+        return Stop('external')
 
     def _job_memory(self, compute, running):
         """Pin small clients on first admission. Never enroll a process after launch."""
@@ -248,7 +299,8 @@ class Monitor:
                     if status and not status[1]:
                         jobs[pid] = status[0]
                 elif pid not in self.jobs:
-                    raise Stop('external')
+                    reason = 'unavailable' if not status else 'exited' if status[1] else 'unattributed'
+                    raise self._external(used, reason)
                 elif status and status[0] != self.jobs[pid]:
                     raise Stop('ownership')
                 else:
@@ -256,17 +308,21 @@ class Monitor:
                 # Count a final delayed reading once, without carrying the PID forward.
                 job_bytes = (job_bytes or 0) + used
                 continue
-            if not allowance or (not known and self.background is not None):
-                raise Stop('external')
+            if not allowance:
+                raise self._external(used, 'disabled')
+            if not known and self.background is not None:
+                raise self._external(used, 'new')
             try:
                 owner = os.stat(f'/proc/{pid}').st_uid
             except OSError as error:
-                raise Stop('external') from error
+                raise self._external(used, 'unavailable') from error
             status = launcher.process_status(pid)
-            if owner != os.getuid() or not status or status[1]:
-                raise Stop('external')
+            if owner != os.getuid():
+                raise self._external(used, 'owner')
+            if not status or status[1]:
+                raise self._external(used, 'exited' if status else 'unavailable')
             if known and self.background[pid] != status[0]:
-                raise Stop('external')
+                raise self._external(used, 'replaced')
             clients[pid] = status[0]
             background_bytes += used
         self.jobs = jobs
@@ -322,13 +378,18 @@ class Monitor:
         if limit and (report['peak_compute_bytes'] or 0) > limit:
             raise Stop('limit')
         if pending:
-            deadline = time.monotonic() + EXIT_WAIT_SECONDS
+            # The custodian enforces a requested cancellation independently.
+            # Give Linux one sampling period to finish teardown after SIGTERM.
+            cancelling = self.cancel_path is not None and os.path.lexists(self.cancel_path)
+            deadline = time.monotonic() + (CANCEL_EXIT_WAIT_SECONDS if cancelling else EXIT_WAIT_SECONDS)
             for pid, start in pending:
                 if not _confirmed_exit(pid, start, deadline):
                     raise Stop('ownership')
         return utilization
 
     def run(self, probe, arguments):
+        self.cancel_path = os.path.join(arguments['directory'], launcher.CANCEL_FILE)
+
         def tick(elapsed):
             try:
                 self.sample(probe, running=True)
@@ -339,7 +400,7 @@ class Monitor:
                 return observe(elapsed)
 
         outcome = launcher.run(**dict(arguments, on_tick=tick))
-        if outcome.state == 'cancelled' and os.path.lexists(os.path.join(arguments['directory'], launcher.CANCEL_FILE)):
+        if outcome.state == 'cancelled' and os.path.lexists(self.cancel_path):
             return outcome
         if self.report['stop'] and outcome.state != 'unknown':
             return replace(outcome, state='failed', problem=str(Stop(self.report['stop'])))

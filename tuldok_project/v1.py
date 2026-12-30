@@ -552,10 +552,14 @@ def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview]
                           dsn=dsn, on_event=on_event, variant=proposal)
 
 
-def gpu_status():
-    """Check this host's monitored GPU policy without opening a project or launching CUDA."""
+def gpu_status(*, observe_seconds=None):
+    """Check GPU admission without CUDA. Optionally observe for 1–300 seconds after the first pass.
+
+    Observation stops at the first refusal and releases the slot between checks.
+    See the observation totals and the last check's samples before scheduling work.
+    """
     from . import gpu_guard
-    return gpu_guard.status()
+    return gpu_guard.status(observe_seconds=observe_seconds)
 
 
 def trial_from_preview(directory, preview: SaveableScriptPreview, *, confirm: Callable[[TrialReview], bool],
@@ -769,6 +773,12 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def relocate_runs(directory, *, apply=None, dsn=None):
+    """Preview recorded path changes to an existing copy, or apply an exact prior review."""
+    from . import relocate
+    return relocate.relocate(*_checkout(directory), dsn, apply)
+
+
 def restore_study(collection, study, bundle, destination, *, keep_branches=False):
     """Recover a mapped revision, optionally keeping the bundle's other local branches and tags."""
     from . import snapshot, study_sources
@@ -970,6 +980,9 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'relocate_runs': {'format': 'tuldok_relocate_runs_v1', 'python': 'relocate_runs',
+                              'cli': 'tu relocate-runs PROJECT', 'requires_database': True,
+                              'executes_project_code': False, 'apply_requires_review': True},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},

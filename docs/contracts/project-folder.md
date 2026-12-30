@@ -4292,7 +4292,18 @@ project or database connection. With monitoring disabled it skips the
 probe. It never checks the trainer's CUDA environment or guarantees a
 fit. Builds still check the policy at launch.
 
-The CLI exits 0 for `passed`, 2 for `invalid-policy` and 3 otherwise.
+If other applications use GPU compute intermittently, try
+`tu gpu-status --observe 90` or `v1.gpu_status(observe_seconds=90)`.
+Choose 1 to 300 whole seconds. After the first pass Tuldok repeats
+the same checks about every half second. It keeps the original
+desktop client identities, releases the GPU slot between checks and
+stops at the first refusal. A concurrent launch can take the slot.
+The observer may miss a brief job between readings. Query time and
+checks for transient display activity can extend the last check.
+No observation reserves capacity for a future launch.
+
+The CLI exits 0 for `passed`, 2 for invalid arguments or policy, 130 on
+keyboard interruption and 3 for a refused check.
 The `tuldok_gpu_status_v1` object contains `status`, a human-readable
 `message`, the parsed `policy` or null and up to three `samples`.
 Each reading has `total_bytes`, `free_bytes`, `utilization_pct` (null
@@ -4302,6 +4313,14 @@ before the failure. Process names and IDs stay private. For `busy`,
 wait for the current job. For `external`, check for competing work
 before considering a small background allowance. For `driver` or
 `timeout`, check device health before another attempt.
+
+When monitoring is enabled and a duration is requested, `samples`
+covers just the last check. The additional `observation` object
+records `requested_seconds`, `elapsed_seconds` since the first pass
+(zero if it failed), `checks_passed`, and totals across all checks.
+`readings` counts valid measurements, including readings from a
+refused check. `min_free_bytes` and `peak_client_bytes` are null
+when there were no readings. A single check may take several readings.
 
 Under the lock, CUDA environment checks, GPU builds, estimates and
 local GPU serving starts require free memory covering the reserve plus
@@ -4338,10 +4357,26 @@ the job for one last sample only if it observed the same job process
 in the preceding sample and Linux confirms exit. Linux may release the
 environment before signaling exit. After checking for outside work and
 memory pressure, Tuldok waits up to 200 ms total per sample for these
-exit signals. A process that remains alive without its run identity
+exit signals. When the run's cancel file is present, the custodian is
+already responsible for stopping the trainer. The monitor allows up to
+500 ms total in that case because Linux may still be releasing memory.
+Cancellation alone never proves exit. A process that remains alive without its run identity
 triggers an `ownership` stop. A repeated stale
 reading or a new unrecognized process triggers an `external` stop.
 Graphics activity affects free memory and device utilization.
+
+For an `external` stop, inspect `tu run PROJECT RUN`. New run reports
+show the driver allocation that triggered refusal. In JSON,
+`gpu_report.refused_compute.bytes` is the size of that one allocation.
+It is separate from the sampled training and background peaks. The
+`reason` field distinguishes disabled sharing (`disabled`), a new client
+during admission (`new`), a different user (`owner`), a changed process
+start time (`replaced`), missing process details (`unavailable`), an
+observed exit (`exited`) and a live process that could not be tied to
+the job (`unattributed`). No client names or process IDs are retained.
+An unattributed reading alone cannot identify another application.
+Check current activity before scheduling another run. Increasing the
+background allowance does not admit new clients during training.
 
 These checks cannot enforce a hard allocation cap or guarantee a
 responsive display. A spike between samples, a stalled driver or slow
@@ -7288,6 +7323,22 @@ bound to this run, `invalid` for rejected metadata or a foreign run,
 `unsupported` for unknown formats and `unavailable` for busy or inaccessible
 storage. Inspection never loads state. An inventory alone cannot authorize
 execution or establish compatibility.
+
+**Work to repeat.** On an interrupted run, compare the step gaps in
+Train before selecting a save. For example, at a last logged step of
+3,670, continuing from 3,500 spans 170 steps. Continuing from 3,000
+spans 670. Ordinary terminal output shows the latest gap. The explicit
+check below shows the gap for each verified save. The continuation
+plan includes the selected gap. Staging reads the log again.
+
+The listing and explicit check include `last_logged_step` when a
+bounded read finds a usable final complete metric record and there
+is a listed or verified save. An unfinished line is ignored. Each
+such save then includes `logged_step_gap`, the last logged step minus
+the saved step, or null if the log ends earlier. Missing and null gaps
+mean unknown. Zero means the recorded steps coincide. Sparse logs can
+miss later work, and the trainer defines what a step measures. These
+observations never select a checkpoint or establish its integrity.
 
 **Resource failures.** For a command that exits with a positive status,
 check `problem` in `tu run FOLDER RUN --json`. Tuldok looks at the last

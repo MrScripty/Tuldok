@@ -35,13 +35,15 @@ class PlumeWorld(unittest.TestCase):
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
             for name in ['prepare', 'simulate', 'transport', 'forecast', 'verify', 'train', 'evaluate', 'stress',
-                         'compare']:
+                         'compare', 'diagnose']:
                 sys.modules.pop(name, None)
             import prepare
             import simulate
             import forecast
             import verify
             import compare
+            import diagnose
+            cls.diagnose = diagnose
             import stress
             import evaluate
             import transport
@@ -116,6 +118,33 @@ class PlumeWorld(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify.training_trace([(first, counts[0]), (last, counts[1])])
 
+    def test_overlap_checks_only_complete_repeated_updates_after_the_selected_checkpoint(self):
+        for name in ['parent', 'child']:
+            (self.root / name / 'output').mkdir(parents=True)
+        parent, child = [self.root / name / 'output/trace.jsonl' for name in ['parent', 'child']]
+
+        def row(step, **changes):
+            record = dict(step=step, loss=0.25, grad=0.5, lr=0.001, batch='a'*64)
+            return json.dumps({**record, **changes}).encode() + b'\n'
+
+        parent.write_bytes(row(6) + row(7) + row(8) + row(9) + b'{"step":')
+        child.write_bytes(row(8) + row(9) + row(10))
+        check = self.verify.trace_overlap
+        self.assertEqual(check(parent, child, 5, 7), 2)
+        child.write_bytes(row(8) + b'{"step":')
+        self.assertEqual(check(parent, child, 5, 7), 1)
+        for changes in [dict(batch='c'*64), dict(loss=1), dict(grad=0), dict(lr=0)]:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'update 9'):
+                child.write_bytes(row(8) + row(9, **changes))
+                check(parent, child, 5, 7)
+        for contents in [b'', row(9), row(True), row(8) + row(10), b'{"step": 8}\n']:
+            with self.subTest(contents=contents), self.assertRaises(ValueError):
+                child.write_bytes(contents)
+                check(parent, child, 5, 7)
+        child.write_bytes(row(10))
+        with self.assertRaisesRegex(ValueError, 'No complete'):
+            check(parent, child, 5, 9)
+
     def test_uninterrupted_trace_requires_all_counted_updates(self):
         trace = self.root / 'trace.jsonl'
         fit = dict(window=dict(steps=2, training=dict(warmup_steps=2)))
@@ -123,6 +152,70 @@ class PlumeWorld(unittest.TestCase):
             with self.subTest(steps=steps), self.assertRaises(ValueError):
                 trace.write_bytes(b''.join(json.dumps(dict(step=i)).encode()+b'\n' for i in steps))
                 self.verify.training_trace(self.verify.trace_segments(None, fit, self.root))
+
+    def test_gather_floor_uses_periodic_neighbors_and_the_true_previous_density(self):
+        np = self.np
+        previous = np.zeros((1, 2, 2, 4, 4))
+        previous[..., 0, 0] = 2
+        truth = np.zeros_like(previous)
+        truth[..., 0, -1] = 1  # west edge is reachable
+        truth[..., -1, -1] = 1  # diagonal is not
+        predicted = np.zeros_like(previous)
+        bound, observed = self.diagnose.squared_errors(previous, truth, predicted)
+        np.testing.assert_array_equal(bound, [4])
+        np.testing.assert_array_equal(observed, [8])
+        predicted[..., 0, 0] = 2.01
+        with self.assertRaisesRegex(ValueError, 'convex'):
+            self.diagnose.squared_errors(previous, truth, predicted)
+
+    def test_gather_endpoint_correction_uses_initial_mass_without_target_access(self):
+        np = self.np
+        initial = np.array([[[1., 2.], [3., 4.]]])
+        fix = self.diagnose.adjust_mass
+        np.testing.assert_array_equal(fix(initial, 0.25 * initial), initial)
+        shifted = np.roll(initial, 1, axis=-1)
+        np.testing.assert_array_equal(fix(initial, shifted), shifted)
+        for bad in (initial * 0, initial * np.nan):
+            with self.assertRaises(ValueError):
+                fix(initial, bad)
+
+    def test_diagnosis_follows_the_verified_parent_and_refuses_unrelated_or_damaged_saves(self):
+        source = self.root / 'train.npz'
+        frames, actions = self.sim.simulate([1, 2])
+        self.np.savez(source, frames=frames, actions=actions)
+        fit = self.train.Fit(source, self.cfg)
+        rows = []
+        item = None
+        for run in ('parent', 'child'):
+            directory = self.root / run
+            output = directory / 'output'
+            output.mkdir(parents=True)
+            row = dict(id=run, reference='recipes/plume-gather-s17', commit='a'*40, scratch=False,
+                       state='cancelled', directory=str(directory))
+            if item:
+                row['continuation'] = dict(run='parent', step=item.step, identity=item.identity)
+            rows.append(row)
+            with patch.dict(os.environ, TULDOK_RUN_ID=run):
+                for _ in range(2):
+                    fit.update(None)
+                    item = checkpoints.publish(output, fit.step, fit.write, compatibility=fit.key, parent=item)
+        chain = list(self.diagnose.trajectory(*rows))
+        self.assertEqual([save.step for _, save, _ in chain], [1, 2, 3, 4])
+        model = self.diagnose.restore(output, item, fit.key, self.cfg['width'])
+        for actual, expected in zip(model.parameters(), fit.model.parameters(), strict=True):
+            self.assertTrue(self.torch.equal(actual, expected))
+        _, summary, predictions = self.diagnose.score(model, frames, actions)
+        self.assertEqual(predictions.shape, frames.shape)
+        self.assertGreater(summary['pooled_bound_fraction'], 0)
+        with self.assertRaises(ValueError):
+            self.diagnose.restore(output, item, 'another-trainer', self.cfg['width'])
+        with patch.dict(rows[1]['continuation'], identity='0'*64), self.assertRaisesRegex(ValueError, 'parent'):
+            list(self.diagnose.trajectory(*rows))
+        state = output / 'checkpoints-v1' / 'step-4' / 'state'
+        raw = state.read_bytes()
+        state.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        with self.assertRaisesRegex(ValueError, 'verified'):
+            list(self.diagnose.trajectory(*rows))
 
     def test_family_boundaries_and_fork(self):
         np = self.np

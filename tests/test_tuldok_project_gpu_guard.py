@@ -145,6 +145,82 @@ class Status(unittest.TestCase):
         self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'disabled')
         self.assertFalse((self.home / 'count').exists())
 
+    def test_observation_stops_on_a_new_client_even_below_the_desktop_allowance(self):
+        quiet = reading(utilization=2)
+        self.readings(quiet, reading(compute=self.client, utilization=2), quiet)
+        self.assertEqual(v1.gpu_status()['status'], 'passed')
+        report = json.loads(self.cli(3, '--observe', '30', '--json'))
+        self.assertEqual(report['status'], 'external')
+        self.assertEqual(len(report['samples']), 1)
+        observed = report['observation']
+        self.assertEqual((observed['checks_passed'], observed['readings']), (1, 2))
+        self.assertEqual(observed['peak_client_bytes'], 53 * gpu_guard.MIB)
+        self.assertEqual(set(report['samples'][0]), {'free_bytes', 'total_bytes', 'client_bytes', 'utilization_pct'})
+        self.assertEqual((self.home / 'count').read_text().splitlines(), ['1', '1', '2'])
+
+    def test_observation_releases_the_slot_and_never_retries_a_failed_probe(self):
+        self.readings(reading(utilization=4), dict(error='driver'), reading(utilization=4))
+        failed = v1.gpu_status(observe_seconds=30)
+        self.assertEqual(failed['status'], 'driver')
+        self.assertEqual(failed['observation']['readings'], 1)
+        self.assertEqual(failed['samples'], [])
+        with ExitStack() as stack:
+            def seize_slot(seconds):
+                stack.enter_context(builds.gpu_slot(True))
+            with mock.patch.object(gpu_guard, 'time', wraps=time) as clock:
+                clock.sleep.side_effect = seize_slot
+                busy = v1.gpu_status(observe_seconds=30)
+                clock.sleep.assert_called_once_with(0.5)
+        self.assertEqual(busy['status'], 'busy')
+        self.assertEqual(busy['observation']['checks_passed'], 1)
+        self.assertEqual(busy['samples'], [])
+
+    def test_interrupting_observation_reaps_the_probe_and_leaves_the_slot_free(self):
+        self.readings(reading(utilization=2))
+        with mock.patch.object(gpu_guard, 'time', wraps=time) as clock, \
+                mock.patch('sys.stderr', new_callable=io.StringIO) as errors, \
+                mock.patch.object(gpu_guard._StatusProbe, '__enter__', autospec=True) as start:
+            started = []
+
+            def enter(probe):
+                started.append(probe)
+                return gpu_guard.Probe.__enter__(probe)
+
+            start.side_effect = enter
+            clock.sleep.side_effect = KeyboardInterrupt
+            self.assertEqual(self.cli(130, '--observe', '20', '--json'), '')
+            self.assertIn('cancelled', errors.getvalue())
+            self.assertIsNotNone(started[0].child.poll())
+        with builds.gpu_slot(True):
+            pass
+
+    def test_observation_detects_replaced_clients_and_summarizes_the_refused_reading(self):
+        self.readings(reading(12000, compute=self.client, utilization=4),
+                      reading(11000, compute=self.client, utilization=4))
+        with mock.patch.object(launcher, 'process_status', side_effect=[(123, False), (124, False)]):
+            text = self.cli(3, '--observe', '2')
+        self.assertIn('11,000 MiB', text)
+        self.assertIn('peak compute clients 53 MiB', text)
+        self.assertIn('2 readings', text)
+        with builds.gpu_slot(True):
+            self.assertEqual(v1.gpu_status(observe_seconds=1)['status'], 'busy')
+
+    def test_observation_is_bounded_and_keeps_only_the_last_check_in_samples(self):
+        for bad in [True, 0, -1, 301, 1.5, '30']:
+            with self.subTest(seconds=bad), self.assertRaises(v1.Error):
+                v1.gpu_status(observe_seconds=bad)
+        self.assertFalse((self.home / 'count').exists())
+        self.readings(reading(11000, compute=self.client, utilization=4), reading(utilization=3))
+        report = json.loads(self.cli(0, '--observe', '1', '--json'))
+        window = report['observation']
+        self.assertEqual(window['requested_seconds'], 1)
+        self.assertGreaterEqual(window['elapsed_seconds'], 1)
+        self.assertGreaterEqual(window['checks_passed'], 2)
+        self.assertEqual(window['min_free_bytes'], 11000 * gpu_guard.MIB)
+        self.assertEqual(window['peak_client_bytes'], 53 * gpu_guard.MIB)
+        self.assertEqual(len(report['samples']), 1)
+        self.assertEqual(report['samples'][0]['client_bytes'], 0)
+
     def test_unavailable_lock_does_not_fall_back_to_a_different_home(self):
         os.environ['TULDOK_PROJECT_HOME'] = str(gpu_guard.PROBE)
         self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'unavailable')
@@ -179,13 +255,13 @@ class Desktop(unittest.TestCase):
         probe.read.side_effect = [self.desktop_reading(4), self.desktop_reading(4, free=100)]
         observe = mock.Mock(return_value=None)
 
-        def launch(*, on_tick):
+        def launch(*, on_tick, directory):
             self.assertIsNone(on_tick(0.5))
             self.assertIs(on_tick(1.0), launcher.STOP)
             return launcher.Outcome('failed', 1, 1, 0, 0)
 
-        with mock.patch.object(launcher, 'run', side_effect=launch):
-            self.monitor.run(probe, dict(on_tick=observe))
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(launcher, 'run', side_effect=launch):
+            self.monitor.run(probe, dict(on_tick=observe, directory=directory))
         observe.assert_called_once_with(0.5)
         self.assertEqual(self.monitor.report['stop'], 'reserve')
 
@@ -232,6 +308,18 @@ class Desktop(unittest.TestCase):
         for status in (None, (0, False), (0, True)):
             with mock.patch.object(launcher, 'process_status', return_value=status), self.assertRaises(gpu_guard.Stop):
                 self.observe([self.client], running=True)
+
+    def test_unattributed_compute_keeps_only_the_refused_allocation_and_observation(self):
+        for status, reason in [(None, 'unavailable'), ((123, True), 'exited'), ((123, False), 'unattributed')]:
+            with self.subTest(status=status):
+                self.observe([])
+                with mock.patch.object(launcher, 'process_status', return_value=status), \
+                        self.assertRaises(gpu_guard.Stop) as stopped:
+                    self.observe([[os.getppid(), 17]], running=True)
+                self.assertEqual(stopped.exception.code, 'external')
+                self.assertEqual(self.monitor.report['refused_compute'], dict(bytes=17, reason=reason))
+                self.assertEqual(self.monitor.report['peak_background_bytes'], 0)
+                self.assertIsNone(self.monitor.report['peak_compute_bytes'])
 
     def test_other_user_is_not_an_eligible_client(self):
         with mock.patch.object(os, 'getuid', return_value=-1), self.assertRaises(gpu_guard.Stop):
@@ -306,6 +394,32 @@ class TrainerExit(unittest.TestCase):
             self.monitor.sample(self.probe, running=True)
         self.assertEqual(stop.exception.code, 'external')
         wait.assert_not_called()
+
+    def test_only_requested_cancellation_allows_a_slow_confirmed_exit(self):
+        # Model a driver row surviving the loss of /proc/environ. The custodian
+        # has its own cancellation loop and does not depend on the next tick.
+        for cancelled, exit_ms, expected in [(False, 350, 'ownership'), (True, 350, None),
+                                             (True, 600, 'ownership')]:
+            with self.subTest(cancelled=cancelled, exit_ms=exit_ms), tempfile.TemporaryDirectory() as directory:
+                monitor = gpu_guard.Monitor(self.budget, 'trial')
+                self.probe.read.return_value = gpu_guard.checked(reading(12000, compute=[[os.getpid(), 512]]))
+
+                def launch(*, on_tick, directory):
+                    self.assertIsNone(on_tick(1))
+                    if cancelled:
+                        Path(directory, launcher.CANCEL_FILE).touch()
+                    with mock.patch.object(gpu_guard.select, 'poll') as poll:
+                        poll.return_value.poll.side_effect = lambda ms: [(1, select.POLLIN)] if ms >= exit_ms else []
+                        self.assertIs(on_tick(2), launcher.STOP if expected else None)
+                        self.assertLessEqual(poll.return_value.poll.call_args.args[0], 500 if cancelled else 200)
+                    return launcher.Outcome('cancelled', -15, 2, 0, 0)
+
+                with mock.patch.object(launcher, 'carries_run', side_effect=[True, False]), \
+                        mock.patch.object(launcher, 'run', side_effect=launch):
+                    monitor.run(self.probe, dict(directory=directory))
+                self.assertEqual(monitor.report['stop'], expected)
+                self.assertEqual(monitor.report['peak_compute_bytes'], 512)
+                self.assertEqual(monitor.report['samples'], 2)
 
     def test_exiting_processes_share_one_wait_budget(self):
         pids = [os.getpid(), os.getppid()]
@@ -523,6 +637,8 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                 self.assertEqual(detail['gpu_report']['stop'], reason)
                 if reason == 'external':
                     self.assertIn('TULDOK_GPU_BACKGROUND_MIB', detail['problem'])
+                    self.assertEqual(detail['gpu_report']['refused_compute'], dict(bytes=1024, reason='disabled'))
+                    self.assertIn('1,024 bytes', run('run', self.folder, detail['id']).stdout)
                 self.assertFalse(detail['product'])
                 self.assertNotIn('None', detail['problem'])
 
@@ -581,6 +697,12 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                 record = self.detail()
                 self.assertEqual(record['gpu_report']['stop'], reason)
                 self.assertEqual(record['state'], 'failed')
+                if reason == 'external':
+                    report = record['gpu_report']
+                    self.assertEqual(report['refused_compute'], dict(bytes=100, reason='unattributed'))
+                    text = run('run', self.folder, record['id']).stdout
+                    self.assertIn('100 bytes', text)
+                    self.assertIn('outside the run', text)
                 self.assertLess(record['seconds'], 6)
                 self.assertEqual(launcher.strays(record['id']), [])
                 self.assertFalse(record['product'])

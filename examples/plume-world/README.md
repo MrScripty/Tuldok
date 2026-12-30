@@ -306,6 +306,37 @@ Axis order is time, row, column, then horizontal and vertical velocity
 in cells per step. Use 1–512 steps, absolute components at most 0.341
 and nonnegative initial density. The output contains steps 1 through T.
 
+## Inspect an interrupted gather continuation
+
+If both the original gather fit and its continuation stopped early,
+you can compare forecasts before deciding whether to spend more GPU
+time. Use the original trusted project, local profile and PyTorch build.
+The command reads the trainer's own serialized state. Never use it with
+untrusted files. Keep both runs, their chain of retained checkpoints
+and the original simulator output. Choose a child run with a confirmed
+restoration and at least one later checkpoint.
+
+```bash
+CUDA_VISIBLE_DEVICES="" python "$example/diagnose.py" "$root" CHILD_RUN_ID "$base/diagnosis"
+```
+
+Use a new destination outside the project. This loads verified weights
+on CPU and regenerates the validation cases. It checks the original
+dataset digest without scoring the test panel. It cannot continue the
+fit, change selection or publish a completed model.
+
+Open `comparison.html` to compare the selected restore point with the
+last verified save in the child. The first scene has the largest signed
+increase in endpoint error, averaged over both commands. Expand **All
+validation checkpoints** to see the retained trajectory. Inspect
+`scores.json` for each family, training commit, run ID and save identity.
+
+The mass adjustment tests how much error remains after scaling only
+the final density field. The error bound tests a separate question.
+A gather update averages five neighboring densities and cannot produce
+a value beyond their range. The [interrupted study](../../docs/plans/single-computer-ai-research/m11-plume-recovery.md)
+explains the calculation and what it can establish.
+
 ## Interrupt and reproduce
 
 The quick checkpoint is at step 8 and the pilot checkpoint at 600.
@@ -320,6 +351,23 @@ plume_project run RUN_ID --json
 plume_project plan recipes/plume-gather-s17 --continue-from RUN_ID 600 IDENTITY --save-review "$base/review.json"
 plume_project build --review "$base/review.json"
 ```
+
+If the first attempt logged more updates after saving the checkpoint,
+you can check those updates as soon as the continuation stops. Supply
+the child run ID. Keep both attempts in the local run store.
+
+```bash
+python "$example/verify.py" "$root" --overlap CHILD_RUN_ID
+```
+
+The verifier follows the recorded restoration and compares complete
+trace lines byte for byte, including batch hashes, losses, gradient
+norms and learning rates. It reports the common range and the child's
+actual state. A partial last line contributes no evidence. A mismatch
+or zero complete shared updates fails the check. A matching prefix
+does not establish that the remaining updates, weights or predictions
+match. See the [interrupted GPU study](../../docs/plans/single-computer-ai-research/s6-plume-retention.md)
+for a failed continuation with matching repeated updates.
 
 For a clean replay, clone the study in a fresh installation with separate
 database, settings and product storage. Connect Python, then build

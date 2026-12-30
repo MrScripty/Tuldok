@@ -349,8 +349,8 @@ class Operations(builds_base.BuildCase):
             shown = self.call('training', run=self.run_id)
         self.assertEqual(shown['checkpoints'], [])
         self.assertIn('recovery', operations.by_name('training', contract_version=2).result)
-        self.assertEqual(shown['recovery'], {'status': 'listed', 'count': 1, 'checkpoints': [
-            dict(step=5, identity=item.identity, bytes=6, parent=None)]})
+        self.assertEqual(shown['recovery'], {'status': 'listed', 'count': 1, 'last_logged_step': 9, 'checkpoints': [
+            dict(step=5, identity=item.identity, bytes=6, parent=None, logged_step_gap=4)]})
         command = [sys.executable, '-m', 'tuldok_project', 'run', self.folder, self.run_id]
         result = subprocess.check_output([*command, '--json'], text=True, timeout=30)
         self.assertEqual(json.loads(result)['recovery'], shown['recovery'])

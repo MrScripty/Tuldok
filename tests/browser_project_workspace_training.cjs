@@ -191,6 +191,8 @@ with Logger(out) as log:
   const [checkpoint, later] = JSON.parse(cli('run', folder, parent.id, '--json')).recovery.checkpoints;
   assert.equal(checkpoint.step, 4);
   assert.equal(later.step, 5);
+  assert.equal(checkpoint.logged_step_gap, 2);
+  assert.equal(later.logged_step_gap, 1);
   let output = '';
   server = launch(python, ['-u', 'app.py', '--port', '0', '--data', catalog, '--project-folder', folder], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', chunk => { output += chunk; }); server.stderr.on('data', chunk => { serverErrors += chunk; });
@@ -510,6 +512,7 @@ with open("gpu.lock", "a") as slot:
   assert.ok(await evaluate(control('Review with original code') + '.disabled'));
   await choose(picker, checkpoint.identity);
   assert.ok((await readAside()).includes(checkpoint.identity));
+  assert.match(await readAside(), /2 steps behind the last logged step \(6\)/);
   await fits();
   await evaluate(control('Review continuation') + '.click(); true');
   await planReady();
@@ -526,6 +529,7 @@ with open("gpu.lock", "a") as slot:
   const review = await readAside();
   assert.ok(review.includes('Continue from step 4') && review.includes(parent.id) && review.includes(checkpoint.identity));
   assert.ok(review.includes('Original trainer commit ' + parent.commit));
+  assert.ok(review.includes('2 steps behind the last logged step (6)'));
   assert.ok(!review.includes(later.identity) && !review.includes('Run from the code as it is on disk'));
   await fits();
   assert.deepEqual((await api('build_requests')).requests.map(r => r.id), [asking.id]);

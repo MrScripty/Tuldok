@@ -163,6 +163,30 @@ versions. Select `--environment NAME` if there are several. This leaves
 the binding unchanged. Packages, hardware, data access, available memory
 and device compatibility still require review before a build.
 
+When testing a restored project, use a separate database and set
+`TULDOK_PROJECT_HOME` to the restored storage. Before trusting the copy,
+run this check with the original storage disconnected if possible.
+
+```sh
+tu doctor "$PROJECT" --check-run-paths
+```
+
+This checks recorded run and product directories, including interrupted
+attempts and older products, against their expected locations under
+the selected home. The check requires recorded runs. Missing directories,
+links below the home, mismatched IDs and paths elsewhere fail this
+single-home test. A project deliberately spread over multiple locations
+can still work while failing this test. No binding or directory changes.
+
+Keep the original storage until you have verified the copy. Changing
+`TULDOK_PROJECT_HOME` affects future writes. Opening a copied checkout
+with `--rebind` leaves recorded run and product paths untouched. An
+apparently successful read may still depend on the original disk.
+Restore the recorded layout if needed. Check the contents separately
+with the [checkpoint checks](contracts/project-folder.md#continuing-training-from-a-checkpoint)
+and the study's own verifier. [The plume restoration](plans/single-computer-ai-research/r16-relocated-recovery.md)
+illustrates the difference.
+
 Use `--benchmark NAME` to check a committed summary against the current
 benchmark definition before spending training time. If the summary
 requires earlier definitions, keep the cited Git history and project
@@ -831,6 +855,46 @@ weights outside Git remain separate. Inspect the code and the plan
 before rebuilding. The restored checkout keeps its original project
 ID. For copies already open elsewhere, use the existing project or
 a fresh profile to avoid moving the original binding.
+
+## Recover recorded runs under a different home
+
+Use this when you have a trusted database backup and a full copy of
+the run directories. Keep the originals. Close workers and use a separate
+database restored from the backup. Check that `TULDOK_DATABASE_URL`
+selects that database. A Git bundle and a product export alone cannot
+restore the run history.
+
+Put the copied directories under
+`NEW_HOME/PROJECT_ID/runs/RUN_ID`. If the history spans several old
+homes, bring every run together under the selected project ID. Keep
+the copy stationary. Select the parent of the project ID directory.
+
+```sh
+export TULDOK_PROJECT_HOME="$NEW_HOME"
+tu home
+tu relocate-runs "$PROJECT"
+```
+
+Check the project ID and old and new locations. Compare the inventory
+with your backup, especially for interrupted runs. Tuldok checks the
+recorded product digests and the checkpoints it finds in interrupted
+recipes. A checkpoint missing from the copy can go undetected unless a
+continuation selected it. An interrupted attempt can lack an independent
+digest for its output. A valid local manifest cannot authenticate the
+archive. Use an original file inventory or archive checksum too.
+
+When the preview agrees, set REVIEW to the printed identifier and run
+
+```sh
+tu relocate-runs "$PROJECT" --apply "$REVIEW"
+```
+
+This updates the database paths after another check. It never copies
+or deletes files. If the checkout moved too, use `tu runs "$PROJECT" --rebind`
+in the restored database to bind that checkout separately. Check the
+environments, verify checkpoints, repeat the study verifier and review
+the next plan before starting training. See the [Python interface](contracts/script-v1.md#relocate-a-restored-run-history)
+and [plume recovery checks](plans/single-computer-ai-research/r17-relocate-runs.md).
 
 ## Keep the research library current
 

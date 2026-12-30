@@ -187,8 +187,12 @@ def _parser(only=None):
     doctor.add_argument('--interpreter', help='absolute path of the trusted Python to check against a project')
     doctor.add_argument('--environment', help='project environment name, required if there are multiple')
     doctor.add_argument('--benchmark', help='check the committed summary and producer evidence before rebuilding')
+    doctor.add_argument('--check-run-paths', action='store_true',
+                        help='check saved run and product directories against the current project home')
     doctor.add_argument('--json', action='store_true', help='print the checks and recovery actions as JSON')
     gpu = commands.add_parser('gpu-status', help='check GPU memory and desktop sharing without starting CUDA')
+    gpu.add_argument('--observe', type=_positive, metavar='SECONDS',
+                     help='recheck for 1–300 seconds after admission, stopping at the first refusal')
     gpu.add_argument('--json', action='store_true', help='print policy, aggregate readings and decision as JSON')
     home = commands.add_parser('home', help="show the directory that holds every project's local home",
                                description="Show the directory that holds every project's local home, or save it "
@@ -336,6 +340,11 @@ def _parser(only=None):
     database = argparse.ArgumentParser(add_help=False)
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
+
+    relocate = commands.add_parser('relocate-runs', parents=[database],
+        help='review paths in a restored database against an existing copy under the selected home')
+    relocate.add_argument('--apply', metavar='REVIEW', help='recheck and update recorded directories for this review')
+    relocate.add_argument('--json', action='store_true', help='print one JSON document')
 
     ordinary = argparse.ArgumentParser(add_help=False)
     ordinary.add_argument('--environment', help='environment name, defaults to the device name')
@@ -1071,12 +1080,31 @@ def _gpu_status(arguments):
             return f'{size:,} bytes'
         return shown + ' MiB'
 
-    report = v1.gpu_status()
+    if arguments.observe and not arguments.json and sys.stdout.isatty():
+        print(f'Checking GPU admission for {arguments.observe} s after the first pass. Press Ctrl+C to stop.',
+              flush=True)
+    try:
+        report = v1.gpu_status(observe_seconds=arguments.observe)
+    except KeyboardInterrupt:
+        print('GPU check cancelled.', file=sys.stderr)
+        return 130
+    except v1.Error as error:
+        print(str(error), file=sys.stderr)
+        return 2
     if arguments.json:
         _json(report)
     else:
         if policy := report['policy']:
             print(gpu_guard.advice(policy))
+        if window := report.get('observation'):
+            if window['checks_passed']:
+                print(f"{window['checks_passed']} checks passed · {window['readings']} readings · "
+                      f"{window['elapsed_seconds']:.2f} s since first pass ({window['requested_seconds']} s requested)")
+            else:
+                print('Initial check failed. Observation did not start.')
+            if window['readings']:
+                print(f"Minimum free {memory(window['min_free_bytes'])} · "
+                      f"peak compute clients {memory(window['peak_client_bytes'])}")
         for sample in report['samples']:
             busy = sample['utilization_pct']
             activity = 'utilization unknown' if busy is None else f'{busy}% utilization'
@@ -2236,6 +2264,19 @@ def _show_run(row, event, folder):
                          ('sampled peak background', memory(gpu.get('peak_background_bytes')))])
         if gpu['stop']:
             rows.append(('GPU stop', gpu['stop']))
+        if refused := gpu.get('refused_compute'):
+            cause = {
+                'disabled': 'background sharing disabled',
+                'new': 'client appeared after admission',
+                'owner': 'different user',
+                'replaced': 'client start time changed',
+                'unavailable': 'process details unavailable',
+                'exited': 'process had exited at inspection',
+                'unattributed': 'live process outside the run or missing its identity',
+            }[refused['reason']]
+            size = refused['bytes']
+            amount = memory(size) if size >= 1048576 else f'{size:,} bytes'
+            rows.append(('refused GPU allocation', f'{amount} · {cause}'))
     inspect_parent = False
     if selected := row.get('continuation'):
         rows.append(('selected checkpoint', f"{selected['run']} step {selected['step']}  {selected['identity']}"))
@@ -2280,10 +2321,13 @@ def _show_run(row, event, folder):
     check = row.get('checkpoint_check')
     if check:
         rows.append(('checkpoint check', f"{check['status']}, {check['count']} published, {check['omitted']} omitted"))
+        if 'last_logged_step' in check:
+            rows.append(('last logged step', check['last_logged_step']))
         for item in check['checkpoints']:
             message = item['status']
             if message == 'verified':
-                message += f"  {_size(item['bytes'])}  {item['identity']}"
+                gap = item.get('logged_step_gap')
+                message += f"  logged gap {gap if gap is not None else 'unknown'}  {_size(item['bytes'])}  {item['identity']}"
                 if not preview and not inspect_parent and (not selected or item['step'] > selected['step']):
                     preview = ['tu', 'plan', _positional_path(folder), row['reference'], '--continue-from',
                                row['id'], str(item['step']), item['identity']]
@@ -2297,6 +2341,10 @@ def _show_run(row, event, folder):
         rows.append(('checkpoint id', latest['identity']))
         if (not inspect_parent and row['commit'] and not row['scratch']
                 and row['state'] in (*builds.ENDED_BADLY, 'cancelled')):
+            if 'last_logged_step' in recovery:
+                rows.append(('last logged step', recovery['last_logged_step']))
+            gap = latest.get('logged_step_gap')
+            rows.append(('latest logged gap', gap if gap is not None else 'unknown'))
             choices = [item for item in recovery['checkpoints'] if not selected or item['step'] > selected['step']]
             if choices:
                 rows.append(('recent steps', ', '.join(str(item['step']) for item in choices[-8:])))
@@ -5194,6 +5242,30 @@ def _decision_review(arguments, dsn):
     return 0
 
 
+def _relocate_runs(arguments, dsn):
+    from . import v1
+
+    result = v1.relocate_runs(arguments.folder, dsn=dsn, apply=arguments.apply)
+    if arguments.json:
+        _json(result)
+        return 0
+    print('Updated recorded directories.' if result['applied'] else 'Preview only. No changes made.')
+    print('Project', result['project'])
+    for home in result['previous_homes']:
+        print('Recorded home', json.dumps(home))
+    print('Selected home', json.dumps(result['home']))
+    print(f"Checked {_plural(result['runs'], 'run')}, {_plural(result['products'], 'product')} and "
+          f"{_plural(result['checkpoints'], 'checkpoint')} from interrupted training.")
+    if result['without_output_digest']:
+        print('No original output digest for', ', '.join(result['without_output_digest']))
+        print('Compare these attempts with the archive. An omitted checkpoint or log may go undetected.')
+    print('The checkout binding, environments and files remain unchanged.')
+    if not result['applied']:
+        print('Keep a database backup. To update the recorded paths in this database, repeat with --apply',
+              result['review'])
+    return 0
+
+
 def _database_command(arguments):
     if arguments.command == 'decision-review' and arguments.comparison is not None and not arguments.rule:
         print('To inspect the saved comparison without a database or rule:\n'
@@ -5245,6 +5317,8 @@ def _database_command(arguments):
             return 1
 
     try:
+        if arguments.command == 'relocate-runs':
+            return _relocate_runs(arguments, dsn)
         if arguments.command == 'decision-review':
             return _decision_review(arguments, dsn)
         if arguments.command in ('resume', 'check-trials'):
@@ -5459,13 +5533,14 @@ def main(argv=None):
         return _gpu_status(arguments)
     if arguments.command == 'doctor':
         from . import doctor
-        if (((arguments.interpreter is not None or arguments.benchmark is not None) and arguments.folder is None)
+        needs_folder = arguments.interpreter is not None or arguments.benchmark is not None or arguments.check_run_paths
+        if ((needs_folder and arguments.folder is None)
                 or (arguments.environment is not None and arguments.interpreter is None)):
-            print('Use tu doctor PROJECT [--benchmark NAME] [--interpreter PYTHON [--environment NAME]].',
+            print('Use tu doctor PROJECT [--check-run-paths] [--benchmark NAME] [--interpreter PYTHON [--environment NAME]].',
                   file=sys.stderr)
             return 2
         report = doctor.diagnose(arguments.folder, environment=arguments.environment, interpreter=arguments.interpreter,
-                                 benchmark=arguments.benchmark)
+                                 benchmark=arguments.benchmark, check_run_paths=arguments.check_run_paths)
         if arguments.json:
             _json(report)
         else:
