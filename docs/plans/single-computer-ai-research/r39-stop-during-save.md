@@ -26,3 +26,72 @@ private PostgreSQL 16 socket, one math thread per trainer, CPU 8 for
 qualification and 4 GiB without swap per scope. This measures the
 work avoided at a particular boundary. It cannot establish competitive
 restart performance or a guaranteed deadline.
+
+## Two full CPU decoder runs
+
+During serialization at update 24, a separate observer called the
+public checkpoint stop API. The output file grew during each call.
+After each call, the file was still in the temporary slot, well
+short of its final 606,915,037 bytes. The launcher verified the
+checkpoint before recording cancellation. Each continuation used a
+new plan reviewed against the chosen identity.
+
+| Observation | Previous trainer | Corrected trainer |
+| --- | ---: | ---: |
+| Bytes before request | 3,993,216 | 3,145,728 |
+| Bytes after request | 122,569,536 | 119,537,664 |
+| Last parent update | 25 | 24 |
+| First child update | 26 | 25 |
+| Repeated updates | 0 | 0 |
+| Request through builder return, seconds | 8.641 | 5.167 |
+| Child build through first observed trace, seconds | 15.347 | 21.500 |
+
+The corrected trainer acknowledged the existing save. That removed
+one extra checkpoint write. It moved update 25 to the continuation.
+Both runs still needed 48 updates. These single observations used
+different cores on a shared workstation with concurrent work. The
+later first trace on the corrected path and the earlier parent exit
+cannot establish a timing advantage.
+
+The [run records](r39-continuation.json) include both attempts for
+each project. Each trace matched uninterrupted PyTorch byte for byte.
+Final model tensors, training data, 32 validation observations and
+effective work matched across both trainers. The compatibility keys
+include the trainer source. Keep the original commit for continuing
+older runs. Each private backup recovered four runs, one checkpoint
+and three products on a fresh local database with no planned builds.
+The saved product exports including lineage matched after recovery.
+
+The quick decoder, character flow and plume tests reproduced two
+writes at steps 8 and 9 before the fix. Requests inside the step 8
+and penultimate step 15 writes each stopped on that exact update after
+the fix. A gradient accumulation test also triggered the request
+when logging step 8, before the next microbatch. The corrected example
+resumed with identical gradients, optimizer, scaler and sampling state.
+A request after the new check may still wait for another safe point.
+
+## Repeat the live test
+
+Use the [R21 CPU environment](r21-measured-stop.md), the application
+and tests on PYTHONPATH and fresh storage outside Git. Run from the
+checkout with the original memory logger update from
+[PR 587](https://github.com/MrScripty/Tuldok/pull/587) included.
+For the previous trainer, use 462f376c and the same absolute path
+to [the observer](r39_replay.py) with an extra `--prior` argument.
+Set TULDOK_DATABASE_URL to a separate disposable database for each.
+A run that misses the write fails the check.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 HF_HUB_OFFLINE=1
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 taskset -c 4 \
+  python "$OBSERVER" "$DEST"
+```
+
+The previous trainer used core 6. The corrected trainer used core 4
+with the generated code from 101f9ead combined with 462f376c.
+The private decoder-stop-2026-12-30 archive keeps both source
+bundles, request histories, controls, database dumps, backup receipts
+and the recovered product inventories. In the desktop library search
+for **Stop during a scheduled save** and open **Compared studies**.
