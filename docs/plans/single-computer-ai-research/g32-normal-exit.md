@@ -49,3 +49,65 @@ unresolved at two seconds from the first check or when the custodian
 finishes, whichever comes first. Close on every path. Test late signals,
 repeated rows, pressure, deadline, missing confirmation, and errors.
 Repeat AB BA AB under the custodian. Continue to record failures.
+
+## Final checks on December 30
+
+The supervisor takes ownership of a single open process descriptor
+only after the wait expires and the last-thread hint still matches.
+The [Linux stat fields](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html)
+are 9 for flags, 20 for thread count and 22 for start ticks. The
+installed 7.0.0-31 kernel headers define PF_EXITING as 0x00000004 in
+linux/sched.h. A hint cannot authorize publication. A subsequent
+driver row for a previously dropped job still fails as external.
+Unresolved descriptors trigger ownership at completion or at the
+first check at least two seconds from the original check. Polling
+can detect a signal later than the actual exit.
+
+Use the managed reproduction from this branch with two clean source
+trees on Linux. Use 2b79709f for ORIGINAL, the updated source for
+UPDATED and CPU CPython 3.12.3. The child creates 190,000 separate
+mappings. Check vm.max_map_count first. The test machine allowed
+1,048,576. Keep the system settings unchanged.
+
+```bash
+export CUDA_VISIBLE_DEVICES=''
+for root in "$ORIGINAL" "$UPDATED" "$UPDATED" "$ORIGINAL" "$ORIGINAL" "$UPDATED"; do
+  PYTHONPATH="$root" systemd-run --user --scope --quiet -p MemoryMax=5G -p MemorySwapMax=0 \
+    taskset -c 20,22 python docs/plans/single-computer-ai-research/g32_exit.py
+done
+```
+
+| CPU check | Original ms | Revised ms | Original accepted | Revised accepted |
+| --- | --- | --- | ---: | ---: |
+| First managed check with descriptor retention | 359.9, 1181.4, 1453.6 | 336.7, 911.7, 2102.3 | 0/3 | 3/3 |
+| Final revision | 363.2, 379.8, 335.5 | 381.0, 373.7, 342.4 | 0/3 | 3/3 |
+
+All children exited zero with no strays. Times include returning
+the outcome to the caller. They cannot establish when a descriptor
+became readable. Tests separately control the signal and clock to
+check both boundaries. Replaying the failed hardware attempt remains
+open. None of these CPU runs measures NVIDIA driver teardown.
+
+### Regression checks
+
+Use an isolated PostgreSQL 16 database and CPU-only PyTorch. In the
+test shell start with the fixture defaults. An initial prototype run
+inherited the workstation's monitor policy. The fake CUDA tests then
+tried to import nvidia-ml-py in the CPU interpreter and reported 18
+errors or failures. A clean test environment passed the prototype suite.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests"
+unset TULDOK_GPU_LIMIT_MIB TULDOK_GPU_BACKGROUND_MIB TULDOK_GPU_RESERVE_MIB
+python -m unittest -v test_tuldok_project_{gpu_guard,cuda_trial,launcher}
+python -m unittest -v test_tuldok_project_{serving,sweeps}
+python -m unittest -v test_tuldok_project_continuation
+```
+
+The final tree passed 123 monitor, CUDA trial and launcher tests,
+82 serving and sweep tests and 46 ordinary continuation tests.
+The two private volume tests skipped in that run passed separately
+under the R8 mount namespace with an 8 MiB tmpfs. All 253 passed.
+Ruff and the whitespace check passed. Keep the workstation policy
+in force for hardware runs. The private decoder-probes-2026-12-30
+archive retains the run reports and both rounds of launch tests.
