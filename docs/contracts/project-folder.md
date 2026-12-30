@@ -4346,6 +4346,19 @@ triggers an `ownership` stop. A repeated stale
 reading or a new unrecognized process triggers an `external` stop.
 Graphics activity affects free memory and device utilization.
 
+For an `external` stop, inspect `tu run PROJECT RUN`. New run reports
+show the driver allocation that triggered refusal. In JSON,
+`gpu_report.refused_compute.bytes` is the size of that one allocation.
+It is separate from the sampled training and background peaks. The
+`reason` field distinguishes disabled sharing (`disabled`), a new client
+during admission (`new`), a different user (`owner`), a changed process
+start time (`replaced`), missing process details (`unavailable`), an
+observed exit (`exited`) and a live process that could not be tied to
+the job (`unattributed`). No client names or process IDs are retained.
+An unattributed reading alone cannot identify another application.
+Check current activity before scheduling another run. Increasing the
+background allowance does not admit new clients during training.
+
 These checks cannot enforce a hard allocation cap or guarantee a
 responsive display. A spike between samples, a stalled driver or slow
 cleanup can still disrupt the desktop. The monitor cannot diagnose a

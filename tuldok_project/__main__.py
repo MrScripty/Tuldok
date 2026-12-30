@@ -2234,6 +2234,19 @@ def _show_run(row, event, folder):
                          ('sampled peak background', memory(gpu.get('peak_background_bytes')))])
         if gpu['stop']:
             rows.append(('GPU stop', gpu['stop']))
+        if refused := gpu.get('refused_compute'):
+            cause = {
+                'disabled': 'background sharing disabled',
+                'new': 'client appeared after admission',
+                'owner': 'different user',
+                'replaced': 'client start time changed',
+                'unavailable': 'process details unavailable',
+                'exited': 'process had exited at inspection',
+                'unattributed': 'live process outside the run or missing its identity',
+            }[refused['reason']]
+            size = refused['bytes']
+            amount = memory(size) if size >= 1048576 else f'{size:,} bytes'
+            rows.append(('refused GPU allocation', f'{amount} · {cause}'))
     inspect_parent = False
     if selected := row.get('continuation'):
         rows.append(('selected checkpoint', f"{selected['run']} step {selected['step']}  {selected['identity']}"))
