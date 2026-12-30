@@ -38,3 +38,61 @@ and check the complementary halves against the twelve-pair mean within
 1e-9 points. Reject invalid or incomplete pairs. Verify backup recovery
 and Map navigation to both source studies. Use isolated PostgreSQL,
 CUDA hidden, two CPU threads, one math thread and 4 GiB per client.
+
+## Results on December 30
+
+The [observed rankings](../../research/jepa-six-subsets.md) met the
+strict criterion on both panels. All 1,848 subset rows matched a
+separate computation from raw predicted and true fields. Every
+complementary pair of halves recovered the twelve-pair mean within
+1e-9 points per route and family. The [summary](../../research/jepa-six-subsets.json)
+reports signed errors, with negative gaps favoring JEPA. The
+[family table](../../research/jepa-six-families.csv) counts reversals
+out of 924 for each W19 family.
+
+The protocol was committed at `803e9734`. The source inventories came
+from W17 at `13072ba5` and W19 at `5d24de06`. Preparation verified
+both exports against the separate archive checksums and read 24 and
+48 source runs respectively. The analysis at `49ecb6a5`, its clean
+bundle replay and the analysis at `5d04c032` prepared from separate
+W17 and W19 replays produced three distinct step run IDs. All three
+reports, family tables and subset tables matched byte for byte.
+Recovery in a fourth database returned the original products with
+no builds scheduled. Both source restore commands passed.
+
+At 1440 and 390 pixels the installed workspace showed both analyses,
+all three backup and output receipts, the two source revisions and
+navigation in both directions. A refresh of 115 repositories left
+the 310-entry library unchanged. The offline viewer checked both
+panels and all 924 complementary selections at each width. The
+private archive retains the inputs, outputs, backup receipts, Git
+bundles, verifier logs and four PostgreSQL dumps.
+
+## Reproduce
+
+Set SIX and TWELVE to verified W17 and W19 product directories.
+Choose new ROOT and OUT directories and an isolated Tuldok database
+and storage location. Use Python 3.12 with NumPy. Keep a fresh
+directory for each run. Check the product manifest digests against
+the original backup records before preparing a study.
+
+```sh
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+ex=examples/plume-jepa
+python "$ex/prepare_subsets.py" "$ROOT" "$SIX" "$TWELVE"
+git -C "$ROOT" init -b six-subsets
+git -C "$ROOT" add code project
+git -C "$ROOT" commit -m 'Score all matched halves'
+python -m tuldok_project connect "$ROOT/project" python "$(python -c 'import sys;print(sys.executable)')"
+python -m tuldok_project plan "$ROOT/project" steps/subsets --save-review "$ROOT-plan.json"
+python -m tuldok_project build "$ROOT/project" --review "$ROOT-plan.json" --yes
+python -m tuldok_project products "$ROOT/project" --save-to "$OUT" --with-lineage
+python "$ex/verify_subsets.py" "$SIX" "$TWELVE" "$OUT"
+python -m unittest discover -s tests -p 'test*jepa*.py'
+```
+
+All 63 JEPA tests passed on CPU. Synthetic controls included a tie
+in one subset, a single decisive seed, a repeated seed across cohorts,
+shuffled observations, an incorrect subject, missing and duplicate
+measurements and invalid scores.

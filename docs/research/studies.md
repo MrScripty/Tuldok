@@ -84,6 +84,11 @@ on one seed. The original test result above is unchanged.
   error. The twelve-pair comparison still favored JEPA for learned
   gradient magnitude and direct prediction for calculated gradients.
 
+* [Does the reversal survive six pairs?](jepa-six-subsets.md)
+  All 924 ways of keeping half the replication fits preserved the
+  average ranking on both panels. Only 17 of 64 sharp plume families
+  showed both rankings for every subset.
+
 * [Does the readout change which plume model wins?](jepa-readouts.md)
   On 64 new simulated families the average ranking on sharp plumes
   reversed when we supplied the gradient calculation. Across six

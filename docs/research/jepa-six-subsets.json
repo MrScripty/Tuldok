@@ -1,0 +1,74 @@
+{
+  "sharp": {
+    "reversals": 924,
+    "subsets": 924,
+    "measures": {
+      "magnitude": {
+        "six": -2.5729197483903783,
+        "twelve": -4.276795824789548,
+        "minimum": -6.599148647569137,
+        "maximum": -1.9544430020099581,
+        "at_or_below": 912
+      },
+      "density": {
+        "six": 4.5076492833726745,
+        "twelve": 4.933887783508012,
+        "minimum": 0.3316824274184905,
+        "maximum": 9.536093139597533,
+        "at_or_below": 372
+      },
+      "change": {
+        "six": 7.080569031763053,
+        "twelve": 9.21068360829756,
+        "minimum": 4.679692049140739,
+        "maximum": 13.74167516745438,
+        "at_or_below": 98
+      },
+      "families": {
+        "six": 47,
+        "twelve": 57,
+        "minimum": 31,
+        "maximum": 62,
+        "at_or_below": 49
+      }
+    },
+    "always": 17,
+    "never": 0
+  },
+  "ordinary": {
+    "reversals": 924,
+    "subsets": 924,
+    "measures": {
+      "magnitude": {
+        "six": -4.585792627323096,
+        "twelve": -3.583813809411877,
+        "minimum": -4.504195524375906,
+        "maximum": -2.663432094447847,
+        "at_or_below": 0
+      },
+      "density": {
+        "six": 4.416653361587057,
+        "twelve": 5.991322249484059,
+        "minimum": 2.765803954442184,
+        "maximum": 9.216840544525933,
+        "at_or_below": 78
+      },
+      "change": {
+        "six": 9.002445988910154,
+        "twelve": 9.575136058895936,
+        "minimum": 6.5850454921089225,
+        "maximum": 12.565226625682948,
+        "at_or_below": 290
+      },
+      "families": {
+        "six": 62,
+        "twelve": 54,
+        "minimum": 48,
+        "maximum": 61,
+        "at_or_below": 924
+      }
+    },
+    "always": 39,
+    "never": 2
+  }
+}
