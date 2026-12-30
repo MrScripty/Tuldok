@@ -707,7 +707,7 @@ def _parser(only=None):
                                   help='with --save-to, include recorded input run IDs for an offline guide')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
-    source = commands.add_parser('restore-study', help='restore a mapped revision from a local Git bundle')
+    source = commands.add_parser('restore-study', help='restore a study from a Git bundle')
     source.add_argument('map', help='trusted local research map JSON')
     source.add_argument('study', help='entry ID in the saved map')
     source.add_argument('bundle', help='trusted local Git bundle containing the recorded commit and its history')
@@ -723,7 +723,7 @@ def _parser(only=None):
                           help='recover only Git source, branches and tags without a database or research Map')
     recovery.add_argument('--database-url', help=f'the local Postgres database, default ${DATABASE_VARIABLE}')
     recovery.add_argument('--json', action='store_true')
-    refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
+    refresh = commands.add_parser('refresh-map', help='add Git projects to a Map')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
     selection = refresh.add_mutually_exclusive_group()
@@ -732,7 +732,7 @@ def _parser(only=None):
     selection.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
     refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
     refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
-    histories = commands.add_parser('map-backups', help='record verified project backup counts in a private Map')
+    histories = commands.add_parser('map-backups', help='index backups in a Map')
     histories.add_argument('map', help='existing research library JSON')
     histories.add_argument('--backup', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                            help='trusted backup and separately recorded digest, repeat for each copy')
@@ -750,10 +750,12 @@ def _parser(only=None):
                               help='verify a run and its recorded inputs in a --with-lineage export (repeatable)')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
-    results = commands.add_parser('map-results', help='find verified run outputs by producing revision in Map')
+    results = commands.add_parser('map-results', help='match saved outputs in a Map')
     results.add_argument('map', help='existing private research library JSON')
     results.add_argument('--products', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                          help='saved products and separately recorded products.json digest (repeatable)')
+    results.add_argument('--match-inputs', nargs=2, metavar=('PROJECT', 'REVISION'),
+                         help='match committed analysis files by content against all declared exports')
     results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
     results.add_argument('--json', action='store_true')
     restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
@@ -5972,7 +5974,8 @@ def main(argv=None):
     if arguments.command == 'map-results':
         from . import v1
         try:
-            result = v1.map_results(arguments.map, arguments.products, check=arguments.check)
+            result = v1.map_results(arguments.map, arguments.products, check=arguments.check,
+                                    match_inputs=arguments.match_inputs)
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -5983,6 +5986,13 @@ def main(argv=None):
             print(f"Verified {result['inventories']} distinct inventories. Study entries {action} · {len(result['updated'])}.")
             print(f"Output records · {result['matched']} matched, {result['unmapped']} without a matching revision, "
                   f"{result['unpinned']} scratch or adopted. Inventories can overlap.")
+            if report := result.get('input_matches'):
+                print(f"Committed files · {report['matched']} of {report['files']} matched, "
+                      f"{report['ambiguous']} with multiple runs. Equal bytes alone cannot establish use.")
+                for item in report['matches']:
+                    print(f"{item['sha256']} · {item['copies']} file(s)")
+                    for row in item['runs']:
+                        print(f"  {row['run']} · {row['reference']} {row['subject']}".rstrip())
         return 3 if arguments.check and result['updated'] else 0
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)
