@@ -100,6 +100,14 @@ holding one JSON object. The checker refuses:
 read-only copy of only those paths at the commit it runs from, and only
 changes to tracked files under them stop a run that is not a scratch run.
 
+A tracked file can differ from the commit even when Git status appears
+clean. If Tuldok reports a change you cannot see, run `git ls-files -v`
+from the code root. A lowercase letter marks an assumed-unchanged file.
+`S` or `s` marks a skip-worktree file. Tuldok checks those paths using a
+temporary index and leaves your index and flags intact. Files omitted
+by sparse checkout remain available from the commit. Checking thousands
+of flagged files can take longer than an ordinary status check.
+
 The **code root** is the directory that commands run in and that code paths in
 definitions are relative to. It must be an existing directory. A folder kept at
 `projects/surrogate-lab/` inside the code repository uses `../..`.
