@@ -39,3 +39,67 @@ identities and all case scores. Compare aggregate metrics independently
 within 1e-6 and repeat from the restored database. Use an offline
 interactive view to inspect both commands and the signed errors. Report
 the limits of this single trajectory and leave final evaluation untouched.
+
+## Results on December 29, 2026
+
+Continuing from 2,500 to 3,500 updates **increased** mean endpoint
+error by 0.788 percentage points. Ten of the twelve families got worse.
+Scene 50 had the largest increase, from 81.14% to 83.77%. Scene 91
+improved by 1.64 points. [Check each family](m11-validation.csv).
+There is only one training trajectory.
+
+| Update | Checkpoint prefix | One step | Step 48 | Mass adjusted at 48 | One-step squared error bound |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2,000 | `0a15179ba499` | 3.120% | 63.46% | 55.67% | 1.56% |
+| 2,500 | `1b3db47d6beb` | 3.083% | 64.20% | 55.84% | 1.60% |
+| 3,000 | `c23f79983897` | 3.103% | 64.61% | 55.96% | 1.58% |
+| 3,500 | `b39ddef8fcc5` | 3.081% | 64.99% | 56.57% | 1.61% |
+
+A nearly unchanged one-step error coexisted with a worse rollout.
+Rescaling helped every family at each save. At 3,500 updates, mean
+error remained 56.57% after correction. A uniform change in density
+therefore cannot account for the spatial discrepancy. Rescaling the
+last frame cannot undo earlier transport mistakes.
+
+The simulator sometimes produces densities outside the range of the
+five inputs to a gather cell. Even ideal local averages would incur
+at least 1.61% of the measured one-step squared error at update 3,500.
+The fraction ranged from 0.74% to 2.09% across families. This is a
+weak lower bound. It cannot establish how much of the remaining
+error can be trained away or explain how errors interact over 48 steps.
+An informative next test is to enforce the initial mass after every
+step and compare against final-only correction on the same commands.
+
+## Reproduction
+
+Use the trusted simulator and interrupted attempt directories from the
+December 29 plume study. Attempt `84830634f1` was cancelled. Its child
+`9dbf8d65fd` stopped during GPU contention. The simulator product digest
+was `240f82304114cd602644706f9c8d7ac070268235a45899c6784126f5f6c54378`.
+No output was promoted to a completed fit. The [example guide](../../../examples/plume-world/README.md#inspect-an-interrupted-gather-continuation)
+explains how to repeat this on another stopped pair.
+
+At 6e7023e0 use the study interpreter (Python 3.12, PyTorch 2.10.0+cu128,
+NumPy 1.26.4) and configure the project database and product home.
+Use CPU only. Supply an empty destination path and set BROWSER to a
+Chromium headless shell.
+
+```bash
+export CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/tests"
+python examples/plume-world/diagnose.py "$root" 9dbf8d65 "$out"
+node examples/plume-world/check_viewer.cjs "$out/comparison.html"
+```
+
+Two restores of the project schema into separate empty databases
+produced byte-identical scores and interactive pages from the same
+saved files. A separate local implementation used the raw layer
+weights, explicit periodic indexing and a padded stencil. It compared
+384 family scores and 32 aggregate values. Maximum absolute difference
+was 1.50e-7 or less. The private copy retains the calculation and data.
+
+With CPU-only PyTorch, `python -m unittest -v test_tuldok_plume_world`
+passed 17 tests in 75.547 s. The browser checks covered playback,
+the shared history through step eight, the fork at step 48, all 12
+scenes, the checkpoint table and four viewport widths. The original
+quick comparison also passed the spatial check for all 48 rollouts.
