@@ -34,7 +34,7 @@ class PlumeWorld(unittest.TestCase):
         cls.addClassCleanup(torch.set_rng_state, previous[2])
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
-            for name in ['prepare', 'simulate', 'transport', 'forecast', 'verify', 'train', 'evaluate', 'stress',
+            for name in ['prepare', 'simulate', 'transport', 'forecast_trace', 'forecast', 'verify', 'train', 'evaluate', 'stress',
                          'compare', 'diagnose']:
                 sys.modules.pop(name, None)
             import prepare
@@ -328,6 +328,26 @@ class PlumeWorld(unittest.TestCase):
                     model.rollout(torch.rand(b, 24, 24), torch.rand(b, h, 24, 24, 2)).sum().backward()
                 ops = mode.get_flop_counts()['Global']
                 self.assertEqual(ops[torch.ops.aten.mm] + ops[torch.ops.aten.addmm], self.transport.cost(cfg))
+
+    def test_forecast_trace_matches_each_observed_prefix(self):
+        np = self.np
+        frames, _ = self.sim.simulate(np.array([2, 5]))
+        actual = np.roll(frames[:, :, 1:], 1, axis=-1)
+        teacher = frames[:, :, 1:] * 0.9
+        scores, curves = self.evaluate.measure(frames, actual, teacher)
+        rows = self.evaluate.predictions(['a', 'b'], frames, actual, scores, curves)
+        self.assertEqual(len(rows), 96)
+        for case, index in [('a', 0), ('b', 1)]:
+            panel = [row for row in rows if row['case'] == case]
+            self.assertEqual([row['step'] for row in panel], list(range(1, 49)))
+            for row in panel[:8]:
+                self.assertNotIn('response', row)
+            for step in [9, 16, 48]:
+                prefix, _ = self.evaluate.measure(frames[:, :, :step+1], actual[:, :, :step], teacher[:, :, :step])
+                for metric, vector in prefix.items():
+                    self.assertAlmostEqual(panel[step-1][metric], vector[index], places=12)
+            for metric, vector in scores.items():
+                self.assertEqual(panel[-1][metric], vector[index])
 
     def test_known_error_and_undefined_response(self):
         np = self.np

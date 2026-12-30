@@ -98,6 +98,17 @@ plume_matrix --report
 plume_project status
 ```
 
+Inspect the highest endpoint error for one fit with
+`plume_project cases plume-validation --subject plume-gather-s17 --metric endpoint --json`.
+The `trace` follows the selected scene for 48 steps. Use `--offset 1`
+to inspect the second case. Each field summary shows peak density and
+zero-based (row, column) for continue and turn, taking the first maximum
+in row order. Scores use the full fields. Endpoint and persistence refer
+to the current step. Average and teacher are means through that step,
+and mass is the worst drift so far. Response has no value while the
+reference futures coincide. The displayed forecast always comes from
+the free rollout, even when inspecting a comparison with the teacher.
+
 Keep the scatter candidate regardless of performance. Record validation,
 then review the separate test panel with its own review ID. The test
 build reuses the simulator output and all four fits.
