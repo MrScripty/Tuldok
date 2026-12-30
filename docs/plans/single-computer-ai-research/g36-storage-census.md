@@ -28,3 +28,13 @@ median report time in each process. Measure Python allocation peaks on
 during actual training with the same six warmup and 50 timed pairs as
 G35. Compare to bare steps and report the G35 flags. Distinguish CPU
 results from CUDA evidence. Leave GPU work out of this experiment.
+
+## Follow-up before testing every fifth update
+
+The first two pairs of CPU training sessions showed lower total
+overhead for the revised reader in both orders. Both revised sessions
+still exceeded 2 ms per pair on the median. Check the fifth-step
+schedule separately in original, revised, revised, original order.
+Use the same controls and require four identical published reports.
+Apply the G35 threshold of 5% extra total time per session. Report
+every session, including both orders within the sampled subset.
