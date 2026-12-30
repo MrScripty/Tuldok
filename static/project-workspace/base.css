@@ -1397,6 +1397,27 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .library-branch::before { content: "↳ "; color: var(--accent); }
 .library-grid .library-row[aria-current] { background: var(--accent-wash); box-shadow: inset 3px 0 var(--accent); font-weight: 600; }
 .library-grid small, .library-grid code { display: block; color: var(--ink-2); font-size: 12px; }
+.library-switch {
+  display: flex; gap: 4px; flex-wrap: wrap; position: sticky; top: -12px; z-index: 1;
+  margin: -12px -12px 10px; padding: 10px; border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.library-switch [aria-pressed=true] { color: var(--accent); background: var(--accent-wash); border-color: var(--accent); }
+.library-family section { margin: 16px 0 8px; }
+.library-family section h3 { font-size: 13px; color: var(--ink-2); }
+.library-family .library-role { color: var(--accent); margin-top: 3px; }
+.library-family .library-row { position: relative; margin-block: 3px; padding-left: 24px; }
+.library-family .library-row::before {
+  content: ''; position: absolute; left: 6px; top: 14px; width: 8px; height: 8px;
+  border: 2px solid var(--accent); background: var(--surface); border-radius: 50%;
+}
+.library-family .library-row:not(:last-child)::after {
+  content: ''; position: absolute; left: 9px; top: 22px; bottom: -17px; border-left: 2px solid var(--line-strong);
+}
+.library-family :is(.library-later,.library-fork) .library-row::before { border-radius: 1px; }
+.library-family :is(.library-later,.library-fork) .library-row::after { border-left-style: dashed; }
+.library-family .library-peers .library-row { padding-left: 8px; border: 1px solid var(--line); }
+.library-family .library-peers .library-row::before, .library-family .library-peers .library-row::after { content: none; }
+.library-focus { padding: 10px; background: var(--accent-wash); border-left: 3px solid var(--accent); font-weight: 600; }
 .library-grid .library-detail h3 { font-size: 20px; margin: 4px 0; }
 .library-detail h4 { margin: 15px 0 4px; color: var(--ink-2); font-size: 13px; }
 .library-detail .library-row { color: var(--accent); border: 1px solid var(--line); margin-bottom: 5px; }

@@ -88,6 +88,22 @@ see the design and its branches. Follow **Parents and inputs** for the
 selected model. **Earlier studies** describes research history. Only
 an explicit import identifies a transfer between saved projects.
 
+Choose **Study family** in the middle column to trace a question across
+studies. An analysis without models opens in this view automatically.
+Read the **Study path** from the earliest linked study down to the
+selection. When a study draws on several sources, each appears under
+**Earlier sources** with its recorded role. Choose one to continue
+backwards. **Follow-ups** shows the next branches from the selection.
+**Compared studies** lets you move between controls in either direction.
+Choose **Models** to return to the model diagram when available.
+
+In the retained collection, search for `Does steering explain`. Choose
+**Twelve-pair replication** to see how the JEPA question developed from
+the original plume study. An inventory link identifies a data source.
+Use the exact model and run records to establish weight inheritance.
+An entry with no recorded links stays separate even if its name or
+seed matches another study.
+
 The library shows a read-only snapshot captured when you open the
 project. The project tree and its build commands still belong to
 the open project. Each saved diagram shows the whole study up to 256
