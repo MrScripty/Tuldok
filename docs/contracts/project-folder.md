@@ -4292,7 +4292,18 @@ project or database connection. With monitoring disabled it skips the
 probe. It never checks the trainer's CUDA environment or guarantees a
 fit. Builds still check the policy at launch.
 
-The CLI exits 0 for `passed`, 2 for `invalid-policy` and 3 otherwise.
+If other applications use GPU compute intermittently, try
+`tu gpu-status --observe 90` or `v1.gpu_status(observe_seconds=90)`.
+Choose 1 to 300 whole seconds. After the first pass Tuldok repeats
+the same checks about every half second. It keeps the original
+desktop client identities, releases the GPU slot between checks and
+stops at the first refusal. A concurrent launch can take the slot.
+The observer may miss a brief job between readings. Query time and
+checks for transient display activity can extend the last check.
+No observation reserves capacity for a future launch.
+
+The CLI exits 0 for `passed`, 2 for invalid arguments or policy, 130 on
+keyboard interruption and 3 for a refused check.
 The `tuldok_gpu_status_v1` object contains `status`, a human-readable
 `message`, the parsed `policy` or null and up to three `samples`.
 Each reading has `total_bytes`, `free_bytes`, `utilization_pct` (null
@@ -4302,6 +4313,14 @@ before the failure. Process names and IDs stay private. For `busy`,
 wait for the current job. For `external`, check for competing work
 before considering a small background allowance. For `driver` or
 `timeout`, check device health before another attempt.
+
+When monitoring is enabled and a duration is requested, `samples`
+covers just the last check. The additional `observation` object
+records `requested_seconds`, `elapsed_seconds` since the first pass
+(zero if it failed), `checks_passed`, and totals across all checks.
+`readings` counts valid measurements, including readings from a
+refused check. `min_free_bytes` and `peak_client_bytes` are null
+when there were no readings. A single check may take several readings.
 
 Under the lock, CUDA environment checks, GPU builds, estimates and
 local GPU serving starts require free memory covering the reserve plus

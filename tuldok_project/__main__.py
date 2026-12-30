@@ -189,6 +189,8 @@ def _parser(only=None):
     doctor.add_argument('--benchmark', help='check the committed summary and producer evidence before rebuilding')
     doctor.add_argument('--json', action='store_true', help='print the checks and recovery actions as JSON')
     gpu = commands.add_parser('gpu-status', help='check GPU memory and desktop sharing without starting CUDA')
+    gpu.add_argument('--observe', type=_positive, metavar='SECONDS',
+                     help='recheck for 1–300 seconds after admission, stopping at the first refusal')
     gpu.add_argument('--json', action='store_true', help='print policy, aggregate readings and decision as JSON')
     home = commands.add_parser('home', help="show the directory that holds every project's local home",
                                description="Show the directory that holds every project's local home, or save it "
@@ -1069,12 +1071,31 @@ def _gpu_status(arguments):
             return f'{size:,} bytes'
         return shown + ' MiB'
 
-    report = v1.gpu_status()
+    if arguments.observe and not arguments.json and sys.stdout.isatty():
+        print(f'Checking GPU admission for {arguments.observe} s after the first pass. Press Ctrl+C to stop.',
+              flush=True)
+    try:
+        report = v1.gpu_status(observe_seconds=arguments.observe)
+    except KeyboardInterrupt:
+        print('GPU check cancelled.', file=sys.stderr)
+        return 130
+    except v1.Error as error:
+        print(str(error), file=sys.stderr)
+        return 2
     if arguments.json:
         _json(report)
     else:
         if policy := report['policy']:
             print(gpu_guard.advice(policy))
+        if window := report.get('observation'):
+            if window['checks_passed']:
+                print(f"{window['checks_passed']} checks passed · {window['readings']} readings · "
+                      f"{window['elapsed_seconds']:.2f} s since first pass ({window['requested_seconds']} s requested)")
+            else:
+                print('Initial check failed. Observation did not start.')
+            if window['readings']:
+                print(f"Minimum free {memory(window['min_free_bytes'])} · "
+                      f"peak compute clients {memory(window['peak_client_bytes'])}")
         for sample in report['samples']:
             busy = sample['utilization_pct']
             activity = 'utilization unknown' if busy is None else f'{busy}% utilization'
