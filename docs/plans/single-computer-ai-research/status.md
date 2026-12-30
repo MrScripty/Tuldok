@@ -57,7 +57,7 @@ the four studies and four methods. The comparison supplied the case ID
 and excluded the time to write the Python reader.
 
 [Overlapping decoder verification with trainer setup](b48-restore-overlap.md)
-saved 416.5 ms through restore. By the third new update Tuldok took 0.53%
+saved 416.5 ms through restore. Through update 27 Tuldok took 0.53%
 longer than direct PyTorch. All 21 launches matched the next three
 updates. The timing excludes staging and uses a different endpoint
 from the first-update comparison above.
@@ -156,6 +156,56 @@ and excluded the time to prepare the direct readers.
   matched 12 independent calculations under time and disk limits.
   An actual launch still requires headroom for forecast error,
   temporary files and other work.
+
+## What changed in the latest studies?
+
+By [2a10bdf3](https://github.com/MrScripty/Tuldok/commit/2a10bdf334e62c0050622881e24a7943cd7d98de),
+[the seed comparison](https://github.com/MrScripty/Tuldok/blob/2a10bdf334e62c0050622881e24a7943cd7d98de/docs/plans/single-computer-ai-research/b58-seed-metrics.md) could distinguish average
+regressions from ones that recur for every seed. On sharp plumes,
+JEPA had higher mean error than direct training on 40 of 64 cases.
+Zero cases had higher error at all twelve seeds. This leaves the
+cause of the six versus twelve difference open.
+
+[The branch audit](a59-retained-branches.md) located 19 missing
+recipe sets. After repair the Map covered all 90 eligible sets in
+that audit. An entry can record the ancestry of a design even when
+the training history is unavailable.
+
+### Measurements from separate branches
+
+- [Including the private copy](https://github.com/MrScripty/Tuldok/pull/608)
+  changed the decoder comparison. Skipping random initialization
+  saved 1.84% over ordinary Tuldok. It took 7.49% longer than
+  Accelerate with the same optimization. All 42 CPU launches agreed
+  on the next three updates and final state. The example still
+  initializes normally.
+- [Recovery history](https://github.com/MrScripty/Tuldok/pull/607)
+  returned the decoder's checkpoint, parent and timings starting
+  from its validation score. One CLI command took 462 ms by median.
+  The earlier two took 917 ms. This comparison measures the cost
+  of reading recorded evidence within Tuldok.
+
+- [The JEPA timeline](https://github.com/MrScripty/Tuldok/pull/604)
+  follows 72 networks at eight training states. The advantage of
+  matching student and teacher starting weights for distinguishing
+  commanded futures reached half its final value and stayed above
+  it from update 128 on ordinary density and 256 on sharp density.
+  This compares initializations within JEPA.
+- In Small research experiments, search the Map for **When does
+  steering diverge?** The desktop library after this study contained
+  176 entries. Of 137 with recorded revisions, 34 had a matching
+  project backup and seven had a checkpoint in one. This counts
+  recorded links. The earlier [full recovery audit](https://github.com/MrScripty/Tuldok/pull/598)
+  tested a different snapshot of 172 entries.
+- [Decoder memory trial](https://github.com/MrScripty/Tuldok/pull/600)
+  measured 1.07% extra total GPU time with sampling every fifth update
+  and 6.96% with continuous sampling. Continuous measurement still
+  missed the paired time limit. Separate sessions cannot isolate
+  the effect of a software change.
+
+[The integration check](integration-dec30.md) combined 14 branches. All
+285 tests in the changed Python modules passed, including the two
+private disk tests, as did the workspace and browser checks.
 
 ## What would justify completion?
 
