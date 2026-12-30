@@ -1,7 +1,7 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `80a4d6b5`. It lists integration trials separately.
+work merged through `27453d79`.
 The measurements below come from individual study revisions. They have not all been repeated together
 on one release candidate.
 
@@ -30,8 +30,20 @@ right folder supplied was faster still.
 [Retrieving multiple measurements](b38-evaluator-cost.md) in one
 command cut the median time for the image and plume case lists by
 42% compared with the previous Tuldok commands. Direct Python took
-26–30 ms given the correct file, digest and producer IDs. Include
-finding and checking those inputs in the next comparison.
+26–30 ms given the correct file, digest and producer IDs.
+
+## Where is the researcher advantage?
+
+The [live diagnosis comparison](b43-shared-cases.md) now includes
+finding current producers and checking three result trees. All 84
+answers agreed. The combined CLI was 6.70 times as fast as separate
+calls for images and 5.77 times as fast for plumes. A direct Python
+index still won all three projects. [Offline diagnosis](b45-offline-startup.md)
+also works without a database driver. Median time fell 42–47% across
+four studies, with direct Python still faster on every one.
+The next comparison should include a new or changed project where
+someone must construct or update that index. Report both setup and
+repeat costs.
 
 ## Evidence and remaining checks
 
@@ -57,10 +69,16 @@ finding and checking those inputs in the next comparison.
    conclusion. The JEPA ranking changed with the readout in both cohorts
    and survived every single fit-pair omission. Changing the
    [calibration data](../../research/jepa-signals.md) also reversed a
-   local comparison with the networks frozen. The training mechanism
-   remains open. Audit unknown source independence case by case.
+   local comparison with the networks frozen.
+   A [crossed panel](w61-panel-exchange.md)
+   attributed 1.19 points of a 2.53-point difference in the effect
+   of changing the teacher to the fits, 1.06 to calibration and 0.28
+   to test cases. No single factor met the dominance rule.
+   Audit unknown source independence case by case.
 5. **Unify the workflow.** The [native map](a49-native-library.md)
-   can find JEPA from a different open project. [Design ancestry](a51-design-ancestry.md)
+   can find JEPA from a different open project and
+   [reopen the library](a55-library-session.md) after sign-in or reload.
+   [Design ancestry](a51-design-ancestry.md)
    distinguishes a variant from an inherited model. The
    [study family](a53-study-family.md) also shows analyses without
    models. [Private backups](r25-library-backup.md) can preserve
@@ -73,17 +91,19 @@ finding and checking those inputs in the next comparison.
    Repeat supported workflows together on a candidate and retain the
    exact revisions, failures and replay instructions.
 
-## Integration trials outside the merged revision
+## What have the integration trials established?
 
 - [JEPA handoff](r27-curves-handoff.md) recovered the curves analysis
   with its active branch, all 137 Map entries and zero builds. Offline
   verification identified a changed upstream prediction. This covers
   one project and its library index on the same computer.
-- [Staging experiment](https://github.com/MrScripty/Tuldok/pull/540)
+- [Staging experiment](b39-staging.md)
   reduced median decoder staging time by 16.8% on two CPUs. The small
-  plume control missed its slowdown limit. Staging falls outside the
+  plume control missed its slowdown limit. A [repeat](b40-small-staging.md)
+  passed on both CPU configurations. The original slowdown remains
+  unexplained. Staging falls outside the
   restart clock in the table above.
-- [Combined forecast](https://github.com/MrScripty/Tuldok/pull/541)
+- [Combined forecast](g29-storage-capacity.md)
   matched 12 independent calculations under time and disk limits.
   An actual launch still requires headroom for forecast error,
   temporary files and other work.
