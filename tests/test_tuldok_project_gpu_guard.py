@@ -125,6 +125,7 @@ class Status(unittest.TestCase):
         self.readings(reading(compute=self.client), dict(error='driver'), reading())
         report = json.loads(self.cli(3, '--json'))
         self.assertEqual((report['status'], len(report['samples'])), ('driver', 1))
+        self.assertNotIn('memory_check', report)
         self.assertEqual((self.home / 'count').read_text().splitlines(), ['1', '2'])
         for row, expected in [(reading(9000), 'capacity'), (reading(8000), 'reserve'),
                               (reading(compute=self.client, utilization=None), 'idle'),
@@ -172,6 +173,8 @@ class Status(unittest.TestCase):
                 busy = v1.gpu_status(observe_seconds=30)
                 clock.sleep.assert_called_once_with(0.5)
         self.assertEqual(busy['status'], 'busy')
+        self.assertNotIn('memory_check', busy)
+        self.assertNotIn('memory_check', failed)
         self.assertEqual(busy['observation']['checks_passed'], 1)
         self.assertEqual(busy['samples'], [])
 
@@ -205,6 +208,48 @@ class Status(unittest.TestCase):
         with builds.gpu_slot(True):
             self.assertEqual(v1.gpu_status(observe_seconds=1)['status'], 'busy')
 
+    def test_memory_shortfall_is_visible_even_when_client_policy_refuses_first(self):
+        mib = gpu_guard.MIB
+        os.environ[gpu_guard.LIMIT] = '6144'
+        self.readings(reading(875, total=24463 * mib, compute=[[os.getpid(), 22413 * mib]], utilization=80))
+        report = v1.gpu_status()
+        self.assertEqual(report['status'], 'background')
+        self.assertEqual(report['memory_check'], dict(
+            min_free_bytes=875*mib, required_free_bytes=14336*mib, shortfall_bytes=13461*mib,
+            available_budget_mib=0, exceeds_total=False))
+        self.assertEqual(report, json.loads(self.cli(3, '--json')))
+        text = self.cli(3)
+        self.assertIn('13,461 MiB short', text)
+        self.assertIn('14,336 MiB required', text)
+        self.assertEqual(len((self.home / 'count').read_text().splitlines()), 3)
+
+    def test_final_refused_reading_counts_towards_the_memory_gap(self):
+        self.readings(reading(), reading(9000))
+        report = v1.gpu_status(observe_seconds=1)
+        self.assertEqual(report['status'], 'capacity')
+        self.assertEqual(report['observation']['checks_passed'], 1)
+        self.assertEqual(report['memory_check']['shortfall_bytes'], 216 * gpu_guard.MIB)
+        self.assertEqual(report['memory_check']['available_budget_mib'], 808)
+
+    def test_budget_is_floored_and_distinguishes_impossible_policy_from_capacity(self):
+        mib = gpu_guard.MIB
+        self.readings(reading(9216))
+        self.assertEqual(v1.gpu_status()['memory_check']['available_budget_mib'], 1024)
+        self.readings(dict(reading(), free=9216*mib - 1))
+        result = json.loads(self.cli(3, '--json'))
+        self.assertEqual(result['status'], 'capacity')
+        self.assertEqual(result['memory_check']['shortfall_bytes'], 1)
+        self.assertEqual(result['memory_check']['available_budget_mib'], 1023)
+        self.assertIn('1 byte short', self.cli(3))
+        self.readings(reading(9000, total=9000*mib))
+        self.assertTrue(v1.gpu_status()['memory_check']['exceeds_total'])
+        self.assertIn('exceeds total VRAM', self.cli(3))
+        del os.environ[gpu_guard.LIMIT]
+        self.assertEqual(v1.gpu_status()['memory_check'], dict(
+            min_free_bytes=9000*mib, required_free_bytes=8192*mib, shortfall_bytes=0,
+            available_budget_mib=808, exceeds_total=False))
+        self.assertIn('808 MiB', self.cli(0))
+
     def test_observation_is_bounded_and_keeps_only_the_last_check_in_samples(self):
         for bad in [True, 0, -1, 301, 1.5, '30']:
             with self.subTest(seconds=bad), self.assertRaises(v1.Error):
@@ -217,6 +262,7 @@ class Status(unittest.TestCase):
         self.assertGreaterEqual(window['elapsed_seconds'], 1)
         self.assertGreaterEqual(window['checks_passed'], 2)
         self.assertEqual(window['min_free_bytes'], 11000 * gpu_guard.MIB)
+        self.assertEqual(report['memory_check']['available_budget_mib'], 2808)
         self.assertEqual(window['peak_client_bytes'], 53 * gpu_guard.MIB)
         self.assertEqual(len(report['samples']), 1)
         self.assertEqual(report['samples'][0]['client_bytes'], 0)

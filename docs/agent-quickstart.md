@@ -254,8 +254,12 @@ export TULDOK_GPU_BACKGROUND_MIB=128
 tu gpu-status
 ```
 
-Look for the combined memory of existing compute clients and free
-memory after desktop use. This check launches no CUDA job. A pass
+For this configuration, at least 14,336 MiB must be free. Check
+the reported shortfall and the combined use of existing compute
+clients. A competing client can block launch even with enough free
+memory. In JSON, read `status` alongside the optional
+[`memory_check`](contracts/project-folder.md#gpu-memory-checks).
+This check launches no CUDA job. A pass
 applies only to these readings. The actual launch checks again.
 Read the plan before approving work. Afterward, `tu run project RUN_ID`
 shows sampled peaks and any stop reason. A spike between readings can

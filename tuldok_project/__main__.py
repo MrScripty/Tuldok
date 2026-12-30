@@ -1139,6 +1139,15 @@ def _gpu_status(arguments):
             activity = 'utilization unknown' if busy is None else f'{busy}% utilization'
             print(f"{memory(sample['free_bytes'])} free of {memory(sample['total_bytes'])} · "
                   f"compute clients {memory(sample['client_bytes'])} · {activity}")
+        if check := report.get('memory_check'):
+            needed = memory(check['required_free_bytes'])
+            available = check['available_budget_mib']
+            print(f"{needed} required free in total · {available:,} MiB budget at minimum free VRAM after reserve")
+            if gap := check['shortfall_bytes']:
+                missing = '1 byte' if gap == 1 else memory(gap)
+                print(f"Minimum free memory was {missing} short.")
+            if check['exceeds_total']:
+                print('The configured requirement exceeds total VRAM even on an idle device.')
         print(report['message'])
     if report['status'] == 'invalid-policy':
         return 2
