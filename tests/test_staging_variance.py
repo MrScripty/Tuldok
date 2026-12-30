@@ -12,9 +12,19 @@ class StagingVariance(unittest.TestCase):
         self.data = dict(header={'before': 'a', 'after': 'b'}, blocks=[])
         for number, cores, same in experiment.schedule():
             # AB has a 2x slowdown and BA a 4x slowdown. Move both across rounds.
-            x = number if not same else 1
+            x = number
             times = [1, 2*x, 4*x, 1] * 3 if not same else [1] * 12
             self.data['blocks'].append(dict(round=number, cores=cores, same=same, wall=times))
+
+    def test_complete_plume_record_reproduces_every_reported_summary(self):
+        directory = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
+        data = json.loads((directory / 'b40-small-staging.json').read_bytes())
+        self.assertEqual(data['header']['worker'], experiment.staging.digest(Path(experiment.staging.__file__)))
+        self.assertEqual(data['header']['step'], 600)
+        self.assertEqual(data['header']['cores'], [6, 8])
+        self.assertEqual(data['payload']['size'], 54037)
+        self.assertEqual(data['payload']['identity'], 'bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61')
+        self.assertEqual(data['results'], report.summarize(data))
 
     def test_time_blocks_keep_order_and_half_differences(self):
         results = report.summarize(self.data)
