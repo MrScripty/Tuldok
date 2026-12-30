@@ -85,3 +85,15 @@ python -m unittest test_decoder_empty_restore test_decoder_restore_overlap \
 
 The four suites passed 46 tests. The private decoder-empty-restart-2026-12-30
 archive contains the protocol, replay inputs, logs and results.
+
+## Second series declared before repeating
+
+Repeat the four methods from ef1f6dc3 with the same hardware, inputs,
+warmups, balanced order, memory limits, state checks and both 10%
+thresholds. Before **every** launch, including warmups, call
+scripts.benchmark_decoder.quiet_start. Require ten-second CPU and I/O
+pressure below 1% within 180 seconds. Retain all launches, even if load
+rises during training. Keep the series separate. Require the same step 27
+fingerprints as the first series. Treat only a second pass on the same
+endpoint as replication. After this comparison, test against Accelerate
+and include staging before making a claim about the complete workflow.
