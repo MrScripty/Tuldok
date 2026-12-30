@@ -53,3 +53,21 @@ at 390 and 1440 pixels. Both showed step 27 and its elapsed time without
 horizontal overflow. The private decoder-cpu-recovery-2026-12-30
 archive retains logs, the reader, run and case JSON and screenshots
 in r33. This check used the source panel separately from the full app.
+
+## Follow-up before measuring command cost
+
+The restored B48 project also contains a scored validation run. Supply
+only that score ID and project path. Compare the CLI at 2a10bdf3 with
+f2ded0c0. Find the fit through the score's recorded lineage. Retrieve
+the selected parent and five recovery fields. On the earlier version
+read the fit separately after finding its ID. Check all values against
+the archived receipt independently and require the same identities and
+unchanged runs on every read.
+
+Use Python 3.12, CPU 14, a 4 GiB scope, no swap and the same recovered
+database and files. Warm each method once and alternate order for
+12 pairs. Include process startup, reading and extracting the answer.
+Count commands and stdout bytes. Require one fewer invocation and a
+10% lower median time to call this an improvement on the earlier CLI.
+Keep all pairs and check both orders. This compares two Tuldok versions
+on a single saved project. It cannot qualify a competitive advantage.
