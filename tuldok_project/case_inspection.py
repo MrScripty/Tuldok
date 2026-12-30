@@ -98,12 +98,23 @@ def _baseline_trace(project, traces, run, name, baseline, metric, row):
     return _read_trace(traces.files[run], row['case'], metric, row['baseline'], row['group'], saved[0])
 
 
+def _failed_product(inspection, run, reference, subject):
+    failure = run_lineage.failed_check(inspection, run, reference, subject)
+    if failure:
+        source, producer, problem = failure
+        return (f'Check {source} because {problem}. Inspect the producer with tu run PROJECT {producer}. '
+                f'Rebuild {subject} only after checking the original output.')
+
+
 def _control(inspection, name, subject, baseline, states, history):
     """Check the pair before using the control to rank any measurements."""
     project = inspection.project
     entry = states.get('benchmarks/' + name, {})
     other = (entry.get('subjects') or {}).get(baseline, {})
     problems = result_rows.observation_problems(project, [name], committed=True, states=states, inspection=inspection)
+    failure = _failed_product(inspection, other.get('run_id'), 'benchmarks/' + name, baseline)
+    if failure:
+        return dict(reason=failure)
     for key in (subject, baseline):
         if (name, key) in problems:
             return dict(reason=problems[name, key])
@@ -255,6 +266,9 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
                 raise ProjectError(f'The checked run for {label} is no longer current and intact. '
                                    'Check the comparison again.', 'stale')
     if not run_id or item['state'] != 'built' or entry.get('state') == 'running':
+        failure = _failed_product(inspection, run_id, reference, subject)
+        if failure:
+            return dict(result, reason=failure)
         cause = next(iter(item.get('causes', [])), 'No current measurement from committed code.')
         return dict(result, reason=cause + ' Review the benchmark plan and build this subject.')
     product = project._execute('''SELECT s.count, s.unavailable, s.mean, s.median,
