@@ -3,7 +3,9 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 from pathlib import Path
+import re
 import sys
 
 import numpy as np
@@ -101,6 +103,51 @@ def training_trace(segments):
             if index == len(segments) - 1:
                 require(not stream.read(1), 'Unexpected extra training updates.')
     return updates, trace.hexdigest()
+
+
+def trace_overlap(parent, child, start, restored):
+    """Check the common prefix after restoration, excluding incomplete final writes."""
+    def rows(stream, step):
+        while line := stream.readline(16384):
+            require(len(line) < 16384, 'Oversized trace row.')
+            if not line.endswith(b'\n'):
+                break
+            step += 1
+            row = json.loads(line)
+            require(isinstance(row, dict) and type(row.get('step')) is int and row['step'] == step,
+                    f'Expected update {step}.')
+            if step > restored:
+                require(isinstance(row.get('batch'), str) and re.fullmatch('[0-9a-f]{64}', row['batch'])
+                        and all(type(row.get(k)) in (int, float) and math.isfinite(row[k])
+                                for k in ('loss', 'grad', 'lr')), f'Invalid measurements at update {step}.')
+                yield line
+
+    checked = 0
+    with parent.open('rb') as original, child.open('rb') as repeated:
+        for before, after in zip(rows(original, start), rows(repeated, restored)):
+            checked += 1
+            require(before == after, f'Restored trace differs at update {restored + checked}.')
+    require(checked, 'No complete repeated updates to compare.')
+    return checked
+
+
+def verify_overlap(root, run):
+    with v1.Project(root / 'project') as client:
+        child = client.call('run', run=run)
+        selected = child.get('continuation')
+        require(selected and (child.get('restoration') or {}).get('status') == 'confirmed',
+                'Choose a continuation with a confirmed restoration.')
+        parent = client.call('run', run=selected['run'])
+    require(child['state'] in ('failed', 'cancelled', 'succeeded') and not child['strays'],
+            'Wait for the continuation to finish and its child processes to exit.')
+    require(parent['reference'] == child['reference'] and child['reference'].startswith('recipes/plume-'),
+            'Choose a plume training continuation.')
+    step = selected['step']
+    start = (parent.get('continuation') or {}).get('step', 0)
+    traces = [Path(row['directory']) / 'output/trace.jsonl' for row in (parent, child)]
+    count = trace_overlap(*traces, start, step)
+    return dict(parent=parent['id'], continuation=child['id'], state=child['state'], restored_step=step,
+                first_repeated=step + 1, last_repeated=step + count, matched_updates=count)
 
 
 def fit_identity(path, segments=None):
@@ -243,7 +290,13 @@ if __name__ == '__main__':
     parser.add_argument('root', type=Path)
     parser.add_argument('--direct', type=Path)
     parser.add_argument('--replay-of', type=Path)
+    parser.add_argument('--overlap', metavar='RUN', help='Compare repeated updates of a finished continuation.')
     args = parser.parse_args()
+    if args.overlap is not None:
+        if args.direct or args.replay_of:
+            parser.error('Check overlap separately from completed study comparisons.')
+        print(json.dumps(verify_overlap(args.root, args.overlap), indent=2))
+        sys.exit(0)
     checked = verify(args.root, args.direct)
     if args.replay_of:
         replay(read(args.replay_of), checked)

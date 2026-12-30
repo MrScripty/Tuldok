@@ -54,3 +54,47 @@ Both the 2,000 and 2,500 checkpoints verified. A separate restore of
 the in-progress study's database into an empty database returned the
 same run and checkpoint report byte for byte. Keep these records and
 the guard stop visible even if a later continuation succeeds.
+
+## What survived the failed continuation?
+
+After the CPU shutdown regression and a separate bounded GPU cancellation
+check at 6a2e7159, explicitly continue the interrupted gather fit from
+update 2,500. A restored trainer logged updates 2,501–3,670. An external
+compute refusal ended the command with SIGTERM and no strays. It produced
+no accepted model. The new checkpoints at 3,000 and 3,500 both verified.
+The latest one leaves 170 logged updates to repeat.
+
+The background peak was zero for the admitted clients. The old report
+does not identify the rejected allocation. In two subsequent observation
+periods with training stopped, 11 and 19 of 180 half-second readings
+respectively included GPU compute. Peak observed allocations were
+161.79 and 227.79 MiB. These samples cannot establish the source of
+the earlier refusal. Keep the full training sequence stopped until
+a new capacity review finds a suitable interval.
+
+Restore a fresh schema dump into another empty database. Both run
+and checkpoint reports match the originals. Open the same paths in
+a private desktop profile. The project has the simulator run and
+two training attempts. The saved map contains both this project
+and the earlier CPU rehearsal. Check all six scatter recipes against
+their gather controls at the same seeds and verify the common design
+parent. Recipe entries describe the design, including unbuilt arms.
+
+With CUDA hidden, run the [overlap check](../../../examples/plume-world/README.md#interrupt-and-reproduce)
+against the restored profile. The continuation ID starts with
+`9dbf8d65`. Its recorded parent starts with `84830634`. The verifier
+reported the child state as failed and matched all 83 complete rows
+from 2,501 through 2,583 byte for byte. This comparison exercises
+actual GPU continuation. It has no evidence about the final weights.
+
+The example suite passed all 15 tests in 77.586 seconds on CPU,
+including changed batch, learning rate, loss or gradient, missing
+steps, partial writes, zero overlap and the complete quick study.
+
+```bash
+python -m unittest -v test_tuldok_plume_world
+```
+
+The remaining S6 checks are a finished continued fit, seven other
+fits, both panels, uninterrupted replay and full product recovery.
+Keep the verified partial study separate from S2's completed results.
