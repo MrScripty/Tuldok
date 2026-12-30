@@ -158,3 +158,29 @@ continue then turn. Use signed direct minus JEPA differences in
 percentage points. The CSV base column holds the gap with proportional
 predictions scored on the current target. Subtract the full-mass
 gap from that column to recover the target contribution.
+
+## Replay and retention
+
+The independent preparation at e5ea682c used W19 and W72 replay
+inventories. Its files matched the two hashes above. All three runs
+had distinct output IDs. The original, clean and replay steps took
+196.5, 206.8 and 178.1 seconds. These are observed CPU durations
+on a shared workstation. No new training took place.
+
+The private jepa-empty-response-2026-12-30 archive retains project
+bundles, outputs, backup receipts, database dumps, protocol revisions
+and checks. The native desktop library now holds 322 entries with
+283 recorded revisions. Search for **What does an empty plume**.
+The stopped revision is an earlier Git revision with no scores. Both
+the study and replay point to the appropriate twelve-pair and width
+inventories. We restored all three source revisions and verified the
+project identities. The installed reader followed both source links
+and returned at 1440 and 390 pixels. A refresh of a copy of the
+installed index and offline map left both byte-identical. The local
+report passed all 90 choices at each width.
+
+The branch passed 67 JEPA tests, and a temporary integration tree
+including the ongoing studies passed 72. The base checkout exceeded
+the 10 KiB help limit by 43 bytes. We shortened two offline research
+descriptions and kept the original limit. All 26 CLI guide, case
+context and offline evidence tests passed.
