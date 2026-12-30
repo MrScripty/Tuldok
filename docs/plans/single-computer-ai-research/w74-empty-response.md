@@ -70,3 +70,18 @@ explain the rest. This sequential accounting makes no claim of
 unique causal shares. Check the simulated fields with a second
 implementation of the transport equation. Keep absolute tolerance
 1e-9 for scores.
+
+## Exploratory check specified after the first W74 result
+
+On the fresh panel the offset term accounted for 18.17 of 18.35
+points of growth. The stored base-plus-remainder errors show that
+subtracting (1 − a) p(0) reduced learned magnitude errors on both arms.
+Check whether the effect requires a forecast of empty space for every
+command. Compare subtracting only its spatial mean to subtracting a
+single constant per fit, evaluated once with zero material **and**
+zero commanded velocities. Use the same fraction (1 − a) at matched
+mass. Do not refit or clip. Keep the two panels separate. Require the
+uncorrected and full subtraction errors to agree with all corresponding
+W74 readings within 1e-9. Report both arms, the remaining gap and the
+number of paired fits where each arm improved. This uses a known
+experimental mass ratio. It is a diagnostic, not a deployment method.
