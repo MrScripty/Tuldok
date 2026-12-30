@@ -48,6 +48,8 @@ class AuthoredAccess:
 def http_boundary(observer=None, handler=None):
     dataset = SimpleNamespace(access=AuthoredAccess(), db=SimpleNamespace(dataset_id=CATALOG))
     server = ThreadingHTTPServer(('127.0.0.1', 0), handler or make_handler(dataset, observer))
+    # The response can arrive before its terminal SQLite write. Join handlers in server_close.
+    server.daemon_threads = False
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
