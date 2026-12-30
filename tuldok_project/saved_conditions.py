@@ -4,7 +4,7 @@ import json
 import math
 import posixpath
 
-from . import check, documents, folder, saved_cases, saved_products, snapshot, study_runs
+from . import check, documents, folder, saved_cases, saved_products, snapshot, study_limits
 
 
 def _factor(option, values):
@@ -24,7 +24,7 @@ def _recipes(project, commit, manifest, subjects):
     files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in paths}, {})
     if files is None:
         raise ValueError('Restore all recipe definitions at the evaluation commit.')
-    remaining = study_runs.MAX_BYTES
+    remaining = study_limits.MAX_BYTES
     for subject, raw in zip(subjects, files, strict=True):
         remaining -= len(raw)
         doc = documents.decode(raw)
@@ -187,7 +187,7 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
         raise ValueError('Choose distinct arm and seed settings and distinct change and split fields.')
     with _study(project, root, benchmark, metric, arms, seed_key, arm_type) as (context, roster, read):
         count = context['cases']
-        if 8 * count * len(roster) > study_runs.MAX_ROWS:
+        if 8 * count * len(roster) > study_limits.MAX_ROWS:
             raise ValueError('Choose at most 200,000 measurements of the selected metric.')
         pairs = [dict(seed=seed, baseline=r[arms[1]], candidate=r[arms[2]]) for seed, r in roster.items()]
         cases, gaps = None, []
@@ -216,7 +216,7 @@ def _study(project, root, benchmark, metric, arms, seed_key, arm_type):
         raise ValueError('Choose a benchmark name or reference.')
     reference = 'benchmarks/' + name
     project_id, rows = saved_products.evaluation_metadata(root, reference)
-    if len(rows) > 2*study_runs.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
+    if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
     doc, path, digest, manifest = saved_cases.benchmark_definition(project, project_id, reference, rows)
     count = doc.get('cases', {}).get('count')
@@ -224,7 +224,7 @@ def _study(project, root, benchmark, metric, arms, seed_key, arm_type):
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
         raise ValueError('Declare cases.count and a metric with a better direction.')
     roster = _roster(project, doc, manifest, rows, arms, seed_key, arm_type)
-    remaining, budget = study_runs.MAX_BYTES, study_runs.MAX_ROWS
+    remaining, budget = study_limits.MAX_BYTES, study_limits.MAX_ROWS
 
     def read(row):
         nonlocal remaining, budget
@@ -232,7 +232,7 @@ def _study(project, root, benchmark, metric, arms, seed_key, arm_type):
         remaining -= size
         budget -= len(values)
         if budget < 0:
-            raise ValueError(f'Choose at most {study_runs.MAX_ROWS:,} readings of this metric.')
+            raise ValueError(f'Choose at most {study_limits.MAX_ROWS:,} readings of this metric.')
         return values
 
     context = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path,
@@ -267,7 +267,7 @@ def _regressions(cases, gaps, better, limit):
 
 def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string'):
     """Compare all declared arms to one baseline, pairing repeated readings before aggregation."""
-    if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_runs.MAX_PAIRS+1
+    if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
             or len(set(arms[1:])) != len(arms)-1):
         raise ValueError('Give the arm setting, baseline and distinct candidate values in order.')

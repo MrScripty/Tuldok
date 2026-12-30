@@ -6769,6 +6769,12 @@ refuses the comparison. Discard output from an interrupted scan.
 
 #### Compare saved seeds offline
 
+For saved seeds, conditions and cases, use the local Python package,
+Git and the schema validation dependencies. These three commands and
+their Python equivalents work without PostgreSQL, its Python driver
+or the training environment. Keep the Git history and the exported
+products together. A current checkout alone cannot recover old results.
+
 Which cases got worse across training seeds? Use the Git project
 and a trusted, stable export with every evaluation from one commit.
 For example, compare two changes to JEPA training with the same
