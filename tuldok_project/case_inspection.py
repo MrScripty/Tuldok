@@ -323,6 +323,51 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
     return result
 
 
+def readings(project, benchmark, subject, metric, *, show_metrics=None, group='', offset=0, limit=10):
+    """Keep the primary ranking and add columns only for its exact evaluation and measurement keys."""
+    if type(limit) is not int or not 1 <= limit <= PAGE or type(offset) is not int or not 0 <= offset < 2**31:
+        raise ProjectError(f'Choose a limit of 1 to {PAGE} and an offset of 0 to 2147483647.', 'invalid')
+    if not all(isinstance(item, str) for item in (benchmark, subject, group)):
+        raise ProjectError('Supply benchmark, subject and group as text.', 'invalid')
+    keys = _metrics(metric, show_metrics)
+    name = documents.bare_name(benchmark, 'benchmarks')
+    page = inspect(project, name, subject, metric, group=group, offset=offset)
+    doc = project.definition_record('benchmarks/' + name)['document']
+    specs = {m['id']: m for m in doc['metrics']}
+    if any(key not in specs for key in keys):
+        raise ProjectError('Choose metrics declared by the benchmark.', 'not-found')
+    rows = page['rows'][:limit]
+    page.update(benchmark=name, subject=subject, metric=metric, rank='value',
+                better=specs[metric].get('better', 'none'), baseline=None, rows=rows)
+    if not show_metrics:
+        return page
+    page['shown_metrics'] = {key: specs[key].get('better', 'none') for key in show_metrics}
+    if not rows:
+        return page
+    run = page['lineage'][0]['run']
+    values = project._execute('''SELECT s.metric, v.case_id, v.grp, v.value, v.reason
+        FROM {schema}.result_summaries s
+        JOIN {schema}.products p ON p.run_id = s.run_id AND p.current
+        LEFT JOIN {schema}.result_values v ON v.benchmark = s.benchmark AND v.subject = s.subject
+          AND v.metric = s.metric
+          AND (v.case_id, v.grp) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
+        WHERE s.benchmark = %s AND s.subject = %s AND s.run_id = %s AND s.grp = ''
+          AND s.metric = ANY(%s)''',
+                              ([r['case'] for r in rows], [r['group'] for r in rows],
+                               name, subject, run, list(show_metrics)))
+    linked = {}
+    for key, case, labels, value, reason in values:
+        linked.setdefault(key, {})[case, labels] = dict(value=value, reason=reason)
+    for row in rows:
+        readings = row['readings'] = {}
+        for key in show_metrics:
+            if key not in linked:
+                readings[key] = dict(value=None, reason='No measurements linked to this run')
+            else:
+                readings[key] = linked[key].get((row['case'], row['group']), dict(value=None, reason='No matching row'))
+    return page
+
+
 def _seed_changes(study, key):
     for left, right in study.pairs:
         a, b = left.rows[key][0], right.rows[key][0]
