@@ -337,6 +337,11 @@ def _parser(only=None):
     database.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     database.add_argument('--database-url', help=f'the Postgres database; default ${DATABASE_VARIABLE}')
 
+    relocate = commands.add_parser('relocate-runs', parents=[database],
+        help='review paths in a restored database against an existing copy under the selected home')
+    relocate.add_argument('--apply', metavar='REVIEW', help='recheck and update recorded directories for this review')
+    relocate.add_argument('--json', action='store_true', help='print one JSON document')
+
     ordinary = argparse.ArgumentParser(add_help=False)
     ordinary.add_argument('--environment', help='environment name, defaults to the device name')
     ordinary.add_argument('--device', choices=('cpu', 'cuda'), help='execution device, defaults to cpu')
@@ -5192,6 +5197,30 @@ def _decision_review(arguments, dsn):
     return 0
 
 
+def _relocate_runs(arguments, dsn):
+    from . import v1
+
+    result = v1.relocate_runs(arguments.folder, dsn=dsn, apply=arguments.apply)
+    if arguments.json:
+        _json(result)
+        return 0
+    print('Updated recorded directories.' if result['applied'] else 'Preview only. No changes made.')
+    print('Project', result['project'])
+    for home in result['previous_homes']:
+        print('Recorded home', json.dumps(home))
+    print('Selected home', json.dumps(result['home']))
+    print(f"Checked {_plural(result['runs'], 'run')}, {_plural(result['products'], 'product')} and "
+          f"{_plural(result['checkpoints'], 'checkpoint')} from interrupted training.")
+    if result['without_output_digest']:
+        print('No original output digest for', ', '.join(result['without_output_digest']))
+        print('Compare these attempts with the archive. An omitted checkpoint or log may go undetected.')
+    print('The checkout binding, environments and files remain unchanged.')
+    if not result['applied']:
+        print('Keep a database backup. To update the recorded paths in this database, repeat with --apply',
+              result['review'])
+    return 0
+
+
 def _database_command(arguments):
     if arguments.command == 'decision-review' and arguments.comparison is not None and not arguments.rule:
         print('To inspect the saved comparison without a database or rule:\n'
@@ -5243,6 +5272,8 @@ def _database_command(arguments):
             return 1
 
     try:
+        if arguments.command == 'relocate-runs':
+            return _relocate_runs(arguments, dsn)
         if arguments.command == 'decision-review':
             return _decision_review(arguments, dsn)
         if arguments.command in ('resume', 'check-trials'):
