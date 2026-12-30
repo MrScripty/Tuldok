@@ -80,7 +80,14 @@ def _check_copy(run, directory, saves):
         # Bind even unrecorded logs and sidecars to this review. Checkpoints
         # have their own manifests and do not imply a successful product.
         return integrity.tree_digest(directory, expected_files=files)
-    except (OSError, RecursionError, checkpoints.CheckpointError) as exc:
+    except checkpoints.CheckpointError as exc:
+        where = f' at step {exc.step}' if exc.step is not None else ''
+        reason = ('The checkpoint format is unsupported. '
+                  if isinstance(exc, checkpoints.UnsupportedCheckpoint) else '')
+        raise ProjectError(f'Cannot verify the checkpoint{where} in copied run {run.id}. {reason}'
+                           'Check the Tuldok version used to save it and the original checkpoint files.',
+                           'stale') from exc
+    except (OSError, RecursionError) as exc:
         raise ProjectError(f'Cannot verify copied run {run.id}. Check its directory, files and checkpoints.',
                            'stale') from exc
 

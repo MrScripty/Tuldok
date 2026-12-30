@@ -42,6 +42,8 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 class CheckpointError(ValueError):
     """The requested state cannot be used for continuation."""
 
+    step: int | None = None
+
 
 class UnsupportedCheckpoint(CheckpointError):
     """The manifest version is outside the supported checkpoint contract."""
@@ -193,10 +195,15 @@ def _check_size(stream, item):
 
 def _inspect(root, step):
     with _directory(_slot(step), root) as slot:
-        item = _receipt(slot, step)
-        with _file(slot, _STATE) as stream:
-            _check_size(stream, item)
-        return item
+        try:
+            item = _receipt(slot, step)
+            with _file(slot, _STATE) as stream:
+                _check_size(stream, item)
+            return item
+        except CheckpointError as exc:
+            # Only the validated slot identifies this step. The manifest may be unreadable.
+            exc.step = step
+            raise
 
 
 def inspect_checkpoint(output, step):

@@ -941,6 +941,13 @@ continuation selected it. An interrupted attempt can lack an independent
 digest for its output. A valid local manifest cannot authenticate the
 archive. Use an original file inventory or archive checksum too.
 
+If verification stops at a named checkpoint step, keep the original
+copy intact. Compare the Tuldok versions on the two machines first.
+An older reader can reject a valid save with newer measurement fields.
+Retry with the writer's version or a compatible release. If verification
+still fails, compare that step's files with a separately verified backup.
+See the [offline recovery check](plans/single-computer-ai-research/r22-offline-install.md).
+
 When the preview agrees, set REVIEW to the printed identifier and run
 
 ```sh
