@@ -44,3 +44,55 @@ copies within one process per affinity, alternating order and checking
 both paths afterwards, to distinguish variability between interpreters
 from small consistent differences. Do not use that check to override
 a missed limit in fresh processes.
+
+## What changed with one manifest encoding?
+
+[Raw observations for both implementations](b39-timing.json) include
+all 144 fresh worker measurements and the additional 120 pairs in
+a shared process. The following medians are from the second experiment
+at d8d90098 against 99241cfb. The CPU column is the after/before ratio
+of median process CPU seconds. Peak RSS covers both implementations.
+
+| CPUs | State in bytes | Before, ms | After, ms | Wall change | CPU ratio | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6,8 | Decoder 606,915,037 | 583.721 | 485.865 | −16.8% | 0.995 | 24,296 |
+| 6,8 | Image 22,439,947 | 33.740 | 26.874 | −20.4% | 0.862 | 23,884 |
+| 6,8 | Plume 54,037 | 0.873 | 1.139 | +30.5% | 1.304 | 22,024 |
+| 8 | Decoder | 785.740 | 735.969 | −6.3% | 0.937 | 24,084 |
+| 8 | Image | 31.900 | 27.222 | −14.7% | 0.853 | 24,036 |
+| 8 | Plume | 1.172 | 0.823 | −29.8% | 0.703 | 22,028 |
+
+The primary decoder measurement cleared all three limits. **The two
+CPU plume control failed.** Its median rose by 0.266 ms. A second
+procedure in one process per affinity alternated order for 60 pairs
+with the two readers already imported and fresh destinations each
+time. Median plume time fell from 0.440 to 0.393 ms on two CPUs and
+from 0.615 to 0.563 ms on one. These measurements disagree on the
+direction. Keep the worker failure and leave small-file performance
+open. No speed claim extends to the trainer or whole restart.
+
+### Repeat the worker measurements
+
+Use trusted checkouts of the revisions above. In the later checkout
+use Python 3.12.3, a scratch directory on the same disk, and the
+three original run output directories. Run the following under the
+two affinities separately. The pinned B16 worker reads both copies
+and reopens the receipt outside the staging timer. Keep the worker
+unchanged so its digest remains comparable with B16.
+
+```python
+from pathlib import Path
+import json
+import sys
+from scripts.benchmark_staging import compare
+
+before, scratch, decoder, image, plume = map(Path, sys.argv[1:])
+for output, step in ((decoder, 24), (image, 800), (plume, 600)):
+    print(json.dumps(compare(before, Path.cwd(), output, step, scratch)))
+```
+
+The retained restore-progress-2026-12-29 directory includes run.py
+and small.py. The second script takes both checkout paths, the plume
+output and scratch path in that order. Both scripts check distinct
+files, matching identities and full payload digests. They do not
+launch a trainer.
