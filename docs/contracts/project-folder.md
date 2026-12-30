@@ -7345,6 +7345,15 @@ mean unknown. Zero means the recorded steps coincide. Sparse logs can
 miss later work, and the trainer defines what a step measures. These
 observations never select a checkpoint or establish its integrity.
 
+For each save, `logged_interval_seconds` measures the trainer's elapsed
+time from the metric at the saved step to the last complete metric in
+that attempt. It includes pauses and saving between records. It cannot
+tell you the compute lost or how long restarting will take. Both rows
+must occur in the last 128 KiB plus two bytes. Steps must increase and
+time must never go backwards over the observed interval. A missing or
+null interval means unknown, even when the step gap is available.
+Tuldok never interpolates between sparse records.
+
 **Resource failures.** For a command that exits with a positive status,
 check `problem` in `tu run FOLDER RUN --json`. Tuldok looks at the last
 8 KiB of stderr for a reported storage or quota error, Python memory
@@ -7549,7 +7558,9 @@ This is separate from the command's own outcome.
   of the parent's training metrics. `logged_step_gap` subtracts the
   selected step. The gap is null if the last step is unknown or earlier
   than the checkpoint. With sparse logging or unfinished updates the
-  amount of work repeated can exceed the gap.
+  amount of work repeated can exceed the gap. Staging also records
+  `logged_interval_seconds` from the same read of the parent log.
+  This can differ from the preview if the log changed before staging.
 - A confirmed continuation can also include `first_after_checkpoint`
   and `first_after_parent`. Each records the first observation of a
   logged `step` strictly above that threshold and the elapsed `seconds`

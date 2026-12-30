@@ -130,6 +130,28 @@ class Continuation(RequestCase):
         self.assertFalse(Path(done['steps'][0]['directory'], 'output', 'weights.json').exists())
         self.assertEqual(self.products(FIT), [])
 
+    def test_logged_intervals_require_exact_ordered_boundaries(self):
+        directory = self.temporary / 'training'
+        directory.mkdir()
+        path = directory / 'metrics.jsonl'
+        start = b'{"step":2,"time":0.5}\n'
+        end = b'{"step":8,"time":2}\n'
+        for raw in [end, start + start + end, start + b'{}\n' + end,
+                    start + b'{"step":5,"time":4}\n' + end,
+                    start + b'{"step":9,"time":1}\n' + end,
+                    start + b'{"step":4,"time":1}\n' * 12000 + end]:
+            path.write_bytes(raw)
+            report = dict(checkpoints=[dict(step=2, identity='test')])
+            continuation.preview_gaps(report, self.temporary)
+            self.assertEqual(report['checkpoints'][0]['logged_step_gap'], 6)
+            self.assertIsNone(report['checkpoints'][0].get('logged_interval_seconds'))
+        path.write_bytes(start + end + b'{"step":9')
+        report = dict(checkpoints=[dict(step=i, identity='test') for i in (2, 4, 8)])
+        with mock.patch.object(os, 'pread', wraps=os.pread) as read:
+            continuation.preview_gaps(report, self.temporary)
+            read.assert_called_once()
+        self.assertEqual([c.get('logged_interval_seconds') for c in report['checkpoints']], [1.5, None, 0.])
+
     def test_preview_all_gaps_then_recheck_at_staging(self):
         self.interrupt()
         run = self.selection['run']
@@ -137,8 +159,8 @@ class Continuation(RequestCase):
         logs = self.source / 'training'
         logs.mkdir(exist_ok=True)
         path = logs / 'metrics.jsonl'
-        path.write_bytes(b'{"step":7,"time":1}\n{"step":8')
-        with mock.patch.object(continuation, '_last_logged_step', wraps=continuation._last_logged_step) as read:
+        path.write_bytes(b'{"step":2,"time":0.25}\n{"step":4,"time":0.5}\n{"step":7,"time":1}\n{"step":8')
+        with mock.patch.object(continuation, '_metric_tail', wraps=continuation._metric_tail) as read:
             listed = training.recovery(training.Run(run, 'failed', self.source))
             read.assert_called_once()
             for state in ('running', 'queued', 'succeeded'):
@@ -148,17 +170,23 @@ class Continuation(RequestCase):
         for report in (listed, checked):
             self.assertEqual(report['last_logged_step'], 7)
             self.assertEqual({c['step']: c['logged_step_gap'] for c in report['checkpoints']}, {2: 5, 4: 3})
+            self.assertEqual({c['step']: c['logged_interval_seconds'] for c in report['checkpoints']},
+                             {2: 0.75, 4: 0.5})
+        self.assertRegex(self.cli(*args).stdout, r'latest logged interval\s+0.5 s')
+        self.assertIn('logged interval 0.75 s', self.cli(*args, '--verify-checkpoints').stdout)
         self.assertRegex(self.cli(*args).stdout, r'latest logged gap\s+3')
         self.assertIn('logged gap 5', self.cli(*args, '--verify-checkpoints').stdout)
         made = self.review()
         self.assertIn('5 steps behind the last logged step (7)', ' '.join(made['notes']))
+        self.assertIn('Logged interval 0.75 s', ' '.join(made['notes']))
         self.assertEqual(made.review['continuation'], self.selection)
-        path.write_bytes(b'{"step":8,"time":1}\n')
+        path.write_bytes(b'{"step":2,"time":0.25}\n{"step":8,"time":2}\n')
         result = builds.execute(self.folder, made, confirm=lambda _: True)
         self.assertTrue(result['ok'], result)
         with self.opened() as project:
             report = builds.run_details(project, result['steps'][0]['run_id'])['restoration']
         self.assertEqual((report['last_logged_step'], report['logged_step_gap']), (8, 6))
+        self.assertEqual(report['logged_interval_seconds'], 1.75)
 
     def test_preview_distinguishes_zero_from_a_missing_invalid_or_earlier_log(self):
         self.interrupt()

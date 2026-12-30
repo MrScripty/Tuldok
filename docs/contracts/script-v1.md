@@ -743,14 +743,22 @@ check = v1.verify_checkpoints('project', run_id)
 print(check['status'], check['omitted'])
 for item in check['checkpoints']:
     gap = item.get('logged_step_gap')
+    seconds = item.get('logged_interval_seconds')
     print(item['step'], item['status'], item.get('identity'),
-          'logged gap', gap if gap is not None else 'unknown')
+          'logged gap', gap if gap is not None else 'unknown',
+          'elapsed seconds', seconds if seconds is not None else 'unknown')
 ```
 
 For a verified entry, the gap counts steps from the save to the last
 complete logged step. Missing or null means unknown. A zero gap can
 still omit unlogged work. The report may include `last_logged_step`
 for the interrupted run. Review the gap again if its log changes.
+
+The interval uses elapsed times logged at those exact steps in the
+same attempt. It includes any pauses and saving between the two rows.
+It can be unknown even for a known gap, for example when the saved
+step has no metric in the bounded tail. Do not use it as a restart
+time estimate.
 
 Use the full ID or an unambiguous prefix of at least six characters.
 The local call opens the database briefly, then checks up to eight

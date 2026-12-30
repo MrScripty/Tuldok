@@ -205,7 +205,7 @@ def bind(inspection, made, choice, selected):
     made['notes'].append(f'Continue run {item.run_id} at step {item.step} from checkpoint {item.identity}. '
                          f'Allow {item.size} extra bytes in the disk budget for staging. The command receives '
                          '--resume-from, --step and --identity and must confirm restoration in continuation.json.')
-    last = _last_logged_step(parent['output'])
+    last, intervals = _logged_intervals(parent['output'], {item.step})
     gap = _logged_gap(last, item.step)
     if gap is None:
         made['notes'].append('Logged step gap unknown. No usable log entry at or after this checkpoint.')
@@ -213,6 +213,9 @@ def bind(inspection, made, choice, selected):
         unit = 'step' if gap == 1 else 'steps'
         made['notes'].append(f'This checkpoint is {gap} {unit} behind the last logged step ({last}). '
                              'Sparse logs may miss later work.')
+        if item.step in intervals:
+            made['notes'].append(f'Logged interval {intervals[item.step]:.4g} s from the checkpoint step '
+                                 'to the last metric. Includes time between records such as saving.')
     if 'retained' in parent:
         made['notes'].append('The previous builder left no verification result. The retained staged checkpoint '
                              'must also pass verification before training starts.')
@@ -271,8 +274,8 @@ def confirm(output, choice):
     return None
 
 
-def _last_logged_step(output):
-    """Read one complete metric record, even if a crash left the next line unfinished."""
+def _metric_tail(output):
+    """Return complete metric lines in one bounded read, dropping either partial edge."""
     from .training import DIRECTORY, LINE_BYTES, METRICS
 
     with ExitStack() as stack:
@@ -290,18 +293,63 @@ def _last_logged_step(output):
             raw = os.pread(fd, info.st_size - offset, offset)
             if len(raw) != info.st_size - offset:
                 return None
-            complete, separator, _ = raw.rpartition(b'\n')
-            _, boundary, line = complete.rpartition(b'\n')
-            if not separator or (offset and not boundary) or len(line) > LINE_BYTES:
-                return None
-            row = documents.decode(line)
-        except (OSError, ValueError, RecursionError):
+            if offset:
+                raw = raw.partition(b'\n')[2]
+            return raw.rpartition(b'\n')[0]
+        except OSError:
             return None
+
+
+def _observation(line):
+    from .training import LINE_BYTES
+
+    if not line or len(line) > LINE_BYTES:
+        return None
+    try:
+        row = documents.decode(line)
+    except (ValueError, RecursionError):
+        return None
     step, elapsed = row.get('step'), row.get('time')
     if (type(step) is int and 0 <= step < 2**53
             and type(elapsed) in (float, int) and 0 <= elapsed < 2**53):
-        return step
+        return step, elapsed
     return None
+
+
+def _last_logged_step(output):
+    # Live observation polls frequently. Decode only the final complete record.
+    raw = _metric_tail(output)
+    latest = raw and _observation(raw.rpartition(b'\n')[2])
+    return latest[0] if latest else None
+
+
+def _logged_intervals(output, steps):
+    """Measure only between exact records on a monotone suffix of this attempt."""
+    raw = _metric_tail(output)
+    if not raw:
+        return None, {}
+    lines = raw.split(b'\n')
+    latest = _observation(lines.pop())
+    if latest is None:
+        return None, {}
+    last, end = latest
+    intervals = {last: 0.0} if last in steps else {}
+    earliest = min(steps)
+    later, clock = latest
+    for line in reversed(lines):
+        if later < earliest:
+            break
+        point = _observation(line)
+        if point is None:
+            break
+        step, elapsed = point
+        if step >= later or elapsed > clock:
+            intervals.pop(later, None)
+            break
+        if step in steps:
+            intervals[step] = end - elapsed
+        later, clock = point
+    return last, intervals
 
 
 def _logged_gap(last, step):
@@ -312,11 +360,12 @@ def preview_gaps(report, output):
     """Use the same log observation for every listed or verified option."""
     options = [item for item in report['checkpoints'] if 'identity' in item]
     if options:
-        last = _last_logged_step(output)
+        last, intervals = _logged_intervals(output, {item['step'] for item in options})
         if last is not None:
             report['last_logged_step'] = last
             for item in options:
                 item['logged_step_gap'] = _logged_gap(last, item['step'])
+                item['logged_interval_seconds'] = intervals.get(item['step'])
 
 
 class Progress:
@@ -345,10 +394,11 @@ class Progress:
 
 def stage(prepared, output):
     source, staged, item = prepared['checkpoint']
-    last = _last_logged_step(source)
+    last, intervals = _logged_intervals(source, {item.step})
     gap = _logged_gap(last, item.step)
     report = prepared['restoration'] = dict(status='not-staged', checkpoint_bytes=item.size,
                                           last_logged_step=last, logged_step_gap=gap,
+                                          logged_interval_seconds=intervals.get(item.step),
                                           restore_seconds=None, verification_seconds=None)
     start = time.monotonic()
     try:
