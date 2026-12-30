@@ -349,6 +349,23 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.equal(await evaluate("document.querySelectorAll('.library-models button').length"),0);
   assert.equal(await evaluate("document.querySelectorAll('.library-tree .node').length"),0);
   check('Analysis entries identify product inventories without creating model nodes');
+  const gitBase = {...snapshot[0],revision:'1'.repeat(40),gitBranches:['base']};
+  const gitBranch = {...analysis,links:{},revision:'2'.repeat(40),gitBranches:['trial/三'],
+    gitParents:['3'.repeat(40)],gitFirstParentPath:['3'.repeat(40),gitBase.revision]};
+  await load(JSON.stringify({format:'tuldok_research_map_v1',studies:[gitBase,gitBranch]}));
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('trial/三')"), 'branch names');
+  await evaluate(`(() => {
+    const search = document.querySelector('#research-library input[type=search]');
+    search.value = 'trial/三'; search.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  assert.equal(await evaluate("document.querySelectorAll('.library-studies button').length"),1);
+  assert.ok(await evaluate("document.querySelector('.library-git-earlier').textContent.includes('2 commits earlier')"));
+  assert.ok(await press('.library-git-earlier button'));
+  assert.equal(await selected(),recipe.id);
+  assert.equal(await evaluate("!!document.querySelector('.library-children')"),false);
+  assert.ok(await press('.library-git-later button'));
+  assert.equal(await evaluate("document.querySelectorAll('.library-models button').length"),0);
+  check('A named Git branch finds its indexed predecessor without claiming model inheritance');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');
 })().catch(async error => {
