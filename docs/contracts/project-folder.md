@@ -6447,6 +6447,12 @@ current activity and availability. A rerun can be running while a
 previous build is recorded. A damaged product keeps its history.
 Use a reviewed plan to determine whether the product can be reused.
 
+When a recipe is failed, the Map model includes `failed_run`, the full
+ID of the attempt responsible for that state. Train keeps first attempts
+under **Planned** and includes those needing a build in the **To build**
+total. **Inspect failure** opens that run even when it has left the recent
+runs list. It does not start another attempt.
+
 For products imported with `tu adopt --from-products` since source
 tracking was added, expand **Imported from** in the Map drawer.
 Search the Map by source project ID, recipe reference, revision,

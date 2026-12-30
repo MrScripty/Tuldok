@@ -385,6 +385,19 @@ with open("gpu.lock", "a") as slot:
   for (const width of [390, 1440]) {
     await size(width, 900);
     await load(width === 390 ? 'dark' : 'light', pilot);
+    await evaluate("location.hash = '#train'");
+    const failure = byKey('todo:recipes/restore:failure');
+    await until(() => evaluate(`!!document.querySelector('.planned ${failure}')?.offsetWidth`), 'the failed first build');
+    await settled('first failure');
+    const count = await evaluate("document.querySelector('.planned + .sect .sum').textContent");
+    assert.equal(count, '5 of 15 models · 5 in Planned');
+    assert.doesNotMatch(await evaluate('document.body.innerText'), /No model is out of date or failed/);
+    await evaluate(`document.querySelector('${failure}').closest('li').scrollIntoView({block:'center'})`);
+    assert.ok(await evaluate(`document.querySelector('${failure}').closest('li').scrollWidth <= document.querySelector('.planned').clientWidth + 1`));
+    await shot('first-failure-' + width);
+    await click(failure);
+    await until(() => evaluate(`document.querySelector('#aside .kicker')?.textContent.includes('${parent.id}') && !!document.querySelector('[data-key="continuation-step"]')`), 'the failed attempt and its checkpoints');
+    await load(width === 390 ? 'dark' : 'light', pilot);
     await click(byKey('budget-open')); await showForecast(1);
     assert.deepEqual(await cards(), [pilot]);
     assert.match(await readAside(), /Requested time exceeds the pilot wall limit/);

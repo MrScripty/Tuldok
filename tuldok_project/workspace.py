@@ -187,7 +187,10 @@ def _project_map(view, definitions, tuldok, track, values, benchmark_counts, ori
         })
         if chosen is not None:
             models[-1]['track_subject'] = chosen
-        run_id = view.status.get(reference, {}).get('run_id')
+        status = view.status.get(reference, {})
+        if view.active[reference] == 'failed' and status.get('failed_run'):
+            models[-1]['failed_run'] = status['failed_run']
+        run_id = status.get('run_id')
         if run_id in origins:
             models[-1]['saved_origin'] = origins[run_id]
         if labelled.get(reference) is not None:   # only where there is one (spec-generations.md section 3)
