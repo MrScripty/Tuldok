@@ -698,6 +698,7 @@ assert service.Service(sys.argv[1]).call('request_build', {'targets': ['recipes/
     const shown = await evaluate(`({ sections: [...document.querySelectorAll('.tree-map .bandlabel')].map(t => t.firstChild.textContent), nodes: document.querySelectorAll('.tree-map .node').length, rows: document.querySelectorAll('.tree-list .trow').length, lines: document.querySelectorAll('.tree-map .der').length,
       unset: document.querySelectorAll('.tree-map .node.unset').length, unsetChips: [...document.querySelectorAll('.tree-list .chip.unset')].map(c => c.textContent), noValue: document.querySelectorAll('.tree-list .mbar.none').length })`);
     assert.equal(shown.nodes, map.models.length); assert.equal(shown.rows, map.models.length);
+    assert.equal(await evaluate("document.querySelectorAll('.tree-map .seq, .tree-list .lane0').length"), 0, 'Order alone cannot connect models');
     // Each absence is shown: a section for models without a group, a hollow mark named for those without a kind, an empty bar without a value.
     assert.equal(shown.sections.includes('Not in a group'), map.models.some(m => !m.group));
     assert.equal(shown.unset, map.models.filter(m => !m.change).length); assert.ok(shown.unsetChips.every(t => t === 'Kind not set'));
