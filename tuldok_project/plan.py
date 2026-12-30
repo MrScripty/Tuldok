@@ -411,6 +411,14 @@ class ReviewedPlan(dict):
                     self.working_sources[ref] = inspection.working_inputs(ref)
         self.review = build_requests.covers(inspection.project, self, made['targets'], every=made['every'],
                                             scratch=working_files, planning=True, inspection=inspection)
+        # Retain the reviewed benchmark producers for a local build result.
+        # These IDs do not extend approval or change the public plan.
+        self.reused_subjects = {}
+        for step in made['steps']:
+            if step['kind'] == 'benchmark' and step['action'] == 'built':
+                ref = step['reference']
+                subjects = inspection.reproduction.get(ref, {}).get('subjects') or {}
+                self.reused_subjects[ref] = [s['run_id'] for s in subjects.values() if s['state'] == 'built']
 
 
 def build_plan(project, targets, *, every=False, eligible=False, recover=False, working_files=False,
