@@ -4247,6 +4247,11 @@ earlier step was not built.
 The supervisor normally checks wall time and the cancel file every
 half second. Trials that can stop early use the shorter interval
 described under [sweep inspection](#inspect-a-budgeted-search).
+The supervisor shortens each wait to the remaining command time, even
+when no early checkpoint was requested. It stops a command it sees
+still running at the deadline. Scheduling and filesystem work can delay
+that check. Recorded seconds include process startup and final cleanup,
+so elapsed time alone cannot establish when the command exited.
 The supervisor measures the run directory every five seconds and
 once more when the command has ended. A
 run past either limit, a run whose `cancel` file appears, and a run whose
