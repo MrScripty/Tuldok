@@ -778,6 +778,18 @@ def restore_study(collection, study, bundle, destination):
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
 
+def backup_project(directory, destination, *, dsn=None):
+    """Save one idle local project into a fresh private directory."""
+    from . import project_backup
+    return project_backup.backup(*_checkout(directory), destination, dsn)
+
+
+def verify_backup(directory, *, expect=None):
+    """Check a backup offline, optionally against an independently retained identity."""
+    from . import project_backup
+    return project_backup.verify(directory, expect)
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -993,6 +1005,9 @@ def capabilities():
                                 'input_check': 'explicit-selectors-only'},
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
+            'backup_project': {'python': 'v1.backup_project', 'cli': 'tu backup-project',
+                               'requires_database': True, 'private': True},
+            'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
                               'requires_database': False, 'executes_project_code': False,
                               'requires_new_directory': True},
