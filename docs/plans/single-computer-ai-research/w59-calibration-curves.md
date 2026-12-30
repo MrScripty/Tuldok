@@ -46,3 +46,48 @@ independent solve to absolute and relative tolerance 1e-8. Require
 equal outputs across replays, zero pending builds and preserved
 ancestry in the native Map. Separately recover W58 and add the scorer
 on a new branch. Check that only the new score needs a build.
+
+## Results on 30 December 2026
+
+The [results and replay instructions](../../research/jepa-curves.md)
+report all four controls with matched curves. The
+[full table](../../research/jepa-curves.csv) includes exchanging the
+curves separately. The weight alone switched the winner in both cohorts.
+The two curves alone also switched the twelve-pair mean. The joint
+criterion for a robust explanation failed. Keep the distinction between
+explaining a fitted rule and explaining the cause of learned features.
+
+Protocol 1e6bc81a preceded scoring. The code at 6676859c used CPython
+3.12.3 on CPU 4. Projects 735c9dd479 and 0d5d43ef61 descend from
+d73b2468dd and 1df2800a1c respectively. Both first plans required
+prediction and scoring. Both repeat plans required zero builds.
+The forecasts matched each W58 parent exactly. Each independent QR
+solve checked all 147,456 errors, 576 fit rows and 64 summaries.
+All seven calibration and pattern tests passed. The unit tests compare
+predictions to a direct pseudoinverse on known and held-out inputs.
+
+### Recovery and retention
+
+The first recovery at 1f1da191 refused the parent backup. That reader
+requires an exact receipt field set without the active branch. The
+W58 receipt includes the branch. We left the archive intact and used
+the [branch-aware reader](https://github.com/MrScripty/Tuldok/pull/535)
+at dc6c9c31 with the original expected digest. It recovered both
+products on signals. Adding the scorer on curves at 2d78ae97b6 reused
+the original prediction run 2f565401b4774044b3d5674a58cafbb2. Only
+scoring ran, in 1.8 seconds. A second plan needed zero builds. Its
+independent verification passed. All three projects produced identical
+forecast and error archives, summary and fit CSVs and verifier weights.
+All three private backup receipts verified on the writing revision.
+
+In the retained library search for **calibration change**. The native
+Map shows the earlier density study, with a Git parent and an explicit
+follow-up, plus the two inventory sources. The six-pair inventory
+identifies a project only. The analysis added no trained model.
+The signed browser test visited all 38 analyses without models at
+1440 and 390 pixels. The offline guide exercised 64 choices at each
+width. A new scan of all 82 repositories preserved the 137-entry
+collection and the offline map byte for byte. Keep the original
+W58 backups and the private jepa-curves-2026-12-30 archive, including
+the failures, product trees, Git bundles and browser evidence. The
+private copies share one physical disk.

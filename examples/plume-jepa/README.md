@@ -7,6 +7,8 @@ learn to tell those futures apart?
 [Pattern or strength?](../../docs/research/jepa-pattern.md) tests the
 ranking reversal on new families, including a separate calibration
 split and a physical check on impossible negative front strengths.
+[Which calibration change flips the winner?](../../docs/research/jepa-curves.md)
+exchanges individual parts of a fitted rule on those frozen forecasts.
 
 For a separate experiment with fresh scenes and twelve matched
 training pairs, [replicate the readout comparison](REPLICATION.md).
