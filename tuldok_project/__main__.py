@@ -723,7 +723,7 @@ def _parser(only=None):
                           help='recover only Git source, branches and tags without a database or research Map')
     recovery.add_argument('--database-url', help=f'the local Postgres database, default ${DATABASE_VARIABLE}')
     recovery.add_argument('--json', action='store_true')
-    refresh = commands.add_parser('refresh-map', help='add Git projects to a Map')
+    refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
     selection = refresh.add_mutually_exclusive_group()
