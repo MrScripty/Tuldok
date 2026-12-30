@@ -634,10 +634,10 @@ def _cpu_advice(steps):
             if threads > peak:
                 peak, reference = threads, step['reference']
     if launches:
-        return (f"{launches} planned {'launch requests' if launches == 1 else 'launches request'} more threads "
-                f"than this process can run at once on {available} logical CPU{'s' if available != 1 else ''}. "
-                f"{reference} requests {peak} CPU threads. Check CPU affinity and the command's thread settings. "
-                "Excess threads can slow execution.")
+        return (f"Check CPU affinity for {launches} planned {'launch' if launches == 1 else 'launches'}. "
+                f"This process can use {available} logical CPU{'s' if available != 1 else ''} at once. "
+                f"{reference} requests {peak} CPU threads. Excess threads can slow execution. "
+                "Changing thread counts can affect numerical results.")
 
 
 def _storage_advice(steps, free):
