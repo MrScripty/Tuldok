@@ -352,6 +352,23 @@ plume_project plan recipes/plume-gather-s17 --continue-from RUN_ID 600 IDENTITY 
 plume_project build --review "$base/review.json"
 ```
 
+If the first attempt logged more updates after saving the checkpoint,
+you can check those updates as soon as the continuation stops. Supply
+the child run ID. Keep both attempts in the local run store.
+
+```bash
+python "$example/verify.py" "$root" --overlap CHILD_RUN_ID
+```
+
+The verifier follows the recorded restoration and compares complete
+trace lines byte for byte, including batch hashes, losses, gradient
+norms and learning rates. It reports the common range and the child's
+actual state. A partial last line contributes no evidence. A mismatch
+or zero complete shared updates fails the check. A matching prefix
+does not establish that the remaining updates, weights or predictions
+match. See the [interrupted GPU study](../../docs/plans/single-computer-ai-research/s6-plume-retention.md)
+for a failed continuation with matching repeated updates.
+
 For a clean replay, clone the study in a fresh installation with separate
 database, settings and product storage. Connect Python, then build
 validation and final in that order. Run `verify.py` with the new root

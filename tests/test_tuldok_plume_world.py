@@ -118,6 +118,33 @@ class PlumeWorld(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify.training_trace([(first, counts[0]), (last, counts[1])])
 
+    def test_overlap_checks_only_complete_repeated_updates_after_the_selected_checkpoint(self):
+        for name in ['parent', 'child']:
+            (self.root / name / 'output').mkdir(parents=True)
+        parent, child = [self.root / name / 'output/trace.jsonl' for name in ['parent', 'child']]
+
+        def row(step, **changes):
+            record = dict(step=step, loss=0.25, grad=0.5, lr=0.001, batch='a'*64)
+            return json.dumps({**record, **changes}).encode() + b'\n'
+
+        parent.write_bytes(row(6) + row(7) + row(8) + row(9) + b'{"step":')
+        child.write_bytes(row(8) + row(9) + row(10))
+        check = self.verify.trace_overlap
+        self.assertEqual(check(parent, child, 5, 7), 2)
+        child.write_bytes(row(8) + b'{"step":')
+        self.assertEqual(check(parent, child, 5, 7), 1)
+        for changes in [dict(batch='c'*64), dict(loss=1), dict(grad=0), dict(lr=0)]:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'update 9'):
+                child.write_bytes(row(8) + row(9, **changes))
+                check(parent, child, 5, 7)
+        for contents in [b'', row(9), row(True), row(8) + row(10), b'{"step": 8}\n']:
+            with self.subTest(contents=contents), self.assertRaises(ValueError):
+                child.write_bytes(contents)
+                check(parent, child, 5, 7)
+        child.write_bytes(row(10))
+        with self.assertRaisesRegex(ValueError, 'No complete'):
+            check(parent, child, 5, 9)
+
     def test_uninterrupted_trace_requires_all_counted_updates(self):
         trace = self.root / 'trace.jsonl'
         fit = dict(window=dict(steps=2, training=dict(warmup_steps=2)))
