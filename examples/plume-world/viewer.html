@@ -12,6 +12,12 @@ header,nav,.line,.scale{display:flex;align-items:center;justify-content:space-be
 h1{font-size:clamp(24px,3vw,34px);letter-spacing:-1.2px;margin:4px 0}
 p{margin:0;color:#475f69}
 small{color:#27665d;text-transform:uppercase;letter-spacing:1.6px;font-weight:720}
+#diagnosis{margin-top:12px;padding:12px 16px;background:#e0eeea;border-left:3px solid #006e67}
+#diagnosis details{margin-top:6px}
+#diagnosis p+p{margin-top:6px}
+table{border-collapse:collapse;margin:10px 0;width:100%;max-width:680px;text-align:right;table-layout:fixed}
+th,td{padding:6px 2px;border-bottom:1px solid #b5c7cb;overflow-wrap:anywhere}
+@media(max-width:540px){table{font-size:12px}#diagnosis{padding:10px 6px}}
 nav{margin:18px 0;background:white;padding:12px 16px;border-radius:10px;box-shadow:0 1px 3px #1231}
 button,select,input{font:inherit;cursor:pointer;accent-color:#15675d}
 button,select{color:inherit;border:1px solid #b5c7cb;border-radius:6px;padding:6px 10px;background:white}
@@ -46,11 +52,22 @@ summary{cursor:pointer}
 </style>
 <main>
 <header>
-<div><small>Tuldok &nbsp; / &nbsp; World model &nbsp; / &nbsp; Test panel</small>
+<div><small>Tuldok &nbsp; / &nbsp; World model &nbsp; / &nbsp; <span id="panel">Test panel</span></small>
 <h1>How far does the plume drift?</h1></div>
 <p id="context"></p>
 </header>
-<p>Both models start from the same field. The two command sequences diverge after step 8.</p>
+<p id="intro">Both models start from the same field. The two command sequences diverge after step 8.</p>
+<div id="diagnosis" hidden>
+<p id="summary"></p>
+<details><summary>All validation checkpoints</summary>
+<table><thead><tr><th>Update</th><th>One step</th><th>Step 48</th><th>Mass adjusted</th><th>Error bound</th></tr></thead>
+<tbody id="scores"></tbody></table>
+<p>One step uses the true previous field. Step 48 uses the model’s own forecasts.
+Mass adjustment rescales the final field to its starting mass. These columns show mean relative errors.</p>
+<p>The bound is the minimum fraction of total one-step squared error forced by the local averaging interval.
+It does not apply to step 48.</p>
+</details>
+</div>
 <nav aria-label="Synchronized rollout">
 <label>Scene <select id="scene"></select></label>
 <label>Command <select id="branch"><option>Continue</option><option>Turn</option></select></label>
@@ -199,7 +216,7 @@ function select() {
     return values;
   });
   errors=series[el('branch').selectedIndex];
-  for(const [index,key,rule] of [[1,'g','Gather'],[2,'s','Scatter']]) {
+  for(const [index,key,rule] of [[1,'g',labels[0]],[2,'s',labels[1]]]) {
     const masses=Array.from({length:last+1},(_,k)=>sum(frame(k)[index]));
     const step=firstDrift(masses,initial), button=el(key+'Jump');
     button.disabled=step<0;
@@ -230,6 +247,32 @@ el('play').onclick=()=>{
   },140);
 };
 el('step').oninput=()=>{pause();render();};
+const labels=data.steps ? data.steps.map(step=>'Update '+step) : ['Gather','Scatter'];
+if(data.validation) {
+  const report=data.validation;
+  document.title='Plume transport · Checkpoint comparison';
+  el('panel').textContent='Validation · Interrupted training';
+  document.querySelector('h1').textContent='Did more training improve the forecast?';
+  el('intro').textContent='Two checkpoints from one gather fit. Scenes are ordered by the largest increase in error at step 48.';
+  el('diagnosis').hidden=false;
+  const change=report.endpoint_change*100;
+  el('summary').textContent='Mean endpoint error changed by '+(change>0?'+':'')+change.toFixed(2)+
+    ' percentage points. Error increased in '+report.families_worse+' of '+data.scenes.length+' families.';
+  for(const row of report.checkpoints) {
+    const tr=el('scores').insertRow();
+    for(const value of [row.step,percent(row.means.teacher),percent(row.means.endpoint),
+                        percent(row.means.corrected),percent(row.pooled_bound_fraction)])
+      tr.insertCell().textContent=value;
+  }
+  for(const [i,id] of ['gather','scatter'].entries()) {
+    const key=id[0], label=labels[i];
+    document.querySelectorAll('.'+id).forEach(node=>node.textContent=label);
+    document.querySelector('h2.'+id+' + span').textContent='Gather';
+    el(id).setAttribute('aria-label',label+' density');
+    el(key+'Diff').setAttribute('aria-label',label+' signed error');
+    el(key+'Diff').closest('article').querySelector('h3').textContent=label+' · signed error';
+  }
+}
 el('context').textContent='Fit seed '+data.seed+'   /   24 × 24 periodic grid';
 el('runs').textContent=JSON.stringify({matrix:data.matrix,...data.runs},null,2);
 for(const s of data.scenes) el('scene').add(new Option(String(s.id),String(s.id)));

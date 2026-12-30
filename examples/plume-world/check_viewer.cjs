@@ -143,6 +143,21 @@ async function main() {
     if(summary.count>1) assert.equal(summary.changed,5);
     assert(summary.advanced>0 && summary.advanced<48);
     assert.equal(summary.position,'Step 48 / 48');
+    if(await run('Boolean(data.validation)')) {
+      summary.updates=await run(`(()=>{
+        const v=data.validation, expected=[v.from_step,v.to_step];
+        if(el('diagnosis').hidden || !el('panel').textContent.includes('Validation') ||
+           el('scores').rows.length!==v.checkpoints.length ||
+           !expected.every((step,i)=>document.querySelectorAll('h2.gather,h2.scatter')[i].textContent==='Update '+step) ||
+           !v.checkpoints.every((row,i)=>el('scores').rows[i].cells[2].textContent===(100*row.means.endpoint).toFixed(2)+'%'))
+          throw Error('Checkpoint labels or scores differ');
+        el('diagnosis').querySelector('details').open=true;
+        return expected;
+      })()`);
+      summary.byUpdate=Object.fromEntries(summary.updates.map((step,i)=>[step,i?summary.scatter:summary.gather]));
+      delete summary.gather;
+      delete summary.scatter;
+    }
     if(reference) summary.drift=await checkDrift(run,send,JSON.parse(fs.readFileSync(reference,'utf8')));
     if(screenshot) {
       const capture=await send('Page.captureScreenshot',{format:'png'});
