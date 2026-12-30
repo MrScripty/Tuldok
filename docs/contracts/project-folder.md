@@ -5079,6 +5079,28 @@ This copy cannot register a run or resume a checkpoint on its own.
 You can [compare saved weights offline](#compare-saved-weights-offline).
 To use them in a different project, [adopt selected saved files](#reuse-saved-outputs).
 
+#### Diagnose an incomplete transfer
+
+Run `tu verify-products study --diagnose` on a stable private copy
+with a trusted products.json. Add `--json` for the
+[Python report fields](script-v1.md#diagnose-a-saved-export).
+The command reads every declared run, even if one is missing.
+
+For example, a benchmark can have verified output and incomplete
+inputs. Follow **Check input runs** by exact ID until you find a
+missing, unreadable or changed tree. If an ID is outside this copy,
+locate the original export containing that run. If inputs are
+unavailable, check whether the export included `--with-lineage`.
+Scratch and adopted products have no recorded chain.
+
+Exit 0 means all trees and recorded chains checked out. Exit 3
+returns the findings for damage, gaps or unexpected entries.
+Invalid inventory or detected inventory or membership changes
+during the check exit 1 without a report. Keep a separate trusted
+inventory digest. A changed inventory can misrepresent the data.
+The command leaves files untouched. Recheck a fresh transfer before
+using it.
+
 #### Follow inputs in a saved copy
 
 To follow an evaluation back to its training run and any base model,

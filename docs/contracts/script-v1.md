@@ -290,6 +290,39 @@ runs come first. Shared dependencies appear once. Any failed check
 raises `v1.Error` without returning a partial report. See the
 [copy options](project-folder.md#take-selected-saved-runs-to-a-new-analysis).
 
+## Diagnose a saved export
+
+```python
+from tuldok_project import v1
+
+report = v1.diagnose_saved_products("study")
+for row in report["products"]:
+    if row["tree"] != "verified" or row["inputs"] != "verified":
+        print(row["reference"], row["subject"], row["run_id"],
+              row["tree"], row["inputs"], row["blocked_by"])
+```
+
+The [offline check](project-folder.md#diagnose-an-incomplete-transfer)
+returns `tuldok_saved_diagnosis_v1` in `format`, with `project_id`,
+`scope`, `products` in inventory order, an `unexpected_entries`
+count and a boolean `complete`. Check that flag even if the call
+succeeds. It requires zero extra top-level entries and both fields
+verified on every run.
+
+* `tree` concerns the run's own bytes. It is `verified`, `changed`
+  (different tree digest), `missing` (absent run directory) or
+  `unreadable` (including links, special files and read failures).
+* `inputs` concerns the upstream products. It is `verified` for a
+  complete chain, including an explicitly empty input set,
+  `unavailable` for absent history or `incomplete` if any required
+  input cannot be traced and verified. `blocked_by` lists distinct
+  direct input IDs with that problem, sorted, including external IDs.
+
+A malformed inventory or detected membership or inventory change
+raises `v1.Error` without results. Use stable copies. The check
+cannot authenticate history, establish scientific validity or
+protect against concurrent edits after a tree has been read.
+
 ## Verify files in a saved export
 
 ```python
