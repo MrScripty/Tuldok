@@ -262,9 +262,10 @@ if '--resume-from' in args:
 warmup = p['width'] - 1
 cost = TrainingCost('dense', p['variant'], p['width'] * 100, 0 if start else warmup)
 scheduled = False
+requested = False
 options = {{}}
 if scheduled:
-    policy = PhaseSchedule(2, offset=cost.warmup_steps % 2, skip_last=True, keep_last=1)
+    policy = PhaseSchedule(2, offset=max(start, warmup) % 2, skip_last=True, keep_last=1)
     options = dict(schedule=dict(checkpoint=policy), measured_steps=warmup+p['plan'][0]['steps']-max(start, warmup))
 meter = WorkMeter('matrix', 'examples', training=cost, precision='fp32', **options)
 with Logger(out) as log:
@@ -272,13 +273,17 @@ with Logger(out) as log:
         with meter.step() as step:
             step.compute(4)
         log.log(n, loss=1/n)
+        if requested and p['variant'] == 'base' and p['seed'] == 2 and n in (3, 5):
+            checkpoints.publish(out, n, lambda f: f.write(str(n).encode()), compatibility='test',
+                                parent=parent, window=meter.stop_window(n))
+            sys.exit(7)
         if scheduled and meter.due('checkpoint'):
             prefix = meter.checkpoint_window()
             with meter.phase('checkpoint') as phase:
                 saved = checkpoints.publish(out, n, lambda f: f.write(str(n).encode()), compatibility='test',
                                             parent=parent, window=prefix)
                 phase.retain_total(saved.size)
-        if p['variant'] == 'base' and p['seed'] == 2 and start < 4:
+        if not requested and p['variant'] == 'base' and p['seed'] == 2 and start < 4:
             if not scheduled and n == start+2:
                 checkpoints.publish(out, n, lambda f: f.write(str(n).encode()), compatibility='test',
                                     parent=parent, window=meter.summary())
@@ -449,13 +454,13 @@ class Managed(BuildCase):
         self.assertTrue(done['ok'], self.ran(done))
         return target
 
-    def recover_twice(self, trainer=INTERRUPTED):
+    def recover_twice(self, trainer=INTERRUPTED, steps=(2, 4)):
         self.write_code('train.py', trainer)
         self.commit('Interrupt one fit twice.')
         target = self.save()
         ref = 'recipes/study-base-s2'
         done = self.build(ref)
-        for step in [2, 4]:
+        for step in steps:
             self.assertEqual(self.ran(done)[-1], (ref, '', 'failed'))
             row = self.runs(ref)[0]
             item = checkpoints.inspect_checkpoint(Path(row['directory'])/'output', step)
@@ -579,6 +584,27 @@ doc = dict"""))
         self.assertEqual(self.matrix(report=True, finalist='wide'), primary)
         with self.assertRaisesRegex(ProjectError, 'matrix'):
             v1.uncertainty(self.folder, 'error', pairs=[('a', 'b')], unit='fit', secondary_metric='response')
+
+    def test_off_schedule_windows_count_only_completed_updates_and_reject_wrong_offset(self):
+        self.design['recovery'] = 'effective-updates'
+        trainer = INTERRUPTED.replace('scheduled = False', 'scheduled = True').replace(
+            'requested = False', 'requested = True')
+        self.recover_twice(trainer, steps=(3, 5))
+        fit = self.matrix(report=True)['fits']['study-base-s2']
+        cost = fit['recovery']
+        self.assertEqual([a['steps'] for a in cost['attempts']], [2, 2, 1])
+        self.assertEqual([a['warmup_steps'] for a in cost['attempts']], [1, 0, 0])
+        self.assertEqual((cost['steps'], cost['units'], cost['logged_step_gap']), (5, 20, 0))
+        self.assertEqual(cost['training']['total_flops'], '1200')
+        self.assertEqual(fit['window']['phases']['checkpoint']['offset'], 1)
+        with self.opened() as project:
+            for field, value in [(['stop_step'], 7), (['phases', 'checkpoint', 'offset'], 0)]:
+                with self.subTest(field=field), project._connection.transaction(force_rollback=True):
+                    project._execute("UPDATE {schema}.runs SET restoration = "
+                                     "jsonb_set(restoration, %s, %s::jsonb) WHERE id = %s",
+                                     (['checkpoint_work', 'window', *field], json.dumps(value), fit['run']))
+                    with self.assertRaises(ProjectError):
+                        matrix.run(project, self.design, report=True)
 
     def test_scheduled_segments_require_one_global_cadence(self):
         self.design['recovery'] = 'effective-updates'

@@ -774,6 +774,13 @@ class Inspection(SweepCase):
         with self.assertRaises(ProjectError):
             v1.sweep(self.folder, 's', run='')
 
+    def test_json_build_returns_the_schedule_id_for_trial_inspection(self):
+        self.keep('sweeps/s', sweep(budget={'trials': 1}))
+        result = json.loads(self.cli('build', 'sweeps/s', '--yes', '--json'))
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['sweep_run'], v1.sweep(self.folder, 's')['run']['id'])
+        self.assertEqual(result['products'], [])
+
     def test_missing_scores_and_failed_process_are_not_a_winner(self):
         self.keep('sweeps/s', sweep(parameters=[dict(path='width', values=[0])], budget={'trials': 1}))
         output = self.cli('build', 'sweeps/s', '--yes')

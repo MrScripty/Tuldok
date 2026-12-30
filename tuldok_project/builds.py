@@ -1303,15 +1303,19 @@ def products_for_copy(project, reference, *, matching=False, from_plan=None, wit
     return selection
 
 
-def _products(project, reference, *, with_digest):
-    reap_orphans(project._connection, project.schema)
-    selection, parameters = _listing_filter(project, reference, 'p.reference')
-    if not selection:
-        return []
+def _products(project, reference, *, with_digest, run_ids=None):
+    if run_ids is None:
+        reap_orphans(project._connection, project.schema)
+        selection, parameters = _listing_filter(project, reference, 'p.reference')
+        if not selection:
+            return []
+        selection = 'p.current AND ' + selection
+    else:
+        selection, parameters = 'p.run_id = ANY(%s)', (list(run_ids),)
     query = '''SELECT p.reference, p.subject, p.run_id, p.directory, p.outputs, r.scratch, r.commit, r.finished_at,
                       r.state, r.bytes, p.content_sha256
                FROM {schema}.products p JOIN {schema}.runs r ON r.id = p.run_id
-               WHERE p.current AND ''' + selection
+               WHERE ''' + selection
     query += ' ORDER BY p.reference, p.subject'
     found = []
     for (reference_, subject, run_id, directory, outputs, scratch, commit, finished, state,
@@ -2454,7 +2458,7 @@ def _reserve_code(project, scratch, *, parent_commit=None):
 
 
 def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn=None, on_event=None, expect=None,
-            stop=None, evaluation_jobs=1, recipe_jobs=1):
+            stop=None, evaluation_jobs=1, recipe_jobs=1, with_products=False):
     """Run the build steps of plan (plan.build_plan's result) in order; return what was done.
 
     Refuses (ProjectError, before confirm is called) a plan with a blocked
@@ -2480,11 +2484,15 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     drains before the next one. Start callbacks may run on worker threads.
 
     A launched sweep also returns sweep_run, the ID for inspecting its trial outcomes.
+    With with_products=True a successful ordinary foreground build includes
+    the products by the exact run IDs selected or produced, even on reuse.
     Returns {plan_id, confirmed, ok, steps: [{reference, subject, run_id,
     state, problem, seconds}], skipped: [references already built]}.
     """
     folder = os.fspath(project_folder)
     from . import plan as planning
+    if with_products and not isinstance(plan, planning.ReviewedPlan):
+        raise store.ProjectError('Use a local reviewed plan to return build products.', 'invalid')
     if type(evaluation_jobs) is not int or not 1 <= evaluation_jobs <= 4:
         raise store.ProjectError('Choose 1 to 4 CPU evaluation jobs.', 'invalid')
     from . import cpu_jobs
@@ -2543,6 +2551,12 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
         else:
             build.check_selection(project)
         build.record_plan(project)
+        if with_products:
+            selected = plan if to_build else current
+            project_id = project.project_id
+            reused = {run for key, run in selected.review['products'].items() if '#' not in key}
+            for ids in selected.reused_subjects.values():
+                reused.update(ids)
     needed_environments = {step['environment'] for step in to_build if step['environment']}
     for group in cpu_jobs.groups(plan['steps'], recipe_jobs):
         if len(group) > 1:
@@ -2567,6 +2581,8 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
                 entry = status(project, reproduction_targets=[reference], inspection=inspection,
                                recover=plan.get('recover', False)).get(reference) or {}
             built = {name for name, item in (entry.get('subjects') or {}).items() if item['state'] == 'built'}
+            if with_products:
+                reused.update(entry['subjects'][name]['run_id'] for name in built)
             if scratch:
                 for name in built:
                     original = build.expect['products'].get(reference + '#' + name)
@@ -2591,6 +2607,15 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
             build.on_event('end', item)
             if item['state'] != 'succeeded':
                 return result
+    if with_products:
+        chosen = reused | {item['run_id'] for item in build.done}
+        # Do not reopen a potentially edited checkout or select current products.
+        with finishing(project_id, dsn) as project:
+            rows = _products(project, None, with_digest=True, run_ids=chosen)
+        if {row['run_id'] for row in rows} != chosen:
+            raise store.ProjectError('The build finished but its product records changed. Inspect the run history.',
+                                     'stale')
+        result['products'] = [dict(row, reused=row['run_id'] in reused) for row in rows]
     result['ok'] = True
     return result
 

@@ -81,7 +81,9 @@ def _encode_window(window, step):
     if schedule:
         warmup = window['training']['warmup_steps']
         start = step - warmup - window['steps']
-        if step % schedule[0] or start < 0 or (start and warmup):
+        expected = window.get('stop_step', step)
+        if (step != expected or start < 0 or (start and warmup)
+                or (start + warmup) % schedule[0] != window['phases']['checkpoint']['offset']):
             raise CheckpointError('The checkpoint step is off schedule or disagrees with the measured prefix.')
     return json.dumps(window, sort_keys=True, separators=(',', ':'))
 

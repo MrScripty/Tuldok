@@ -12,6 +12,7 @@ SCHEDULED = 'tuldok_work_v2'
 COUNTED = 'tuldok_work_v3'
 PERIODIC = 'tuldok_work_v4'
 GROWING = 'tuldok_work_v5'
+STOP_WINDOW = 'tuldok_stop_window_v1'
 MAX_FLOPS = 10**40 - 1
 VARIABLE = 'TULDOK_WORK_REPORT'
 MAX_INT = (1 << 53) - 1
@@ -161,21 +162,39 @@ def validate(report):
         _validate_training(report)
 
 
-def recovery_schedule(report, *, prefix):
+def recovery_schedule(report, *, prefix, start_step=None):
     """Validate counted work and return the global checkpoint policy, if any."""
+    stopping = type(report) is dict and report.get('format') == STOP_WINDOW
+    if stopping:
+        if not prefix:
+            raise ValueError('A stop window cannot be used as a finished measurement.')
+        report = dict(report, format=PERIODIC)
+        stop_step = report.pop('stop_step', None)
+        _count(stop_step, 'stop step')
     validate(report)
     if prefix and report['format'] == GROWING:
         raise ValueError('Use checkpoint_window() before publication, without final output sizes.')
-    if 'training' in report and not report.get('phases'):
+    if not stopping and 'training' in report and not report.get('phases'):
         return None
     if (report['format'] not in (PERIODIC, GROWING) or 'training' not in report
             or set(report['phases']) != {'checkpoint'}):
         raise ValueError('Use counted training with no phases or one periodic checkpoint.')
     save = report['phases']['checkpoint']
     every = save['every']
-    if not save['skip_last'] or save['offset'] != report['training']['warmup_steps'] % every:
+    warmup = report['training']['warmup_steps']
+    if stopping:
+        start = stop_step - report['steps'] - warmup
+        if start < 0 or stop_step % every == 0 or start_step is not None and start != start_step:
+            raise ValueError('The requested stop must match the measured updates between periodic saves.')
+        start_step = start
+    # Before publication a resumed meter knows its offset. The checkpoint
+    # writer and the attempt chain independently check the absolute step.
+    if warmup and start_step:
+        raise ValueError('Count warmup only on the initial attempt.')
+    if not save['skip_last'] or ((warmup or start_step is not None)
+                                 and save['offset'] != ((start_step or 0) + warmup) % every):
         raise ValueError('Schedule checkpoints on global update boundaries and skip the final save.')
-    if prefix and (report['steps'] + save['offset']) % every:
+    if prefix and not stopping and (report['steps'] + save['offset']) % every:
         raise ValueError('The checkpoint measurement must end at a scheduled save.')
     return every, save['keep_last']
 
@@ -344,6 +363,24 @@ class WorkMeter:
         # pending save, whose duration and size cannot be known until it ends.
         report = self._report()
         recovery_schedule(report, prefix=True)
+        return report
+
+    def stop_window(self, step):
+        """Count completed updates for a requested stop, before writing the final checkpoint."""
+        _count(step, 'stop step')
+        if (self._active or self._published or not self._measured_steps
+                or not 0 < self._data['steps'] < self._measured_steps
+                or self._data['format'] != PERIODIC or set(self._data['phases']) != {'checkpoint'}):
+            raise ValueError('Stop after a measured update, before the last update and checkpoint phase.')
+        if self.due('checkpoint'):
+            report = self.checkpoint_window()
+        else:
+            report = dict(self._report(), format=STOP_WINDOW, stop_step=step)
+        if 'training' not in report:
+            raise ValueError('A stop window requires counted training.')
+        start = step - report['steps'] - report['training']['warmup_steps']
+        _count(start, 'start step', minimum=0)
+        recovery_schedule(report, prefix=True, start_step=start)
         return report
 
     def summary(self):
