@@ -773,6 +773,12 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def relocate_runs(directory, *, apply=None, dsn=None):
+    """Preview recorded path changes to an existing copy, or apply an exact prior review."""
+    from . import relocate
+    return relocate.relocate(*_checkout(directory), dsn, apply)
+
+
 def restore_study(collection, study, bundle, destination):
     """Recover a mapped Git revision in a new directory without opening its run store."""
     from . import snapshot, study_sources
@@ -974,6 +980,9 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'relocate_runs': {'format': 'tuldok_relocate_runs_v1', 'python': 'relocate_runs',
+                              'cli': 'tu relocate-runs PROJECT', 'requires_database': True,
+                              'executes_project_code': False, 'apply_requires_review': True},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},
