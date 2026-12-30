@@ -3780,13 +3780,20 @@
     box.appendChild(h('p', 'note', 'Checkpoints are listed by their manifests. Contents are verified after approval.'));
     if (recovery.count > recovery.checkpoints.length) box.appendChild(h('p', 'note',
       'Showing the most recent ' + recovery.checkpoints.length + ' of ' + recovery.count + ' checkpoints.'));
-    const options = [['', 'Choose a checkpoint'], ...listed.map(c => [c.identity, 'Step ' + c.step + ' · ' + bytes(c.bytes)])];
+    const hasGap = item => Number.isSafeInteger(item.logged_step_gap) && item.logged_step_gap >= 0;
+    const options = [['', 'Choose a checkpoint'], ...listed.map(c => [c.identity,
+      'Step ' + c.step + ' · ' + bytes(c.bytes) + ' · Gap ' + (hasGap(c) ? c.logged_step_gap : 'unknown')])];
     const detail = h('pre', 'evtext');
     detail.hidden = true;
     const pick = select('Checkpoint to review', options, '', value => {
       const item = listed.find(c => c.identity === value);
       detail.hidden = review.disabled = original.disabled = !item;
-      detail.textContent = item ? 'Checkpoint ' + item.identity + ' · ' + item.bytes + ' bytes' : '';
+      if (!item) { detail.textContent = ''; return; }
+      const gap = item.logged_step_gap;
+      const distance = hasGap(item)
+        ? gap + (gap === 1 ? ' step' : ' steps') + ' behind the last logged step (' + recovery.last_logged_step + '). Sparse logs may miss later work.'
+        : 'Logged step gap unknown.';
+      detail.textContent = distance + '\nCheckpoint ' + item.identity + ' · ' + item.bytes + ' bytes';
     }, 'continuation-step');
     function reviewButton(label, source) {
       const control = button('btn sm', label, () => {

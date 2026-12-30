@@ -435,9 +435,14 @@ def recovery(run):
         return result
     if any(item.run_id != run.run_id for item in entries):
         return dict(result, status='invalid')
-    return {'status': 'listed', 'count': len(entries),
-            'checkpoints': [dict(step=item.step, identity=item.identity, bytes=item.size, parent=item.parent)
-                            for item in entries[-CHECKPOINTS_SHOWN:]]}
+    from . import builds, continuation
+
+    result = {'status': 'listed', 'count': len(entries),
+              'checkpoints': [dict(step=item.step, identity=item.identity, bytes=item.size, parent=item.parent)
+                              for item in entries[-CHECKPOINTS_SHOWN:]]}
+    if run.state in (*builds.ENDED_BADLY, 'cancelled'):
+        continuation.preview_gaps(result, run.output)
+    return result
 
 
 def overview(run):

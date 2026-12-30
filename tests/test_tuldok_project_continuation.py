@@ -130,6 +130,56 @@ class Continuation(RequestCase):
         self.assertFalse(Path(done['steps'][0]['directory'], 'output', 'weights.json').exists())
         self.assertEqual(self.products(FIT), [])
 
+    def test_preview_all_gaps_then_recheck_at_staging(self):
+        self.interrupt()
+        run = self.selection['run']
+        args = ('run', self.folder, run)
+        logs = self.source / 'training'
+        logs.mkdir(exist_ok=True)
+        path = logs / 'metrics.jsonl'
+        path.write_bytes(b'{"step":7,"time":1}\n{"step":8')
+        with mock.patch.object(continuation, '_last_logged_step', wraps=continuation._last_logged_step) as read:
+            listed = training.recovery(training.Run(run, 'failed', self.source))
+            read.assert_called_once()
+            for state in ('running', 'queued', 'succeeded'):
+                self.assertNotIn('last_logged_step', training.recovery(training.Run(run, state, self.source)))
+            read.assert_called_once()
+        checked = v1.verify_checkpoints(self.folder, run)
+        for report in (listed, checked):
+            self.assertEqual(report['last_logged_step'], 7)
+            self.assertEqual({c['step']: c['logged_step_gap'] for c in report['checkpoints']}, {2: 5, 4: 3})
+        self.assertRegex(self.cli(*args).stdout, r'latest logged gap\s+3')
+        self.assertIn('logged gap 5', self.cli(*args, '--verify-checkpoints').stdout)
+        made = self.review()
+        self.assertIn('5 steps behind the last logged step (7)', ' '.join(made['notes']))
+        self.assertEqual(made.review['continuation'], self.selection)
+        path.write_bytes(b'{"step":8,"time":1}\n')
+        result = builds.execute(self.folder, made, confirm=lambda _: True)
+        self.assertTrue(result['ok'], result)
+        with self.opened() as project:
+            report = builds.run_details(project, result['steps'][0]['run_id'])['restoration']
+        self.assertEqual((report['last_logged_step'], report['logged_step_gap']), (8, 6))
+
+    def test_preview_distinguishes_zero_from_a_missing_invalid_or_earlier_log(self):
+        self.interrupt()
+        run = self.selection['run']
+        logs = self.source / 'training'
+        logs.mkdir(exist_ok=True)
+        path = logs / 'metrics.jsonl'
+        for contents in (None, b'{"step":7,"time":1}\nnull\n'):
+            if contents:
+                path.write_bytes(contents)
+            report = v1.verify_checkpoints(self.folder, run)
+            self.assertIsNone(report.get('last_logged_step'))
+            self.assertTrue(all(c.get('logged_step_gap') is None for c in report['checkpoints']))
+            self.assertIn('Logged step gap unknown', ' '.join(self.review()['notes']))
+        path.write_bytes(b'{"step":2,"time":0}\n')
+        latest, earlier = v1.verify_checkpoints(self.folder, run)['checkpoints']
+        self.assertIsNone(latest['logged_step_gap'])
+        self.assertEqual(earlier['logged_step_gap'], 0)
+        self.assertIn('logged gap unknown', self.cli('run', self.folder, run, '--verify-checkpoints').stdout)
+        self.assertIn('0 steps behind', ' '.join(self.review()['notes']))
+
     def test_audit_pins_only_intact_saves_and_never_starts_a_build(self):
         self.interrupt()
         run = self.selection['run']
