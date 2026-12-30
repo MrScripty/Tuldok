@@ -104,8 +104,21 @@ project** returns to the working copy and your selected recipe.
 
 For example, in the retained collection, open Small research experiments
 and select the saved `fix/model-ancestry` entry. Follow **Earlier Git
-revisions** to `main`. To explore JEPA, use the library search across
-all projects.
+revisions** to `main`.
+
+To browse the whole collection without a search, choose **Map** →
+**Research library** → **Study branches**. Expand **Plume world model**
+and select **JEPA · forecast with or without actions**. Choose **Models**
+to see the nine models in that study. **Small research experiments**
+has its own branch for adapter research.
+
+The overview groups saved studies by their recorded research links.
+Each follow-up names its source and the role of that source. A study
+with several sources appears under each one. Its descendants expand
+only at the first occurrence. Select any occurrence to see all its
+sources and follow-ups. Open **Study branches** again to return to
+the same occurrence. Entries without study links have a separate
+section. **Back to study list** restores your previous search.
 
 Choose **Study family** in the middle column to trace a question across
 studies. An analysis without models opens in this view automatically.
