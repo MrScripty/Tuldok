@@ -33,3 +33,25 @@ outputs and review the monitor before proceeding. Stop on any refusal,
 driver error or instability. This check can verify cancellation on a
 physical GPU. It only exercises the longer deadline if Linux actually
 takes more than 200 ms to confirm the sampled process exit.
+
+## Verification on December 29
+
+With CUDA hidden and an isolated PostgreSQL service, run the following
+from the repository with the root and tests on PYTHONPATH.
+
+```bash
+python -m unittest -v test_tuldok_project_{gpu_guard,cuda_trial,serving,sweeps,launcher,continuation}
+```
+
+At 6a2e7159 the suites ran 240 tests in 275.081 seconds. 238 passed.
+Two tests requiring a separate full-volume fixture were skipped.
+Ruff passed on both Python files.
+
+Using the same capacity project, request cancellation of gather seed
+29 after update 66. The trainer had logged all 128 updates by shutdown.
+The custodian recorded cancellation with SIGTERM, 5.818 seconds and
+zero strays. Step 64 verified. The monitor recorded 11 samples, 780 MiB
+job peak, over 22,400 MiB free and no guard stop. The exit timing probe
+was never called in that attempt. This confirms a clean cancellation on
+hardware. Only the CPU tests demonstrate the longer wait, and this
+trial still discarded 64 logged updates after the last checkpoint.
