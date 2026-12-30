@@ -456,13 +456,15 @@ class Evidence(unittest.TestCase):
         self.assertEqual(report['restoration']['checkpoint_bytes'], current['first']['payload_bytes'])
 
     def test_checkpoint_reader_change_preserves_full_decoder_recovery(self):
-        source = study.b1.read(study.REFERENCE.with_name('b36-decoder.json'))['sources']
-        report = self.check_recovery('b36-recovery.json', sources=source)
-        self.check_edits(report, protocol='R10')
-        self.assertIs(report['identical_reviews'], True)
-        self.assertEqual(report['fingerprint']['observations'], 32)
-        self.assertEqual(report['step'], 24)
-        self.assertGreater(report['restoration']['first_after_parent']['step'], report['updates']['interrupted'])
+        for revision in ('b36', 'r23'):
+            with self.subTest(revision=revision):
+                source = study.b1.read(study.REFERENCE.with_name(f'{revision}-decoder.json'))['sources']
+                report = self.check_recovery(f'{revision}-recovery.json', sources=source)
+                self.check_edits(report, protocol='R10')
+                self.assertIs(report['identical_reviews'], True)
+                self.assertEqual(report['fingerprint']['observations'], 32)
+                self.assertEqual(report['step'], 24)
+                self.assertGreater(report['restoration']['first_after_parent']['step'], report['updates']['interrupted'])
 
     def test_saved_step_review_reproduces_the_l3_decoder_with_parallel_edits(self):
         source = study.b1.read(study.REFERENCE.with_name('l3-decoder.json'))['sources']

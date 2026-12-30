@@ -35,3 +35,24 @@ for OpenMP, OpenBLAS and MKL and hide CUDA devices. The test used a
 taskset -c 4 python -m scripts.benchmark_decoder_recompute "$OUT/recompute" --core 4 --verify-only
 taskset -c 4,6 python -m scripts.benchmark_recovery "$OUT/recovery" --parallel-edits --by-step
 ```
+
+## Cancellation during parallel edits
+
+[Full continuation observation](r23-recovery.json). A separate direct
+fit ran all 48 updates. The managed parent logged 26 before cancellation.
+Its 606,915,037 byte state at update 24 was selected by step and by
+identity with identical reviews. The child repeated updates 25 and 26
+exactly, then made new progress at 27, 7.543 seconds from the start of
+staging. The joined trace, model, 32 evaluation observations and case
+ranking matched the direct control. The checkout retained the separate
+commit, index and draft. An ordinary request correctly reported stale
+work. This is a forced interruption with two repeats, distinct from
+the cooperative checkpoint-stop protocol.
+
+All 92 tests passed using PYTHONPATH=.:tests and the same CPU
+environment with the following command.
+
+```sh
+python -m unittest -v test_tuldok_decoder_benchmark test_tuldok_decoder_gpu_benchmark \
+    test_tuldok_restarts test_tuldok_research_benchmark test_tuldok_checkpoints test_checkpoint_audit
+```
