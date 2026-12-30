@@ -749,13 +749,13 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
                             omit_one_fit=omit_one_fit)
 
 
-def case_readings(directory, benchmark, subject, metric, *, show_metrics=None, group='', offset=0, limit=10,
+def case_readings(directory, benchmark, subject, metric, *, show_metrics=None, also_metrics=None, group='', offset=0, limit=10,
                   dsn=None, rebind=False, on_conflict=None):
-    """Rank one subject and show other metrics on those cases and full groups from the same run."""
+    """Rank one subject with extra columns (show_metrics) or independent pages (also_metrics)."""
     from . import builds, case_inspection
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
         return case_inspection.readings(project, benchmark, subject, metric, show_metrics=show_metrics,
-                                        group=group, offset=offset, limit=limit)
+                                        also_metrics=also_metrics, group=group, offset=offset, limit=limit)
 
 
 def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,
