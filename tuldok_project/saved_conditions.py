@@ -15,8 +15,7 @@ def factor(option, values):
     return list(values)
 
 
-def _recipes(project, commit, manifest, subjects):
-    revision = snapshot.ProjectDocuments(project, commit=commit)
+def _recipes(revision, manifest, subjects):
     paths = [s.get('recipe') for s in subjects]
     if (any(not documents.parse_reference(ref) or not ref.startswith('recipes/') for ref in paths)
             or len(set(paths)) != len(paths)):
@@ -40,7 +39,7 @@ def _recipes(project, commit, manifest, subjects):
                 try:
                     run['settings'] = documents.decode(raw)
                 except documents.DocumentError as exc:
-                    raise ValueError(f'Check {path} at {commit}. {exc}') from exc
+                    raise ValueError(f'Check {path} at {revision.commit}. {exc}') from exc
             yield subject, run
 
 
@@ -84,7 +83,7 @@ def _arm_label(value, arm_type, field, subject):
     return value if recorded == 'string' else json.dumps(value)
 
 
-def _roster(project, doc, manifest, rows, arms, keys, arm_type):
+def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
     """Use the benchmark roster, never infer pairings from subject names or run order."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
@@ -92,7 +91,7 @@ def _roster(project, doc, manifest, rows, arms, keys, arm_type):
         raise ValueError('Export every subject declared by this benchmark, including every arm of every seed.')
     field, *labels = arms
     pairs, signatures = {}, {}
-    for subject, run in _recipes(project, rows[0]['commit'], manifest, subjects):
+    for subject, run in _recipes(revision, manifest, subjects):
         settings = run.get('settings', {})
         if not isinstance(settings, dict):
             raise ValueError('Use an object for recipe settings.')
@@ -243,12 +242,13 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
     project_id, rows = saved_products.evaluation_metadata(root, reference)
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
-    doc, path, digest, manifest = saved_cases.benchmark_definition(project, project_id, reference, rows)
+    doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
+    revision, manifest = projects[rows[0]['commit']]
     count = doc.get('cases', {}).get('count')
     specs = [m for m in doc['metrics'] if m['id'] == metric]
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
         raise ValueError('Declare cases.count and a metric with a better direction.')
-    roster = _roster(project, doc, manifest, rows, arms, keys, arm_type)
+    roster = _roster(revision, doc, manifest, rows, arms, keys, arm_type)
     remaining, budget = study_limits.MAX_BYTES, study_limits.MAX_ROWS
 
     def read(row):

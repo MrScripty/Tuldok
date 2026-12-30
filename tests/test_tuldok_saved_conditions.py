@@ -268,6 +268,7 @@ class Conditions(unittest.TestCase):
             self.assertEqual(self.seeds()['comparisons'], expected)
         lists = [call.args for call in git.call_args_list if 'ls-tree' in call.args]
         reads = [call.args for call in git.call_args_list if 'cat-file' in call.args]
+        self.assertEqual(sum('--show-prefix' in c.args for c in git.call_args_list), 1)
         self.assertEqual(len(lists), 3)  # benchmark, recipes, settings
         self.assertEqual(len(reads), 3)
         self.assertIn('--batch', reads[-1])
@@ -302,7 +303,7 @@ class Conditions(unittest.TestCase):
         def read(limit):
             with patch.object(study_limits, 'MAX_BYTES', limit):
                 return [run['settings'] for _, run in saved_conditions._recipes(
-                    self.project, self.rows[0]['commit'], manifest, subjects)]
+                    snapshot.ProjectDocuments(self.project, commit=self.rows[0]['commit']), manifest, subjects)]
 
         values = read(size)
         self.assertEqual(values[0], values[1])
