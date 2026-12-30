@@ -66,3 +66,54 @@ all 22 updates from 25 through 46 equal to the uninterrupted B48
 control, identical final model tensors, unchanged original checkpoint
 and unchanged current product selection. Keep this separate from
 the review timings. Preserve the new run in a private backup.
+
+## Full decoder continuation
+
+At 747cd949 the review from pair 12 initially failed before a new
+attempt could start. So did a previously saved review made with the
+older command. Both commands gave a generic runtime mismatch. The
+new process inherited USER, LOGNAME and LC_ALL and a different HOME.
+Matching the trusted original process in a private mount namespace
+allowed the same review to run. An empty private directory at the
+original HOME path protected the original archive. The comparison
+and approval checks remained active.
+
+The recipe specifies 46 timed updates. My initial acceptance count
+omitted its two warmup updates. The uninterrupted control has 48.
+All **24** resumed records from 25 through 48 matched the control
+exactly, including offsets, loss, gradient norm and learning rate.
+All 132 tensors with 50,563,072 values matched byte for byte.
+The trainer confirmed step 24. The first observed step beyond the
+parent's last log at 26 was 27, at 8.729 seconds from staging start.
+The current products were unchanged, the parent payload still verified
+and a new private backup verified with five runs and one checkpoint.
+This CPU check uses the short-context B48 configuration.
+
+The private latest-checkpoint-2026-12-30 archive contains the original
+and revised command records, clocks, saved reviews, comparison script,
+verification programs, receipt and recovery backup. For trusted local
+data only. Use the original and current checkouts with separate
+PYTHONPATH values. Recover the B48 handoff into fresh storage with
+its independently held digest. Restore the same trusted environment
+and connect the recorded interpreter before using a saved review.
+
+## Regression checks
+
+A first version changed a helper copied into training projects.
+Decoder source checks caught that change. The final implementation
+uses the existing inventory lock and payload check from the project
+reader and preserves the exact trainer files. The original 80-column
+help on 48b9a5f0 also exceeded the existing byte limit. Shorter
+descriptions brought it from 10,283 to 10,077 bytes.
+
+With CPU PyTorch, hidden CUDA and a disposable PostgreSQL 16 database,
+131 checks passed. The two deferred tests also passed separately on the
+[private disk volume](plan.md#r8-linux-verification). A temporary combined tree with
+13 other branches passed 80 focused tests, including review and the
+unchanged decoder source checks.
+
+```sh
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest test_tuldok_project_continuation \
+  test_tuldok_checkpoints test_checkpoint_audit test_tuldok_project_builds_commands.Prefixes \
+  test_tuldok_project_cli.EntryGuide test_tuldok_decoder_benchmark test_checkpoint_intervals
+```
