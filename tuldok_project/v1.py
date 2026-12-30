@@ -900,6 +900,17 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
+def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, seed_key='seed', limit=20,
+                               arm_type='string'):
+    """Compare one to eight saved outcomes on matched seeds and count joint losses before truncation."""
+    from . import saved_conditions, snapshot
+    try:
+        return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
+                                                     seed_key=seed_key, limit=limit, arm_type=arm_type)
+    except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
+
+
 def compare_saved_switches(project, directory, benchmark, metric, *, arms, factors, anchor,
                            average_over=None, majority=None, arm_type='string'):
     """Measure paired changes in an arm gap after switching either or both integer settings."""
@@ -1000,6 +1011,17 @@ def _offline_evidence_capabilities(actions):
     batch['result_type'] = 'array'
     batch['item_format'] = 'tuldok_saved_comparison_v1'
     batch['atomic'] = True
+    seeds = operation('compare_saved_seed_metrics', 'tu compare-saved-seeds --metrics',
+                      ['project', 'directory', 'benchmark', 'metrics', 'arms'], 'tuldok_saved_seed_metrics_v1',
+                      ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path', 'arms',
+                       'cases', 'status', 'fit_lineage_verified', 'seed_key', 'metrics', 'runs'])
+    seeds['arguments']['properties'].update(
+        metrics=dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=dict(type='string')),
+        arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
+        seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),
+        arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
+    seeds['optional_result_keys'] = ['arm_type']
+    seeds['atomic'] = True
     files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
                       'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])
     files['arguments']['properties']['files'] = {
@@ -1017,6 +1039,7 @@ def _offline_evidence_capabilities(actions):
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
+            'compare_saved_seed_metrics': seeds,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
                 selectors, 'tuldok_saved_comparison_v1', comparison_keys),

@@ -176,6 +176,38 @@ and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
 
+## Compare seed agreement in a saved export
+
+Use the historical Git project and a complete, trusted export.
+No database or project execution is needed.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_seed_metrics(
+    "project", "saved", "chars-validation", ["energy", "mse", "agreement"],
+    arms=("gated", "false", "true"), arm_type="boolean", limit=5,
+)
+for metric in report["metrics"]:
+    for pair in metric["comparisons"]:
+        print(metric["metric"], pair["candidate"], pair["regressed_cases"],
+              pair["unanimous_regressions"], pair.get("primary_overlap"))
+```
+
+The `tuldok_saved_seed_metrics_v1` report shares the ordered `runs`,
+`arms`, seed setting, benchmark and provenance of
+[the single-metric comparison](project-folder.md#compare-saved-seeds-offline).
+Each of the one to eight ordered `metrics` has its own `better`
+direction, `readings_per_run`, arm `levels` and `comparisons`.
+Each comparison includes the single-metric fields plus
+`unanimous_regressions`. On additional metrics, `primary_overlap`
+counts `worse`, `better` and `tied` by mean among the same candidate's
+primary mean losses. Its `unanimous_both` counts strict losses on
+every seed on both outcomes. These counts precede `limit`. See the
+[matching rules](project-folder.md#compare-mean-losses-with-losses-on-every-seed).
+The results are descriptive and fit lineage is unverified.
+A failed check raises `v1.Error` without a partial report.
+
 ## Trace a saved result
 
 ```python

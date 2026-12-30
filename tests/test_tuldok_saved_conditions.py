@@ -436,6 +436,9 @@ class Conditions(unittest.TestCase):
         self.assertEqual(json.loads(cli.stdout), report)
         self.assertEqual([r['candidate'] for r in report['comparisons']], ['y', 'z'])
         self.assertEqual(report['comparisons'][1]['seed']['tied'], 2)
+        agreement = v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error'],
+                                                  arms=['arm', 'x', 'y', 'z'])
+        self.assertEqual([r['unanimous_regressions'] for r in agreement['metrics'][0]['comparisons']], [2, 0])
         self.assertIn('lineage', run(*args, database=False).stdout)
         (self.outputs/self.rows[-1]['run_id']/'damage').touch()
         cli = run(*args, '--json', database=False)
@@ -481,3 +484,100 @@ class Conditions(unittest.TestCase):
         report = self.seeds()
         self.assertEqual(report['levels']['x']['mean'], report['levels']['y']['mean'])
         self.assertEqual(report['comparisons'][0]['mean'], .6875)
+
+    def with_second_metric(self):
+        doc = json.loads(self.definition.read_bytes())
+        next(m for m in doc['metrics'] if m['id'] == 'seconds')['better'] = 'higher'
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        # Seed 9 loses case 1. Seed 2 gains less. Case 2 ties on the mean only.
+        for data, gaps in zip(self.files, [(-3, 2), (0, 0), (0, 0), (1, -2)], strict=True):
+            for case, gap in enumerate(gaps, 1):
+                data['values'].append(dict(case=str(case), metric='seconds', group=dict(read='b', move='turn'),
+                                            value=10+gap))
+        self.save()
+
+    def paired_metrics(self, metrics=('error', 'seconds'), **options):
+        return v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', metrics,
+                                             arms=['arm', 'x', 'y'], **options)
+
+    def test_seed_metrics_join_cases_before_limit_and_check_each_output_once(self):
+        self.with_second_metric()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.paired_metrics(limit=1)
+        self.assertEqual(capture.call_count, 4)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
+        self.assertFalse(report['fit_lineage_verified'])
+        primary, second = report['metrics']
+        self.assertEqual([primary['readings_per_run'], second['readings_per_run']], [8, 2])
+        a, b = primary['comparisons'][0], second['comparisons'][0]
+        self.assertEqual(a['regressed_cases'], 2)
+        self.assertEqual(a['unanimous_regressions'], 2)
+        self.assertEqual(a['regressions'][0]['case'], '2')
+        self.assertEqual(b['regressions'][0]['case'], '1')
+        self.assertEqual(b['unanimous_regressions'], 0)
+        self.assertEqual(b['primary_overlap'], dict(worse=1, tied=1, better=0, unanimous_both=0))
+        self.assertNotIn('primary_overlap', a)
+        self.assertEqual(self.paired_metrics(['error'], limit=1)['metrics'], [primary])
+        self.assertEqual(self.paired_metrics(['seconds', 'error'])['metrics'][1]['comparisons'][0]['primary_overlap'],
+                         dict(worse=1, tied=0, better=0, unanimous_both=0))
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'seconds',
+                '--arms', 'arm', 'x', 'y', '--limit', '1')
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        self.assertIn('every seed', run(*args, database=False).stdout)
+        for invalid in [(*args, '--metrics', 'seconds'), (*args[:4], 'error', *args[4:])]:
+            bad = run(*invalid, '--json', database=False)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertEqual(bad.stdout, '')
+        (self.outputs/self.rows[0]['run_id']/'damage').touch()
+        failed = run(*args, '--json', database=False)
+        self.assertEqual((failed.returncode, failed.stdout), (1, ''))
+        self.assertIn(self.rows[0]['run_id'], failed.stderr)
+        self.assertIn(self.rows[0]['subject'], failed.stderr)
+
+    def test_seed_metrics_refuse_invalid_selection_incomplete_group_or_shifted_cases(self):
+        self.with_second_metric()
+        for metrics in (None, [], 'error', ['error', 'error'], [None], ['unknown'], list('abcdefghi')):
+            with self.subTest(metrics=metrics), self.assertRaises(v1.Error):
+                self.paired_metrics(metrics)
+        with patch.object(study_limits, 'MAX_ROWS', 39), self.assertRaises(v1.Error):
+            self.paired_metrics()
+        with patch.object(study_limits, 'MAX_ROWS', 40):
+            self.paired_metrics()
+        for data in self.files:
+            data['values'][-1]['case'] = '3'
+        self.save()
+        self.paired_metrics(['seconds'])
+        with self.assertRaisesRegex(v1.Error, 'case|Case'):
+            self.paired_metrics()
+        for data in self.files:
+            data['values'][-1]['case'] = '2'
+        self.files[0]['values'][-1]['group']['move'] = 'stay'
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'group'):
+            self.paired_metrics()
+
+    def test_seed_metrics_distinguish_joint_losses_and_opposing_gains(self):
+        self.with_second_metric()
+        for index in (0, 3):
+            for row in self.files[index]['values'][-2:]:
+                row['value'] = 9 if row['case'] == '1' else 11
+        self.save()
+        report = self.paired_metrics(limit=1)
+        self.assertEqual(report['metrics'][1]['comparisons'][0]['primary_overlap'],
+                         dict(worse=1, tied=0, better=1, unanimous_both=1))
+        before = saved_cases.measurements
+
+        def change(*args, **kwargs):
+            captured = before(*args, **kwargs)
+            if args[1]['subject'] == 'arm-0':
+                self.rows[0]['content_sha256'] = 'e'*64
+                self.record()
+            return captured
+
+        with patch.object(saved_cases, 'measurements', change), self.assertRaisesRegex(v1.Error, 'identities changed'):
+            self.paired_metrics()

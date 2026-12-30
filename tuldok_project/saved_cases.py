@@ -48,8 +48,11 @@ def benchmark_definition(project, project_id, reference, rows):
 
 
 def _read(root, item, name, benchmark, path, remaining):
-    captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
-                                        limit=remaining)
+    try:
+        captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
+                                            limit=remaining)
+    except OSError as exc:
+        raise OSError(f"Cannot verify saved evaluation {item['run_id']} for {item['subject']}. {exc}") from exc
     source = result_rows.ValuesSource(bytes(captured[path]))
     if source.document.get('subject') != item['subject']:
         raise ValueError(f"Expected results for {item['subject']} in {item['run_id']}.")
@@ -63,11 +66,15 @@ def _read(root, item, name, benchmark, path, remaining):
     return values.values, len(captured[path])
 
 
-def measurements(root, item, name, benchmark, path, metric, *, remaining=result_rows.VALUES_LIMIT):
+def measurements(root, item, name, benchmark, path, metrics, *, remaining=result_rows.VALUES_LIMIT):
     values, size = _read(root, item, name, benchmark, path, remaining)
-    selected = [row for row in values if row.metric == metric]
-    if not selected:
-        raise ValueError(f'No {metric} measurements for {item["subject"]}.')
+    selected = {key: [] for key in metrics}
+    for row in values:
+        if row.metric in selected:
+            selected[row.metric].append(row)
+    for metric, rows in selected.items():
+        if not rows:
+            raise ValueError(f'No {metric} measurements for {item["subject"]}.')
     return selected, size
 
 
