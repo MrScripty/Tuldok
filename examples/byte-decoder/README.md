@@ -170,6 +170,14 @@ what sampling itself costs, use the one-based `sampled_steps` rows
 and take the median of their within-row differences. Use `--every 1`
 and a different trial name to measure continuous sampling.
 
+Each entry in `snapshot_times` identifies a sampled step. Its `phases`
+break down the four snapshots and summary construction by elapsed
+host time (`wall_ns`) and CPU time on the calling thread (`thread_ns`).
+Use the [summary script](../../docs/plans/single-computer-ai-research/g38_summary.py)
+with one or more cost.json paths to see the medians in both execution
+orders. These calls add no GPU barriers. Kernels can overlap the host
+measurements. Compare the synchronized update pairs for overall cost.
+
 The final report covers one monitored update. It attributes selected
 tensors to one fit. The allocator and process peaks include **both**
 fits. The trial fails if training traces, RNG states, weights, gradients,

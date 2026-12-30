@@ -96,3 +96,20 @@ class Pilot(unittest.TestCase):
         self.assertIsNone(report['peak_allocated_bytes'])
         self.assertEqual([s['phase'] for s in json.loads((self.root / 'memory').read_bytes())['samples']],
                          ['mlp', 'logits', 'backward', 'update'])
+        self.check_phases(report)
+        (self.root / 'memory').unlink()
+        subprocess.run([*command, 'cpu'], cwd=self.root, env=env, check=True, timeout=60)
+        continuous = json.loads((self.root / 'cost.json').read_bytes())
+        self.assertEqual(continuous['sampled_steps'], list(range(1, 51)))
+        self.check_phases(continuous)
+
+    def check_phases(self, report):
+        self.assertEqual([r['step'] for r in report['snapshot_times']], report['sampled_steps'])
+        for record in report['snapshot_times']:
+            phases = record['phases']
+            self.assertEqual(list(phases), ['mlp', 'logits', 'backward', 'update', 'summary'])
+            elapsed = report['paired_ns'][record['step'] - 1][1]
+            self.assertLess(sum(p['wall_ns'] for p in phases.values()), elapsed)
+            for timing in phases.values():
+                self.assertGreater(timing['wall_ns'], 0)
+                self.assertGreaterEqual(timing['thread_ns'], 0)
