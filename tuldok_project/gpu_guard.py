@@ -167,11 +167,10 @@ class _StatusProbe(Probe):
         return total, free, utilization, compute
 
 
-def _observe(report, seconds):
+def _observe(report, seconds, monitor):
     """Keep the first client identities and release the project slot between checks."""
     from . import builds
 
-    monitor = Monitor(report['policy'], None)
     samples = report['samples']
     window = report['observation'] = dict(requested_seconds=seconds, elapsed_seconds=0.0,
                                           checks_passed=0, readings=0, min_free_bytes=None, peak_client_bytes=None)
@@ -203,6 +202,22 @@ def _observe(report, seconds):
             time.sleep(min(0.5, remaining))
 
 
+def _admission_refusal(allocation):
+    reason = allocation['reason']
+    amount = f"{allocation['bytes']:,} bytes"
+    if reason == 'disabled':
+        return (f'GPU sharing is off. A compute client used {amount}. Wait for other work to finish. '
+                f'For a small desktop client, review {BACKGROUND} before another check.')
+    detail = {
+        'new': 'A GPU client appeared after the first reading. The allowance covers existing clients only.',
+        'replaced': 'A GPU client start time changed during the check.',
+        'owner': 'A GPU client belongs to another user.',
+        'unavailable': 'The monitor could not verify a GPU client.',
+        'exited': 'A GPU client exited during the check.',
+    }[reason]
+    return f'{detail} The driver reported {amount} for that client. Wait for GPU activity to settle and check again.'
+
+
 def status(*, observe_seconds=None):
     """Check host admission now, optionally repeating after a pass. Never run CUDA."""
     from . import builds, local
@@ -218,13 +233,16 @@ def status(*, observe_seconds=None):
     if budget is None:
         return dict(report, status='disabled', message=advice(None))
     report['policy'] = budget
+    monitor = Monitor(budget, None)
     try:
         if observe_seconds is not None:
-            _observe(report, observe_seconds)
+            _observe(report, observe_seconds, monitor)
         else:
             with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
-                Monitor(budget, None).sample(probe, running=False)
+                monitor.sample(probe, running=False)
     except Stop as error:
+        if error.code == 'external' and (allocation := monitor.report.get('refused_compute')):
+            return dict(report, status=error.code, message=_admission_refusal(allocation), refused_compute=allocation)
         return dict(report, status=error.code, message=ERRORS[error.code])
     except ProjectError as error:
         return dict(report, status=error.code, message=str(error))
