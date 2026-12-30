@@ -189,6 +189,10 @@ On the [50.76M decoder](../../docs/plans/single-computer-ai-research/g35-decoder
 taking four snapshots every update added 15.92% to measured training
 time in one session. Sampling every fifth update added 1.30% in
 another. The next trial stopped when other compute was detected.
+A [later measurement with the revised logger](../../docs/plans/single-computer-ai-research/g40-qualified-meter.md)
+found 1.07% extra total time every fifth update and 6.96% when
+sampling continuously. Continuous sampling exceeded the 2 ms
+median paired time target. Each schedule ran once on that build.
 Start with occasional snapshots and measure the overhead on your own
 workload before collecting them continuously.
 
