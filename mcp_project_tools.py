@@ -11,7 +11,7 @@ _GROUPS = {
                     'resolve_conflict'),
     'workspace': 'workspace_refresh activity map note',
     'training': ('estimates training_budget run build_requests build_request build_request_status '
-                 'cancel_build cancel_run stop_run training training_series training_histograms '
+                 'cancel_build cancel_run request_checkpoint_stop stop_run training training_series training_histograms '
                  'training_samples training_sample'),
     'evaluation': ('assess matching_cases benchmark_axes benchmark_evidence recipe_results values '
                    'import_values chart report output_figure output_table draft_benchmark_variant '
@@ -38,6 +38,7 @@ _EXAMPLES = {
     'definition': 'dependencies', 'status': 'file changes', 'set_definition': 'edit', 'save': 'save',
     'workspace_refresh': 'refresh', 'activity': 'activity', 'map': 'map',
     'training_budget': 'budgets', 'training_series': 'scalar logs', 'cancel_run': 'cancel runs',
+    'request_checkpoint_stop': 'save before stopping',
     'build_requests': 'requests', 'training': 'training logs',
     'benchmark_evidence': 'benchmark cases', 'chart': 'charts', 'report': 'reports',
     'matrix_report': 'matrix reports', 'sweeps': 'sweeps', 'check_trials': 'trials',

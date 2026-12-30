@@ -3853,12 +3853,27 @@
       }
       // Cancel run while it is queued or running; Stop what it left running when its build is gone.
       const active = P.active(r.state), orphan = active && r.builder_alive === false;
-      ins.appendChild(A.group('run:' + r.id, [
-        { id: 'cancel', label: 'Cancel run', cls: 'btn', who: 'cancel', op: 'cancel_run', args: () => ({ run: r.id }), busy: 'Cancelling…', hidden: !active || orphan,
-          confirm: 'Ask this run to stop. It ends cancelled and leaves no product.' },
-        { id: 'stop', label: 'Stop what it left running', cls: 'btn', who: 'cancel', op: 'stop_run', args: () => ({ run: r.id }), busy: 'Stopping…', hidden: !orphan,
-          confirm: 'Kill every process this run left behind and mark it unknown; its build is gone.' }
-      ]));
+      const controls = h('div'), pending = h('p', 'note');
+      pending.setAttribute('role', 'status');
+      let availability;
+      function showStop(p) {
+        const next = active && !orphan && p.run?.id === r.id ? p.run.checkpoint_stop || null : null;
+        if (next === availability) return;
+        availability = next;
+        pending.hidden = next !== 'requested';
+        pending.textContent = pending.hidden ? '' : 'Checkpoint requested. Waiting for the trainer to save and stop. The save has yet to be verified.';
+        controls.replaceChildren(A.group('run:' + r.id, [
+          { id: 'checkpoint', label: 'Save checkpoint and stop', cls: 'btn', who: 'cancel', op: 'request_checkpoint_stop',
+            args: () => ({ run: r.id }), busy: 'Requesting…', hidden: next !== 'ready',
+            confirm: 'Ask the trainer to save at its next safe step and stop. Training may continue until it responds. Check the saved step before continuing.' },
+          { id: 'cancel', label: 'Cancel run', cls: 'btn', who: 'cancel', op: 'cancel_run', args: () => ({ run: r.id }), busy: 'Cancelling…', hidden: !active || orphan,
+            confirm: next ? 'Cancel immediately. This may interrupt a save and lose progress since the last checkpoint.' : 'Ask this run to stop. It ends cancelled and leaves no product.' },
+          { id: 'stop', label: 'Stop what it left running', cls: 'btn', who: 'cancel', op: 'stop_run', args: () => ({ run: r.id }), busy: 'Stopping…', hidden: !orphan,
+            confirm: 'Kill every process this run left behind and mark it unknown; its build is gone.' }
+        ]));
+      }
+      showStop(pr);
+      ins.append(pending, controls);
       const su = setup();
       su.put('Definition', r.reference, 'mono');
       if (r.subject) su.put('Subject', r.subject);
@@ -3897,7 +3912,7 @@
         }
       }
       if (r.memory_report) ins.appendChild(block('Tensor storage', memoryPanel(r, act, state)));
-      if (r.problem) su.put('Problem', r.problem);
+      if (r.problem) su.put(r.state === 'cancelled' ? 'Stop details' : 'Problem', r.problem);
       // The latest progress: a hairline and its line, kept current while the run is read live.
       const prog = h('div', 'progress-line');
       const capacity = h('p', 'small muted');
@@ -3937,7 +3952,7 @@
       if (active) {
         live = { key, run: r.id, offsets: { stdout: (pr.stdout || {}).offset || 0, stderr: (pr.stderr || {}).offset || 0 },
           update: p => {
-            showDisk(p); showProgress(p); progBlock.hidden = false;
+            showStop(p); showDisk(p); showProgress(p); progBlock.hidden = false;
             for (const name of ['stdout', 'stderr']) { const log = p[name]; if (!log) continue; logs[name].add(log.text); live.offsets[name] = log.offset; if (log.size != null) logs[name].head.textContent = logs[name].title + ' · ' + bytes(log.size); }
           },
           ended: () => act.refresh() };

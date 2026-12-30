@@ -777,6 +777,9 @@ OPERATIONS = (
               _arguments(['request'], request=_REQUEST), REQUEST),
     Operation('cancel_run', 'Ask a queued or running run to stop.', 'cancel', True, _arguments(['run'], run=_RUN),
               CANCEL_RUN),
+    Operation('request_checkpoint_stop', 'Ask a registered trainer to save at its next safe boundary and stop.',
+              'cancel', True, _arguments(['run'], run=_PRODUCER),
+              ('id', 'reference', 'subject', 'state', 'checkpoint_requested', 'already_asked')),
     Operation('stop_run', 'Kill what a run whose build is gone left running, and mark it unknown.', 'cancel', True,
               _arguments(['run'], run=_RUN), STOP_RUN),
     # Serving a trained model (docs/plans/training-and-curation/spec-t6.md section 6).

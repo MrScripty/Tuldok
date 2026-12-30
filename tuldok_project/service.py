@@ -67,7 +67,7 @@ import time
 import psycopg
 
 from . import (activity, annotation_records, annotation_review, annotation_rows, annotations, benchmark_evidence,
-               build_requests, builds, charts, check, comparing, dependencies, documents, embeddings, environments, folder, inside, inside_fields,
+               build_requests, builds, charts, check, checkpoint_stop, comparing, dependencies, documents, embeddings, environments, folder, inside, inside_fields,
                inside_graph, inside_weights, launcher, local, operations, output_tables, plan, pumas, result_rows, schema_match, serve_protocol, serving, snapshot, step_outputs, store,
                sweeps, training, usage, work_budget, workspace)
 from .documents import Problem
@@ -1016,6 +1016,8 @@ class Service:
                   'ended': ended}
         if not ended:
             result['run']['free_bytes'] = local.free_bytes(local.home(self.project_id))
+            if stop := checkpoint_stop.status(row):
+                result['run']['checkpoint_stop'] = stop
         for name in launcher.LOGS:
             # Offset 0 reads the last part of the log: read_log skips what is more than one tail back.
             result[name] = builds.read_log(row['directory'], name, arguments.get(f'{name}_offset', 0), final=ended)
@@ -1658,6 +1660,10 @@ class Service:
     def _cancel_run(self, arguments, actor):
         with self._open() as project:
             return builds.cancel(project, arguments['run'])
+
+    def _request_checkpoint_stop(self, arguments, actor):
+        with self._open() as project:
+            return builds.cancel(project, arguments['run'], checkpoint=True)
 
     def _stop_run(self, arguments, actor):
         return builds.stop(self.folder, arguments['run'], dsn=self.dsn)
