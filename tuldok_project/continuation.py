@@ -408,10 +408,13 @@ def stage(prepared, output):
                                           restore_seconds=None, verification_seconds=None)
     start = time.monotonic()
     try:
+        cancel = os.path.join(prepared['directory'], launcher.CANCEL_FILE)
+        launcher.check_cancel(cancel)
         if item.size >= prepared['limits']['disk_bytes']:
             raise ProjectError('The checkpoint alone would exhaust the run disk budget.', 'over-disk')
         if 'retained' in prepared:
             _check_copy(*prepared['retained'])
+            launcher.check_cancel(cancel)
         os.mkdir(staged, 0o700)
         prepared['staged_checkpoint'] = staged
         checkpoints.stage_checkpoint(source, staged, item)

@@ -4258,6 +4258,15 @@ earlier step was not built.
 | wall time | `resources.wall_hours` | 24 hours |
 | disk | `resources.disk_gb`, in units of 10^9 bytes, for the whole run directory | 50 GB |
 
+An immediate cancellation observed before checkpoint staging skips
+the copy. A copy already in progress can finish. The builder checks
+again before launch and after verifying the inputs. The supervisor
+also checks for pending requests before starting the child. A run
+cancelled before launch has no command exit status. It publishes no
+product. A cancellation racing the last check can still reach an
+already started process. A request to save at a checkpoint uses a
+separate protocol and lets the trainer finish its current update.
+
 The supervisor normally checks wall time and the cancel file every
 half second. Trials that can stop early use the shorter interval
 described under [sweep inspection](#inspect-a-budgeted-search).
@@ -5422,6 +5431,10 @@ applicable category in this order.
 
 `tensor_bytes` sums the attributed bytes at that instant. The trainer
 keeps storage addresses and tensor contents out of the report.
+Each phase reads the current storage again, including any replaced
+gradients or optimizer tensors. The meter keeps only the resulting
+counts between samples. For frequent sampling, [measure the cost on
+your own workload](../plans/single-computer-ai-research/g36-storage-census.md).
 Only dense strided CPU and CUDA tensors with accessible
 storage are supported. Unsupported tensors such as sparse, nested,
 uninitialized or meta tensors increment `skipped_tensors` for the phase.
@@ -5435,8 +5448,12 @@ For CUDA tensors the helper can read the existing
 `allocator` is null on CPU or if the counters are unavailable. Otherwise
 it contains `allocated_bytes`, `reserved_bytes`, `peak_allocated_bytes`
 and `peak_reserved_bytes`. Peaks cover the process on that device since
-initialization or the caller's last reset. Collection leaves the counters
-intact. [Reserved memory includes allocator caching](https://docs.pytorch.org/docs/2.12/notes/cuda.html#memory-management).
+initialization or the caller's last reset. The helper reads all four
+values from one snapshot on each initialized device. It uses PyTorch's
+nested statistics when available to [avoid formatting unrelated
+pools](../plans/single-computer-ai-research/g37-allocator.md). A failed
+read leaves the counters unavailable for that phase. Collection leaves
+the counters intact. [Reserved memory includes allocator caching](https://docs.pytorch.org/docs/2.12/notes/cuda.html#memory-management).
 Avoid adding these overlapping figures to the tensor totals or the
 [device monitor's readings](#gpu-memory-checks).
 

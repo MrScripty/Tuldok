@@ -1,0 +1,38 @@
+{
+  "before": [
+    {"requested": true, "staged": 606915037, "ns": 508820570, "status": "unconfirmed"},
+    {"requested": false, "staged": 606915037, "ns": 464316211, "status": "unconfirmed"},
+    {"requested": false, "staged": 606915037, "ns": 424458703, "status": "unconfirmed"},
+    {"requested": true, "staged": 606915037, "ns": 420040858, "status": "unconfirmed"},
+    {"requested": true, "staged": 606915037, "ns": 420437761, "status": "unconfirmed"},
+    {"requested": false, "staged": 606915037, "ns": 393716128, "status": "unconfirmed"}
+  ],
+  "after": [
+    {"requested": true, "staged": 0, "ns": 23055797, "status": "not-staged"},
+    {"requested": false, "staged": 606915037, "ns": 1989946756, "status": "unconfirmed"},
+    {"requested": false, "staged": 606915037, "ns": 590761920, "status": "unconfirmed"},
+    {"requested": true, "staged": 0, "ns": 78227, "status": "not-staged"},
+    {"requested": true, "staged": 0, "ns": 69253, "status": "not-staged"},
+    {"requested": false, "staged": 606915037, "ns": 605878046, "status": "unconfirmed"}
+  ],
+  "rotation": [
+    {"round": 0, "label": "after", "pressure": 3.62, "ns": 814140723},
+    {"round": 0, "label": "before", "pressure": 3.87, "ns": 615109837},
+    {"round": 1, "label": "before", "pressure": 3.89, "ns": 690385093},
+    {"round": 1, "label": "after", "pressure": 4.45, "ns": 572289931},
+    {"round": 2, "label": "after", "pressure": 4.45, "ns": 578918656},
+    {"round": 2, "label": "before", "pressure": 4.01, "ns": 573670015},
+    {"round": 3, "label": "before", "pressure": 3.28, "ns": 635219661},
+    {"round": 3, "label": "after", "pressure": 2.69, "ns": 669739958},
+    {"round": 4, "label": "after", "pressure": 2.2, "ns": 608075620},
+    {"round": 4, "label": "before", "pressure": 1.8, "ns": 577551623},
+    {"round": 5, "label": "before", "pressure": 1.47, "ns": 582884869},
+    {"round": 5, "label": "after", "pressure": 1.2, "ns": 620821086},
+    {"round": 6, "label": "after", "pressure": 0.98, "ns": 989506787},
+    {"round": 6, "label": "before", "pressure": 0.81, "ns": 916302633}
+  ],
+  "recovery": [
+    {"state": "cancelled", "exit_status": null, "restoration": {"status": "not-staged", "logged_step_gap": null, "restore_seconds": null, "staging_seconds": 8.581002475693822e-06, "checkpoint_bytes": 606915037, "last_logged_step": null, "verification_seconds": null, "logged_interval_seconds": null}},
+    {"state": "succeeded", "exit_status": 0, "restoration": {"status": "confirmed", "logged_step_gap": null, "restore_seconds": 0.2875525160052348, "staging_seconds": 0.5308272810070775, "checkpoint_bytes": 606915037, "last_logged_step": null, "first_after_parent": null, "construction_seconds": 0.4562927939987276, "verification_seconds": 0.22830379598599393, "first_after_checkpoint": null, "logged_interval_seconds": null}, "trace": [{"step": 25, "offsets": [1240192, 993536], "loss": 3.6886372566223145, "grad": 3.798513889312744, "lr": 0.00021999999999999998}, {"step": 26, "offsets": [746880, 500224], "loss": 3.233804702758789, "grad": 3.4565606117248535, "lr": 0.00020822743673857422}, {"step": 27, "offsets": [253568, 6912], "loss": 3.1215322017669678, "grad": 2.3470563888549805, "lr": 0.0001965052854003907}]}
+  ]
+}
