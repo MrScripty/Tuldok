@@ -208,12 +208,38 @@ class Continuation(RequestCase):
         self.assertIn('logged gap unknown', self.cli('run', self.folder, run, '--verify-checkpoints').stdout)
         self.assertIn('0 steps behind', ' '.join(self.review()['notes']))
 
+    def test_exit_during_first_write_leaves_no_continuation_to_offer(self):
+        self.write_code('train.py', TRAINER.split("if '--resume-from'")[0] + """
+import os
+
+def stop(stream):
+    stream.write(b'partial')
+    stream.flush()
+    os._exit(7)
+
+checkpoints.publish(out, 8, stop, compatibility='test')
+""")
+        self.commit('Exit partway through the first checkpoint.')
+        self.assertEqual(self.ran(self.build(FIT))[-1], (FIT, '', 'failed'))
+        run, = self.runs(FIT)
+        args = ('run', self.folder, run['id'], '--verify-checkpoints')
+        result = self.cli(*args)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('1 unpublished write entry', result.stdout)
+        self.assertNotIn('tu plan ', result.stdout)
+        report = v1.verify_checkpoints(self.folder, run['id'])
+        self.assertEqual(report['status'], 'empty')
+        self.assertEqual(report['unpublished_writes'], 1)
+        self.assertEqual(report['checkpoints'], [])
+        self.assertEqual(self.products(FIT), [])
+
     def test_audit_pins_only_intact_saves_and_never_starts_a_build(self):
         self.interrupt()
         run = self.selection['run']
         before = self.runs(FIT)
         latest = checkpoints.inspect_checkpoint(self.source, 4)
         self.assertEqual(v1.verify_checkpoints(self.folder, run)['status'], 'verified')
+        (self.source / 'checkpoints-v1' / ('.writing-' + 'e' * 32)).mkdir()
         (self.source / latest.path).write_bytes(b'X')
         ordinary = self.cli('run', self.folder, run, '--json')
         self.assertEqual(json.loads(ordinary.stdout)['recovery']['status'], 'listed')
@@ -225,6 +251,7 @@ class Continuation(RequestCase):
         self.assertNotIn('recovery', row)
         report = v1.verify_checkpoints(self.folder, run[:10])
         self.assertEqual(row['checkpoint_check'], report)
+        self.assertEqual(report['unpublished_writes'], 1)
         self.assertEqual(v1.capabilities()['verify_checkpoints']['format'], report['format'])
         self.assertEqual(report['run'], run)
         self.assertEqual(report['status'], 'incomplete')
@@ -233,6 +260,7 @@ class Continuation(RequestCase):
         text = self.cli(*args)
         self.assertEqual(text.returncode, 1)
         self.assertNotIn(latest.identity, text.stdout)
+        self.assertIn('1 unpublished write entry', text.stdout)
         self.assertNotIn('--continue-at', text.stdout)
         preview, = [shlex.split(line) for line in text.stdout.splitlines() if line.startswith('tu plan ')]
         self.assertEqual(preview[-4:], ['--continue-from', run, '2', self.selection['identity']])
@@ -1122,6 +1150,7 @@ service.close()
         self.assertEqual(self.products(FIT), [])
         source = directory / 'output'
         self.assertTrue(list((source / 'checkpoints-v1').glob('.writing-*')))
+        self.assertEqual(v1.verify_checkpoints(self.folder, run['id'])['unpublished_writes'], 1)
         listing = self.cli('run', self.folder, run['id'], '--json')
         self.assertEqual(listing.returncode, 0, listing.stderr)
         recovery = json.loads(listing.stdout)['recovery']

@@ -151,6 +151,7 @@ class Status(unittest.TestCase):
         self.assertEqual(v1.gpu_status()['status'], 'passed')
         report = json.loads(self.cli(3, '--observe', '30', '--json'))
         self.assertEqual(report['status'], 'external')
+        self.assertEqual(report['refused_compute'], dict(bytes=53 * gpu_guard.MIB, reason='new'))
         self.assertEqual(len(report['samples']), 1)
         observed = report['observation']
         self.assertEqual((observed['checks_passed'], observed['readings']), (1, 2))
@@ -158,10 +159,46 @@ class Status(unittest.TestCase):
         self.assertEqual(set(report['samples'][0]), {'free_bytes', 'total_bytes', 'client_bytes', 'utilization_pct'})
         self.assertEqual((self.home / 'count').read_text().splitlines(), ['1', '1', '2'])
 
+    def test_arrival_distinguishes_the_refused_allocation_from_the_total(self):
+        # Recreate the observed aggregate with two clients and a known arrival.
+        total = 169648128
+        first = self.client[0][1]
+        appeared = total - first
+        before = reading(compute=self.client, utilization=3)
+        after = reading(compute=self.client + [[os.getppid(), appeared]], utilization=3)
+        self.readings(before, before, before, before, after)
+        with mock.patch.object(gpu_guard.time, 'sleep'):
+            report = v1.gpu_status(observe_seconds=5)
+            cli = json.loads(self.cli(3, '--observe', '5', '--json'))
+            text = self.cli(3, '--observe', '5')
+        for result in (report, cli):
+            self.assertEqual(result['status'], 'external')
+            self.assertEqual(result['observation']['checks_passed'], 4)
+            self.assertEqual(result['samples'][0]['client_bytes'], total)
+            self.assertEqual(result['refused_compute'], dict(bytes=appeared, reason='new'))
+            self.assertNotIn(gpu_guard.BACKGROUND, result['message'])
+        self.assertIn('client appeared', text)
+        self.assertIn(f'{appeared:,} bytes', text)
+        self.assertIn('Wait', text)
+
+    def test_external_reason_is_optional_and_never_carries_an_identity(self):
+        self.readings(reading(compute=self.client, utilization=3))
+        for status, reason in [(None, 'unavailable'), ((123, True), 'exited')]:
+            with mock.patch.object(launcher, 'process_status', return_value=status):
+                report = v1.gpu_status()
+                self.assertEqual(report['refused_compute'], dict(bytes=53 * gpu_guard.MIB, reason=reason))
+        with mock.patch.object(gpu_guard.os, 'getuid', return_value=os.getuid() + 1):
+            self.assertEqual(v1.gpu_status()['refused_compute'], dict(bytes=53 * gpu_guard.MIB, reason='owner'))
+        self.assertNotIn('refused_compute', v1.gpu_status())
+        del os.environ[gpu_guard.BACKGROUND]
+        report = json.loads(self.cli(3, '--json'))
+        self.assertEqual(report['refused_compute'], dict(bytes=53 * gpu_guard.MIB, reason='disabled'))
+
     def test_observation_releases_the_slot_and_never_retries_a_failed_probe(self):
         self.readings(reading(utilization=4), dict(error='driver'), reading(utilization=4))
         failed = v1.gpu_status(observe_seconds=30)
         self.assertEqual(failed['status'], 'driver')
+        self.assertNotIn('refused_compute', failed)
         self.assertEqual(failed['observation']['readings'], 1)
         self.assertEqual(failed['samples'], [])
         with ExitStack() as stack:
@@ -202,6 +239,7 @@ class Status(unittest.TestCase):
         self.assertIn('11,000 MiB', text)
         self.assertIn('peak compute clients 53 MiB', text)
         self.assertIn('2 readings', text)
+        self.assertIn('client start time changed', text)
         with builds.gpu_slot(True):
             self.assertEqual(v1.gpu_status(observe_seconds=1)['status'], 'busy')
 

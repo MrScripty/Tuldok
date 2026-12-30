@@ -219,11 +219,12 @@ def inspect_checkpoint(output, step):
 def _inventory(output):
     """Hold a shared root lock while inspecting a bounded set of published slots."""
     steps = []
+    unpublished = 0
     with _directory(output) as parent:
         try:
             os.stat(_ROOT, dir_fd=parent, follow_symlinks=False)
         except FileNotFoundError:
-            yield None, steps
+            yield None, steps, unpublished
             return
         with _directory(_ROOT, parent) as root, os.scandir(root) as entries:
             fcntl.flock(root, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -231,19 +232,21 @@ def _inventory(output):
                 if index >= _MAX_ENTRIES:
                     raise CheckpointError('Too many checkpoint entries. Inspect a specific step instead.')
                 name = entry.name
-                if re.fullmatch(r'\.(writing|retiring)-[0-9a-f]{32}', name):
+                if private := re.fullmatch(r'\.(writing|retiring)-[0-9a-f]{32}', name):
+                    if private[1] == 'writing':
+                        unpublished += 1
                     continue
                 if not re.fullmatch('step-(0|[1-9][0-9]{0,18})', name):
                     raise CheckpointError(f'Unrecognized checkpoint slot {name!r}.')
                 step = int(name[5:])
                 _slot(step)
                 steps.append(step)
-            yield root, sorted(steps)
+            yield root, sorted(steps), unpublished
 
 
 def discover(output):
     """List published receipts by step. Fail visibly on damaged metadata. Staging is private."""
-    with _inventory(output) as (root, steps):
+    with _inventory(output) as (root, steps, _):
         return tuple(_inspect(root, step) for step in steps)
 
 
@@ -273,7 +276,7 @@ def verify_recent(output, run_id):
         raise CheckpointError('Supply the recorded run identifier.')
     rows = []
     remaining = _AUDIT_BYTES
-    with _inventory(output) as (root, steps):
+    with _inventory(output) as (root, steps, unpublished):
         for step in reversed(steps[-_AUDIT_STEPS:]):
             row = dict(step=step)
             rows.append(row)
@@ -298,7 +301,7 @@ def verify_recent(output, run_id):
     if omitted or any(row['status'] != 'verified' for row in rows):
         status = 'incomplete'
     return dict(format='tuldok_checkpoint_check_v1', run=run_id, status=status, count=len(steps),
-                omitted=omitted, byte_limit=_AUDIT_BYTES, checkpoints=rows)
+                omitted=omitted, unpublished_writes=unpublished, byte_limit=_AUDIT_BYTES, checkpoints=rows)
 
 
 @contextmanager

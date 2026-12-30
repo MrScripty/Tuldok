@@ -29,6 +29,27 @@ class PayloadAudit(unittest.TestCase):
         self.assertNotIn('private-key', json.dumps(result))
         return result
 
+    def test_unpublished_write_entries_are_counted_without_opening_or_selecting_them(self):
+        root = self.out / 'checkpoints-v1'
+        root.mkdir()
+        pending = root / ('.writing-' + 'e' * 32)
+        pending.mkdir()
+        (pending / 'state').write_bytes(b'partial')
+        (root / ('.writing-' + 'd' * 32)).symlink_to(pending)
+        (root / ('.retiring-' + 'f' * 32)).mkdir()
+        with patch.object(cp, '_file', side_effect=AssertionError):
+            report = self.audit()
+            self.assertEqual(cp.discover(self.out), ())
+        self.assertEqual((report['status'], report['count'], report['unpublished_writes']), ('empty', 0, 2))
+        self.assertNotIn('.writing-', json.dumps(report))
+        item = self.save(9)
+        report = self.audit()
+        self.assertEqual((report['status'], report['count'], report['unpublished_writes']), ('verified', 1, 2))
+        self.assertEqual(cp.discover(self.out), (item,))
+        self.assertEqual((pending / 'state').read_bytes(), b'partial')
+        with patch.object(cp, '_MAX_ENTRIES', 3), self.assertRaises(cp.CheckpointError):
+            self.audit()
+
     def test_listed_is_not_verified_and_errors_are_local_to_slots(self):
         first = self.save(1)
         second = self.save(2)

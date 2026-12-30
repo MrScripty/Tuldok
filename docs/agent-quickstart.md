@@ -370,8 +370,9 @@ need to learn, not a different standard of evidence.
 3. **After a failed attempt, identify both histories.** Run
    `tu decision-review project steps/NAME --json` or use `recipes/NAME`
    for training. A bare name always selects a step. Use the ID from
-   `latest_attempt.run` with `tu progress project RUN_ID` for the
-   diagnostic. If a product remains, compare its `retained.producer.run`
+   `latest_attempt.run` with `tu run project RUN_ID --logs` to see
+   the outcome and both log tails. If a product remains, compare its
+   `retained.producer.run`
    with the named table's `source.run` and cite the producer commit.
    Keep the failed run and the baseline. [Inspect before handing off](#hand-off-a-deterministic-comparison).
 4. **Leave a decision, not just a winning score.** Cite the actual evidence,
@@ -527,7 +528,13 @@ tu table project steps/scaled cases --compare steps/baseline cases case truth pr
 Use `--stdlib` only for scripts with no third-party requirements.
 Older clients that require package pins cannot read this environment.
 For NumPy use `--use numpy` instead. Read the validation counts and
-inspect the logs. The second trial keeps
+inspect the logs. If a trial fails, follow the printed
+`tu run project RUN_ID --logs` command before trying another run.
+Add `--json` for a structured answer. Check the run state even if the
+trainer exited zero. A GPU stop can prevent publication and leave
+both logs empty. Review logs for private data before sharing.
+
+The second trial keeps
 the original settings and adds one flag. Both use working files.
 The table shows which case scaling lost. Use `steps/name` on either
 side to share the command across profiles. It selects the current

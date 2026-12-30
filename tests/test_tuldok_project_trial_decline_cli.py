@@ -99,8 +99,8 @@ class TrialDeclineCli(unittest.TestCase):
             self.assertEqual(launched, [ident])
             self.assertIn(f'start  {target}  run {ident}', out.getvalue())
             self.assertIn(f'end    {target}  run {ident}  failed', out.getvalue())
-            self.assertEqual(err.getvalue(),
-                             'Saved steps/baseline. Review runs before retrying the saved step with build --scratch.\n')
+            self.assertEqual(err.getvalue().splitlines()[-1], f'tu run ./--study {ident} --logs')
+            self.assertNotIn('retry', err.getvalue())
             self.assertEqual(decisions, [False, True])
 
     def test_recorded_stops_offer_exact_read_only_inspection_not_retry(self):
@@ -123,27 +123,36 @@ class TrialDeclineCli(unittest.TestCase):
             self.assertEqual(out.getvalue(), '')
             return err.getvalue()
 
-        for state, args in [('timed-out', trial), ('cancelled', variant)]:
+        for state, args in [('timed-out', trial), ('cancelled', variant), ('failed', variant),
+                            ('over-disk', trial), ('unknown', trial)]:
             with self.subTest(state=state):
                 lines = terminal(args, state, run=run).splitlines()
                 self.assertEqual(len(lines), 2, lines)
                 lead, command = lines
-                self.assertEqual(lead, 'Saved steps/baseline. Inspect the stopped run (does not start work):')
+                self.assertIn('Saved steps/baseline.', lead)
+                self.assertIn('Inspect', lead)
+                if state == 'unknown':
+                    self.assertIn('unknown', lead)
+                    self.assertNotIn('stopped', lead)
                 argv = shlex.split(command)
-                self.assertEqual(argv, ['tu', 'run', './' + folder, run])
+                self.assertEqual(argv, ['tu', 'run', './' + folder, run, '--logs'])
                 read = parser.parse_args(argv[1:])
                 self.assertEqual((read.command, read.folder, read.run), ('run', './' + folder, run))
+                self.assertTrue(read.logs)
                 self.assertFalse(read.rebind)
                 self.assertIsNone(read.on_conflict)
 
-        generic = 'Saved steps/baseline. Review runs before retrying the saved step with build --scratch.\n'
+        generic = 'Saved steps/baseline. Review the project runs before starting more work.\n'
         for state, data in [
             ('timed-out', {}), ('timed-out', {'run': None}), ('timed-out', {'run': 'a1' * 8}),
             ('cancelled', {'run': run.upper()}), ('cancelled', {'run': run + '\n'}),
-            ('cancelled', {'run': 42}), ('failed', {'run': run}), ('unknown', {'run': run}),
+            ('cancelled', {'run': 42}), ('failed', {'run': run[:8]}), ('unknown', {'run': None}),
+            ('over-disk', {'run': run + '; false'}), ('unexpected', {'run': run}),
         ]:
             with self.subTest(state=state, data=data):
                 self.assertEqual(terminal(trial, state, **data), generic)
+        trial.folder = 'unsafe\npath'
+        self.assertEqual(terminal(trial, 'failed', run=run), generic)
 
 
 if __name__ == '__main__':

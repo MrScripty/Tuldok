@@ -144,3 +144,52 @@ the service and CLI. The benchmark creates a private bytecode cache
 during warmups and disables writes in the timed launches. Compare
 the unrounded observations with the two limits in the protocol.
 A different runtime or trainer source can invalidate the reference.
+
+## Integration with interrupted writes
+
+Merging [the R28 audit](r28-interrupted-save.md) from `c90884bd` into
+`956e4703` brought together two independent changes to checkpoints.py.
+Each prior qualification covered a different generated decoder. The
+source test on `c90884bd` also failed in the original CPU environment.
+That revision had picked up the memory helper in #552 since the R28
+qualification. The old checks accepted neither combination.
+
+Repeat the verification-only command above on each tree, using CPU 6
+for the main revision and CPU 8 for the merge. Require all eight fits
+on each revision, both activation modes and both engines. Compare to
+R28 for the main revision and B48 for the merge. Require identical
+rankings, training fingerprints, storage and per-mode checkpoint
+digests. Keep the separate references. The helper inventory check
+also runs without torch, so a change in bundled logging code can be
+caught even where the complete CPU source check cannot run.
+
+The [joint interruption test](b48-joint-recovery.json) used
+`python -m scripts.benchmark_interrupted_save OUT byte-decoder` after
+a separate rehearsal with `--quick`. Both CPU runs left a 32 KiB
+unpublished file and exactly one verified checkpoint. The reference
+run stopped while saving step 24 and resumed from 12. The first new
+update was step 25, observed 23.07 seconds after staging began.
+Trainer construction took 0.59 seconds. Loading after construction
+took 0.50 seconds. The two-CPU scope allowed overlapping verification
+of the 606,915,037-byte checkpoint. These clocks cannot establish
+the amount of overlap.
+
+All 48 updates, final weights, 32 validation observations and the
+worst-case lineage check passed. The plan scheduled zero builds.
+The direct and resumed step-36 archives had different bytes but their
+decoded state fields agreed. Compared with R28, only the compatibility
+key among those fields changed, as expected from the trainer edit.
+Check these results with `test_decoder_restore_overlap`. Keep the
+timing claims above confined to the original B48 runs. These checks
+used shared CPUs with other jobs running and establish correctness only.
+
+[Main with the memory change](r28-memory-decoder.json) and
+[the combined reader](b48-joint-decoder.json) passed all 16 fits
+and the independent comparisons. Each report differed from its
+respective control only in the source inventory, per-trial observations
+and, for main, the CPU number. All 16 trials reported host pressure.
+The [generated inventory](b48-joint-sources.json) hashes to the
+combined report's source digest. In a separate interpreter without
+torch, the bundled helper test rejected the source files from
+`956e4703`, `c90884bd` and `d0139cc5` against that inventory and
+accepted the merge. The full source test passed in the CPU environment.

@@ -4345,6 +4345,16 @@ wait for the current job. For `external`, check for competing work
 before considering a small background allowance. For `driver` or
 `timeout`, check device health before another attempt.
 
+For an `external` refusal with a driver allocation, `refused_compute`
+gives `bytes` for that client and a `reason`. The cause can be `disabled`
+(sharing is off), `new` (arrival after the first reading), `replaced`
+(changed process start time), `owner` (another user), `unavailable`
+(unverified process details) or `exited` (gone at inspection).
+A new arrival blocks observation even when all clients together fit
+the allowance. Wait until the GPU is quiet and check again. Use
+`samples[].client_bytes` for total compute client memory. Older
+responses may omit `refused_compute`. Keep the cause unknown then.
+
 When monitoring is enabled and a duration is requested, `samples`
 covers just the last check. The additional `observation` object
 records `requested_seconds`, `elapsed_seconds` since the first pass
@@ -7598,6 +7608,11 @@ unchecked `recovery` listing. [Python returns the same check](script-v1.md#check
 Its `format` is `tuldok_checkpoint_check_v1`. It includes the full
 `run` ID, published `count`, `omitted` older slot count, `byte_limit`,
 `status` and a `checkpoints` list. Each entry records a step and status.
+The optional `unpublished_writes` count covers names reserved for
+in-progress saves. The check never opens them. Cancellation during
+a save may leave such an entry. It has no verified step or identity
+and cannot be selected. Only published slots affect `count`, `omitted`
+and the verification status.
 
 | Status | Meaning |
 | --- | --- |
@@ -9044,6 +9059,14 @@ over-disk, cancelled or unknown attempts, inspect the retained run.
 A stale review, unready input or conflict raises v1.Error. Inspect
 status and runs before retry. The same step name cannot schedule a
 second trial. For a saved step review its plan and build explicitly.
+
+Use `tu run FOLDER RUN_ID --logs` to read the recorded outcome and
+the last 8,192 bytes at most of each local log. With `--json` this adds
+a `logs` object containing `stdout` and `stderr` text plus the total
+file sizes `stdout_bytes` and `stderr_bytes`. A missing size is null.
+A zero size indicates an empty file. Logs may contain private data.
+Omit `--logs` to leave them out of the response. This command reads
+the selected attempt even if a later attempt succeeded.
 
 This is a trusted local owner interface. No delegated credential gains
 direct execution. Use the workspace request and approval flow for

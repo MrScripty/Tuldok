@@ -48,3 +48,26 @@ class RestoreTimings(unittest.TestCase):
         for row in data['trials']:
             self.assertLessEqual(row['peak_kib'], 3*1024**2)
             self.assertTrue(0 < row['startup'] < row['restored'] < row['first'] < row['past'])
+
+    def test_interrupted_write_with_overlapped_setup_keeps_only_verified_state(self):
+        root = Path(__file__).resolve().parents[1]/'docs/plans/single-computer-ai-research'
+        data = benchmark.base.read(root/'b48-joint-recovery.json')
+        prior = next(row for row in benchmark.base.read(root/'r28-results.json') if row['study'] == 'byte-decoder')
+        audit, receipt = data['audit'], data['receipt']
+        selected, = audit['checkpoints']
+        self.assertEqual((audit['status'], audit['unpublished_writes'], data['partial_bytes']), ('verified', 1, 32768))
+        self.assertEqual(data['selection'], dict(run=audit['run'], step=12, identity=selected['identity']))
+        self.assertEqual(receipt['parent_run'], audit['run'])
+        self.assertEqual(receipt['parent_checkpoint'], selected['identity'])
+        self.assertEqual(receipt['restored_step'], 12)
+        self.assertGreater(receipt['construction_seconds'], 0)
+        self.assertEqual(data['updates']['repeated'], 12)
+        self.assertEqual(data['restoration']['first_after_parent']['step'], 25)
+        self.assertEqual(data['plan']['build'], 0)
+        self.assertEqual(data['updates']['combined'], prior['trace'])
+        for field in ('weights', 'validation'):
+            self.assertEqual(data[field], prior[field])
+        # The trainer source is part of the compatibility key.
+        state = data['final_checkpoint']
+        self.assertNotEqual(state['key'], prior['state_fields']['key'])
+        self.assertEqual(state, dict(prior['state_fields'], key=state['key']))

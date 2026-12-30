@@ -46,13 +46,15 @@ def verify_trace(control, before, after, *, schedule=REFERENCE_SCHEDULE):
                 suffix=b1.digest(after), combined=b1.digest(before[:schedule.checkpoint] + after))
 
 
-def interrupt(flow, recipe, *, schedule=REFERENCE_SCHEDULE):
+def interrupt(flow, recipe, *, schedule=REFERENCE_SCHEDULE, during_write=False):
     start = time.perf_counter()
     asked = None
     with ThreadPoolExecutor(max_workers=1) as worker:
         build = worker.submit(flow.tu, 'build', recipe, '--yes')
         while not build.done() and asked is None:
             for path in (flow.root / 'products').glob('*/runs/*/output/trace.jsonl'):
+                if during_write and not (path.parent / 'paused-save').is_file():
+                    continue
                 if len(trace(path.parent)) >= schedule.cancel_after:
                     run = path.parents[1].name
                     when = time.perf_counter()
@@ -69,7 +71,7 @@ def interrupt(flow, recipe, *, schedule=REFERENCE_SCHEDULE):
     end = time.perf_counter()
     parent = json.loads(flow.tu('run', run, '--json'))
     b1.require(asked['id'] == parent['id'] == run and parent['state'] == 'cancelled'
-               and parent['reference'] == recipe, 'Expected a cancelled decoder attempt.')
+               and parent['reference'] == recipe, 'Expected a cancelled training attempt.')
     return parent, dict(before_cancel=when - start, cancel_to_exit=end - when)
 
 
