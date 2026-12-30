@@ -144,6 +144,54 @@ class CancellationCadence(unittest.TestCase):
             finally:
                 os.close(pidfd)
 
+    def test_wait_cannot_spend_a_full_interval_after_a_slow_disk_check(self):
+        for use_events in (False, True):
+            with self.subTest(events=use_events):
+                now, waits = 0, []
+
+                def measure(_directory):
+                    nonlocal now
+                    now += 0.375
+                    return 0
+
+                def wait(seconds):
+                    nonlocal now
+                    waits.append(seconds)
+                    now += seconds
+
+                def poll(_descriptor, timeout=0):
+                    if timeout:
+                        wait(timeout)
+                    return False
+
+                limits = dict(wall_seconds=1, disk_bytes=1024)
+                with mock.patch.object(launcher, '_leader_exited', side_effect=poll), \
+                        mock.patch.object(launcher.time, 'monotonic', side_effect=lambda: now), \
+                        mock.patch.object(launcher, '_directory_size', side_effect=measure), \
+                        mock.patch.object(launcher, 'DISK_INTERVAL', 0.5), \
+                        mock.patch.object(launcher.os.path, 'lexists', return_value=False):
+                    reason = launcher._watch(None, mock.Mock(), 0, 'trial', limits, [],
+                                             wake=wait if use_events else None)
+                self.assertEqual(reason, 'timed-out')
+                self.assertEqual(waits, [0.5, 0.125])
+
+    def test_exit_seen_after_a_slow_disk_check_does_not_trigger_a_stop(self):
+        # A scan may finish after the deadline even when the child has already exited.
+        done = False
+
+        def measure(_directory):
+            nonlocal done
+            done = True
+            return 0
+
+        with mock.patch.object(launcher, '_leader_exited', side_effect=lambda *_: done), \
+                mock.patch.object(launcher.time, 'monotonic', side_effect=lambda: 2 if done else 0.5), \
+                mock.patch.object(launcher, '_directory_size', side_effect=measure), \
+                mock.patch.object(launcher, 'DISK_INTERVAL', 0.5), \
+                mock.patch.object(launcher.os.path, 'lexists', return_value=False):
+            reason = launcher._watch(None, mock.Mock(), 0, 'trial', dict(wall_seconds=1, disk_bytes=1024), [])
+        self.assertIsNone(reason)
+
     def test_extra_cancel_checks_do_not_multiply_process_or_disk_scans(self):
         tick = 0
         sweeper = mock.Mock()
@@ -263,6 +311,18 @@ class RunTests(LauncherCase):
         """)
         self.assertEqual((outcome.state, outcome.exit_status), ('failed', -signal.SIGTERM))
         self.assertIsNone(outcome.problem)
+
+    def test_command_cannot_finish_late_inside_the_first_poll(self):
+        # Restore the ordinary poll interval instead of the fast test fixture.
+        with mock.patch.object(launcher, 'WATCH_INTERVAL', 0.5):
+            outcome = self.run_script("""
+                import time
+                from pathlib import Path
+                time.sleep(0.25)
+                Path("late").touch()
+            """, limits={'wall_seconds': 0.1, 'disk_bytes': 10 ** 9})
+        self.assertFalse((self.scratch / 'late').exists())
+        self.assertEqual(outcome.state, 'timed-out')
 
     def test_wall_time_limit(self):
         started = time.monotonic()

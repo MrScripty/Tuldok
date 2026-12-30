@@ -713,6 +713,7 @@ def _leader_exited(exited, timeout=0.0):
 def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
     """Wait for the leader to exit or for a reason to stop it; return that reason or None."""
     cancel_path = os.path.join(directory, CANCEL_FILE)
+    deadline = started + limits['wall_seconds']
     next_disk = started + DISK_INTERVAL
     checkpoint_at = None
     if run_limits.CHECKPOINT_MARGIN in limits:
@@ -723,7 +724,7 @@ def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
         now = time.monotonic()
         if requests or os.path.lexists(cancel_path):
             return 'cancelled'
-        if now - started > limits['wall_seconds']:
+        if now >= deadline:
             return 'timed-out'
         if now >= next_disk:
             next_disk = now + DISK_INTERVAL
@@ -741,18 +742,19 @@ def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
                     pass
                 else:
                     checkpoint_at = None
-        if run_limits.CHECKPOINT_MARGIN in limits:
-            remaining = limits['wall_seconds'] - (time.monotonic() - started)
-            if remaining <= 0:
-                return 'timed-out'
-            interval = min(interval, remaining)
+        # Disk checks and a checkpoint request can consume part of this interval.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            # As at the top of the loop, only stop a leader that is still running.
+            return None if _leader_exited(exited) else 'timed-out'
+        interval = min(interval, remaining)
         if wake is not None:
             wake(interval)
         elif _leader_exited(exited, interval):
             break
         # Do not scan the process table at the faster cancel-file cadence.
         now = time.monotonic()
-        if now >= next_scan:
+        if next_scan <= now < deadline:
             sweeper.scan(children_only=True)  # reap adopted orphans as they exit
             next_scan = now + WATCH_INTERVAL
     return None
