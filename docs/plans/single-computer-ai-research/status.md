@@ -49,14 +49,15 @@ the CLI 13.1% slower on the decoder, 59.0% slower on images and 30.4%
 slower on plumes. All 63 answers agreed. The Python reader trusted
 database flags and omitted checkout checks and prediction traces.
 
-[Following five cases across metrics](b56-follow-cases.md) reduced
-median time on plumes with traces from 131 to 22 ms. The repeat went
-from 122 to 19 ms. Direct Python took about 2 ms with a prepared index
-and 6 ms with a fresh one. The decoder gained less than 3% in either
-run because one call already returned its single ranking.
+[Following one case across metrics](b51-find-case.md) now takes one
+call even when its rank changes. On a plume study with forecast traces,
+median time fell from 833 to 293 ms. Python with a fresh index took
+215 ms and a prepared index took 103 ms. All 144 answers agreed across
+the four studies and four methods. The comparison supplied the case ID
+and excluded the time to write the Python reader.
 
 [Overlapping decoder verification with trainer setup](b48-restore-overlap.md)
-saved 416.5 ms through restore. By the third new update Tuldok took 0.53%
+saved 416.5 ms through restore. Through update 27 Tuldok took 0.53%
 longer than direct PyTorch. All 21 launches matched the next three
 updates. The timing excludes staging and uses a different endpoint
 from the first-update comparison above.
@@ -152,6 +153,18 @@ the training history is unavailable.
 
 ### Measurements from separate branches
 
+- [Including the private copy](https://github.com/MrScripty/Tuldok/pull/608)
+  changed the decoder comparison. Skipping random initialization
+  saved 1.84% over ordinary Tuldok. It took 7.49% longer than
+  Accelerate with the same optimization. All 42 CPU launches agreed
+  on the next three updates and final state. The example still
+  initializes normally.
+- [Recovery history](https://github.com/MrScripty/Tuldok/pull/607)
+  returned the decoder's checkpoint, parent and timings starting
+  from its validation score. One CLI command took 462 ms by median.
+  The earlier two took 917 ms. This comparison measures the cost
+  of reading recorded evidence within Tuldok.
+
 - [The JEPA timeline](https://github.com/MrScripty/Tuldok/pull/604)
   follows 72 networks at eight training states. The advantage of
   matching student and teacher starting weights for distinguishing
@@ -169,6 +182,10 @@ the training history is unavailable.
   and 6.96% with continuous sampling. Continuous measurement still
   missed the paired time limit. Separate sessions cannot isolate
   the effect of a software change.
+
+[The integration check](integration-dec30.md) combined 14 branches. All
+285 tests in the changed Python modules passed, including the two
+private disk tests, as did the workspace and browser checks.
 
 ## What would justify completion?
 
