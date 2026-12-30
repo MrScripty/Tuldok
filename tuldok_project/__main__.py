@@ -3338,6 +3338,28 @@ def _compare_saved_seeds(arguments):
     return 0
 
 
+def _switch_scores(report):
+    """A more favorable gap can come from a worse baseline. Show both absolute means."""
+    _, baseline, candidate = report['arms']
+    first, second = report['factors']
+    anchor = report['anchor']
+    cells = {(r['first'], r['second']): (r['baseline_mean'], r['candidate_mean']) for r in report['cells']}
+    left, right = cells[anchor, anchor]
+    print(f'Arm means · {first} · {second} · {baseline} · {candidate} · compared with anchor')
+    print(f'Anchor · {anchor} · {anchor} · {left:.6g} · {right:.6g}')
+    higher = report['better'] == 'higher'
+    for change in report['changes']:
+        k = change['alternative']
+        for a, b in ((k, anchor), (anchor, k), (k, k)):
+            x, y = cells[a, b]
+            note = ''
+            if x > left and y > right:
+                note = ' · both better' if higher else ' · both worse'
+            elif x < left and y < right:
+                note = ' · both worse' if higher else ' · both better'
+            print(f'Switch · {a} · {b} · {x:.6g} · {y:.6g}{note}')
+
+
 def _compare_saved_switches(arguments):
     from . import v1
 
@@ -3380,6 +3402,7 @@ def _compare_saved_switches(arguments):
                 print(f"    Opposite direction or tied at {result['wrong_direction']}")
             if result['failed_omissions']:
                 print(f"    Majority rule fails when omitting any one of {result['failed_omissions']}")
+    _switch_scores(report)
     print('Descriptive only. Alternatives share an anchor. Fit lineage is unverified.')
     return 0
 
