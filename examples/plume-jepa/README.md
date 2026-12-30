@@ -12,6 +12,10 @@ compares two changes to the teacher's view of the future field.
 uses the same frozen models with commands erased, pooled or kept
 separate. [Repeat the probe analysis](../../docs/plans/single-computer-ai-research/w68-command-access.md#reproduce).
 
+[When does steering start to help?](../../docs/research/jepa-command-timeline.md)
+follows eight fixed observations per fit. [Run the timeline or its
+pilot](../../docs/plans/single-computer-ai-research/w69-command-timeline.md#reproduction).
+
 [Pattern or strength?](../../docs/research/jepa-pattern.md) tests the
 ranking reversal on new families, including a separate calibration
 split and a physical check on impossible negative front strengths.
