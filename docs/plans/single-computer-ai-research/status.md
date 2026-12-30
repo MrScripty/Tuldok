@@ -1,7 +1,7 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `326dde4a`. The three studies cleared the training
+work merged through `2de61efd`. The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
@@ -49,12 +49,17 @@ the CLI 13.1% slower on the decoder, 59.0% slower on images and 30.4%
 slower on plumes. All 63 answers agreed. The Python reader trusted
 database flags and omitted checkout checks and prediction traces.
 
-[Following one case across metrics](b51-find-case.md) now takes one
-call even when its rank changes. On a plume study with forecast traces,
-median time fell from 833 to 293 ms. Python with a fresh index took
-215 ms and a prepared index took 103 ms. All 144 answers agreed across
-the four studies and four methods. The comparison supplied the case ID
-and excluded the time to write the Python reader.
+[Following five cases across metrics](b56-follow-cases.md) reduced
+median time on plumes with traces from 131 to 22 ms. The repeat went
+from 122 to 19 ms. Direct Python took about 2 ms with a prepared index
+and 6 ms with a fresh one. The decoder gained less than 3% in either
+run because one call already returned its single ranking.
+
+[Verifying shared inputs](b57-shared-inputs.md) in a batch cut median
+time by 36–80% across four studies compared with single Tuldok calls.
+All 400 answers agreed. None of the batches reached the target of
+10% less time than the faster direct reader. These comparisons supply
+the run IDs and exclude the time to write the readers.
 
 [Overlapping decoder verification with trainer setup](b48-restore-overlap.md)
 saved 416.5 ms through restore. By the third new update Tuldok took 0.53%
@@ -73,13 +78,17 @@ from the first-update comparison above.
    lost 64 logged updates. On CPU, [two plume deadline stops](r28-deadline-stop.md)
    preserved 73 and 11 more updates than the periodic saves. Both resumed
    at the next step. [Interrupting a decoder write](b48-restore-overlap.md#integration-with-interrupted-writes)
-   preserved the previous verified checkpoint. Repeat these checks on the
-   candidate GPU trainers and measure lost work and recovery time.
+   preserved the previous verified checkpoint. [Command deadlines](r31-command-deadline.md)
+   now limit waits between checks even without an early save request.
+   Repeat the cancellation and recovery checks on the candidate GPU
+   trainers and measure lost work and recovery time.
 2. **Plan one GPU.** The [forecast measurements](plan.md#g23-results)
-   cover rotating checkpoints and growing logs. The [decoder sampling
-   rehearsal](g34-decoder-sampling.md) reproduced the CPU memory report.
-   Active compute clients occupied the GPU throughout the admission check.
-   The CUDA sampling and exit trial remains open.
+   cover rotating checkpoints and growing logs. In the first
+   [decoder GPU trial](g35-decoder-meter.md), recording memory every
+   fifth update added 1.30% to total time. Recording every update
+   added 15.92%. The guard stopped the third session on unattributed
+   GPU use. Only one session per schedule completed. The GPU exit
+   handoff still needs verification.
 3. **Diagnose models.** [Full BF16 scans](m5-scans.json) reached a
    billion parameters per model. [Decoder inspection](m4-reference.html)
    links checkpoints to case changes and attention. Measure the remaining
@@ -97,9 +106,14 @@ from the first-update comparison above.
    to test cases. No single factor met the dominance rule.
    For [seed 97](w63-seed-97.md), switching initial weights recovered
    4.833 of a 5.591-point sharp-density advantage. Switching the training
-   stream recovered 0.402 points. This selected pair leaves the broader
-   cohort difference unexplained. Audit unknown source independence
-   case by case.
+   stream recovered 0.402 points.
+   [Comparing 72 frozen networks](../../research/jepa-command-access.md)
+   located a difference in how much steering information helped a
+   linear readout. With the full teacher, mismatching initial weights
+   reduced that benefit by 10.49 percentage points on sharp density
+   and 0.65 on edge strength. This compares starts within JEPA.
+   The original six versus twelve comparison with direct training
+   remains open. Audit unknown source independence case by case.
 5. **Unify the workflow.** The [native map](a49-native-library.md)
    can find JEPA from a different open project and
    [reopen the library](a55-library-session.md) after sign-in or reload.
@@ -109,11 +123,11 @@ from the first-update comparison above.
    models. [Private backups](r25-library-backup.md) can preserve
    curated titles and links. [Agent handoff tests](a33-handoff-regression.md)
    measure retrieval and request cost. A [fresh offline installation](a56-library-picker.md)
-   recovered one project and its 137-entry index. In a separate
-   [144-entry desktop copy](a57-saved-studies.md), automated checks
-   followed Small research experiments to its Git parent and found the
-   JEPA action study through library search. The index records links.
-   Recovery of every linked project remains open.
+   recovered one project and its 137-entry index. A later
+   [branch audit](a59-retained-branches.md) found 19 missing recipe
+   sets. After repair the Map covered all 90 eligible sets from that
+   audit. An entry can preserve a design without its training history.
+   Check backup coverage separately.
 6. **Prove breadth.** Alongside the three GPU studies, the
    [smaller CPU experiments](../../../examples/model-families/) exercise
    audio, multimodal queries, adapters, four-bit weights and control.
@@ -136,6 +150,21 @@ from the first-update comparison above.
   matched 12 independent calculations under time and disk limits.
   An actual launch still requires headroom for forecast error,
   temporary files and other work.
+
+## What is still under review?
+
+These measurements come from separate branches after the revision above.
+
+- [Recovery audit](https://github.com/MrScripty/Tuldok/pull/598) restored
+  58 private archives. Of 172 Map entries, 133 had a recorded revision.
+  Only 31 had a backup matching both project and revision. Seven of
+  those had a checkpoint. Other entries can include reports or editable
+  sources. An archive restore alone cannot establish scientific replay.
+- [Decoder memory trial](https://github.com/MrScripty/Tuldok/pull/600)
+  measured 1.07% extra total GPU time with sampling every fifth update
+  and 6.96% with continuous sampling. Continuous measurement still
+  missed the paired time limit. Separate sessions cannot isolate
+  the effect of a software change.
 
 ## What would justify completion?
 
