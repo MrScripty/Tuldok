@@ -8,6 +8,10 @@ learn to tell those futures apart?
 compares two changes to the teacher's view of the future field.
 [Train either cohort or run a pilot](../../docs/plans/single-computer-ai-research/w60-teacher-neighborhood.md#reproduce-the-study).
 
+[Where does a mismatched starting teacher hurt?](../../docs/research/jepa-command-access.md)
+uses the same frozen models with commands erased, pooled or kept
+separate. [Repeat the probe analysis](../../docs/plans/single-computer-ai-research/w68-command-access.md#reproduce).
+
 [Pattern or strength?](../../docs/research/jepa-pattern.md) tests the
 ranking reversal on new families, including a separate calibration
 split and a physical check on impossible negative front strengths.
