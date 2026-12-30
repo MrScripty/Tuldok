@@ -221,6 +221,24 @@ def _admission_refusal(allocation):
 
 def status(*, observe_seconds=None):
     """Check host admission now, optionally repeating after a pass. Never run CUDA."""
+    report = _admission_status(observe_seconds)
+    # Interpret only a completed reading. A busy slot or failed probe
+    # can leave earlier samples that are unsafe to use as a budget.
+    if report['status'] in ('passed', 'background', 'external', 'idle', 'capacity', 'reserve'):
+        samples = report['samples']
+        free = (report['observation']['min_free_bytes'] if 'observation' in report
+                else min(row['free_bytes'] for row in samples))
+        policy = report['policy']
+        reserve = policy['reserve_mib'] * MIB
+        required = reserve + (policy['limit_mib'] or 0) * MIB
+        report['memory_check'] = dict(
+            min_free_bytes=free, required_free_bytes=required, shortfall_bytes=max(0, required - free),
+            available_budget_mib=max(0, free - reserve) // MIB,
+            exceeds_total=required > samples[-1]['total_bytes'])
+    return report
+
+
+def _admission_status(observe_seconds):
     from . import builds, local
 
     if observe_seconds is not None and (type(observe_seconds) is not int or

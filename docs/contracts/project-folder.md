@@ -4363,6 +4363,26 @@ records `requested_seconds`, `elapsed_seconds` since the first pass
 refused check. `min_free_bytes` and `peak_client_bytes` are null
 when there were no readings. A single check may take several readings.
 
+When a complete reading determines admission, `memory_check` shows
+whether the configured memory requirement fits. A different condition
+can still block launch. Older clients can omit this object. Expect it
+to be absent if the GPU slot was busy or the probe failed, even after
+an earlier successful reading.
+
+| Field | Meaning |
+| --- | --- |
+| `min_free_bytes` | Least free VRAM in the check or entire observation, including a refused reading |
+| `required_free_bytes` | Desktop reserve plus the job limit, or just the reserve if no limit is set |
+| `shortfall_bytes` | Additional free bytes needed to cover that requirement, zero if covered |
+| `available_budget_mib` | Whole MiB above the reserve at the lowest reading, floored at zero |
+| `exceeds_total` | The requirement exceeds the device's entire reported memory |
+
+For example, 11,000 MiB free with an 8,192 MiB reserve leaves
+2,808 MiB. A configured 6,144 MiB job would need 3,336 MiB more
+free. The observed budget does not change the configured limit,
+predict model usage or reserve a place on the GPU. Check `status`
+and the current reading before committing to a run.
+
 Under the lock, CUDA environment checks, GPU builds, estimates and
 local GPU serving starts require free memory covering the reserve plus
 any run limit. Another compute process blocks admission by default. A build or estimate
