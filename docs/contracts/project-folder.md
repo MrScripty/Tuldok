@@ -4868,6 +4868,7 @@ run's build is alive; use `cancel` for that.
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
+| `compare-saved-switches PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --factors FIRST SECOND --anchor VALUE` | [Separate paired changes and their interaction offline](#compare-saved-switches-offline). |
 | `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
@@ -6985,6 +6986,63 @@ and 64 MiB of results files combined. The saved comparison is
 descriptive. A recorded seed does not prove independence. The export
 cannot verify training lineage or prove that the arm setting was
 the only difference. Use live `uncertainty` for fit-level inference.
+
+#### Compare saved switches offline
+
+Did changing the encoder or the predictor alter the gap between two
+training objectives? Use the saved evaluations and historical Git
+checkout from the [paired intervention example](../plans/single-computer-ai-research/w65-paired-switches.md).
+Here both components start at 97. Every fit uses the same training
+windows. Matching by the training seed would conflate different fits.
+
+```bash
+tu compare-saved-switches "$PROJECT" "$copy" test sharp_field \
+  --arms objective center jepa --factors encoder_seed predictor_seed \
+  --anchor 97 --average-over future continue turn --majority increase
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_switches(
+    project, copy, "test", "sharp_field", arms=("objective", "center", "jepa"),
+    factors=("encoder_seed", "predictor_seed"), anchor=97,
+    average_over=("future", "continue", "turn"), majority="increase",
+)
+print(report["mean"], report["majority"]["first"]["failed_omissions"])
+```
+
+Give two integer recipe settings and their shared starting value.
+For each other observed value supply both arms after switching the
+first setting, the second and both together to that value. Include
+both arms at the starting point. A complete square grid also works.
+Extra cells in that grid are checked and reported, excluded from the
+matched switches. Use the same subject argument and recipe execution
+apart from these settings and the arm. The [limits, arm types and
+historical checks](#compare-saved-seeds-offline) apply.
+
+Use one score per case or give the sole group field and every expected
+level (2–64) with `--average-over`. Each level within each case and each
+case within each cell have equal weight. The gap is candidate minus
+baseline in the original metric units. A positive change increases
+that gap, even for a metric where lower is better. The interaction is
+the joint change minus the two separate changes.
+
+Python and `--json` return `tuldok_saved_switches_v1`. Read `cells` for
+settings, evaluation identities, absolute means and gaps. Read
+`changes` for each alternative, `mean` for their equal-weight average
+and `omissions` for averages leaving each alternative out in turn.
+`first` and `second` follow the requested factor order.
+
+Optionally predeclare a direction with `--majority increase` or
+`--majority decrease`. A factor passes if every single change goes in
+that direction and its mean exceeds half the joint mean in that
+direction, both overall and after each omission. The joint mean must
+also have that direction each time. Both or neither can pass. With
+one alternative the verdict is unavailable. The alternatives share
+the anchor, so this sensitivity check establishes neither statistical
+significance nor independent replication. Inspect the training code
+for coupled changes before attributing a result to one component.
 
 #### Compare saved conditions offline
 
