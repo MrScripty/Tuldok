@@ -41,3 +41,17 @@ OS caches warm. Linux, one CPU, one math thread, CUDA hidden, 5 GiB
 RAM, no swap. Record medians and require a reduction of at least 10%
 against separate calls and separately against direct Python. Report
 misses. These repeated reads do not measure researcher time.
+
+## Follow-up before optimization
+
+At 9b196edf a batch of four full-study metrics took 52.7 ms with
+separate futures and 80.4 ms with means. The direct reader took
+16.5 and 16.3 ms. Profile before changing the average calculation.
+If the general mean dominates the extra time, specialize two finite
+binary64 observations. Preserve the existing exact mean for every
+larger group and for sums outside the finite range. Test cancellation,
+extreme magnitudes, subnormals and random pairs against statistics.mean.
+Require identical answers including ties, and 10% lower median time for
+the full mean query compared with the old reader interleaved on the
+same CPU. Repeat all B62 comparisons on the final version. Keep both
+sets of timings even if the follow-up misses.
