@@ -59,6 +59,13 @@ class PlumeWorld(unittest.TestCase):
         self.root = Path(tmp.name)
         self.cfg = self.prep.settings('quick')
 
+    def test_two_requested_stops_preserve_the_uninterrupted_fit(self):
+        from measured_stop_check import check_stops
+        frames, actions = self.sim.simulate([1, 2])
+        data = self.root / 'data.npz'
+        self.np.savez(data, frames=frames, actions=actions)
+        check_stops(self, data, self.cfg)
+
     def test_peak_error_uses_row_major_ties_and_the_control_ending_at_that_step(self):
         frames, actions = self.sim.simulate([33])
         reference = frames[0]
