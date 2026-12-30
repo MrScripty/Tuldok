@@ -408,12 +408,17 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as stream:
             def compare():
                 return cases.inspect(project, 'score', 'fit-a', 'error', baseline='zero')
 
-            with patch.object(snapshot, 'require_commit',
-                              side_effect=snapshot.SnapshotError('missing', 'unknown-commit')) as check:
+            # Both the batch and the per-producer fallback must reject a real
+            # missing revision. Only move the fixture's own loose commit.
+            obj = self.root/'.git/objects'/original[:2]/original[2:]
+            saved = self.temporary/'saved-producer'
+            obj.rename(saved)
+            try:
                 refused = compare()
                 self.assertFalse(refused['rows'])
                 self.assertIn('unknown-commit', refused['reason'])
-                self.assertEqual(check.call_args.args[1], original)
+            finally:
+                saved.rename(obj)
             with patch.object(snapshot, 'proposed', side_effect=OSError('unavailable')) as read:
                 self.assertFalse(compare()['rows'])
                 read.assert_called_once()

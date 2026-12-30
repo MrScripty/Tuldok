@@ -683,6 +683,65 @@ class Prepare(Repository):
 
 
 class ChangedSince(Repository):
+    def test_one_read_keeps_the_original_head_across_a_later_commit(self):
+        producer = self.head()
+        original = (self.repo/'lab/train.py').read_text()
+        self.write('lab/train.py', 'print("other")\n')
+        selected = self.commit('changed')
+        self.write('lab/run.sh', '# local edit\n')
+        tree = snapshot.WorkTree(self.repo/'lab')
+        self.assertEqual(snapshot.changed_since(self.repo/'lab', selected, tree=tree), {'run.sh'})
+        self.write('lab/train.py', original)
+        self.commit('restore the producer while inspecting')
+        self.assertEqual(snapshot.changed_since(self.repo/'lab', producer, tree=tree), {'run.sh', 'train.py'})
+        self.assertEqual(snapshot.changed_since(self.repo/'lab', producer), {'run.sh'})
+
+    def test_batch_reports_paths_per_producer_in_one_git_call(self):
+        first = self.head()
+        self.write('other/notes.txt', 'updated\n')
+        second = self.commit('outside the code root')
+        self.git('mv', 'lab/train.py', 'lab/renamed.py')
+        self.write('lab/M', 'a status letter')
+        self.write('lab/'+first+' '+second, 'like a header')
+        self.write('lab/one\ntwo', 'several lines')
+        third = self.commit('change files')
+        self.write('README.md', 'notes\n')
+        target = self.commit('same code as third')
+        expected = {'train.py', 'renamed.py', 'M', first+' '+second, 'one\ntwo'}
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            revisions = snapshot.RevisionChanges(self.repo/'lab', target, {first, second, third})
+            self.assertEqual(revisions.since(first), expected)
+            self.assertEqual(revisions.since(second), expected)
+            self.assertEqual(revisions.since(third), set())
+        self.assertEqual(git.call_count, 1)
+        self.assertIn('diff-tree', git.call_args.args)
+
+    def test_missing_producer_never_means_unchanged(self):
+        producer = self.head()
+        self.write('lab/train.py', 'changed')
+        target = self.commit('second')
+        missing = 'f' * len(producer)
+        revisions = snapshot.RevisionChanges(self.repo, target, {producer, missing})
+        self.assertEqual(revisions.since(producer), {'lab/train.py'})
+        with self.assertRaises(SnapshotError) as caught:
+            revisions.since(missing)
+        self.assertEqual(caught.exception.code, 'unknown-commit')
+
+    def test_invalid_batch_falls_back_to_individual_comparisons(self):
+        producer = self.head()
+        self.write('lab/train.py', 'changed')
+        target = self.commit('second')
+        header = f'{producer} {target}'.encode()
+        git = snapshot._git
+        for response in (b'', header, header+b'\0D\0', header+b'\0?\0foo\0', header+b'\0M\0foo',
+                         header+b'\0'+header+b'\0', f'{target} {producer}\0'.encode()):
+            def truncated(*args, **kwargs):
+                return response if 'diff-tree' in args else git(*args, **kwargs)
+            with self.subTest(response=response), mock.patch.object(snapshot, '_git', truncated):
+                revisions = snapshot.RevisionChanges(self.repo, target, {producer})
+                self.assertEqual(revisions.since(producer), {'lab/train.py'})
+
+
     def test_no_change(self):
         self.assertEqual(snapshot.changed_since(self.repo, self.head()), set())
 

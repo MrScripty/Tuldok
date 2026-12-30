@@ -4808,6 +4808,12 @@ A current product is **out of date** when:
   run …`, or `are gone`). A change to the file of a task it does not read
   changes nothing.
 
+When checking several producers against the working tree, Tuldok uses
+one recorded checkout commit and one set of tracked edits for that
+comparison. It reports an unavailable producer revision as unknown.
+The check does not lock the files. If you edit or commit during a check,
+refresh to see the new state.
+
 A benchmark has a product per subject. It is `built` when every subject that
 would run has a current product that is not out of date, and `out-of-date`
 when one of them is out of date or only some have a product. When none has a

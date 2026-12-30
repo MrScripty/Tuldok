@@ -739,11 +739,67 @@ def require_commit(code_root, commit, *, exact=False):
         raise SnapshotError('Choose the full object ID of the exact commit.', 'invalid')
 
 
+class RevisionChanges:
+    """One inspection's comparisons to a fixed commit. Keep no history between reads."""
+
+    def __init__(self, code_root, revision, commits):
+        self.code_root = code_root
+        self.revision = revision
+        self.paths = {}
+        if not revision or not _COMMIT.fullmatch(revision):
+            return
+        older = sorted(c for c in commits if isinstance(c, str) and len(c) == len(revision)
+                       and _COMMIT.fullmatch(c) and c != revision)
+        if older:
+            self.paths = self._batch(older)
+
+    def _batch(self, older):
+        # Each input line supplies the commit and its one comparison parent. Require
+        # Git to echo both IDs, even for identical trees. A final self-comparison
+        # distinguishes an empty last diff from output cut off after a header.
+        pairs = [f'{c} {self.revision}'.encode('ascii') for c in (*older, self.revision)]
+        try:
+            raw = _git(self.code_root, 'compare producer commits', 'diff-tree', '--stdin', '--parents',
+                       '--always', '--no-abbrev', '--name-status', '--no-renames', '--relative', '-r', '-z',
+                       input_data=b'\n'.join(pairs)+b'\n')
+        except SnapshotError:
+            return {}
+        fields = iter(raw.split(b'\0'))
+        header = next(fields)
+        found = {}
+        for commit, expected in zip(older, pairs[:-1], strict=True):
+            if header != expected:
+                return {}
+            paths = set()
+            header = next(fields, None)
+            while header in (b'A', b'D', b'M', b'T'):
+                # Paths can themselves be status letters or look like headers.
+                path = next(fields, None)
+                if not path:
+                    return {}
+                paths.add(path.decode('utf-8', 'surrogateescape'))
+                header = next(fields, None)
+            found[commit] = paths
+        return found if header == pairs[-1] and list(fields) == [b''] else {}
+
+    def since(self, commit):
+        if commit in self.paths:
+            return self.paths[commit]
+        # A missing object or unsupported batch format must not invalidate
+        # unrelated producers or turn a failed lookup into an empty diff.
+        return committed_changes(self.code_root, commit, self.revision)
+
+
 class WorkTree:
     """What is asked once however many commits one read compares: where the code root and HEAD are, and the uncommitted edits."""
 
-    def __init__(self, code_root):
+    def __init__(self, code_root, *, commits=()):
         self.code_root = os.path.abspath(os.fspath(code_root))
+        self.commits = commits
+
+    @cached_property
+    def revisions(self):
+        return RevisionChanges(self.code_root, self.head, self.commits)
 
     @cached_property
     def _place(self):
@@ -780,7 +836,10 @@ def changed_since(code_root, commit, *, tree=None):
     code_root = tree.code_root
     if commit == tree.head:     # also refuses a code root outside Git before anything is said of the commit
         return set(tree.changed)
-    return committed_changes(code_root, commit, 'HEAD') | tree.changed
+    if tree.head is None:
+        require_commit(code_root, commit)
+        raise SnapshotError('The work tree has no commit to compare.', 'no-commit')
+    return tree.revisions.since(commit) | tree.changed
 
 
 def committed_changes(code_root, commit, revision):

@@ -274,11 +274,12 @@ def _input_words(key, reference):
 def _changes(code_root, commits, *, parent_commit=None):
     """Map each commit to changed paths or the reason the comparison is unknown."""
     found = {}
-    tree = snapshot.WorkTree(code_root) if commits else None
+    tree = snapshot.WorkTree(code_root, commits=commits) if commits else None
+    revisions = snapshot.RevisionChanges(code_root, parent_commit, commits) if parent_commit else None
     for commit in sorted(commits):
         try:
             if parent_commit:
-                found[commit] = snapshot.committed_changes(code_root, commit, parent_commit)
+                found[commit] = revisions.since(commit)
             else:
                 found[commit] = snapshot.changed_since(code_root, commit, tree=tree)
         except snapshot.SnapshotError as exc:
@@ -903,11 +904,11 @@ class Inspection:
             # Never retry a failed read against a second checkout within this comparison.
             return dict.fromkeys(commits, getattr(error, 'code', 'unavailable'))
         dirty = edits[1].edits if edits else set()
+        revisions = snapshot.RevisionChanges(self.code_root, code.commit, commits)
         changes = {}
         for commit in commits:
             try:
-                changes[commit] = dirty if commit == code.commit else (
-                    snapshot.committed_changes(self.code_root, commit, code.commit) | dirty)
+                changes[commit] = dirty if commit == code.commit else revisions.since(commit) | dirty
             except snapshot.SnapshotError as error:
                 changes[commit] = error.code
         return changes
