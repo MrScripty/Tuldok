@@ -761,6 +761,15 @@ def compare_weights(directory, run, path, other_run, other_path, *, select_layer
                                        select_layers=select_layers, engine=engine)
 
 
+def restore_study(collection, study, bundle, destination):
+    """Recover a mapped Git revision in a new directory without opening its run store."""
+    from . import snapshot, study_sources
+    try:
+        return study_sources.restore(collection, study, bundle, destination)
+    except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -976,6 +985,9 @@ def capabilities():
                                 'input_check': 'explicit-selectors-only'},
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
+            'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
+                              'requires_database': False, 'executes_project_code': False,
+                              'requires_new_directory': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},

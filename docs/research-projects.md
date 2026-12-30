@@ -756,6 +756,47 @@ checks in the process use a bounded metadata cache. Use local filesystems
 with reliable file identity and change timestamps. Git comparison failures
 now require restoring the original history or rebuilding from a known source.
 
+## Restore the project behind a saved study
+
+Use a trusted research map JSON and a complete local Git bundle to
+recover an editable checkout. Choose the study's `id` in the map.
+Use a new destination under an existing directory. A study can be an
+earlier commit in the bundle. For example, the original measured JEPA
+recipes precede the annotations showing paired designs.
+
+```sh
+tu restore-study studies.map.json jepa-replication replication-full.bundle ./replication
+```
+
+```python
+from tuldok_project import v1
+
+study = v1.restore_study("studies.map.json", "jepa-replication",
+                         "replication-full.bundle", "./another-copy")
+print(study["manifest"], study["revision"])
+```
+
+Open the reported `tuldok.json` in the desktop picker. The local
+`study` branch starts at the selected revision, with its Git history
+and no remote. The command matches the project ID and recipe digests
+or analysis digest, checks the folder and leaves existing destinations
+alone. Use `--json` for the manifest path, project ID, revision and
+study ID. [The recovery check](plans/single-computer-ai-research/a50-study-sources.md)
+covers historical branches, analyses and a fresh validation run.
+
+This operation reads local files without connecting to a database
+or running project code. Use only trusted files. The checks establish
+agreement with the supplied map and do not authenticate its author.
+Source restoration requires a recorded full commit, an unambiguous
+manifest, a code root within the repository and an ordinary file tree
+without links or submodules. Use Git for other layouts.
+
+Original run history, external data, environment connections and saved
+weights outside Git remain separate. Inspect the code and the plan
+before rebuilding. The restored checkout keeps its original project
+ID. For copies already open elsewhere, use the existing project or
+a fresh profile to avoid moving the original binding.
+
 ## Keep the research library current
 
 Use a dedicated private JSON file. Give Tuldok a trusted directory of
