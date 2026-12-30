@@ -5396,8 +5396,12 @@ For CUDA tensors the helper can read the existing
 `allocator` is null on CPU or if the counters are unavailable. Otherwise
 it contains `allocated_bytes`, `reserved_bytes`, `peak_allocated_bytes`
 and `peak_reserved_bytes`. Peaks cover the process on that device since
-initialization or the caller's last reset. Collection leaves the counters
-intact. [Reserved memory includes allocator caching](https://docs.pytorch.org/docs/2.12/notes/cuda.html#memory-management).
+initialization or the caller's last reset. The helper reads all four
+values from one snapshot on each initialized device. It uses PyTorch's
+nested statistics when available to [avoid formatting unrelated
+pools](../plans/single-computer-ai-research/g37-allocator.md). A failed
+read leaves the counters unavailable for that phase. Collection leaves
+the counters intact. [Reserved memory includes allocator caching](https://docs.pytorch.org/docs/2.12/notes/cuda.html#memory-management).
 Avoid adding these overlapping figures to the tensor totals or the
 [device monitor's readings](#gpu-memory-checks).
 
