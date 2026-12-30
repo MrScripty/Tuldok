@@ -97,3 +97,28 @@ rises during training. Keep the series separate. Require the same step 27
 fingerprints as the first series. Treat only a second pass on the same
 endpoint as replication. After this comparison, test against Accelerate
 and include staging before making a claim about the complete workflow.
+
+### Admission result on 30 December 2026
+
+The first quiet_start call timed out after 180 seconds before
+launching a trainer. Observed I/O pressure exceeded the 1% ceiling.
+No timing or state observation qualified. The quiet replication
+remains open. To repeat with the same fresh starts copy procedure,
+use this entry point in place of the direct replay command.
+
+```bash
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 taskset -c 4,6 \
+  python - "$WORK/starts" <<'PY'
+from pathlib import Path
+import runpy, sys
+from scripts.benchmark_decoder import quiet_start
+measure = runpy.run_path('docs/plans/single-computer-ai-research/b63_replay.py')['measure']
+measure.__globals__['pressure'] = quiet_start
+measure(Path(sys.argv[1]).resolve(strict=True))
+PY
+```
+
+The separate [staging comparison](https://github.com/MrScripty/Tuldok/pull/608)
+kept all shared-host timings and added Accelerate. The prototype missed
+both 10% targets there. Its original 17.3% margin does not justify
+a change to the example.
