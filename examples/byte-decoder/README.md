@@ -143,6 +143,40 @@ The learning rate follows a shorter cosine schedule. These trials
 omit saves and evaluation, so use them to choose a feasible shape.
 Train the actual study to compare quality or forecast long runs.
 
+### How much time does a memory snapshot add?
+
+The pilot above measures throughput after warmup. To measure the
+snapshot itself, use a fresh trials directory prepared as above. Copy
+`examples/byte-decoder/probe_cost.py` beside `pilot.py`. This test
+keeps **two decoder fits** on the device at once. Check that this
+larger workload fits before running. Keep the same GPU limits.
+
+```bash
+python -m tuldok_project gpu-status --observe 5 --json &&
+python -m tuldok_project trial --device cuda --seconds 30 \
+  --cuda "$CUDA" --use torch --use numpy --use safetensors \
+  --source train.py --source model.py --source corpus.py --source tuldok_log \
+  --source pilot.py --source decoder.json --source train.bin \
+  --env CUBLAS_WORKSPACE_CONFIG=:4096:8 --output cost=cost.json \
+  project fifth -- python probe_cost.py '{output}' --device cuda --every 5
+```
+
+The two fits take the same 56 updates. Six warmups are excluded.
+Each `paired_ns` row in `cost.json` gives synchronized nanoseconds
+for the bare and monitored paths in that order. Execution order
+alternates, starting with the bare path. Divide the sum of column
+two by the sum of column one to compare total training time. To see
+what sampling itself costs, use the one-based `sampled_steps` rows
+and take the median of their within-row differences. Use `--every 1`
+and a different trial name to measure continuous sampling.
+
+The final report covers one monitored update. It attributes selected
+tensors to one fit. The allocator and process peaks include **both**
+fits. The trial fails if training traces, RNG states, weights, gradients,
+learning rate schedules or AdamW tensors differ. See the
+[paired measurements](../../docs/plans/single-computer-ai-research/g31-decoder-probes.md)
+for timing limits and hardware results.
+
 ### Trade extra compute for less activation memory
 
 Add `--recompute-blocks` to the preparation command for a fresh study.

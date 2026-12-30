@@ -110,8 +110,8 @@ class _Census:
 
     def _tensor(self, group, tensor):
         try:
-            device = str(tensor.device)
-            if (tensor.device.type not in ('cpu', 'cuda') or tensor.layout != self.torch.strided
+            device = tensor.device
+            if (device.type not in ('cpu', 'cuda') or tensor.layout != self.torch.strided
                     or tensor.is_nested):
                 self.skipped += 1
                 return
@@ -130,6 +130,19 @@ class _Census:
         if size:
             events.append((base, group, 1))
             events.append((base + size, group, -1))
+
+    def parameters(self, parameters):
+        # Priority is decided by the address sweep, independently of collection order.
+        self.present.update(('weights', 'gradients'))
+        weights, gradients = GROUPS.index('weights'), GROUPS.index('gradients')
+        for parameter in parameters:
+            gradient = parameter.grad
+            self.nodes += 1 + (gradient is not None)
+            if self.nodes > MAX_NODES:
+                raise ValueError('Memory sample exceeds the traversal limit.')
+            self._tensor(weights, parameter)
+            if gradient is not None:
+                self._tensor(gradients, gradient)
 
     def add(self, name, values):
         self.present.add(name)
@@ -152,7 +165,8 @@ class _Census:
 
     def finish(self, phase):
         devices = {}
-        for device, events in self.devices.items():
+        for key, events in self.devices.items():
+            device = str(key)
             devices[device] = dict(_attribute(events, self.present), allocator=_allocator(self.torch, device))
         return dict(phase=phase, skipped_tensors=self.skipped, devices=devices)
 
@@ -178,9 +192,8 @@ class MemoryMeter:
         if not _valid_phase(phase):
             raise ValueError('Choose a short memory phase identifier.')
         census = _Census(torch)
-        census.add('weights', self._model.parameters())
+        census.parameters(self._model.parameters())
         census.add('buffers', self._model.buffers())
-        census.add('gradients', (p.grad for p in self._model.parameters() if p.grad is not None))
         if self._optimizer is not None:
             census.add('optimizer', self._optimizer.state.values())
         for name, value in [('inputs', inputs), ('activations', activations), ('temporary', temporary)]:

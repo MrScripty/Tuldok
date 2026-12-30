@@ -76,3 +76,23 @@ class Pilot(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn('device', run.stderr)
         self.assertFalse((self.root / 'study/pilot.json').exists())
+
+    def test_paired_probe_cost(self):
+        env = dict(os.environ, CUDA_VISIBLE_DEVICES='', PYTHONPATH=os.pathsep.join(
+            map(str, (EXAMPLE / 'code', EXAMPLE.parents[1]))), TULDOK_MEMORY_REPORT=str(self.root / 'memory'))
+        command = [sys.executable, EXAMPLE / 'probe_cost.py', self.root, '--device']
+        wrong = subprocess.run([*command, 'cuda'], cwd=self.root, env=env, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(wrong.returncode, 0)
+        self.assertIn('Requested device differs', wrong.stderr)
+        self.assertFalse((self.root / 'memory').exists())
+        subprocess.run([*command, 'cpu', '--every', '5'], cwd=self.root, env=env, check=True, timeout=60)
+        report = json.loads((self.root / 'cost.json').read_bytes())
+        self.assertEqual(len(report['paired_ns']), 50)
+        self.assertEqual(report['updates'], 56)
+        self.assertEqual(report['every'], 5)
+        self.assertEqual(report['sampled_steps'], list(range(5, 51, 5)))
+        self.assertTrue(all(len(row) == 2 and min(row) > 0 for row in report['paired_ns']))
+        self.assertEqual(report['parameters'], 32 * (258 + 16 + 2) + 2 * (12 * 32**2 + 4 * 32))
+        self.assertIsNone(report['peak_allocated_bytes'])
+        self.assertEqual([s['phase'] for s in json.loads((self.root / 'memory').read_bytes())['samples']],
+                         ['mlp', 'logits', 'backward', 'update'])

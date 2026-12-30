@@ -145,6 +145,21 @@ class Storage(unittest.TestCase):
         self.assertIsNone(after['activations_bytes'])
         self.assertNotIn(str(a.data_ptr()), json.dumps(report))
 
+    def test_one_parameter_walk_per_snapshot_including_replaced_gradients(self):
+        model = torch.nn.Linear(3, 2, bias=False)
+        model.weight.grad = model.weight.detach()
+        meter = tuldok_log.MemoryMeter(model)
+        with patch.object(model, 'parameters', wraps=model.parameters) as parameters:
+            meter.sample('shared')
+            model.weight.grad = torch.ones_like(model.weight)
+            meter.sample('separate')
+            self.assertEqual(parameters.call_count, 2)
+        first, second = [s['devices']['cpu'] for s in meter.summary()['samples']]
+        self.assertEqual((first['weights_bytes'], first['gradients_bytes']), (24, 0))
+        self.assertEqual((second['weights_bytes'], second['gradients_bytes']), (24, 24))
+        with patch.object(memory, 'MAX_NODES', 1), self.assertRaisesRegex(ValueError, 'traversal'):
+            meter.sample('bounded')
+
     def test_partially_overlapping_storages_nested_state_and_no_live_reference(self):
         raw = bytearray(100)
         data = torch.frombuffer(raw, dtype=torch.uint8, count=60)
