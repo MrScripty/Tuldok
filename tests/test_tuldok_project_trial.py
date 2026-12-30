@@ -43,6 +43,42 @@ print('one miss')
         with store.open_project(self.folder) as project:
             return builds.runs(project)
 
+    def test_failed_trial_points_to_the_attempt_after_another_run(self):
+        import shlex
+
+        self.folder = self.root / "model's study"
+        self.file.write_text("print('omitted prefix' + 'x' * 9000 + 'last message')\n"
+                             "raise SystemExit('validation split is empty')\n")
+        trial = self.trial('--yes')
+        self.assertEqual(trial.returncode, 1, trial)
+        failed, = self.rows()
+        self.assertEqual(failed['state'], 'failed')
+        self.assertNotIn('build --scratch', trial.stderr)
+        command = shlex.split(trial.stderr.splitlines()[-1])
+        self.assertEqual(command, ['tu', 'run', str(self.folder), failed['id'], '--logs'])
+
+        self.file.write_text("import pathlib, sys\npathlib.Path(sys.argv[1]).write_text('ok')\n")
+        later = run('trial', '--yes', '--output', 'cases=cases.csv', self.folder, 'fixed', '--', *self.command)
+        self.assertEqual(later.returncode, 0, later)
+        before = [(r['id'], r['state']) for r in self.rows()]
+        self.assertEqual({state for _, state in before}, {'succeeded', 'failed'})
+        inspection = run(*command[1:])
+        self.assertEqual(inspection.returncode, 0, inspection.stderr)
+        self.assertIn(failed['id'], inspection.stdout)
+        self.assertIn('validation split is empty', inspection.stdout)
+        self.assertIn('last message', inspection.stdout)
+        self.assertNotIn('omitted prefix', inspection.stdout)
+        plain = json.loads(run('run', self.folder, failed['id'], '--json').stdout)
+        self.assertNotIn('logs', plain)
+        detailed = json.loads(run(*command[1:], '--json').stdout)
+        logs = detailed.pop('logs')
+        self.assertEqual(detailed, plain)
+        self.assertEqual(logs['stderr'], 'validation split is empty\n')
+        self.assertEqual(len(logs['stdout']), 8192)
+        self.assertGreater(logs['stdout_bytes'], 9000)
+        self.assertEqual(logs['stderr_bytes'], len(logs['stderr']))
+        self.assertEqual([(r['id'], r['state']) for r in self.rows()], before)
+
     def test_capture_trial_preserves_the_reviewed_command_and_runtime(self):
         v1.initialize(self.folder, 'first')
         self.file.write_text("""import json, pathlib, sys

@@ -9039,6 +9039,14 @@ A stale review, unready input or conflict raises v1.Error. Inspect
 status and runs before retry. The same step name cannot schedule a
 second trial. For a saved step review its plan and build explicitly.
 
+Use `tu run FOLDER RUN_ID --logs` to read the recorded outcome and
+the last 8,192 bytes at most of each local log. With `--json` this adds
+a `logs` object containing `stdout` and `stderr` text plus the total
+file sizes `stdout_bytes` and `stderr_bytes`. A missing size is null.
+A zero size indicates an empty file. Logs may contain private data.
+Omit `--logs` to leave them out of the response. This command reads
+the selected attempt even if a later attempt succeeded.
+
 This is a trusted local owner interface. No delegated credential gains
 direct execution. Use the workspace request and approval flow for
 delegation. Use script to save without running. For an existing study,
