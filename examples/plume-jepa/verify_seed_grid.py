@@ -30,6 +30,11 @@ def verify(directory, original, quick=False, replay=None):
     runs, parent = products(directory), products(original)
     repeat = products(replay) if replay else None
     require(len(runs) == 1 + 4*len(seeds)**2, 'Unexpected grid size.')
+    if replay:
+        require(read(directory/'products.json')['project_id'] == read(replay/'products.json')['project_id'],
+                'The replay must use the same project.')
+        require({p.name for p in runs.values()}.isdisjoint(p.name for p in repeat.values()),
+                'Expected fresh replay runs.')
     data = runs['datasets/plumes', '']
     check_data(data, cohort, None)
     for reference in [parent] + ([repeat] if replay else []):
