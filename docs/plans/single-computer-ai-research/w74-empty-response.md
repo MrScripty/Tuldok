@@ -85,3 +85,76 @@ uncorrected and full subtraction errors to agree with all corresponding
 W74 readings within 1e-9. Report both arms, the remaining gap and the
 number of paired fits where each arm improved. This uses a known
 experimental mass ratio. It is a diagnostic, not a deployment method.
+
+## Result on 30 December 2026
+
+The [fresh and previous panels](w74-summary.csv) support the prediction
+for learned magnitude. On fresh families the gap grew 18.346 points.
+The target contribution was −0.275, the offset +18.170 and the
+remainder +0.450. The offset exceeded half of positive growth for
+both commands separately, all twelve paired fits individually and
+every leave-one-pair-out average within either command or pooled.
+Individual contributions averaged over commands ranged from 9.26
+to 24.10 points. Repeated omissions are sensitivity checks.
+
+| Fresh command | Gap growth | Target | Offset | Remainder |
+| --- | ---: | ---: | ---: | ---: |
+| Continue | 17.711 | −0.306 | 17.668 | 0.348 |
+| Turn | 18.981 | −0.244 | 18.673 | 0.552 |
+
+See [interpretation and limits](../../research/jepa-empty-response.md)
+and the [exploratory corrections](w74-constants.csv). For example, the
+constant left 10.05 points of the fresh matched gap. The full empty
+pattern left 1.83. These use the same model observations as the
+declared test. They do not constitute an independent replication.
+
+The corrected local project at 5795e676 and the clean clone each built
+one step. Both files matched byte for byte. Reopening a private backup
+in another database recovered the exact products and planned zero
+builds. The initial failed attempt remains in that backup. The
+original build review was retained when the correction needed a new
+review file. The independent reader shared the model forward
+implementation and simulator initialization. It reconstructed all
+1,474,560 errors with NumPy projections, checked the transport
+calculation independently and matched all 30 rows.
+
+| Product | SHA-256 |
+| --- | --- |
+| errors.npz | f21653abe578cd7b78bbcff8f50dcf1872575e0cb0903d6818d51f3f711342ba |
+| summary.csv | c17f053e4097873b5ab576c2d217633546f39515a5225bdbded33760492ba160 |
+
+## Reproduce
+
+Use trusted, digest-checked outputs from the [W19 replication](../../../examples/plume-jepa/REPLICATION.md)
+and the [corrected W72 project](https://github.com/MrScripty/Tuldok/pull/619).
+The preparation pins the W72 output tree digest. Supply unused ROOT
+and OUT paths. Use Python 3.12, CPU PyTorch 2.14.0, NumPy 2.3.5,
+SafeTensors 0.8 and a private Tuldok PostgreSQL 16 installation.
+The run used one math thread, two available CPUs, 4 GiB and no swap.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+ex=examples/plume-jepa
+python "$ex/prepare_empty_response.py" "$ROOT" "$W19" "$W72"
+mkdir -p "$ROOT/project/notes"
+cp docs/plans/single-computer-ai-research/w74-empty-response.md "$ROOT/project/notes/protocol.md"
+git -C "$ROOT" init -b response
+git -C "$ROOT" add project code
+git -C "$ROOT" commit -m 'Measure how frozen forecasts scale with material'
+python -m tuldok_project connect "$ROOT/project" python "$(python -c 'import sys;print(sys.executable)')"
+python -m tuldok_project plan "$ROOT/project" steps/response --save-review "$ROOT-plan.json"
+python -m tuldok_project build "$ROOT/project" --review "$ROOT-plan.json" --yes
+python -m tuldok_project products "$ROOT/project" --save-to "$OUT" --with-lineage
+python "$ex/verify_empty_response.py" "$W19" "$OUT"
+python "$ex/check_empty_constant.py" "$W19" "$OUT"
+python -m unittest discover -s tests -p 'test*jepa*.py'
+```
+
+The scores axes in errors.npz are amount, seed, arm, intervention,
+route, family and command. The intervention labels offset and
+remainder each include the proportional base. The last axis is
+continue then turn. Use signed direct minus JEPA differences in
+percentage points. The CSV base column holds the gap with proportional
+predictions scored on the current target. Subtract the full-mass
+gap from that column to recover the target contribution.
