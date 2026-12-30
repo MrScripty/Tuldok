@@ -164,3 +164,8 @@ crosses the frozen teacher models with both calibration and test panels.
 [Why did seed 97 favor the full teacher?](../../docs/research/jepa-seed-97.md)
 separates the initial weights from the sampled training windows in
 the six-pair study. [Build the grid or run its pilot](../../docs/plans/single-computer-ai-research/w63-seed-97.md).
+
+[Does the advantage follow the student or the teacher?](../../docs/research/jepa-teacher-start.md)
+crosses intact students with six starting teachers. The first-batch
+check removes motion and prediction separately.
+[Run the study and replay](../../docs/plans/single-computer-ai-research/w66-teacher-start.md#reproduction).
