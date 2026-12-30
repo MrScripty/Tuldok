@@ -8,7 +8,7 @@ window.LabLibrary = (() => {
 
   function matches(m,q) {
     const src = m.origin || m.savedOrigin;
-    return !q || [m.id,m.title,m.project,m.seed == null ? '' : 'seed '+m.seed,
+    return !q || [m.id,m.title,m.project,m.revision,m.branchLabel,m.seed == null ? '' : 'seed '+m.seed,
       src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
   }
 
@@ -106,6 +106,28 @@ window.LabLibrary = (() => {
     const studies = named(rows);
     require(studies.size);
     local(studies);
+    const revisions = new Map();
+    for (const s of studies.values()) {
+      s.gitEarlier = []; s.gitLater = [];
+      for (const key of ['gitBranches','gitParents','gitFirstParentPath']) {
+        if (s[key] !== undefined) require(Array.isArray(s[key]) && s[key].every(text));
+      }
+      s.branchLabel = s.gitBranches?.join(', ');
+      // A single repository revision can contain multiple studies.
+      if (text(s.revision)) revisions.set(s.revision,revisions.has(s.revision) ? null : s);
+    }
+    for (const s of studies.values()) {
+      function related(hash, distance) {
+        const other = revisions.get(hash);
+        if (!other || other === s) return;
+        s.gitEarlier.push({other,label:distance === 1 ? 'Parent' : distance+' commits earlier'});
+        other.gitLater.push({other:s,label:distance === 1 ? 'Child' : distance+' commits later'});
+      }
+      for (const parent of s.gitParents || []) related(parent,1);
+      const path = s.gitFirstParentPath || [];
+      const i = path.findIndex(hash => revisions.has(hash));
+      if (i > 0 && !s.gitParents?.includes(path[i])) related(path[i],i+1);
+    }
     for (const study of studies.values()) {
       study.filename = filename;
       study.models = named(study.models);
@@ -286,6 +308,7 @@ window.LabLibrary = (() => {
       for (const [s,visible] of options) {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
         add(b,'small',null,s.filename);
+        if (s.branchLabel) add(b,'small',null,'Seen on '+s.branchLabel);
         if (s === study) b.setAttribute('aria-current','true');
       }
       const list = options.get(study);
@@ -324,7 +347,7 @@ window.LabLibrary = (() => {
         add(detail,'code',null,model.id);
         if (model.unsaved) add(detail,'p',null,'Unsaved changes at capture');
         relatives('Parents and inputs',model.parents,'library-parents');
-        if (!model.parents.length) add(detail,'p',null,'No parent recorded in this map.');
+        if (!model.parents.length) add(detail,'p',null,'No model parent or input recorded.');
         relatives('Branches and uses',model.children,'library-children');
         relatives('Compared with',Array.from(model.peers,other=>({other,label:other.id})),'library-comparisons');
         if (study.project === here.project && here.models.has(model.id)) {
@@ -350,6 +373,13 @@ window.LabLibrary = (() => {
       }
       relatives('Earlier studies',study.parents);
       relatives('Follow-up studies',study.children);
+      if (study.branchLabel) fact('Observed Git branches',study.branchLabel);
+      if (study.gitEarlier?.length || study.gitLater?.length) {
+        add(detail,'p',null,'Git history tracks source changes. It does not establish which weights were used.');
+        relatives('Earlier Git revisions',study.gitEarlier,'library-git-earlier');
+        relatives('Later Git revisions',study.gitLater,'library-git-later');
+      }
+      for (const hash of study.gitParents || []) fact('Git parent commit',hash);
       fact('Report in the collection',study.report);
       fact('Project ID',study.project); fact('Indexed revision',study.revision);
       fact('Captured',study.captured);

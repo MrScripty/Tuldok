@@ -36,9 +36,31 @@ def _repositories(roots):
                 directories[:] = sorted(d for d in directories if not d.startswith('.'))
 
 
-def _projects(repository):
+def _tips(repository):
+    """Pin local heads before reading definitions. Group aliases by object ID."""
+    tips = {snapshot.head(repository): []}
+    with tempfile.TemporaryFile() as stream:
+        snapshot._git(repository, 'list local experiment branches', 'for-each-ref', '--count=65',
+                      '--sort=refname', '--format=%(objectname) %(refname:strip=2)', 'refs/heads/', stdout=stream)
+        stream.seek(0)
+        raw = stream.read(65537)
+    if len(raw) > 65536 or raw.count(b'\n') > 64:
+        raise ValueError(f'Choose a checkout with up to 64 local branches and 64 KiB of refs: {repository}')
+    for line in raw.decode('utf-8').split('\n'):
+        if line:
+            revision, name = line.split(' ', 1)
+            tips.setdefault(revision, []).append(name)
+    for revision, names in tips.items():
+        raw = snapshot._git(repository, 'read Git parent commits', 'log', '--first-parent', '-65',
+                            '--no-show-signature', '--no-notes', '--format=%H %P', revision)
+        tip, *earlier = [line.split() for line in raw.decode('ascii').splitlines()]
+        yield revision, dict(gitBranches=names, gitParents=tip[1:],
+                             gitFirstParentPath=[row[0] for row in earlier])
+
+
+def _projects(repository, revision=None):
     """Inspect definitions and declared inventory sources from one commit."""
-    tree = snapshot.ProjectDocuments(repository)
+    tree = snapshot.ProjectDocuments(repository, commit=revision)
     if tree.prefix or Path(tree.top).resolve() != repository:
         raise ValueError(f'Git identified a different working tree for {repository}.')
     with tempfile.TemporaryFile() as stream:
@@ -47,10 +69,10 @@ def _projects(repository):
         listing = stream.read((32 << 20) + 1)
     if len(listing) > (32 << 20):
         raise ValueError(f'Git file listing exceeds 32 MiB in {repository}.')
-    manifests, recipes, steps, inventories, blocked = {}, {}, {}, {}, set()
+    manifests, recipes, steps, benchmarks, inventories, blocked = {}, {}, {}, {}, {}, set()
     for entry in listing.split(b'\0'):
         mode, _, name = entry.partition(b'\t')
-        if name.split(b'/')[-1] in (b'recipes', b'steps'):
+        if name.split(b'/')[-1] in (b'recipes', b'steps', b'benchmarks'):
             blocked.add(PurePosixPath(os.fsdecode(name)).parent)
         if not name.endswith(b'.json'):
             continue
@@ -64,10 +86,12 @@ def _projects(repository):
             recipes.setdefault(path.parent.parent, {})[path] = regular
         elif path.parent.name == 'steps':
             steps.setdefault(path.parent.parent, {})[path] = regular
+        elif path.parent.name == 'benchmarks':
+            benchmarks.setdefault(path.parent.parent, {})[path] = regular
     for base, regular in manifests.items():
         if base in blocked:
             raise ValueError(f'Expected regular definition directories at {repository / base}.')
-        files = recipes.get(base) or steps.get(base)
+        files = recipes.get(base) or steps.get(base) or benchmarks.get(base)
         if not files:
             continue
         manifest = base / folder.PROJECT_FILE
@@ -90,17 +114,18 @@ def _projects(repository):
 
 
 def _analysis(tree, base, project, definitions, inventories):
-    """Keep a step-only project at study level. Inventory membership is not proof of use."""
+    """Keep analyses at study level. Inventory membership is not proof of use."""
     code = snapshot.committed_code_root(str(base), project.get('code_root', '.'))
     sources, hashes = set(), []
     for path, raw in definitions:
-        step = documents.decode(raw)
-        if (not documents.is_name(path.stem) or step.get('kind') != 'step'
-                or documents.schema_problems('step', step)):
-            raise ValueError(f'Invalid step at {path}.')
+        kind = 'step' if path.parent.name == 'steps' else 'benchmark'
+        definition = documents.decode(raw)
+        if (not documents.is_name(path.stem) or definition.get('kind') != kind
+                or documents.schema_problems(kind, definition)):
+            raise ValueError(f'Invalid {kind} at {path}.')
         hashes.append((path.name, hashlib.sha256(raw).hexdigest()))
         if code is not None:
-            for name in step.get('run', {}).get('sources', []):
+            for name in definition.get('run', {}).get('sources', []):
                 if documents.relative_path_problem(name):
                     raise ValueError(f'Invalid source path at {path}.')
                 sources.add(PurePosixPath(code) / name)
@@ -282,7 +307,35 @@ def _read(fd, name):
         return None
 
 
-def refresh(destination, roots, *, check=False):
+def _observations(repository, branches):
+    if not branches:
+        for project in _projects(repository):
+            yield project, None
+        return
+    for revision, tip in _tips(repository):
+        for project in _projects(repository, revision):
+            yield project, tip
+
+
+def _record_tip(study, tip):
+    names = study.get('gitBranches', [])
+    if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
+        raise ValueError('Invalid saved Git branch names.')
+    observed = dict(tip, gitBranches=sorted(set(names).union(tip['gitBranches'])))
+    # A shallow checkout can omit parents already seen in a full clone.
+    for key in ('gitParents', 'gitFirstParentPath'):
+        saved = study.get(key, [])
+        if not isinstance(saved, list) or not all(isinstance(c, str) and c for c in saved):
+            raise ValueError('Invalid saved Git revision list.')
+        if len(saved) > len(observed[key]) and saved[:len(observed[key])] == observed[key]:
+            observed[key] = saved
+    if all(study.get(k) == v for k, v in observed.items()):
+        return False
+    study.update(observed)
+    return True
+
+
+def refresh(destination, roots, *, check=False, branches=False):
     """Append new snapshots and resolve inventory links against all known projects."""
     path = Path(destination)
     if path.suffix != '.json':
@@ -294,17 +347,22 @@ def refresh(destination, roots, *, check=False):
         known = _identities(studies)
         ids = {s['id'] for s in studies}
         repaired = set()
+        updated = []
         added, repositories, projects = [], 0, 0
         for repository in _repositories(map(Path, roots)):
             repositories += 1
-            for revision, project, models, analysis, prior in _projects(repository):
+            for (revision, project, models, analysis, prior), tip in _observations(repository, branches):
                 projects += 1
                 _check(models)
                 identity = _identity(project['id'], models, analysis.get('analysisDigest'))
-                if analysis:
+                if analysis or tip:
                     existing = [s for s in studies if s.get('project') == project['id']
-                                and s.get('revision') == revision and not s['models']]
+                                and s.get('revision') == revision and bool(s['models']) == bool(models)]
                     if existing:
+                        if tip:
+                            for study in existing:
+                                if _record_tip(study, tip):
+                                    updated.append(study['title'])
                         # Only repair an exact match to the previous scanner's output.
                         # Preserve curated entries and stable IDs used by reports and other links.
                         if prior and len(existing) == 1 and all(existing[0].get(k) == v for k, v in prior.items()):
@@ -312,28 +370,31 @@ def refresh(destination, roots, *, check=False):
                             repaired.add(existing[0]['id'])
                             known = _identities(studies)
                         continue
-                if identity in known:
+                if identity in known and not tip:
                     continue
-                key = _study_id(identity, studies, analysis)
+                key = _study_id((identity, revision) if tip else identity, studies, analysis)
                 if key in ids:
                     raise ValueError('Conflicting study IDs in the saved map.')
                 label = 'Analysis' if analysis else 'Git snapshot'
                 title = f"{label} · {project['name']} · {revision[:10]}"
                 studies.append(dict(id=key, title=title, project=project['id'], revision=revision,
-                                    links={}, models=models, **analysis))
+                                    links={}, models=models, **analysis, **(tip or {})))
                 added.append(title)
                 ids.add(key)
                 known.add(identity)
         if not projects:
-            raise ValueError('No committed Tuldok recipes or steps found. Choose a Git checkout or its containing directory.')
+            raise ValueError('No committed Tuldok recipes, steps or benchmarks found. Choose a Git checkout or its directory.')
         linked = _link_analyses(studies, repaired)
-        if added or linked:
+        if added or linked or updated:
             encoded = documents.render_copy(data).encode()
             if len(encoded) > MAP_LIMIT:
                 raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
             if not check:
                 _publish(path, fd, before, encoded)
-        return dict(repositories=repositories, projects=projects, studies=len(studies), added=added, linked=linked, check=check)
+        result = dict(repositories=repositories, projects=projects, studies=len(studies), added=added, linked=linked, check=check)
+        if branches:
+            result['updated'] = updated
+        return result
 
 
 def _publish(path, fd, before, encoded):

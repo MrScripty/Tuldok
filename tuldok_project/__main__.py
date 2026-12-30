@@ -703,6 +703,7 @@ def _parser(only=None):
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
+    refresh.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
     refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
     refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
@@ -5532,7 +5533,8 @@ def main(argv=None):
     if arguments.command == 'refresh-map':
         from . import folder as project_folder, research_collection, snapshot
         try:
-            result = research_collection.refresh(arguments.map, arguments.roots, check=arguments.check)
+            result = research_collection.refresh(arguments.map, arguments.roots, check=arguments.check,
+                                                 branches=arguments.branches)
         except (ValueError, OSError, RecursionError, project_folder.Unsafe, snapshot.SnapshotError) as exc:
             print(f'Cannot refresh research map. {exc}', file=sys.stderr)
             return 1
@@ -5547,7 +5549,9 @@ def main(argv=None):
             if result['linked']:
                 print(f"Analysis links to update: {len(result['linked'])}" if arguments.check else
                       f"Updated links for {len(result['linked'])} analyses.")
-        return 3 if arguments.check and (result['added'] or result['linked']) else 0
+            if result.get('updated'):
+                print(f"Studies with changed Git branch information: {len(result['updated'])}")
+        return 3 if arguments.check and (result['added'] or result['linked'] or result.get('updated')) else 0
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':

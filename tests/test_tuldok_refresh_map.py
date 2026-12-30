@@ -33,6 +33,165 @@ class Refresh(unittest.TestCase):
     def update(self):
         return maps.refresh(self.path, [self.root])
 
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', self.repo, *args], text=True).strip()
+
+    def test_scan_branches_without_switching_or_inventing_model_links(self):
+        self.git('branch', '-M', 'base')
+        initial = self.git('rev-parse', 'HEAD')
+        self.git('switch', '-qc', 'trial/三')
+        (self.repo / 'fit.py').write_text('lr = 0.1')
+        commit(self.repo, 'change code only')
+        child = self.git('rev-parse', 'HEAD')
+        self.git('branch', 'alias')
+        self.git('switch', '-q', 'base')
+        self.recipe.write_text('dirty')
+        self.update()
+        original = self.path.read_bytes()
+        args = 'refresh-map', self.path, self.repo, '--branches', '--json'
+        preview = run(*args, '--check', database=False)
+        self.assertEqual(preview.returncode, 3, preview.stderr)
+        self.assertEqual(self.path.read_bytes(), original)
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first, second = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(first['gitBranches'], ['base'])
+        self.assertEqual(second['gitBranches'], ['alias', 'trial/三'])
+        self.assertEqual(second['gitParents'], [initial])
+        self.assertEqual(second['revision'], child)
+        self.assertEqual(first['models'], second['models'])
+        self.assertEqual(second['links'], {})
+        self.assertEqual(self.git('branch', '--show-current'), 'base')
+        self.assertEqual(self.recipe.read_text(), 'dirty')
+        self.git('branch', 'third')
+        self.assertEqual(run(*args, '--check', database=False).returncode, 3)
+        self.assertEqual(run(*args, database=False).returncode, 0)
+        self.assertEqual(run(*args, '--check', database=False).returncode, 0)
+        saved = self.path.read_bytes()
+        self.assertEqual(self.update()['studies'], 2)
+        self.assertEqual(self.path.read_bytes(), saved)
+
+    def test_broken_inactive_tip_leaves_saved_map_intact(self):
+        self.git('branch', '-M', 'good')
+        self.update()
+        before = self.path.read_bytes()
+        self.git('switch', '-qc', 'broken')
+        self.recipe.write_text('invalid')
+        commit(self.repo)
+        self.git('switch', '-q', 'good')
+        self.update()
+        with self.assertRaises(ValueError):
+            maps.refresh(self.path, [self.repo], branches=True)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_merge_keeps_both_parents_and_first_parent_path_over_unindexed_commit(self):
+        self.git('branch', '-M', 'base')
+        initial = self.git('rev-parse', 'HEAD')
+        self.git('switch', '-qc', 'other')
+        (self.repo / 'other').write_text('other branch')
+        commit(self.repo)
+        other = self.git('rev-parse', 'HEAD')
+        self.git('switch', '-qc', 'experiment', 'base')
+        (self.repo / 'note').write_text('unindexed')
+        commit(self.repo)
+        intermediate = self.git('rev-parse', 'HEAD')
+        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'merge', '-q', '--no-edit', 'other')
+        maps.refresh(self.path, [self.repo], branches=True)
+        rows = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(len(rows), 3)
+        merge = next(row for row in rows if row['gitBranches'] == ['experiment'])
+        self.assertEqual(merge['gitParents'], [intermediate, other])
+        self.assertEqual(merge['gitFirstParentPath'], [intermediate, initial])
+
+    def test_detached_head_with_unrelated_remote_and_tag(self):
+        self.git('branch', '-M', 'base')
+        self.git('switch', '--detach', '-q')
+        (self.repo / 'other').write_text('test')
+        commit(self.repo)
+        self.git('tag', 'tagged')
+        self.git('update-ref', 'refs/remotes/origin/elsewhere', 'HEAD')
+        (self.repo / 'other').write_text('test 2')
+        commit(self.repo)
+        maps.refresh(self.path, [self.repo], branches=True)
+        rows = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(len(rows), 2)
+        by_revision = {r['revision']: r for r in rows}
+        detached = by_revision[self.git('rev-parse', 'HEAD')]
+        self.assertEqual(detached['gitBranches'], [])
+        self.assertEqual(detached['gitParents'], [self.git('rev-parse', 'tagged')])
+        self.assertEqual(by_revision[self.git('rev-parse', 'base')]['gitBranches'], ['base'])
+
+    def test_branch_tip_is_pinned_when_another_writer_moves_it(self):
+        initial = self.git('rev-parse', 'HEAD')
+        self.git('branch', 'inactive')
+        (self.repo / 'current').write_text('another revision')
+        commit(self.repo)
+        required = snapshot.ProjectDocuments.required
+
+        def advance(tree, *args):
+            self.git('branch', '-f', 'inactive', 'HEAD')
+            return required(tree, *args)
+
+        with patch.object(snapshot.ProjectDocuments, 'required', advance):
+            maps.refresh(self.path, [self.repo], branches=True)
+        first = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(len(first), 2)
+        self.assertEqual(first[1]['revision'], initial)
+        self.assertEqual(first[1]['gitBranches'], ['inactive'])
+        maps.refresh(self.path, [self.repo], branches=True)
+        second = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(second[1], first[1])
+        self.assertIn('inactive', second[0]['gitBranches'])
+
+    def test_scan_limit_never_publishes_a_partial_list(self):
+        updates = ''.join(f'create refs/heads/trial-{i} HEAD\n' for i in range(64))
+        subprocess.run(['git', '-C', self.repo, 'update-ref', '--stdin'], input=updates, text=True, check=True)
+        with self.assertRaisesRegex(ValueError, '64 local branches'):
+            maps.refresh(self.path, [self.repo], branches=True)
+        self.assertFalse(self.path.exists())
+
+    def test_analysis_branches_keep_inventory_evidence_separate(self):
+        other, _ = self.analysis()
+        subprocess.run(['git', '-C', other, 'branch', 'original'], check=True)
+        (other / 'code/analysis.py').write_text('print(12)')
+        commit(other)
+        maps.refresh(self.path, [self.repo, other], branches=True)
+        source, edited, original = json.loads(self.path.read_bytes())['studies']
+        self.assertNotEqual(edited['id'], original['id'])
+        self.assertEqual(edited['analysisDigest'], original['analysisDigest'])
+        self.assertEqual(edited['gitParents'], [original['revision']])
+        self.assertEqual(edited['links'], {source['id']: ['Inventory revision']})
+        self.assertEqual(original['links'], edited['links'])
+        self.assertEqual(edited['models'], [])
+
+    def test_benchmark_only_project_with_script_subjects_and_no_training(self):
+        root = self.repo/'project'
+        shutil.rmtree(root/'recipes')
+        shutil.rmtree(root/'steps')
+        file = root/'benchmarks/rollout.json'
+        benchmark = json.loads(file.read_bytes())
+        benchmark['subjects'] = [dict(name=key, title=key, argument=key) for key in ('control', 'trial')]
+        file.write_text(json.dumps(benchmark))
+        commit(self.repo)
+        self.assertEqual(self.update()['studies'], 1)
+        first = json.loads(self.path.read_bytes())['studies'][0]
+        self.assertEqual(first['models'], [])
+        self.assertEqual(first['links'], {})
+        self.assertEqual(first['inventorySources'], [])
+        self.assertIn('analysisDigest', first)
+        self.assertEqual(maps.refresh(self.path, [self.repo], branches=True)['studies'], 1)
+        benchmark['subjects'][1]['argument'] = 'alternative'
+        file.write_text(json.dumps(benchmark))
+        commit(self.repo)
+        self.assertEqual(self.update()['studies'], 2)
+        saved = self.path.read_bytes()
+        benchmark['kind'] = 'step'
+        file.write_text(json.dumps(benchmark))
+        commit(self.repo)
+        with self.assertRaisesRegex(ValueError, 'Invalid benchmark'):
+            self.update()
+        self.assertEqual(self.path.read_bytes(), saved)
+
     def test_cli_check_then_publish_once_without_database(self):
         args = 'refresh-map', self.path, self.root, self.repo, '--json'
         check = run(*args, '--check', database=False)
