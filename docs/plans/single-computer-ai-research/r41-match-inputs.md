@@ -31,3 +31,15 @@ the 24 probes, scenes and the width scores to match. Inspect any
 additional matches. Check the study in the native desktop Map,
 including returning to the earlier study. Use CPU only. This is a
 provenance check and carries no speed or human usability claim.
+
+## Extension before checking the other projects
+
+The private library now has 322 entries, 73 with analysis metadata.
+31 declare at least one inventory, including the three W74 entries
+above. Use the exact archived commits to check all 31. Verify source
+bundle digests and inventory digests separately, compare the complete
+run sets with an independent scan and retain unmatched files in the
+denominator. Count files separately for each revision. Test the full
+library with the installed viewer and its refresh command. A stopped
+or excluded revision stays stopped or excluded. Do not use matching
+files to add model ancestry or to infer that a script ran.
