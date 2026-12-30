@@ -351,6 +351,22 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   const loadStudies = studies => load(JSON.stringify({format:'tuldok_research_map_v1',studies}));
   await loadStudies(studyMap);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Readout exchange')"), 'study family');
+  const branchView = '.library-show-branches';
+  const sourceRows = () => evaluate("Array.from(document.querySelectorAll('.library-outline .library-source'),s=>[s.parentElement.firstChild.textContent,s.textContent])");
+  assert.ok(await press(branchView));
+  assert.deepEqual(await sourceRows(),[
+    ['Twelve pairs','From Initial run · Follow-up'],
+    ['Density','From Twelve pairs · Inventory revision'],
+    ['Readout exchange','From Density · Background'],
+    ['Magnitude','From Twelve pairs · Forecasts'],
+    ['Readout exchange','From Magnitude · Response']
+  ]);
+  assert.ok(await evaluate("document.activeElement.matches('.library-outline button[aria-current]')"));
+  await press('.library-outline button:last-child');
+  assert.equal(await evaluate("document.querySelector('.library-focus').firstChild.textContent"),'Readout exchange');
+  await press(branchView);
+  assert.ok(await evaluate("document.activeElement.textContent.includes('From Magnitude')"), 'return to the chosen source of a shared study');
+  await press(branchView);
   await press('.library-studies button:last-child');
   const names = selector => evaluate("Array.from(document.querySelectorAll('.library-family "+selector+" button'),b=>b.firstChild.textContent)");
   assert.deepEqual(await names('.library-earlier'),['Density','Magnitude']);
@@ -370,8 +386,31 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
   await until(() => evaluate("!!document.querySelector('.library-show-family[aria-pressed=true]')"), 'study family by keyboard');
   assert.ok(await evaluate("document.activeElement.matches('.library-show-family')"));
+  const otherMap = [study('baseline','Other origin',{}),study('panel','<i>Other panel</i>',{baseline:['Branch']})];
+  await evaluate(`(() => {
+    const files = new DataTransfer(), input = document.querySelector('#research-library input[type=file]');
+    for (const [name,studies] of ${JSON.stringify([['a.json',studyMap],['b.json',otherMap]])}) {
+      files.items.add(new File([JSON.stringify({format:'tuldok_research_map_v1',studies})],name));
+    }
+    input.files = files.files; input.dispatchEvent(new Event('change'));
+  })()`);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Other origin')"), 'separate files');
+  await press(branchView);
+  assert.equal((await sourceRows()).length,6);
+  assert.deepEqual((await sourceRows()).at(-1),['<i>Other panel</i>','From Other origin · Branch']);
+  assert.ok(await evaluate("!document.querySelector('.library-outline i')"));
+  await press('.library-outline details:last-child summary');
+  await press('.library-outline details:last-child button:last-child');
+  assert.deepEqual(await names('.library-earlier'),['Other origin']);
+  await press(branchView);
+  assert.ok(await evaluate("document.activeElement.textContent.includes('b.json')"));
+  await press(branchView);
   await loadStudies([study('a','Same name',{}, {comparedWith:['b']}),study('b','Same name',{})]);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Same name')"), 'comparison only');
+  await press(branchView);
+  assert.deepEqual(await sourceRows(),[]);
+  assert.equal(await evaluate("document.querySelectorAll('.library-outline button').length"),2);
+  await press(branchView);
   assert.equal(await evaluate("document.querySelector('.library-peers small').textContent"),'b');
   await press('.library-peers button');
   assert.equal(await evaluate("document.querySelector('.library-peers small').textContent"),'a');
@@ -379,6 +418,10 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.deepEqual(await names('.library-later'),[]);
   await loadStudies([study('x','Cycle A',{y:['Link']}),study('y','Cycle B',{x:['Link']})]);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Cycle A')"), 'cycle loaded');
+  await press(branchView);
+  assert.ok(await evaluate("document.querySelector('.library-outline summary').textContent.includes('No starting point')"));
+  assert.equal((await sourceRows()).length,2);
+  await press(branchView);
   assert.ok(await evaluate("document.querySelector('.library-family').textContent.includes('Cycle in the saved study links')"));
   await loadStudies([study('bad','Broken',{}, {comparedWith:['missing']})]);
   await until(() => evaluate("document.querySelector('#research-library [role=alert]').textContent"), 'invalid study comparison');
@@ -415,6 +458,9 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   });
   await loadStudies([gitBase,teacherFork]);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Teacher neighborhood')"),'Git-only family');
+  await press(branchView);
+  assert.deepEqual(await sourceRows(),[]);
+  await press(branchView);
   await press('.library-studies button:last-child');
   assert.equal(await selected(),recipe.id);
   assert.ok(await evaluate("!document.querySelector('.library-switch').hidden"), 'A Git-only study needs visible history');
@@ -459,7 +505,10 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.ok(await press('.library-return'));
   assert.equal(await selected(), adapter.id);
   assert.equal(await evaluate("!!document.querySelector('.library-tree .node')"),false);
+  await press(branchView);
+  assert.equal((await sourceRows()).length,1);
   await press('.library-head button:nth-of-type(3)');
+  assert.ok(await evaluate("document.querySelector('.library-show-branches').hidden && !document.querySelector('.library-outline button')"));
   assert.equal(await selected(), adapter.id);
   assert.ok(await evaluate("document.querySelector('.library-switch').hidden && !document.querySelector('.library-project-studies')"));
   check('Project ID finds both saved studies, keeps the live recipe and excludes title-only matches');

@@ -261,14 +261,18 @@ window.LabLibrary = (() => {
     const forget = button(header,'Clear files',()=>{ saved = []; returnToProject(); });
     const back = button(header,'Back to open project',returnToProject,'btn sm library-return');
     button(header,'Close',()=>box.close());
-    if (desktop.length) add(box,'p',null,'Read-only collection · Choose a study to see its family tree. Solid branches show designs or checkpoints. Select a model for its inputs, comparisons and imports.');
-    else add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.');
+    const intro = add(box,'p');
+    intro.textContent = desktop.length ? 'Read-only collection · Choose a study to see its family tree. Solid branches show designs or checkpoints. Select a model for its inputs, comparisons and imports.'
+      : 'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.';
     const error = add(box,'p','failure'); error.setAttribute('role','alert');
     if (failed) error.textContent = 'Cannot read the desktop collection. Open a saved map here or check the launcher’s JSON file.';
-    const search = add(box,'input');
+    const tools = add(box,'div','library-tools');
+    const branchButton = button(tools,'Study branches',()=>showBranches(outline.hidden),'btn sm library-show-branches');
+    const search = add(tools,'input');
     if (desktop.length) search.value = query;
     search.type = 'search'; search.placeholder = 'Find a study, model, seed or run ID';
     search.setAttribute('aria-label',search.placeholder);
+    const outline = add(box,'div','library-outline');
     const tree = add(box,'div','library-tree');
     const grid = add(box,'div','library-grid');
     const studies = add(grid,'div','library-studies');
@@ -279,7 +283,7 @@ window.LabLibrary = (() => {
     const versions = add(explorer,'div');
     const detail = add(grid,'div','library-detail'); detail.tabIndex = -1;
     let study = here, model = here.models.get(selected) || here.models.values().next().value;
-    let liveModel = model, preferFamily = false;
+    let liveModel = model, preferFamily = false, branchSource;
     function switchView(show) {
       preferFamily = show;
       paint();
@@ -290,6 +294,7 @@ window.LabLibrary = (() => {
 
     function pick(s,m,focusModel = !!m,follow = false) {
       preferFamily = follow;
+      if (s !== study) branchSource = undefined;
       study = s; model = m || s.models.values().next().value;
       search.value = ''; error.textContent = '';
       paint();
@@ -369,7 +374,95 @@ window.LabLibrary = (() => {
       }
     }
 
+    function studyBranches() {
+      const entries = [...saved,...desktop];
+      const roots = entries.filter(s=>!s.parents.length && s.children.length);
+      const isolated = entries.filter(s=>!s.parents.length && !s.children.length);
+      const seen = new Set(isolated);
+      const count = entries.length === 1 ? '1 saved study' : entries.length+' saved studies';
+      const starts = roots.length === 1 ? '1 starting point' : roots.length+' starting points';
+      add(outline,'h3',null,count+' · '+starts);
+      add(outline,'p',null,'Expand a starting point to see follow-ups. Choose a study to inspect its sources and models. Check model inputs for weight transfers.');
+
+      let selectedRow;
+      function row(host,s,depth,source,role) {
+        const b = button(host,s.title,()=>{
+          pick(s,undefined,false,true);
+          branchSource = source;
+        },'library-row');
+        if (s === study && !selectedRow && (!branchSource || source === branchSource)) {
+          selectedRow = b;
+          b.setAttribute('aria-current','true');
+          host.open = true;
+        }
+        if (depth) {
+          b.classList.add('library-branch');
+          b.style.setProperty('--depth',String(Math.min(depth,5)));
+          add(b,'small','library-source','From '+source.title+' · '+role);
+        }
+        const identity = typeof s.revision === 'string' && s.revision.slice(0,10);
+        const count = s.models.size;
+        const info = [count+' model'+(count === 1 ? '' : 's'), identity || s.id, s.filename];
+        if (s.parents.length > 1) info.unshift(s.parents.length+' sources');
+        if (seen.has(s) && s.children.length) info.unshift('Follow-ups shown above');
+        add(b,'small',null,info.join(' · '));
+      }
+
+      function section(title,preview) {
+        const group = add(outline,'details');
+        const summary = add(group,'summary',null,title);
+        if (preview) add(summary,'small',null,preview);
+        return group;
+      }
+
+      function walk(group,start) {
+        // Show every edge, including additional sources of a shared study.
+        // Expand each study once so joins and cycles cannot multiply paths.
+        const stack = [{other:start,depth:0}];
+        while (stack.length) {
+          const {other,depth,source,label} = stack.pop();
+          row(group,other,depth,source,label);
+          if (seen.has(other)) continue;
+          seen.add(other);
+          for (let i = other.children.length-1; i >= 0; i--) {
+            stack.push({...other.children[i],source:other,depth:depth+1});
+          }
+        }
+      }
+
+      for (const root of roots) {
+        const preview = root.children.slice(0,3).map(edge=>edge.other.title);
+        if (root.children.length > 3) preview.push('+'+(root.children.length-3)+' more');
+        walk(section(root.title,preview.join(' · ')),root);
+      }
+      if (seen.size < entries.length) {
+        const group = section('No starting point','Check the saved links for cycles');
+        for (const s of entries) if (!seen.has(s)) walk(group,s);
+      }
+      if (isolated.length) {
+        const group = section('No study links · '+isolated.length,'These studies may still have Git history or model inputs.');
+        for (const s of isolated) row(group,s,0);
+      }
+      return selectedRow || outline.querySelector('summary');
+    }
+
+    function showBranches(show) {
+      branchButton.textContent = show ? 'Back to study list' : 'Study branches';
+      branchButton.setAttribute('aria-expanded',String(show));
+      intro.hidden = show;
+      outline.hidden = !show;
+      grid.hidden = tree.hidden = search.hidden = show;
+      if (show) {
+        outline.scrollTop = 0;
+        studyBranches().focus();
+      } else {
+        outline.replaceChildren();
+      }
+    }
+
     function paint() {
+      branchButton.hidden = !(saved.length || desktop.length);
+      showBranches(false);
       forget.hidden = !saved.length;
       tree.replaceChildren(); studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
       family.replaceChildren(); versions.replaceChildren(); switcher.hidden = true;
@@ -385,7 +478,10 @@ window.LabLibrary = (() => {
         add(studies,'p',null,'No matches. Try a recipe name or clear the search.');
         return;
       }
-      if (!options.has(study)) study = options.keys().next().value;
+      if (!options.has(study)) {
+        study = options.keys().next().value;
+        branchSource = undefined;
+      }
       back.hidden = study === here;
       for (const [s,visible] of options) {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
