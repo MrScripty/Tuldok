@@ -165,10 +165,29 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   await evaluate(`location.hash = '#map/' + encodeURIComponent('recipes/stepper-k3')`);
   const drawer = await until(() => evaluate(`(() => { const g = document.querySelector('#aside .ins-meta .gen'), f = document.querySelector('#aside .gen-from'); return g && f ? [g.textContent, f.textContent] : null; })()`), 'the drawer of k3');
   assert.deepEqual(drawer, ['toy-solver-2', 'from a model of toy-solver-1']);
+  const ancestry = '#aside .design-path';
+  const pathRows = () => evaluate(`[...document.querySelectorAll('${ancestry} li')].map(li => [li.dataset.recipe, li.querySelector('.why').textContent])`);
+  assert.ok(await press(ancestry + ' summary'), 'expand the full design path');
+  assert.deepEqual(await pathRows(), [
+    ['recipes/early-fit', 'First recorded design'],
+    ['recipes/stepper-k1', 'No input from design parent'],
+    ['recipes/stepper-k3', 'No input from design parent']
+  ], 'the input-only adapter cannot become a design ancestor');
+  assert.equal(await evaluate(`document.querySelector('${ancestry} [aria-current=step]').dataset.recipe`), 'recipes/stepper-k3');
+  assert.match(await evaluate(`document.querySelector('${ancestry} summary').innerText`), /F42 → K1 → Second adapter/);
+  await shot('design-ancestry');
+  assert.ok(await press(ancestry + ' [data-recipe="recipes/early-fit"] button'));
+  await until(() => evaluate("document.querySelector('#aside h2')?.textContent.includes('Early fit')"), 'jump two generations');
+  assert.equal(await evaluate("!!document.querySelector('#aside .design-path')"), false, 'no invented parent at the root');
+  await evaluate(`location.hash = '#map/' + encodeURIComponent('recipes/stepper-k3')`);
+  await until(() => evaluate("!!document.querySelector('#aside .gen-from')"), 'return to second adapter');
+  check('The design path includes every ancestor and jumps straight to the root');
   const modelLink = id => '#aside button[data-model="recipes/stepper-' + id + '"]';
   assert.ok(await press(modelLink('k2')), 'k3 takes k2 as an input');
   const parent = '#aside .actions button';
   await until(() => evaluate(`[...document.querySelectorAll('${parent}')].some(b => b.textContent.includes('From K1 · also an input'))`), 'k2 identifies both roles of k1');
+  assert.ok(await press(ancestry + ' summary'));
+  assert.deepEqual((await pathRows()).at(-1), ['recipes/stepper-k2', 'Design parent also used as input']);
   assert.doesNotMatch(await evaluate("document.querySelector('#aside').textContent"), /No (recorded ancestry|design parent)/);
   await evaluate(`[...document.querySelectorAll('${parent}')].find(b => b.textContent.includes('From K1')).click()`);
   await until(() => evaluate(`!!document.querySelector('${modelLink('k3')}') && !!document.querySelector('${modelLink('k2')}')`), 'both branches');
@@ -240,6 +259,22 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
     await shot(theme + '-' + width + '-' + hash);
   }
   check('Light and dark at 1440 and 390 wide, Map and Data: the chips shown (the list\'s left out at 390), nothing overflows sideways');
+  await open('dark', 390, 'map/' + encodeURIComponent('recipes/stepper-k3'));
+  await until(() => evaluate("!!document.querySelector('#aside .design-path')"), 'narrow design path');
+  assert.ok(await evaluate(`(() => {
+    const summary = document.querySelector('#aside .design-path summary');
+    summary.focus();
+    return document.activeElement === summary;
+  })()`), 'design ancestry summary receives focus');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await until(() => evaluate("!!document.querySelector('#aside .design-path[open]')"), 'open by keyboard', 35);
+  assert.equal(await evaluate(`(() => {
+    const path = document.querySelector('#aside .design-path');
+    path.scrollIntoView({block:'center'});
+    return path.clientWidth > 0 && path.scrollWidth <= path.clientWidth && document.body.scrollWidth <= innerWidth;
+  })()`), true);
+  await shot('design-ancestry-narrow');
   await open('light', 1440, 'map');
   assert.ok(await press('#open-library'));
   const load = text => evaluate(`(() => {

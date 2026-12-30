@@ -230,6 +230,39 @@ window.LabScreens = (() => {
     }
   }
 
+  // Follow the declared design chain only. Input and comparison links can
+  // point to siblings, and several recipes can share a display name.
+  function designPath(graph, selected, act) {
+    const chain = [], seen = new Set();
+    for (let node = selected; node; node = graph.byId.get(node.parent)) {
+      if (seen.has(node.id)) return h('p', 'note', 'The design ancestry contains a cycle.');
+      seen.add(node.id);
+      chain.push(node);
+    }
+    chain.reverse();
+    const details = h('details', 'design-path'), summary = h('summary', null, 'Design ancestry');
+    const path = chain.length <= 4 ? chain.map(Tree.refName) :
+      [Tree.refName(chain[0]), '…', ...chain.slice(-2).map(Tree.refName)];
+    summary.appendChild(h('span', 'small', path.join(' → ')));
+    const list = h('ol', 'links');
+    for (const [i, node] of chain.entries()) {
+      const row = h('li'), current = node === selected;
+      row.dataset.recipe = node.id;
+      const label = h(current ? 'div' : 'button', null, Tree.nameOf(node));
+      if (current) row.setAttribute('aria-current', 'step');
+      else {
+        label.type = 'button';
+        label.addEventListener('click', () => act.select(node.id));
+      }
+      const role = i === 0 ? 'First recorded design' : node.parentIsInput ? 'Design parent also used as input' : 'No input from design parent';
+      label.append(h('span', 'mono small', node.id), h('span', 'why', role));
+      row.appendChild(label);
+      list.appendChild(row);
+    }
+    details.append(summary, list);
+    return details;
+  }
+
   /**
    * The drawer of one model: its header, controls and lineage at once, and
    * four blocks filled as their reads arrive (Results, Runs and product, Uses,
@@ -278,6 +311,7 @@ window.LabScreens = (() => {
     if (pg && m.generation && pg !== m.generation) lin.appendChild(h('span', 'small faint gen-from', 'from a model of ' + pg));
     const kids = g.nodes.filter(n => n.parent === m.id);
     ins.appendChild(lin);
+    if (m.parent) ins.appendChild(designPath(g, m, act));
     const uses = g.edges.filter(e => e.kind === 'input' && e.to === m.id).map(e => g.byId.get(e.from));
     const usedBy = g.edges.filter(e => e.kind === 'input' && e.from === m.id).map(e => g.byId.get(e.to));
     for (const [title, list] of [['Branches from this model', kids], ['Takes as input', uses], ['Is an input of', usedBy]]) if (list.length) {
