@@ -52,3 +52,15 @@ model, including its gradients and AdamW state, at the rehearsal shape.
 Require identical reports and target at least 10% lower median elapsed
 time per process. Report misses. This isolates traversal, without timing
 training or callbacks. Repeat the matched updates with the new reader.
+
+## Hardware follow-up after the first launch
+
+The original reader (93a1df9c) took 14.58 ms extra with a 1.257 ratio.
+The trial recorded 47 device readings with at least 19,990 MiB free.
+Use the remaining two launches to measure the revised reader, first
+every update and then every fifth timed update. In both cases sample
+every warmup. The fifth-update schedule samples five times per order.
+For that trial also compare total synchronized elapsed time with the
+control over all 50 steps. Target at most 5% total overhead. Keep
+the sampled comparisons separate. This is a pilot with one launch
+per condition. Host variation can mask changes across launches.
