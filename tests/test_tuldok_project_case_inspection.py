@@ -1,4 +1,5 @@
 """Ranked values, run lineage and optional prediction traces must refer to the same case."""
+import csv
 import json
 from itertools import permutations
 import math
@@ -19,6 +20,32 @@ from tuldok_project import snapshot, v1
 
 
 class InspectionMeasurements(unittest.TestCase):
+    def test_new_study_diagnosis_covers_all_orders_and_reports_measured_medians(self):
+        root = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research'
+        report = (root / 'b49-new-study.md').read_text()
+        with (root / 'b49-timing.csv').open() as stream:
+            rows = list(csv.DictReader(stream))
+        studies = {'byte-decoder': 'Byte decoder', 'character-flow': 'Character flow', 'plume-world': 'Plume world'}
+        self.assertEqual(len(rows), 84)
+        methods = ('setup', 'fresh', 'prepared', 'cli')
+        for study, label in studies.items():
+            samples = {key: [] for key in methods}
+            orders = []
+            for i in range(7):
+                batch = [r for r in rows if r['study'] == study and r['round'] == str(i)]
+                order = [r['method'] for r in batch]
+                self.assertCountEqual(order, methods)
+                self.assertEqual(order.pop(0 if i % 2 else -1), 'setup')
+                if i:
+                    orders.append(tuple(order))
+                    for row in batch:
+                        value = float(row['ms'])
+                        self.assertTrue(math.isfinite(value) and value > 0)
+                        samples[row['method']].append(value)
+            self.assertCountEqual(orders, permutations(methods[1:]))
+            values = ' | '.join(f'{median(samples[key]):.2f}' for key in methods)
+            self.assertIn(f'| {label} | {values} |', report)
+
     def test_single_subject_timings_include_all_orders_and_outcomes(self):
         path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b38-timing.json'
         reports = json.loads(path.read_bytes())
