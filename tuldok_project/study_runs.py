@@ -5,10 +5,7 @@ import json
 
 from . import builds, documents, integrity, result_rows, run_lineage
 from .errors import ProjectError
-
-MAX_PAIRS = 64
-MAX_ROWS = 200_000
-MAX_BYTES = result_rows.VALUES_LIMIT
+from .study_limits import MAX_BYTES, MAX_PAIRS, MAX_ROWS
 
 
 @dataclass

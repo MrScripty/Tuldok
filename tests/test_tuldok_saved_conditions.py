@@ -3,12 +3,13 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_tuldok_project_cli import run
-from tuldok_project import integrity, saved_cases, saved_conditions, saved_products, study_runs, v1
+from tuldok_project import integrity, saved_cases, saved_conditions, saved_products, study_limits, v1
 
 
 class Conditions(unittest.TestCase):
@@ -92,6 +93,38 @@ class Conditions(unittest.TestCase):
         return run('compare-saved-conditions', self.project, self.outputs, 'benchmarks/score', 'error',
                    '--arms', 'arm', 'x', 'y', '--change', 'read', 'a', 'b', '--split', 'move', 'stay', 'turn',
                    *options, database=False)
+
+    def test_recipients_can_diagnose_and_refuse_corruption_without_postgres_driver(self):
+        # Fresh interpreter, keeping the real JSON schema validator available.
+        script = ("import runpy, sys; sys.modules['psycopg'] = None; "
+                  "runpy.run_module('tuldok_project', run_name='__main__')")
+        common = (self.project, self.outputs, 'score')
+        arms = ('--arms', 'arm', 'x', 'y')
+        commands = [
+            ('compare-saved-cases', *common, 'arm-0', 'arm-2', 'error'),
+            ('compare-saved-seeds', *common, 'error', *arms),
+            ('compare-saved-conditions', *common, 'error', *arms, '--change', 'read', 'a', 'b',
+             '--split', 'move', 'stay', 'turn'),
+        ]
+        expected = [v1.compare_saved_cases(self.project, self.outputs, 'score', 'arm-0', 'arm-2', 'error'),
+                    self.seeds(), self.read()]
+        for altered in (False, True):
+            if altered:
+                path = self.outputs/self.rows[0]['run_id']/'values.json'
+                path.write_bytes(path.read_bytes().replace(b'2026', b'2025'))
+            for command, answer in zip(commands, expected, strict=True):
+                with self.subTest(command=command[0], altered=altered):
+                    result = subprocess.run([sys.executable, '-c', script, *command, '--json'],
+                                            cwd=Path(__file__).resolve().parents[1], timeout=60,
+                                            capture_output=True, text=True)
+                    if altered:
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertEqual(result.stdout, '')
+                        self.assertNotIn('Traceback', result.stderr)
+                        self.assertIn('changed', result.stderr.lower())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(json.loads(result.stdout), answer)
 
     def test_pair_from_git_and_keep_repeated_observations_together(self):
         self.settings.unlink()
@@ -238,9 +271,9 @@ class Conditions(unittest.TestCase):
                         dict(split=('read', 'a', 'b')), dict(arms=('key', 'z', None))):
             with self.assertRaises(v1.Error):
                 self.read(**options)
-        with patch.object(study_runs, 'MAX_ROWS', 31), self.assertRaises(v1.Error):
+        with patch.object(study_limits, 'MAX_ROWS', 31), self.assertRaises(v1.Error):
             self.read()
-        with patch.object(study_runs, 'MAX_BYTES', 1), self.assertRaises(v1.Error):
+        with patch.object(study_limits, 'MAX_BYTES', 1), self.assertRaises(v1.Error):
             self.read()
 
     def seeds(self, **options):
@@ -347,7 +380,7 @@ class Conditions(unittest.TestCase):
                         dict(arms=['arm', 'x', 'y', 'z']), dict(seed_key='arm')]:
             with self.assertRaises(v1.Error):
                 self.seeds(**options)
-        with patch.object(study_runs, 'MAX_ROWS', 31), self.assertRaises(v1.Error):
+        with patch.object(study_limits, 'MAX_ROWS', 31), self.assertRaises(v1.Error):
             self.seeds()
         row = self.files[-1]['values'][0]
         row['group']['read'] = 'other'

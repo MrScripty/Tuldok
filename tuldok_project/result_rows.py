@@ -16,10 +16,8 @@ from functools import cached_property
 import hashlib
 import math
 
-from psycopg import sql
-from psycopg.types.json import Jsonb
-
-from . import definition_rows, documents, results
+# The offline readers share the values checker without a database driver.
+from . import documents, results
 from .documents import Problem
 from .measurements_v1 import FORMAT, VALUES_LIMIT
 
@@ -106,6 +104,7 @@ class StoredSummary:
 
 
 def _q(schema, template, *, measurements=None):
+    from psycopg import sql
     return sql.SQL(template).format(schema=sql.Identifier(schema),
                                     measurements=sql.Identifier(measurements or schema))
 
@@ -316,6 +315,7 @@ def summary_facts(connection, schema):
 
     It is empty again once any row of SUMMARY_TABLES has changed. The answers are shared: nobody may change one.
     """
+    from . import definition_rows
     return definition_rows.kept(connection, schema, SUMMARY_TABLES, 'summary facts', dict)
 
 
@@ -368,6 +368,7 @@ def observation_problems(project, benchmarks, *, committed=False, states=None, r
     if len(names) == 1:
         producers = producing()
     else:   # this answer also depends on two tables that summary_facts does not watch
+        from . import definition_rows
         rest = definition_rows.table_versions(project._connection, project.schema, ('products', 'definitions'))
         known = facts.get(('producers', frozenset(names)))
         if known is None or known[0] != rest:
@@ -436,6 +437,7 @@ class Measurements:
         if self.schema != 'pg_temp' or not self.connection.info.transaction_status:
             raise RuntimeError('Historical measurements require an isolated transaction.')
         if not self._prepared:
+            from psycopg import sql
             for name in ('result_values', 'result_summaries'):
                 self.connection.execute(sql.SQL(
                     'CREATE TEMP TABLE {} (LIKE {} INCLUDING INDEXES) ON COMMIT DROP'
@@ -528,6 +530,7 @@ def import_file(connection, schema, benchmark, text, document):
     Subjects with values in the database keep their 'values' summaries; rows
     that no longer fit the benchmark document (an unsaved edit) are left out.
     """
+    from psycopg.types.json import Jsonb
     subjects, metrics, group_by, _ = results._benchmark_names(document)
     keep = subjects_with_values(connection, schema, benchmark)
     rows = [row for row in results.read_results(text)
