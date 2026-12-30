@@ -4,6 +4,10 @@ Two futures share the same density field through step 8. One flow
 continues and the other turns. Can a model trained to predict *features*
 learn to tell those futures apart?
 
+[What does the teacher see?](../../docs/research/jepa-teacher.md)
+compares two changes to the teacher's view of the future field.
+[Train either cohort or run a pilot](../../docs/plans/single-computer-ai-research/w60-teacher-neighborhood.md#reproduce-the-study).
+
 [Pattern or strength?](../../docs/research/jepa-pattern.md) tests the
 ranking reversal on new families, including a separate calibration
 split and a physical check on impossible negative front strengths.
