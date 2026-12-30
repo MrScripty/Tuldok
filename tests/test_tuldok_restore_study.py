@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_tuldok_project_cli import FIXTURE, run
 from test_tuldok_refresh_map import commit
@@ -112,6 +113,66 @@ class Restore(unittest.TestCase):
             actual = subprocess.check_output(['git', '-C', moved, *args], text=True)
             self.assertEqual(actual.strip(), expected)
         self.assertEqual(self.restore(), report)
+
+    def file_settings(self, raw):
+        file = self.manifest.parent/'recipes/stepper-k2.json'
+        recipe = json.loads(file.read_bytes())
+        del recipe['run']['settings']
+        recipe['run']['settings_file'] = 'lab/seed input'
+        file.write_text(json.dumps(recipe))
+        target = self.source/'nested/code/lab/seed input'
+        target.write_bytes(raw)
+        commit(self.source, 'separate settings')
+        self.write_bundle()
+        research_collection.refresh(self.library, [self.source])
+        self.entry = json.loads(self.library.read_bytes())['studies'][-1]
+        return next(m for m in self.entry['models'] if m['id'] == 'recipes/stepper-k2')
+
+    def test_check_seed_and_file_digest_before_publishing(self):
+        model = self.file_settings(b'{"seed": 1}')
+        original = model.copy()
+        variants = [('seed', 9), ('seed', True), ('settingsSha256', 'e'*64)]
+        for index, (key, value) in enumerate(variants):
+            self.target = self.root/f'wrong-{index}'
+            with self.subTest(key=key, value=value):
+                model.update(original)
+                model[key] = value
+                self.update()
+                with self.assertRaisesRegex(v1.Error, 'recipes/stepper-k2'):
+                    self.restore()
+                self.assertFalse(self.target.exists())
+        # A map without these optional facts is still readable.
+        self.target = self.root/'legacy'
+        del model['seed'], model['settingsSha256']
+        self.update()
+        self.restore()
+        self.assertEqual((self.target/'nested/code/lab/seed input').read_bytes(), b'{"seed": 1}')
+
+    def test_conflicting_inline_seed(self):
+        model = next(m for m in self.entry['models'] if m['id'] == 'recipes/stepper-k2')
+        model['seed'] += 1
+        self.update()
+        with self.assertRaisesRegex(v1.Error, 'recipes/stepper-k2'):
+            self.restore()
+        self.assertFalse(self.target.exists())
+
+    def test_non_json_file_must_reach_checkout_unchanged_even_with_legacy_map(self):
+        model = self.file_settings(b'seed = 11')
+        self.assertNotIn('seed', model)
+        del model['settingsSha256']
+        self.update()
+        scan = research_collection.refresh
+
+        def change_after_checkout(index, roots):
+            info = scan(index, roots)
+            (roots[0]/'nested/code/lab/seed input').write_text('seed = 19')
+            return info
+
+        with patch.object(research_collection, 'refresh', change_after_checkout):
+            with self.assertRaisesRegex(v1.Error, 'recipes/stepper-k2'):
+                self.restore()
+        self.assertFalse(self.target.exists())
+        self.restore()
 
     def test_mismatched_or_unpinned_map_leaves_no_checkout(self):
         original = self.entry.copy()

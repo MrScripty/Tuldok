@@ -132,11 +132,33 @@ def _verify(root, manifests, entry, index):
     restored = _entry_for_project(index, entry['project'])
     if restored['revision'] != entry['revision'] or _definitions(entry) != _definitions(restored):
         raise ValueError('The saved recipes or analysis do not match the recorded revision.')
-    for key, digest in _definitions(entry)[0]:
-        raw = folder.read_relative(manifest.parent, key + '.json', folder.DEFINITION_LIMIT)
-        if hashlib.sha256(raw).hexdigest() != digest:
-            raise ValueError('The checked-out recipe bytes differ from the saved map.')
+    recorded = {m['id']: m for m in entry['models']}
+    for model in restored['models']:
+        if model['id'].startswith('recipes/'):
+            _verify_recipe(manifest.parent, code, recorded[model['id']], model)
     return manifest.relative_to(root)
+
+
+def _verify_recipe(project, code, saved, committed):
+    """Match optional Map facts to Git, then check the actual files the recipient will use."""
+    key = saved['id']
+    seed = saved.get('seed')
+    if seed is not None and (type(seed) is not int or seed != committed.get('seed')):
+        raise ValueError(f'The saved seed for {key} disagrees with the recorded revision.')
+    digest = committed.get('settingsSha256')
+    if 'settingsSha256' in saved and saved['settingsSha256'] != digest:
+        raise ValueError(f'The saved settings digest for {key} disagrees with the recorded revision.')
+    raw = folder.read_relative(project, key + '.json', folder.DEFINITION_LIMIT)
+    if hashlib.sha256(raw).hexdigest() != saved['sha256']:
+        raise ValueError(f'The checked-out recipe bytes for {key} differ from the saved map.')
+    if digest is not None:
+        path = documents.decode(raw)['run']['settings_file']
+        try:
+            settings = folder.read_relative(code, path, folder.DEFINITION_LIMIT)
+        except (OSError, folder.Unsafe) as exc:
+            raise ValueError(f'Cannot read the checked-out settings file for {key}.') from exc
+        if hashlib.sha256(settings).hexdigest() != digest:
+            raise ValueError(f'The checked-out settings for {key} differ from the recorded revision.')
 
 
 def _entry_for_project(index, project):
