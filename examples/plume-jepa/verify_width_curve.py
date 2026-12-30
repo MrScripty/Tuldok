@@ -83,11 +83,13 @@ def verify(replication, export):
             net = JEPA(16).eval()
             net.load_state_dict({k: state[k] for k in net.state_dict()})
             nets[i, j] = net, state
+    target_norms = np.empty((len(NAMES), len(families), 2))
     for start in range(0, len(families), 64):
         ids = families[start:start+64]
         for c, (name, x, u, y) in enumerate(panels(ids)):
             batch = scores[c, ..., start:start+64, :]
             verify_rows(rows, name, ids, batch, x)
+            target_norms[c, start:start+64] = np.linalg.norm(y, axis=(-2, -1)).reshape(64, 2)
             frame = torch.tensor(x, dtype=torch.float32).flatten(0, 1)
             for (i, j), (net, state) in nets.items():
                 h = net(frame, u, True).movedim(1, -1).numpy().astype('f8')
@@ -98,6 +100,22 @@ def verify(replication, export):
                                                rtol=0, atol=1e-9, equal_nan=False)
     require(not rows, 'Unexpected rows.')
     print('Verified', scores.size, 'scores and', len(data), 'family comparisons.')
+
+    summarize(scores, target_norms)
+
+
+def summarize(scores, norms):
+    # The last two axes index families and commands. The first 64 are exploratory.
+    for name in ('1.0', 'ordinary-low'):
+        i = NAMES.index(name)
+        target = norms[i, 64:]
+        relative = scores[i, ..., 64:, :]
+        print(name, 'fresh families, mean target norm', target.mean())
+        for metric, values in [('relative', relative), ('RMSE', relative*target/24)]:
+            direct, jepa = values.mean(axis=(0, 4))
+            split = (jepa[0] < direct[0]) & (jepa[1] > direct[1])
+            print(metric, 'direct', direct.mean(axis=1), 'JEPA', jepa.mean(axis=1),
+                  'families with split', int(split.sum()))
 
 
 if __name__ == '__main__':
