@@ -1098,6 +1098,29 @@ procedure](project-folder.md#continuing-training-from-a-checkpoint).
 Pass the selected step, its verified identity and the returned full
 run ID together when planning. No choice is made for you.
 
+### Check one run's highest published step
+
+When you want only that step, use a local check before opening
+the project for review. Pass a full run ID or a unique prefix of at
+least six characters.
+
+```python
+candidate = v1.latest_checkpoint('project', run_id)
+choice = candidate['continuation']
+print(candidate['target'], choice['run'], choice['step'], choice['identity'])
+with v1.Project('project') as project:
+    review = project.plan(candidate['target'], continuation=choice)
+    print(review['notes'])
+```
+
+The candidate contains the recipe reference and an exact selection.
+The reader uses the same file and run safeguards and 8 GiB limit as
+the full audit. It does not read older payloads. No published step,
+a failed check or an ambiguous run raises `v1.Error`. Review checks
+the project and inputs again. Neither operation starts training.
+For a private review file, use
+[`tu plan FOLDER --check-latest RUN --save-review FILE`](project-folder.md#continuing-training-from-a-checkpoint).
+
 ## Relocate a restored run history
 
 Follow the [storage preparation](../research-projects.md#recover-recorded-runs-under-a-different-home)

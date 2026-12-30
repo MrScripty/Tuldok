@@ -7933,6 +7933,31 @@ identity before review. Check the displayed values. Planning alone
 does not load trainer state or start a run. Only `plan` accepts
 `--continue-at`. Use it without a target or another selection.
 
+**Check and review the highest published step.** When you know
+which interrupted run to use, you can check one checkpoint and
+save a plan in a single request.
+
+```sh
+tu plan FOLDER --check-latest RUN --save-review FILE
+```
+
+Use a fresh private path outside the project and Git. Review the run,
+step, identity, training code and gap from the last log. If you agree,
+use `tu build FOLDER --review FILE`. Only the saved selection can run,
+even when a higher step appears later. A second plan with
+`--check-latest` inspects the files again and can select a later step.
+You can include `--parent-commit FULL_COMMIT` to review the original
+code. The option belongs to `plan` and accepts no other selection.
+
+The local reader closes the project before hashing up to 8 GiB. It
+chooses the highest numbered published slot of the named run, ignoring
+unfinished writes. It checks the run binding, manifest, size and digest
+before reopening the project for normal review. If this slot fails
+verification or does not fit the budget, planning stops. There is no
+automatic retry from an older step. A verified payload still needs
+compatible inputs, a successful staging check and confirmation from
+the trainer. To compare earlier saves, use the full audit below.
+
 **Check payloads before planning.** A same-size change can leave a
 checkpoint listed. If a damaged manifest prevents listing, older
 saves can still be intact. To check recent files of a stopped,
