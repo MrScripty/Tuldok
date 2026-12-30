@@ -72,13 +72,23 @@ def _allocator(torch, device):
     try:
         if not torch.cuda.is_initialized():
             return None
-        stats = torch.cuda.memory_stats(device)
-        result = {prefix + field: stats[field + '.all.' + suffix]
-                  for field in ('allocated_bytes', 'reserved_bytes')
-                  for prefix, suffix in (('', 'current'), ('peak_', 'peak'))}
+        # Avoid flattening and sorting every pool for four counters. Never
+        # retry a partial read against a later snapshot.
+        nested = getattr(torch.cuda, 'memory_stats_as_nested_dict', None)
+        if nested is None:
+            stats = torch.cuda.memory_stats(device)
+            result = {prefix + field: stats[field + '.all.' + suffix]
+                      for field in ('allocated_bytes', 'reserved_bytes')
+                      for prefix, suffix in (('', 'current'), ('peak_', 'peak'))}
+        else:
+            stats = nested(device)
+            allocated = stats['allocated_bytes']['all']
+            reserved = stats['reserved_bytes']['all']
+            result = dict(allocated_bytes=allocated['current'], peak_allocated_bytes=allocated['peak'],
+                          reserved_bytes=reserved['current'], peak_reserved_bytes=reserved['peak'])
         if _valid_stats(result) and result['allocated_bytes']:
             return result
-    except (RuntimeError, ValueError, KeyError, AttributeError, OSError):
+    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError, OSError):
         pass
     return None
 

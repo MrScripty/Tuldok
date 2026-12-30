@@ -45,6 +45,7 @@ class Protocol(unittest.TestCase):
 
     def test_allocator_uses_only_an_initialized_device_and_never_resets_peaks(self):
         binding = Mock()
+        del binding.cuda.memory_stats_as_nested_dict
         binding.cuda.is_initialized.return_value = False
         self.assertIsNone(memory._allocator(binding, 'cpu'))
         binding.cuda.is_initialized.assert_not_called()
@@ -56,13 +57,53 @@ class Protocol(unittest.TestCase):
         self.assertEqual(memory._allocator(binding, 'cuda:0'), dict(allocated_bytes=100, peak_allocated_bytes=250,
                                                                    reserved_bytes=200, peak_reserved_bytes=350))
         binding.cuda.memory_stats.assert_called_once_with('cuda:0')
-        for missing in ({}, {'allocated_bytes.all.current': 0}):
+        for missing in (None, {}, {'allocated_bytes.all.current': 0}):
             binding.cuda.memory_stats.return_value = missing
             self.assertIsNone(memory._allocator(binding, 'cuda:0'))
         binding.cuda.memory_stats.side_effect = RuntimeError('fixture allocator unavailable')
         self.assertIsNone(memory._allocator(binding, 'cuda:0'))
         binding.cuda.reset_peak_memory_stats.assert_not_called()
         binding.cuda.synchronize.assert_not_called()
+
+    def test_nested_allocator_reads_only_one_snapshot_for_the_requested_device(self):
+        binding = Mock()
+        cuda = binding.cuda
+        read = cuda.memory_stats_as_nested_dict
+        cuda.is_initialized.return_value = False
+        self.assertIsNone(memory._allocator(binding, 'cuda:3'))
+        cuda.is_initialized.return_value = True
+        self.assertIsNone(memory._allocator(binding, 'cpu'))
+        read.assert_not_called()
+        read.return_value = {
+            'allocated_bytes': {'all': {'current': 30, 'peak': 60}, 'small_pool': {'current': 2}},
+            'reserved_bytes': {'all': {'current': 50, 'peak': 80}},
+            'reserved_bytes_by_private_pools': {(0, 2): {'all': {'current': 7}}}}
+        self.assertEqual(memory._allocator(binding, 'cuda:3'),
+                         dict(allocated_bytes=30, reserved_bytes=50, peak_allocated_bytes=60, peak_reserved_bytes=80))
+        read.assert_called_once_with('cuda:3')
+        read.return_value['allocated_bytes']['all']['current'] = 40
+        self.assertEqual(memory._allocator(binding, 'cuda:3')['allocated_bytes'], 40)
+        self.assertEqual(read.call_count, 2)
+        cuda.memory_stats.assert_not_called()
+        cuda.reset_peak_memory_stats.assert_not_called()
+        cuda.synchronize.assert_not_called()
+
+    def test_unavailable_allocator_never_mixes_snapshots_or_retries_flat(self):
+        binding = Mock()
+        binding.cuda.is_initialized.return_value = True
+        read = binding.cuda.memory_stats_as_nested_dict
+        stats = {'allocated_bytes': {'all': {'current': 10, 'peak': 20}},
+                 'reserved_bytes': {'all': {'current': 30, 'peak': 40}}}
+        cases = [None, {}, [], dict(stats, allocated_bytes=None), dict(stats, reserved_bytes={'all': {}}),
+                 RuntimeError('unavailable'), OSError('device lost')]
+        for count in (0, True, -1, 21, memory.MAX_BYTES + 1):
+            cases.append(dict(stats, allocated_bytes={'all': {'current': count, 'peak': 20}}))
+        read.side_effect = cases
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertIsNone(memory._allocator(binding, 'cuda:0'))
+        self.assertEqual(read.call_count, len(cases))
+        binding.cuda.memory_stats.assert_not_called()
 
     def test_bounded_strict_reader_distinguishes_absent_invalid_and_unavailable(self):
         record = dict(weights_bytes=128, gradients_bytes=0, optimizer_bytes=None, buffers_bytes=0,
