@@ -50,6 +50,14 @@ class TeacherStart(unittest.TestCase):
                                         model.context.parameters(), strict=True):
             self.assertTrue(torch.equal(target, old.lerp(student, 0.01)))
 
+    def test_teacher_does_not_override_the_encoder_or_predictor_draw(self):
+        model = self.jepa.initialize(dict(width=16, seed=97, encoder_seed=71, predictor_seed=83, teacher_seed=109))
+        for name, seed in [('context', 71), ('predictor', 83), ('target', 109)]:
+            self.torch.manual_seed(seed)
+            source = getattr(self.jepa.JEPA(16), name)
+            for a, b in zip(getattr(model, name).parameters(), source.parameters(), strict=True):
+                self.assertTrue(self.torch.equal(a, b), name)
+
     def test_pilot_has_a_matched_control_per_student(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)/'study'
