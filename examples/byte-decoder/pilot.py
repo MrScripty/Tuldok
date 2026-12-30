@@ -1,5 +1,6 @@
 """Run one short feasibility trial beside a copy of the prepared decoder code."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
@@ -11,10 +12,10 @@ from train import Fit, WARMUP
 from tuldok_log import MemoryMeter, TrainingCost, WorkMeter
 
 
-def sample_update(fit):
-    """Observe one warmup without holding references to its activations."""
+def sample_update(fit, meter=None):
+    """Observe one update. A supplied meter leaves publication to the caller."""
     model, optimizer = fit.model, fit.optimizer
-    with MemoryMeter(model, optimizer) as memory:
+    with nullcontext(meter) if meter is not None else MemoryMeter(model, optimizer) as memory:
         def mlp(module, args, output):
             memory.sample('mlp', activations=output)
 

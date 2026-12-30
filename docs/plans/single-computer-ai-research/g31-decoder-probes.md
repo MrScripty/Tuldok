@@ -34,3 +34,21 @@ and steps as repeated observations. If over budget, profile the phase
 reader on CPU and test a lower cost path against the same checks.
 A cadence forecast may divide positive incremental cost by the interval.
 Require actual timing before recommending a cadence.
+
+## CPU cost follow-up before changing the reader
+
+The CPU rehearsal took 10.38 ms extra per sampled update at 16 layers,
+width 96, three heads, context 32 and batch two on one thread. A separate
+cProfile run attributed 1.237 of the 1.378 seconds in sample to the
+storage traversal. Across 224 samples it visited 132,036 tensors. Check
+whether a single pass for parameters and gradients plus keeping device
+objects through collection reduces this cost. Preserve overlap priority,
+node limits and live state changes. Never reuse tensor identities across
+snapshots.
+
+Alternate the old and new readers over 100 pairs after ten warmups in
+each of three processes. Take a four-phase report on one frozen post-step
+model, including its gradients and AdamW state, at the rehearsal shape.
+Require identical reports and target at least 10% lower median elapsed
+time per process. Report misses. This isolates traversal, without timing
+training or callbacks. Repeat the matched updates with the new reader.
