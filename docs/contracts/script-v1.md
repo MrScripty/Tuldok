@@ -153,6 +153,18 @@ the copy locally without opening a project, restoring SQL or executing
 the saved code. With no `expect` it checks internal agreement only.
 The digest provides no authentication of the original author.
 
+To preserve the entire private research library, pass the optional
+`library=path` keyword or use `--include-library FILE`. Check
+`capabilities()['backup_project'].get('include_library')` before
+using this option with an older installation. The file must be a valid
+research map of at most 8 MiB containing this project at the current
+commit. Both backup and verification then return a `library` object
+with the number of `studies` and the file's `sha256`. Verification
+checks the original bytes in `payload/research.map.json` as part of
+the sealed payload. External report files are outside the copy.
+Readers predating the option reject these extended backups. Omitting
+the argument keeps the ordinary layout and omits the field.
+
 Both calls return the `tuldok_project_backup_v1` receipt. Fields include
 `format`, project ID in `project`, relative project `folder`, Git `revision`,
 counts of `runs`, `products` and interrupted `checkpoints`, `warnings`,

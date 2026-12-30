@@ -452,6 +452,8 @@ def _parser(only=None):
     backup = commands.add_parser('backup-project', parents=[database],
                                  help='save private Git history, project database and recorded run directories')
     backup.add_argument('destination', help='new directory outside the checkout and product storage')
+    backup.add_argument('--include-library', metavar='FILE',
+                        help='include the full private research map JSON, including other studies and excluding linked files')
     backup.add_argument('--json', action='store_true')
     verify_backup = commands.add_parser('verify-backup', help='check a private backup without opening a database')
     verify_backup.add_argument('directory')
@@ -5387,7 +5389,8 @@ def _database_command(arguments):
             return _script(arguments, dsn)
         if arguments.command == 'backup-project':
             from . import v1
-            report = v1.backup_project(arguments.folder, arguments.destination, dsn=dsn)
+            report = v1.backup_project(arguments.folder, arguments.destination,
+                                       library=arguments.include_library, dsn=dsn)
             return _backup_report(report, arguments.json, saved=True)
         if arguments.command == 'forget':
             return _forget(arguments, dsn)
@@ -5569,6 +5572,9 @@ def _backup_report(report, as_json, *, saved=False):
         print('Saved private backup.' if saved else 'Backup contents match the receipt.')
         print(f"{_plural(report['runs'], 'run')}, {_plural(report['products'], 'product')}, "
               f"{_plural(report['checkpoints'], 'checkpoint')} from interrupted training.")
+        if 'library' in report:
+            print(f"Private library with {_plural(report['library']['studies'], 'saved study record')} in "
+                  "payload/research.map.json. Open a copy in Map → Research library. Linked files need separate copies.")
         print('Backup SHA-256', report['sha256'])
         if saved:
             print('Keep the checksum separately. Protect the database, history and logs as private data.')
