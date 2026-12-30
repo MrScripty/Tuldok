@@ -636,6 +636,28 @@ tu products "$PROJECT" --save-to "$copy"
 tu verify-products "$copy"
 ```
 
+To find these outputs in **Map → Research library**, keep the SHA-256
+of `products.json` separately when saving the original. Choose your
+existing private library JSON and preview the change.
+
+```sh
+tu map-results "$LIBRARY" --products "$copy" "$INVENTORY_SHA256" --check
+tu map-results "$LIBRARY" --products "$copy" "$INVENTORY_SHA256"
+```
+
+The preview exits with 3 for changes, 0 when current and 1 on failure.
+Repeat `--products DIRECTORY SHA256` to check several copies in one
+update. Open the refreshed Map and search for **Saved results** or
+paste a digest. Each listed inventory counts only outputs produced by
+that project at that exact commit. One inventory can appear under
+several revisions. Copies can overlap. A recorded count describes the
+time of verification. Verify the copy again before relying on it.
+
+The Map keeps counts and inventory digests. Store locations privately
+alongside the original digests. A saved product can survive without
+a project backup. To recover run history, see
+[private project backups](#make-a-private-project-backup).
+
 To find a model or evaluation by name, run `tu verify-products "$copy" --index`
 and open `first-fit.html` beside the copy. Expand a run for filenames and
 sizes or choose **Open folder**. Keep the page private. Move it with the

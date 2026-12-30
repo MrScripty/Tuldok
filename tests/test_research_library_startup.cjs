@@ -16,15 +16,28 @@ async function verifyLibraryStartup() {
       }
     };
     vm.runInNewContext(script,{window,document:{getElementById:()=>null},location:{search},URLSearchParams});
-    function label() {
+    function label(q='JEPA') {
       const button = {closest:()=>null,classList:{toggle(){}}};
-      window.LabLibrary.label(button,'JEPA');
+      window.LabLibrary.label(button,q);
       return button.textContent;
     }
     return {listeners,requests,label};
   }
 
   for (const view of [start(null), start('agent'), start('owner','')]) assert.equal(view.requests.length,0);
+  const project = 'a'.repeat(32), revision = 'b'.repeat(40), sha256 = 'c'.repeat(64);
+  const row = {project,revision,sha256,recipes:2,benchmarks:3,other:0};
+  for (const savedResults of [[row],[row,row],[{...row,recipes:-1}],[{...row,revision:'e'.repeat(40)}],
+      [{...row,path:'private'}],[{...row,other:true}],null]) {
+    const view = start('owner');
+    const study = {id:'one',title:'Probe',links:{},models:[],project,revision,savedResults};
+    view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
+    await new Promise(resolve=>setImmediate(resolve));
+    for (const query of ['saved results',sha256]) {
+      assert.equal(view.label(query),savedResults?.length===1 && savedResults[0]===row
+        ? 'Search library · 1 matching study' : 'Research library · check saved map');
+    }
+  }
   const {listeners,requests,label} = start('owner');
   assert.deepEqual(requests.map(r=>r.url),['/api/desktop/research-library']);
   const reply = {ok:true,json:async()=>({format:'tuldok_research_map_v1',
