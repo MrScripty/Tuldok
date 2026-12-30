@@ -2321,6 +2321,8 @@ def _show_run(row, event, folder):
                 rows.append(('parent last logged step', report['last_logged_step']))
             gap = report['logged_step_gap']
             rows.append(('logged step gap', 'unknown' if gap is None else gap))
+            if (interval := report.get('logged_interval_seconds')) is not None:
+                rows.append(('parent logged interval', f'{interval:.4g} s'))
             for field, label in [('staging_seconds', 'staging'), ('restore_seconds', 'trainer-reported restore'),
                                  ('verification_seconds', 'post-run verification')]:
                 duration = report[field]
@@ -2360,7 +2362,10 @@ def _show_run(row, event, folder):
             message = item['status']
             if message == 'verified':
                 gap = item.get('logged_step_gap')
-                message += f"  logged gap {gap if gap is not None else 'unknown'}  {_size(item['bytes'])}  {item['identity']}"
+                message += f"  logged gap {gap if gap is not None else 'unknown'}"
+                if (interval := item.get('logged_interval_seconds')) is not None:
+                    message += f"  logged interval {interval:.4g} s"
+                message += f"  {_size(item['bytes'])}  {item['identity']}"
                 if not preview and not inspect_parent and (not selected or item['step'] > selected['step']):
                     preview = ['tu', 'plan', _positional_path(folder), row['reference'], '--continue-from',
                                row['id'], str(item['step']), item['identity']]
@@ -2378,6 +2383,8 @@ def _show_run(row, event, folder):
                 rows.append(('last logged step', recovery['last_logged_step']))
             gap = latest.get('logged_step_gap')
             rows.append(('latest logged gap', gap if gap is not None else 'unknown'))
+            if (interval := latest.get('logged_interval_seconds')) is not None:
+                rows.append(('latest logged interval', f'{interval:.4g} s'))
             choices = [item for item in recovery['checkpoints'] if not selected or item['step'] > selected['step']]
             if choices:
                 rows.append(('recent steps', ', '.join(str(item['step']) for item in choices[-8:])))
