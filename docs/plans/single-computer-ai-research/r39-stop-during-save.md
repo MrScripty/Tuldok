@@ -95,3 +95,35 @@ The private decoder-stop-2026-12-30 archive keeps both source
 bundles, request histories, controls, database dumps, backup receipts
 and the recovered product inventories. In the desktop library search
 for **Stop during a scheduled save** and open **Compared studies**.
+
+## Qualifying the generated decoder
+
+On the combined tree, [eight CPU fits](r39-decoder.json) with
+50,563,072 parameters each completed 48 updates, saving at step 24.
+Each engine ran twice with ordinary activations and twice with
+recomputation. Relative to [G39](g39-decoder-helpers.md), the only
+change in the [generated code inventory](r39-sources.json) was
+`code/train.py`. Both modes preserved data, trace, weights, validation
+scores, case ranking and saved activation storage. The two checkpoint
+digests changed with the source key. Each standard digest matched its
+corresponding uninterrupted control in the live stop experiment.
+Peak trainer RSS reached 1,233,460 KiB. Seven fits had host pressure
+flags. Use this result for correctness only.
+
+Use the same environment as above with an empty destination, a fresh
+database and a separate 4 GiB scope for the qualification.
+
+```sh
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 taskset -c 8 \
+  python -m scripts.benchmark_decoder_recompute "$DEST/qualification" --core 8 --verify-only
+python -m unittest test_tuldok_decoder_benchmark test_decoder_restore_overlap \
+  test_tuldok_decoder_gpu_benchmark test_tuldok_restarts \
+  test_tuldok_research_benchmark test_checkpoint_audit
+```
+
+On the trainer branch 255 of 259 tests passed on the initial run.
+All four skipped tests passed separately with the verified KMNIST
+cache and the [private full-volume setup](plan.md). The six modules
+above passed all 74 tests on the combined CPU tree. With the
+application interpreter alone, 30 decoder benchmark tests passed
+and the CPU template check required the training interpreter.
