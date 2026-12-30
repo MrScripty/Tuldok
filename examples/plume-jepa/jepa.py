@@ -108,13 +108,23 @@ def sampled_batches(cfg, size):
     return batches
 
 
+def initialize(cfg):
+    """Use intact initial layers from two complete draws, including the encoder's frozen copy."""
+    torch.manual_seed(cfg.get('encoder_seed', cfg['seed']))
+    model = JEPA(cfg['width'])
+    if 'predictor_seed' in cfg:
+        # A standalone predictor would consume the wrong part of the random stream.
+        torch.manual_seed(cfg['predictor_seed'])
+        model.predictor = JEPA(cfg['width']).predictor
+    return model
+
+
 def train_backbone(data, cfg, out):
     from tuldok_log import Logger, TrainingCost, WorkMeter
 
     batch, steps = cfg['batch'], cfg['steps']
-    torch.manual_seed(cfg['seed'])
     generator = torch.Generator().manual_seed(cfg['seed'] + 1)
-    model = JEPA(cfg['width'])
+    model = initialize(cfg)
     initial = hashlib.sha256(nn.utils.parameters_to_vector(model.parameters()).detach().numpy().tobytes())
     direct = cfg.get('objective') == 'direct'
     if direct:

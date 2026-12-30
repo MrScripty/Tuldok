@@ -136,6 +136,10 @@ readout replication and schedules no backbone training.
 to see why the six pairs and twelve pairs responded differently to a
 change in the teacher, including the influence of seed 97.
 
+[Separate the starting encoder and predictor](../../docs/research/jepa-initial-parts.md)
+to see why two changes of similar size affected different teachers.
+[Run the intervention](../../docs/plans/single-computer-ai-research/w64-initial-parts.md#reproduction).
+
 [Exchange frozen components within each training seed](../../docs/research/jepa-exchange.md)
 to test how the predictor and density readout work together.
 
