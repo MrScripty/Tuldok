@@ -1037,6 +1037,14 @@ alone. Use `--json` for the manifest path, project ID, revision and
 study ID. [The recovery check](plans/single-computer-ai-research/a50-study-sources.md)
 covers historical branches, analyses and a fresh validation run.
 
+When a recipe records a seed or settings file digest in the Map,
+restore checks it against the Git revision. It also checks the bytes
+of each indexed settings file in the new checkout, even for older
+maps without a digest. Indexing covers regular files up to 1 MiB
+under the code root. A matching seed describes the configuration.
+Only run records can show what a trainer actually used. See the
+[library recovery check](plans/single-computer-ai-research/a61-restore-settings.md).
+
 ### Keep other experiments for the next backup
 
 When several experiments share one repository, save their local
