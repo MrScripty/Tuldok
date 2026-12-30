@@ -23,6 +23,29 @@ class RecordedLineageTests(unittest.TestCase):
                      for name, parent in inputs.items()}
             yield key, ref, '', 'abc', json.dumps(doc), edges
 
+    def test_failed_check_never_blames_a_new_fit_or_an_unrelated_product(self):
+        products = {(ref, subject): dict(run_id=run, reference=ref, subject=subject, definition=definition,
+                                        inputs=inputs, current=True, commit=commit, state='succeeded', scratch=False)
+                    for run, ref, subject, commit, definition, inputs in self.rows(None, (list(self.links),))}
+        data = ('datasets/bank', '')
+        fit = ('recipes/base', '')
+        inspection = Mock(products=products, product_problems={data: 'its bytes changed'})
+
+        def reason():
+            return run_lineage.failed_check(inspection, 'eval', 'steps/test', '')
+
+        self.assertEqual(reason(), ('datasets/bank', 'data', 'its bytes changed'))
+        with patch.object(run_lineage, 'MAX_RUNS', 2):
+            self.assertIsNone(reason())
+        with patch.dict(products[fit], run_id='new'):
+            self.assertIsNone(reason())
+        with patch.dict(products[fit], current=False):
+            self.assertIsNone(reason())
+        with patch.dict(products[fit], inputs={'train': {}}):
+            self.assertIsNone(reason())
+        inspection.product_problems = {('recipes/other', ''): 'its bytes changed'}
+        self.assertIsNone(reason())
+
     def test_export_does_not_follow_unselected_runs_or_guess_missing_metadata(self):
         from tuldok_project.errors import ProjectError
         producer = dict(run_id='eval', scratch=False, adopted=False, **self.row)

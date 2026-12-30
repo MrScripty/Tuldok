@@ -4495,6 +4495,20 @@ runs the comparison uses the same checkout reading to check the producing
 revisions and their dependencies. Editing the evaluator or a shared
 training input can make results unavailable on the next page.
 
+If a ranked page reports a failed product check, use the suggested
+`tu run PROJECT RUN_ID` with your project folder to inspect the
+producer. A successful training exit can coexist with changed files.
+Compare the local copy with your original backup before deciding
+whether to rebuild. A content mismatch identifies a run's output
+tree. It cannot identify which file changed or who changed it.
+
+The reader follows recorded run IDs back from the selected evaluation.
+It names the first failed product in that order only when the current
+committed input graph can be verified within 64 runs. Incomplete
+history, a replaced run or an unrelated failure cannot establish that
+link. Check the benchmark plan when attribution is unavailable.
+A failed baseline can leave the subject's own values readable.
+
 Service clients can request `rank="regression"` with a `baseline` in
 `project.inspect_cases` versions 2 and 3. The response rows add `difference`
 and `outcome`. Version 1 supports only score order and takes no `rank`

@@ -396,6 +396,8 @@ def _product_problem(product, code=None, *, capture=None, history=None, ahead=No
             capture.verify(product, history=history)
         elif integrity.tree_digest(root, ahead=ahead) != product['content_sha256']:
             return f'its output content changed since run {_short(product["run_id"])}'
+    except integrity.ProductMismatch:
+        return f'its output content changed since run {_short(product["run_id"])}'
     except (OSError, RecursionError):
         return 'its output content could not be verified. Check permissions, links and active writers'
     return None
@@ -862,6 +864,7 @@ class Inspection:
         self.from_plans = from_plans
         self.measurements = result_rows.Measurements(project, historical=bool(from_plans))
         self.products = {}
+        self.product_problems = {}
         self.reproduction = {}
         self.ahead = None   # an integrity.ReadAhead over the products one status is about to verify
 
@@ -871,6 +874,7 @@ class Inspection:
             raise ValueError('Two historical selections are required.')
         self.from_plans = plans
         self.products = {}
+        self.product_problems = {}
         self.reproduction = {}
 
     def product_problem(self, product):
@@ -1156,6 +1160,7 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
     if case_subjects:
         changes = inspection.case_changes(commits)
     inspection.products = current
+    inspection.product_problems = missing
     held = graph.states(definitions, {ref: 'built' for (ref, subject), product in current.items()
                                       if not subject and (ref, subject) not in missing
                                       and not (ref in reproduce and product['adopted'])})

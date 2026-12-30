@@ -534,6 +534,37 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         weights.write_bytes(b'?' + weights.read_bytes()[1:])
         self.assertEqual(self.inspect()['lineage'], [])
 
+    def test_rejected_cases_name_the_exact_checked_product(self):
+        self.build_all()
+        products = {(item['reference'], item['subject']): item for item in self.products()}
+        for key in [('recipes/fit-a', ''), ('datasets/numbers', ''), ('benchmarks/score', 'fit-a')]:
+            with self.subTest(key=key):
+                product = products[key]
+                root = Path(product['directory'])
+                path = next(file for file in root.rglob('*') if file.is_file() and file.stat().st_size)
+                data = path.read_bytes()
+                path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                rejected = self.inspect()
+                self.assertEqual((rejected['rows'], rejected['lineage']), ([], []))
+                reason = rejected['reason']
+                self.assertIn('tu run PROJECT ' + product['run_id'], reason)
+                self.assertIn(key[0], reason)
+                self.assertIn('content changed', reason)
+                self.assertNotIn(str(root), reason)
+                if key[0] != 'datasets/numbers':
+                    self.assertTrue(self.ranked('--json', subject='zero')['rows'])
+                path.unlink()
+                reason = self.inspect()['reason']
+                self.assertIn('tu run PROJECT ' + product['run_id'], reason)
+                self.assertNotIn(str(root), reason)
+                path.write_bytes(data)
+                self.assertTrue(self.inspect()['rows'])
+        with patch.object(cases.integrity, 'verified_files', side_effect=PermissionError('/private/score')):
+            failure = self.inspect()
+        self.assertIn('could not be verified', failure['reason'])
+        self.assertNotIn('/private', failure['reason'])
+        self.assertNotIn('content changed', failure['reason'])
+
     def test_baseline_pairs_full_groups_and_counts_the_union(self):
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
         source = (self.code / 'score.py').read_text()
@@ -612,6 +643,7 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         self.assertFalse(rejected['rows'])
         self.assertFalse(rejected['lineage'])
         self.assertIn('Rebuild', rejected['reason'])
+        self.assertIn(self.products('recipes/fit-a')[0]['run_id'], rejected['reason'])
         with self.opened() as project:
             data = cases.inspect(project, 'score', 'zero', 'error', baseline='fit-a')
             self.assertTrue(data['rows'])

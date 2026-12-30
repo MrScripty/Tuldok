@@ -108,6 +108,28 @@ def _walk(project, records, chains, *, historical=False):
         active = [chain for chain in active if chain.pending and chain.state != 'unavailable']
 
 
+def failed_check(inspection, run, reference, subject):
+    """Only attribute failures to exact current products on a complete recorded path."""
+    if not run or not inspection.product_problems:
+        return None
+    records = {p['run_id']: p for p in inspection.products.values()}
+    chain = _Chain(run, reference, subject)
+    while chain.pending and chain.state == 'complete':
+        for key in chain.pending:
+            row = records.get(key)
+            if (not row or not row['current'] or row['state'] != 'succeeded' or row['scratch']
+                    or not row['commit'] or not builds.recorded_inputs(
+                        documents.decode(row['definition']), row['subject'], row['inputs'])):
+                return None
+        chain.advance(records)
+    if chain.state != 'complete':
+        return None
+    for key in chain.depth:
+        identity = chain.expected[key]
+        if problem := inspection.product_problems.get(identity):
+            return identity[0], key, problem
+
+
 def recorded_lineage(project, row, *, checkpoints=False):
     """Follow exact run IDs even when a newer product now occupies a reference."""
     chain = _Chain(row['id'], row['reference'], row['subject'], row['commit'])

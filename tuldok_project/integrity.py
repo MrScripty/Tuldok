@@ -251,15 +251,21 @@ def tree_digest(root, *, snapshot=False, ahead=None, on_file=None, expected_file
     return digest
 
 
+class ProductMismatch(OSError):
+    """A completed tree digest differed from the stored product digest."""
+
+
 def verified_files(root, expected, paths, *, limit, digests=None, optional=False, total_limit=None):
     """Capture selected regular files during the same walk that checks their product identity."""
     selected = {path: None for path in paths}
     # Only publish requested leaf hashes once the full product has passed.
     leaves = dict.fromkeys(digests) if digests is not None else {}
     # Optional files can be absent or too large to display. Their bytes still count toward identity.
-    if (not expected or _tree_digest(root, False, selected, limit, leaves, optional=optional,
-                                     total_limit=total_limit) != expected
-            or (not optional and None in selected.values())):
+    if not expected:
+        raise OSError('Product identity changed or a declared file is missing.')
+    if _tree_digest(root, False, selected, limit, leaves, optional=optional, total_limit=total_limit) != expected:
+        raise ProductMismatch('Product identity changed or a declared file is missing.')
+    if not optional and None in selected.values():
         raise OSError('Product identity changed or a declared file is missing.')
     if digests is not None:
         digests.update(leaves)
