@@ -19,7 +19,7 @@ SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93
 DECODER_GPU_RUNNER = '7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217'
 REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json': DECODER_GPU_RUNNER,
                      'b36-decoder.json': DECODER_GPU_RUNNER, 'r21-decoder.json': DECODER_GPU_RUNNER,
-                     'r23-decoder.json': DECODER_GPU_RUNNER,
+                     'r23-decoder.json': DECODER_GPU_RUNNER, 'b39-decoder.json': DECODER_GPU_RUNNER,
                      'g23a-decoder.json': SHARED_RUNNER}
 RECOMPUTATION_RECORDS = (*REFERENCE_RUNNERS, 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 
