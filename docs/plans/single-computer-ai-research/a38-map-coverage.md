@@ -66,8 +66,10 @@ python a38_coverage.py "$library/Research map.html" "$library" "$archive"
 The two roots contain the working copies and the full local archives.
 The script reads the embedded data without executing HTML. It ignores
 the generated Map sources directory, reads project recipes and opens
-standalone Git bundles in temporary bare repositories. It checks HEAD
-where available, otherwise every listed tip. The collection contained
+standalone Git bundles in temporary bare repositories. The December 29 audit checked HEAD
+where available, otherwise every listed tip. [A59](a59-retained-branches.md)
+also checks all advertised local branches and supports incremental
+backups with an explicit reference. The December 29 collection contained
 260 bundles with 157 distinct selected revisions. Identical recipe
 sets across replays count once. It reports the first path for each
 missing set and exits nonzero. Paths are private.
