@@ -257,7 +257,9 @@ window.LabLibrary = (() => {
     const current = snapshot(data);
     const [here] = index([current], 'Open project');
     button(header,'Save project map',()=>download(current));
-    const forget = button(header,'Clear files',()=>{ saved = []; pick(here); });
+    const returnToProject = () => pick(here,liveModel,false);
+    const forget = button(header,'Clear files',()=>{ saved = []; returnToProject(); });
+    const back = button(header,'Back to open project',returnToProject,'btn sm library-return');
     button(header,'Close',()=>box.close());
     if (desktop.length) add(box,'p',null,'Read-only collection · Choose a study to see its family tree. Solid branches show designs or checkpoints. Select a model for its inputs, comparisons and imports.');
     else add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.');
@@ -274,9 +276,10 @@ window.LabLibrary = (() => {
     const switcher = add(explorer,'div','library-switch');
     const models = add(explorer,'div','library-models');
     const family = add(explorer,'div','library-family');
+    const versions = add(explorer,'div');
     const detail = add(grid,'div','library-detail'); detail.tabIndex = -1;
     let study = here, model = here.models.get(selected) || here.models.values().next().value;
-    let preferFamily = false;
+    let liveModel = model, preferFamily = false;
     function switchView(show) {
       preferFamily = show;
       paint();
@@ -290,8 +293,8 @@ window.LabLibrary = (() => {
       study = s; model = m || s.models.values().next().value;
       search.value = ''; error.textContent = '';
       paint();
-      const panel = family.childElementCount ? family : focusModel || !s.models.size ? detail : models;
-      (panel.querySelector('[aria-current]') || panel).focus();
+      const panel = versions.childElementCount || family.childElementCount ? explorer : focusModel ? detail : models;
+      (panel.querySelector('[aria-current]') || versions.querySelector('button') || panel).focus();
       if (window.innerWidth < 760) {
         (panel === detail ? detail : explorer).scrollIntoView({block:'start'});
         const row = models.querySelector('[aria-current]');
@@ -353,19 +356,37 @@ window.LabLibrary = (() => {
       group('Compared studies','library-peers',Array.from(study.peers,other=>({other})));
     }
 
+    function projectStudies(entries) {
+      const group = add(versions,'div','library-project-studies');
+      add(group,'h3',null,'Saved studies for this project');
+      add(group,'p',null,'These entries share the open project ID. Choose one to see its recorded history.');
+      for (const entry of entries) {
+        const row = button(group,entry.title,()=>pick(entry,undefined,false,true),'library-row');
+        const revision = typeof entry.revision === 'string' && entry.revision.slice(0,10);
+        const captured = typeof entry.captured === 'string' && entry.captured;
+        add(row,'small',null,[entry.branchLabel,revision || captured || entry.id].filter(Boolean).join(' · '));
+        add(row,'small',null,entry.filename);
+      }
+    }
+
     function paint() {
       forget.hidden = !saved.length;
       tree.replaceChildren(); studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
-      family.replaceChildren(); switcher.hidden = true;
+      family.replaceChildren(); versions.replaceChildren(); switcher.hidden = true;
       const q = search.value.trim().toLowerCase();
       const options = new Map();
       for (const s of [here,...saved,...desktop]) {
         const all = matches(s,q), list = [...s.models.values()].filter(m => all || matches(m,q));
         if (all || list.length) options.set(s,list);
       }
-      add(studies,'h3',null,'Study entries · '+options.size);
-      if (!options.size) { add(studies,'p',null,'No matches. Try a recipe name or clear the search.'); return; }
+      add(studies,'h3',null,!q && options.size > 1 ? 'Open project + '+(options.size-1)+' saved' : 'Study entries · '+options.size);
+      if (!options.size) {
+        back.hidden = false;
+        add(studies,'p',null,'No matches. Try a recipe name or clear the search.');
+        return;
+      }
       if (!options.has(study)) study = options.keys().next().value;
+      back.hidden = study === here;
       for (const [s,visible] of options) {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
         add(b,'small',null,s.filename);
@@ -376,14 +397,21 @@ window.LabLibrary = (() => {
       if (!list.includes(model)) model = list[0];
       const linked = !!(study.parents.length || study.children.length || study.peers.size);
       const gitOnly = !linked && !!(study.gitEarlier?.length || study.gitLater?.length);
-      const history = !model || (preferFamily && (linked || gitOnly));
-      switcher.hidden = !model || (!linked && !gitOnly);
-      showFamily.textContent = gitOnly ? 'Git history' : 'Study family';
+      // Shared project identity is a way to find records, never a source or weight edge.
+      if (study === here) liveModel = model;
+      const entries = study === here && here.project
+        ? [...saved,...desktop].filter(s=>s.project === here.project) : [];
+      const hasHistory = linked || gitOnly || entries.length > 0;
+      const history = !model || (preferFamily && hasHistory);
+      switcher.hidden = !model || !hasHistory;
+      showFamily.textContent = entries.length ? 'Saved studies · '+entries.length
+        : gitOnly ? 'Git history' : 'Study family';
       showModels.textContent = 'Models · '+list.length;
       showFamily.setAttribute('aria-pressed',String(!!history));
       showModels.setAttribute('aria-pressed',String(!history));
       if (history) {
-        studyFamily(gitOnly);
+        if (entries.length) projectStudies(entries);
+        else studyFamily(gitOnly);
       } else {
         if (study !== here) diagram(tree,study,model,pick);
         add(models,'h3',null,'Models and checkpoints · '+list.length);
@@ -411,7 +439,8 @@ window.LabLibrary = (() => {
         for (const {other,label} of edges) {
           const target = other.study || other;
           const title = label === other.title || label === 'recipes/'+other.title ? label : label+' · '+other.title;
-          const b = button(group,title,()=>pick(target,other.study && other),'library-row');
+          const visit = () => other.study ? pick(target,other) : pick(target,undefined,false,history && preferFamily);
+          const b = button(group,title,visit,'library-row');
           if (target !== study && other.study) add(b,'small',null,target.title);
         }
       };

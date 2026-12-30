@@ -94,6 +94,19 @@ see the design and its branches. Follow **Parents and inputs** for the
 selected model. **Earlier studies** describes research history. Only
 an explicit import identifies a transfer between saved projects.
 
+To trace the project you have open, choose **Research library** and
+then **Saved studies** beside **Models**. When the project has no models,
+its saved entries appear directly. Choose a branch and revision to open
+its recorded history. The list matches project IDs, so it can find a
+renamed study and excludes unrelated projects with the same title. It
+appears only when a loaded collection has a matching ID. **Back to open
+project** returns to the working copy and your selected recipe.
+
+For example, in the retained collection, open Small research experiments
+and select the saved `fix/model-ancestry` entry. Follow **Earlier Git
+revisions** to `main`. To explore JEPA, use the library search across
+all projects.
+
 Choose **Study family** in the middle column to trace a question across
 studies. An analysis without models opens in this view automatically.
 Read the **Study path** from the earliest linked study down to the

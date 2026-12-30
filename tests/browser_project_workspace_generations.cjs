@@ -431,6 +431,52 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.equal(await evaluate("!!document.querySelector('.library-parents')"),false);
   check('A source-only fork exposes Git history without inferring model inputs or study links');
   check('A named Git branch finds its indexed predecessor without claiming model inheritance');
+  const live = saved.studies[0];
+  const alternate = {...gitBranch,id:'fork',project:project.id,title:live.title,gitParents:[gitBase.revision],
+    gitFirstParentPath:[gitBase.revision],links:{source:['Follow-up']}};
+  await loadStudies([gitBase, alternate, study('other-project',live.title,{}, {project:'e'.repeat(32)}),
+    study('unknown',live.title,{})]);
+  await until(() => evaluate("document.querySelectorAll('.library-studies button').length===5"),'two versions and two unrelated studies');
+  assert.equal(await evaluate("document.querySelector('.library-studies h3').textContent"), 'Open project + 4 saved');
+  await press('.library-studies button');
+  await evaluate(selectAdapter);
+  assert.equal(await selected(), adapter.id);
+  assert.equal(await evaluate("document.querySelector('.library-show-family').textContent"), 'Saved studies · 2');
+  await press('.library-show-family');
+  const savedTitles = () => evaluate("Array.from(document.querySelectorAll('.library-project-studies button'),b=>b.firstChild.textContent)");
+  assert.deepEqual(await savedTitles(),[gitBase.title,live.title]);
+  assert.ok(await evaluate("document.querySelector('.library-project-studies').textContent.includes('trial/三')"));
+  assert.ok(await evaluate("document.querySelector('.library-project-studies').textContent.includes('2222222222')"));
+  assert.deepEqual(await names('.library-earlier'),[]);
+  await shot('project-studies');
+  assert.ok(await press('.library-project-studies button:last-child'));
+  assert.deepEqual(await names('.library-earlier'),[gitBase.title]);
+  assert.ok(await press('.library-detail .library-git-earlier button'));
+  assert.deepEqual(await names('.library-later'),[live.title]);
+  assert.ok(await press('.library-later button'));
+  assert.ok(await press('.library-earlier button'));
+  assert.deepEqual(await names('.library-later'),[live.title]);
+  assert.ok(await press('.library-return'));
+  assert.equal(await selected(), adapter.id);
+  assert.equal(await evaluate("!!document.querySelector('.library-tree .node')"),false);
+  await press('.library-head button:nth-of-type(3)');
+  assert.equal(await selected(), adapter.id);
+  assert.ok(await evaluate("document.querySelector('.library-switch').hidden && !document.querySelector('.library-project-studies')"));
+  check('Project ID finds both saved studies, keeps the live recipe and excludes title-only matches');
+  await evaluate("document.querySelector('#research-library').close()");
+  await until(() => evaluate("!document.querySelector('#research-library')"),'previous library closed');
+  await evaluate(`window.LabLibrary.open({summary:{project_id:"analysis",name:"Forecast analysis"},
+    map:{models:[],edges:[],comparisons:[]}})`);
+  await loadStudies([gitBase,{...analysis,project:'analysis'}]);
+  await until(() => evaluate("document.querySelectorAll('.library-studies button').length===3"),'analysis snapshots');
+  assert.ok(await press('.library-studies button'));
+  assert.deepEqual(await savedTitles(),[analysis.title]);
+  assert.ok(await evaluate("document.activeElement.matches('.library-project-studies button')"));
+  assert.ok(await press('.library-project-studies button'));
+  assert.deepEqual(await names('.library-earlier'),[gitBase.title]);
+  assert.ok(await press('.library-return'));
+  assert.deepEqual(await savedTitles(),[analysis.title]);
+  check('The live analysis goes straight to its saved study choices without a model or an invented parent');
   assert.deepEqual(errors, [], 'Script errors'); assert.deepEqual(failedRequests, [], 'Failed requests');
   check('No script error, no failed request');
 })().catch(async error => {
