@@ -83,21 +83,36 @@ def _allocator(torch, device):
     return None
 
 
-def _attribute(events, present):
-    """Sweep partially overlapping address intervals on one device. No address leaves this function."""
-    active = [0] * len(GROUPS)
-    amounts = {name + '_bytes': 0 if name in present else None for name in GROUPS}
-    previous = 0
-    for address, group, delta in sorted(events):
-        if address > previous:
-            for index, count in enumerate(active):
-                if count:
-                    amounts[GROUPS[index] + '_bytes'] += address - previous
-                    break
-        active[group] += delta
-        previous = address
-    amounts['tensor_bytes'] = sum(size or 0 for size in amounts.values())
+def _attribute(spans, present):
+    """Attribute each byte once, in category priority order, on one device."""
+    spans.sort()
+    totals = [0] * len(GROUPS)
+    end = 0
+    for left, right, group in spans:
+        if left < end:
+            totals = _shared_bytes(spans)
+            break
+        totals[group] += right - left
+        end = right
+    amounts = {name + '_bytes': totals[i] if name in present else None
+               for i, name in enumerate(GROUPS)}
+    amounts['tensor_bytes'] = sum(totals)
     return amounts
+
+
+def _shared_bytes(spans):
+    # Union i covers groups 0 through i. In start order, only the part past
+    # its rightmost endpoint adds bytes. Subtract adjacent unions to charge
+    # each group just the storage left over by all higher priorities.
+    sizes = [0] * len(GROUPS)
+    ends = [0] * len(GROUPS)
+    for left, right, group in spans:
+        for i in range(group, len(GROUPS)):
+            if ends[i] >= right:
+                break  # every larger union already reaches this far
+            sizes[i] += right - max(left, ends[i])
+            ends[i] = right
+    return [sizes[0]] + [sizes[i] - sizes[i - 1] for i in range(1, len(GROUPS))]
 
 
 class _Census:
@@ -124,15 +139,14 @@ class _Census:
         except (ValueError, RuntimeError, AttributeError, NotImplementedError):
             self.skipped += 1
             return
-        events = self.devices.setdefault(device, [])
+        spans = self.devices.setdefault(device, [])
         if len(self.devices) > MAX_DEVICES:
             raise ValueError('Too many devices in a memory sample.')
         if size:
-            events.append((base, group, 1))
-            events.append((base + size, group, -1))
+            spans.append((base, base + size, group))
 
     def parameters(self, parameters):
-        # Priority is decided by the address sweep, independently of collection order.
+        # Priority is decided by storage attribution, independently of collection order.
         self.present.update(('weights', 'gradients'))
         weights, gradients = GROUPS.index('weights'), GROUPS.index('gradients')
         for parameter in parameters:
@@ -146,10 +160,11 @@ class _Census:
 
     def add(self, name, values):
         self.present.add(name)
-        group = GROUPS.index(name)
-        seen = set()
+        self._visit(GROUPS.index(name), values, set(), 0)
 
-        def visit(value, depth):
+    def _visit(self, group, values, seen, depth):
+        # A recursive closure would retain the census until cyclic collection.
+        for value in values:
             self.nodes += 1
             if self.nodes > MAX_NODES or depth > 64:
                 raise ValueError('Memory sample exceeds the traversal limit.')
@@ -157,17 +172,14 @@ class _Census:
                 self._tensor(group, value)
             elif isinstance(value, (Mapping, list, tuple)) and id(value) not in seen:
                 seen.add(id(value))
-                for item in value.values() if isinstance(value, Mapping) else value:
-                    visit(item, depth + 1)
-
-        for item in values:
-            visit(item, 0)
+                children = value.values() if isinstance(value, Mapping) else value
+                self._visit(group, children, seen, depth + 1)
 
     def finish(self, phase):
         devices = {}
-        for key, events in self.devices.items():
+        for key, spans in self.devices.items():
             device = str(key)
-            devices[device] = dict(_attribute(events, self.present), allocator=_allocator(self.torch, device))
+            devices[device] = dict(_attribute(spans, self.present), allocator=_allocator(self.torch, device))
         return dict(phase=phase, skipped_tensors=self.skipped, devices=devices)
 
 

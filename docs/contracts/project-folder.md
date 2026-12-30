@@ -5375,6 +5375,10 @@ applicable category in this order.
 
 `tensor_bytes` sums the attributed bytes at that instant. The trainer
 keeps storage addresses and tensor contents out of the report.
+Each phase reads the current storage again, including any replaced
+gradients or optimizer tensors. The meter keeps only the resulting
+counts between samples. For frequent sampling, [measure the cost on
+your own workload](../plans/single-computer-ai-research/g36-storage-census.md).
 Only dense strided CPU and CUDA tensors with accessible
 storage are supported. Unsupported tensors such as sparse, nested,
 uninitialized or meta tensors increment `skipped_tensors` for the phase.

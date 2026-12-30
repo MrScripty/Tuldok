@@ -1,4 +1,5 @@
 """Private phase accounting, using CPU PyTorch only. No device or driver discovery."""
+import gc
 from importlib import metadata
 import json
 import os
@@ -27,20 +28,20 @@ class Protocol(unittest.TestCase):
     def test_overlaps_match_an_independent_byte_by_byte_oracle(self):
         rng = random.Random(297)
         for _ in range(100):
-            events = []
+            spans = []
             owners = [None] * 256
             for group in range(len(memory.GROUPS)):
                 for _ in range(rng.randrange(8)):
                     start = rng.randrange(256)
                     stop = min(256, start + rng.randrange(1, 64))
-                    events.extend([(start, group, 1), (stop, group, -1)])
+                    spans.append((start, stop, group))
                     for index in range(start, stop):
                         if owners[index] is None:
                             owners[index] = group
-            rng.shuffle(events)
+            rng.shuffle(spans)
             expected = {name + '_bytes': owners.count(i) for i, name in enumerate(memory.GROUPS)}
             expected['tensor_bytes'] = 256 - owners.count(None)
-            self.assertEqual(memory._attribute(events, memory.GROUPS), expected)
+            self.assertEqual(memory._attribute(spans, memory.GROUPS), expected)
 
     def test_allocator_uses_only_an_initialized_device_and_never_resets_peaks(self):
         binding = Mock()
@@ -94,6 +95,48 @@ class Protocol(unittest.TestCase):
 
 @unittest.skipUnless(CPU, 'Use CPU-only PyTorch.')
 class Storage(unittest.TestCase):
+    def test_finished_and_refused_censuses_release_addresses_without_cyclic_gc(self):
+        refs = []
+
+        class Watch(memory._Census):
+            def __init__(self, torch):
+                super().__init__(torch)
+                refs.append(weakref.ref(self))
+
+        meter = tuldok_log.MemoryMeter(torch.nn.Linear(2, 1))
+        nested = [torch.ones(1)]
+        nested.append(nested)
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            with patch.object(memory, '_Census', Watch):
+                meter.sample('complete', inputs=nested)
+                with patch.object(memory, 'MAX_NODES', 4), self.assertRaisesRegex(ValueError, 'traversal'):
+                    meter.sample('refused', inputs=nested + [0])
+            self.assertEqual([reference() for reference in refs], [None, None])
+        finally:
+            if enabled:
+                gc.enable()
+
+    def test_shared_storage_can_change_priority_between_phases(self):
+        model = torch.nn.Linear(3, 1, bias=False)
+        opt = torch.optim.SGD(model.parameters())
+        source = bytearray(128)
+
+        def part(start, end):
+            return torch.frombuffer(source, dtype=torch.uint8, offset=start, count=end - start)
+
+        model.register_buffer('slice', part(40, 53))
+        opt.state[model.weight] = dict(left=part(21, 45), right=part(51, 60))
+        meter = tuldok_log.MemoryMeter(model, opt)
+        for name in ('overlap', 'replaced'):
+            meter.sample(name, inputs=part(0, 70), activations=[part(0, 90)] * 2, temporary=part(59, 128))
+            model.slice = part(0, 3)
+        first, second = (s['devices']['cpu'] for s in meter.summary()['samples'])
+        for sample, expected in [(first, [12, 13, 0, 26, 31, 20, 38]), (second, [12, 3, 0, 33, 34, 20, 38])]:
+            self.assertEqual([sample[name+'_bytes'] for name in memory.GROUPS], expected)
+            self.assertEqual(sample['tensor_bytes'], 140)
+
     def test_bounded_cyclic_state_repeat_limits_and_summary_isolation(self):
         model = torch.nn.Linear(2, 1)
         optimizer = torch.optim.SGD(model.parameters())
