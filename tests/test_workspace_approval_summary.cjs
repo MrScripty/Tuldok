@@ -1633,7 +1633,9 @@ async function currentBenchmarkRoute() {
   const parentAttempt = 'e'.repeat(32);
   const resumed = {...source('d'.repeat(32)),reference:'recipes/fit-a',checkpoint_history:{
     state:'truncated', selections:[{run:parentAttempt,step:16,identity:'f'.repeat(64),
-      commit:'a'.repeat(40),restoration:'confirmed'}]}};
+      commit:'a'.repeat(40),restoration:'confirmed',recovery:{staging_seconds:0,
+        last_logged_step:18,logged_step_gap:2,logged_interval_seconds:1.5,
+        first_after_parent:{step:19,seconds:3.25}}}]}};
   P.call = noChange;
   P.read = async (name,args) => {
     reads.push([name,args && JSON.parse(JSON.stringify(args))]);
@@ -1681,6 +1683,8 @@ async function currentBenchmarkRoute() {
   assert.ok(panel.buttons.some(button=>button.dataset.key==='cases:baseline:run:'+parentAttempt));
   assert.ok(panel.text.includes('Checkpoint '+'f'.repeat(64)));
   assert.match(panel.text,/Step 16.*Restoration confirmed.*Earlier checkpoint history truncated/s);
+  assert.match(panel.text,/Staging 0 s.*Logged step gap 2 through parent step 18.*Parent logged interval 1.5 s/s);
+  assert.ok(panel.text.includes('First log past parent at step 19 after 3.25 s from staging'));
   assert.match(panel.text,/case-2 region=east 2 6 4 Regressed/);
   assert.ok(requestRuns.every(run=>!panel.text.includes(run)));
   // A previously valid next page can disappear when a current producer has fewer rows.

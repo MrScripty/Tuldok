@@ -627,6 +627,17 @@ history's own `state`. Only `complete` reaches the start. An `unavailable`
 link or a `truncated` traversal can leave a shorter list or none at all.
 The reader checks up to 64 selections at a time across the requested fits.
 
+A confirmed selection may have a `recovery` object with observations
+from the child that loaded the checkpoint. Read `staging_seconds`
+independently. When present, `last_logged_step` belongs to the parent
+and `logged_step_gap` equals that step minus the checkpoint step.
+The optional `logged_interval_seconds` measures the corresponding
+interval in the parent's log. The optional `first_after_parent`
+contains the observed child `step` beyond the parent and `seconds`
+since staging began, including the copy. Polling can miss updates.
+Treat omitted values as unknown. Preserve observed zeros. Earlier
+readers and interrupted builders can leave no recovery details.
+
 Exit 1 means no current page or an unavailable requested comparison.
 Inspect reason or comparison.reason, review the plan and rebuild stale
 inputs. A missing optional trace alone still exits 0 with rows and a

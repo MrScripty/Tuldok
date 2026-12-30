@@ -151,6 +151,18 @@ window.LabCases = (() => {
           : h('strong', null, label);
         box.append(attempt, h('p', 'mono', ['Attempt ' + saved.run, 'Commit ' + saved.commit,
           'Checkpoint ' + saved.identity, 'Restoration ' + saved.restoration].join('\n')));
+        const cost = saved.recovery;
+        if (!cost) continue;
+        const lines = [];
+        const seconds = value => Number(value.toPrecision(4)) + ' s';
+        if (cost.staging_seconds != null) lines.push('Staging ' + seconds(cost.staging_seconds));
+        if (cost.logged_step_gap != null) {
+          lines.push('Logged step gap ' + cost.logged_step_gap + ' through parent step ' + cost.last_logged_step);
+        }
+        if (cost.logged_interval_seconds != null) lines.push('Parent logged interval ' + seconds(cost.logged_interval_seconds));
+        const point = cost.first_after_parent;
+        if (point) lines.push('First log past parent at step ' + point.step + ' after ' + seconds(point.seconds) + ' from staging');
+        box.appendChild(h('p', null, lines.join(' · ')));
       }
       if (history.state !== 'complete') {
         box.appendChild(h('p', 'note', 'Earlier checkpoint history ' + history.state + '.'));

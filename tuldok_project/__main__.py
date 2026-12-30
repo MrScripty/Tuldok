@@ -1443,6 +1443,15 @@ def _checkpoint_sources(rows):
         for item in history['selections']:
             print(f"  Step {item['step']} from {item['run']} at {item['commit']}")
             print(f"  Checkpoint {item['identity']} · restoration {item['restoration']}")
+            if cost := item.get('recovery'):
+                if 'staging_seconds' in cost:
+                    print(f"  Staging {cost['staging_seconds']:.4g} s")
+                if 'logged_step_gap' in cost:
+                    print(f"  Logged step gap {cost['logged_step_gap']} through parent step {cost['last_logged_step']}")
+                if 'logged_interval_seconds' in cost:
+                    print(f"  Parent logged interval {cost['logged_interval_seconds']:.4g} s")
+                if point := cost.get('first_after_parent'):
+                    print(f"  First log past parent at step {point['step']} after {point['seconds']:.4g} s from staging")
         if history['state'] != 'complete':
             print(f"  Earlier checkpoint history {history['state']}.")
 

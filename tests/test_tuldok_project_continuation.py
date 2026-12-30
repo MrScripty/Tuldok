@@ -43,6 +43,22 @@ report = dict(parent_run=item.run_id, parent_checkpoint=identity, restored_step=
 
 
 class Progress(unittest.TestCase):
+    def test_history_omits_missing_and_contradictory_recovery_observations(self):
+        observed = continuation._recovery
+        self.assertEqual(observed(8, {}), {})
+        sample = dict(staging_seconds=1, logged_step_gap=2, last_logged_step=10)
+        for bad in [dict(last_logged_step=7), dict(last_logged_step=2**53),
+                    dict(logged_step_gap=True), dict(logged_step_gap=3)]:
+            self.assertEqual(observed(8, {**sample, **bad}), dict(staging_seconds=1))
+        for bad in [None, 'text', dict(step=10, seconds=2), dict(step=11, seconds=0.5),
+                    dict(step=True, seconds=2), dict(step=12, seconds=float('inf'))]:
+            self.assertEqual(observed(8, dict(sample, first_after_parent=bad)), sample)
+        for bad in [False, -1, '0', float('nan')]:
+            self.assertEqual(observed(8, dict(staging_seconds=bad)), {})
+            self.assertEqual(observed(8, dict(sample, logged_interval_seconds=bad)), sample)
+        self.assertEqual(observed(10, dict(sample, logged_step_gap=0, logged_interval_seconds=1)),
+                         dict(sample, logged_step_gap=0))
+
     def test_samples_ignore_partial_lines_and_stop_after_new_work(self):
         from tempfile import TemporaryDirectory
 
@@ -436,7 +452,15 @@ if step == 2:
         return middle['run_id'], later, last['run_id']
 
     def test_scored_cases_follow_both_checkpoint_selections(self):
-        _, later, finished = self.score_after_two_stops()
+        middle, later, finished = self.score_after_two_stops()
+        # Keep the real selection and status. Fix observations independently of polling speed.
+        for run, last, gap, seconds in [(finished, 8, 2, 3.25), (middle, 2, 0, 0)]:
+            sample = dict(last_logged_step=last, logged_step_gap=gap, staging_seconds=0,
+                          logged_interval_seconds=gap * 0.25,
+                          first_after_parent=dict(step=last+1, seconds=seconds, extra='private'))
+            with self.opened() as project:
+                project._execute('UPDATE {schema}.runs SET restoration = restoration || %s::jsonb WHERE id = %s',
+                                 (json.dumps(sample), run))
         before = self.runs()
         self.payload.unlink()  # Reading history must not depend on retained payloads.
         with v1.Project(self.folder) as project:
@@ -447,6 +471,10 @@ if step == 2:
         self.assertEqual(history['state'], 'complete')
         self.assertEqual([{k: s[k] for k in self.selection} for s in history['selections']], [later, self.selection])
         self.assertEqual([s['restoration'] for s in history['selections']], ['confirmed', 'confirmed'])
+        for i, (last, gap, seconds) in enumerate([(8, 2, 3.25), (2, 0, 0)]):
+            self.assertEqual(history['selections'][i]['recovery'], dict(
+                last_logged_step=last, logged_step_gap=gap, logged_interval_seconds=gap * 0.25,
+                staging_seconds=0, first_after_parent=dict(step=last+1, seconds=seconds)))
         self.assertTrue(all('checkpoint_history' not in r for r in page['lineage']))
         scored = page['comparison']['lineage'][0]['run']
         args = ('run', self.folder, scored, '--lineage')
@@ -457,6 +485,9 @@ if step == 2:
         cases = self.cli('cases', self.folder, 'score', '--subject', 'fit-a', '--metric', 'error')
         for output in (cases, self.cli(*args)):
             self.assertEqual(output.returncode, 0, output.stderr)
+            self.assertIn('Logged step gap 2', output.stdout)
+            self.assertIn('First log past parent at step 9 after 3.25 s from staging', output.stdout)
+            self.assertIn('Logged step gap 0', output.stdout)
             for selection in (later, self.selection):
                 self.assertIn(selection['run'], output.stdout)
                 self.assertIn(selection['identity'], output.stdout)
@@ -486,6 +517,7 @@ if step == 2:
                 self.assertEqual(inspect(), dict(state='truncated', selections=history['selections'][:1]))
             project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (middle,))
             self.assertEqual(inspect()['selections'][1]['restoration'], 'unrecorded')
+            self.assertNotIn('recovery', inspect()['selections'][1])
             for bad in [dict(self.selection, run='0' * 32), dict(self.selection, run=finished),
                         dict(self.selection, run=middle), dict(self.selection, step=6),
                         dict(self.selection, identity='malformed'), dict(self.selection, parent_commit='0' * 40)]:
