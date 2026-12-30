@@ -1124,6 +1124,41 @@ environments, verify checkpoints, repeat the study verifier and review
 the next plan before starting training. See the [Python interface](contracts/script-v1.md#relocate-a-restored-run-history)
 and [plume recovery checks](plans/single-computer-ai-research/r17-relocate-runs.md).
 
+## Find training backups in the research Map
+
+To see which study revisions have recorded backups, check your
+trusted archives against the digest saved when each was created.
+Use an existing private Map. This command works offline without a
+database or checkout.
+
+```sh
+tu map-backups "$LIBRARY" --backup "$BACKUP" "$SAVED_SHA256" --check
+tu map-backups "$LIBRARY" --backup "$BACKUP" "$SAVED_SHA256"
+```
+
+Repeat `--backup DIRECTORY SHA256` for more copies. Tuldok verifies
+each entire archive, including duplicates, before recording anything.
+A failed check leaves the Map alone. Preview exits with 3 for proposed
+additions, 0 for none and 1 for a verification or file error. Use
+`--json` for updated entry IDs, the number of distinct matching receipts
+and unmatched digests. A verified backup without a matching project ID
+and full Git revision stays unmatched. Refresh with `--branches` if
+the corresponding checkout is missing from the Map.
+
+Reopen the file in **Map → Research library**. When records are present,
+choose **Backup recorded**, **With checkpoints** or **No backup listed**.
+Search by study title or paste a backup digest. Each record shows the
+project's run, product and interrupted training checkpoint counts. The
+Map saves the digest and counts with the project and revision. It omits
+archive paths. Keep the original receipts and locations separately.
+
+Records survive refresh even if an archive moves or disappears. Verify
+the original again [before recovery](#recover-a-private-project-in-one-command).
+The counts cover a whole project snapshot. Runs may span commits and
+snapshots may overlap. Check the run history to identify a particular
+fit. A missing record leaves recovery unknown. See the
+[library checks](plans/single-computer-ai-research/a62-map-histories.md).
+
 ## Keep the research library current
 
 Use a dedicated private JSON file. Give Tuldok a trusted directory of

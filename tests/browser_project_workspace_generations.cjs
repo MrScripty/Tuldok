@@ -349,6 +349,31 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
     study('join','Readout exchange',{left:['Background'],right:['Response']})
   ];
   const loadStudies = studies => load(JSON.stringify({format:'tuldok_research_map_v1',studies}));
+  const identity = {project:'a'.repeat(32),revision:'f'.repeat(40)};
+  const receipt = {...identity,sha256:'b'.repeat(64),runs:5,products:4,checkpoints:2};
+  const earlier = {...receipt,sha256:'c'.repeat(64),runs:4,checkpoints:0};
+  const grid = study('grid','Grid',{}, {...identity,projectBackups:[earlier,receipt]});
+  const controls = [study('other','Other',{}),grid];
+  await loadStudies(controls);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Grid')"), 'loaded backups');
+  const filterBackups = value => evaluate(`(() => {
+    const node = document.querySelector('.library-backups');
+    node.value = '${value}'; node.dispatchEvent(new Event('change'));
+    return Array.from(document.querySelectorAll('.library-studies button'),b=>b.firstChild.textContent);
+  })()`);
+  assert.deepEqual(await filterBackups('checkpoint'), ['Grid']);
+  assert.ok(await press('.library-studies button'));
+  assert.equal(await evaluate("document.querySelector('.library-backups').value"), 'checkpoint');
+  const records = await evaluate("Array.from(document.querySelectorAll('.library-backup'),b=>b.textContent)");
+  assert.equal(records.length,2);
+  assert.ok(records[0].includes('0 checkpoints') && records[0].includes(earlier.sha256));
+  assert.ok(records[1].includes('2 checkpoints') && records[1].includes(receipt.sha256));
+  assert.ok((await filterBackups('missing')).includes('Other'));
+  assert.deepEqual(await filterBackups('backup'), ['Grid']);
+  await loadStudies([{...grid,revision:'e'.repeat(40)}]);
+  await until(() => evaluate("document.querySelector('#research-library [role=alert]').textContent"), 'wrong backup revision refused');
+  assert.equal(await evaluate("document.querySelectorAll('.library-backup').length"), 2);
+  check('Backup filter keeps separate receipts, rejects changed revision and preserves the previous selection');
   await loadStudies(studyMap);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Readout exchange')"), 'study family');
   const branchView = '.library-show-branches';

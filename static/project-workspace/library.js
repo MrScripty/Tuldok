@@ -8,7 +8,7 @@ window.LabLibrary = (() => {
 
   function matches(m,q) {
     const src = m.origin || m.savedOrigin;
-    return !q || [m.id,m.title,m.project,m.revision,m.branchLabel,m.seed == null ? '' : 'seed '+m.seed,
+    return !q || [m.id,m.title,m.project,m.revision,m.branchLabel,m.backupDigests,m.seed == null ? '' : 'seed '+m.seed,
       src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
   }
 
@@ -123,6 +123,20 @@ window.LabLibrary = (() => {
       for (const key of ['gitBranches','gitParents','gitFirstParentPath']) {
         if (s[key] !== undefined) require(Array.isArray(s[key]) && s[key].every(text));
       }
+      const records = s.projectBackups === undefined ? [] : s.projectBackups;
+      require(Array.isArray(records));
+      const digests = new Set();
+      for (const r of records) {
+        require(r && Object.keys(r).length === 6 && text(r.project) && /^[a-f0-9]{32}$/.test(r.project)
+          && r.project === s.project && text(r.revision) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(r.revision)
+          && r.revision === s.revision && text(r.sha256) && /^[a-f0-9]{64}$/.test(r.sha256)
+          && !digests.has(r.sha256) && [r.runs,r.products,r.checkpoints].every(n=>Number.isSafeInteger(n) && n>=0)
+          && r.products <= r.runs);
+        digests.add(r.sha256);
+      }
+      s.projectBackups = records;
+      s.backupDigests = [...digests].join(' ');
+      s.hasCheckpoint = records.some(r=>r.checkpoints > 0);
       s.branchLabel = s.gitBranches?.join(', ');
       // A single repository revision can contain multiple studies.
       if (text(s.revision)) revisions.set(s.revision,revisions.has(s.revision) ? null : s);
@@ -268,6 +282,13 @@ window.LabLibrary = (() => {
     if (failed) error.textContent = 'Cannot read the desktop collection. Open a saved map here or check the launcher’s JSON file.';
     const tools = add(box,'div','library-tools');
     const branchButton = button(tools,'Study branches',()=>showBranches(outline.hidden),'btn sm library-show-branches');
+    const coverage = add(tools,'select','library-backups');
+    coverage.setAttribute('aria-label','Filter studies by recorded backups');
+    for (const [key,label] of [['','All studies'],['backup','Backup recorded'],
+        ['checkpoint','With checkpoints'],['missing','No backup listed']]) {
+      add(coverage,'option',null,label).value = key;
+    }
+    coverage.addEventListener('change',()=>{ preferFamily = false; paint(); });
     const search = add(tools,'input');
     if (desktop.length) search.value = query;
     search.type = 'search'; search.placeholder = 'Find a study, model, seed or run ID';
@@ -297,6 +318,7 @@ window.LabLibrary = (() => {
       if (s !== study) branchSource = undefined;
       study = s; model = m || s.models.values().next().value;
       search.value = ''; error.textContent = '';
+      if (!included(s) || s === here) coverage.value = '';
       paint();
       const panel = versions.childElementCount || family.childElementCount ? explorer : focusModel ? detail : models;
       (panel.querySelector('[aria-current]') || versions.querySelector('button') || panel).focus();
@@ -451,6 +473,7 @@ window.LabLibrary = (() => {
       branchButton.setAttribute('aria-expanded',String(show));
       intro.hidden = show;
       outline.hidden = !show;
+      coverage.hidden = show || ![...saved,...desktop].some(s=>s.projectBackups.length);
       grid.hidden = tree.hidden = search.hidden = show;
       if (show) {
         outline.scrollTop = 0;
@@ -458,6 +481,13 @@ window.LabLibrary = (() => {
       } else {
         outline.replaceChildren();
       }
+    }
+
+    function included(s) {
+      if (coverage.value === 'backup') return s.projectBackups.length > 0;
+      if (coverage.value === 'checkpoint') return s.hasCheckpoint;
+      if (coverage.value === 'missing') return s !== here && !s.projectBackups.length;
+      return true;
     }
 
     function paint() {
@@ -469,13 +499,14 @@ window.LabLibrary = (() => {
       const q = search.value.trim().toLowerCase();
       const options = new Map();
       for (const s of [here,...saved,...desktop]) {
+        if (!included(s)) continue;
         const all = matches(s,q), list = [...s.models.values()].filter(m => all || matches(m,q));
         if (all || list.length) options.set(s,list);
       }
-      add(studies,'h3',null,!q && options.size > 1 ? 'Open project + '+(options.size-1)+' saved' : 'Study entries · '+options.size);
+      add(studies,'h3',null,!q && !coverage.value && options.size > 1 ? 'Open project + '+(options.size-1)+' saved' : 'Study entries · '+options.size);
       if (!options.size) {
         back.hidden = false;
-        add(studies,'p',null,'No matches. Try a recipe name or clear the search.');
+        add(studies,'p',null,'No matches. Clear the search or change the filter.');
         return;
       }
       if (!options.has(study)) {
@@ -487,6 +518,7 @@ window.LabLibrary = (() => {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
         add(b,'small',null,s.filename);
         if (s.branchLabel) add(b,'small',null,'Seen on '+s.branchLabel);
+        if (s.projectBackups.length) add(b,'small',null,s.hasCheckpoint ? 'Backup with checkpoints' : 'Backup recorded');
         if (s === study) b.setAttribute('aria-current','true');
       }
       const list = options.get(study);
@@ -589,6 +621,18 @@ window.LabLibrary = (() => {
       fact('Report in the collection',study.report);
       fact('Project ID',study.project); fact('Indexed revision',study.revision);
       fact('Captured',study.captured);
+      if (study.projectBackups.length) {
+        add(detail,'h4',null,'Recorded project backups');
+        add(detail,'p',null,'Snapshots can overlap and include runs from other revisions. Match the SHA-256 to your private records and verify the backup before recovery.');
+        for (const r of study.projectBackups) {
+          const block = add(detail,'div','library-backup');
+          const count = (n,word) => n+' '+word+(n===1 ? '' : 's');
+          add(block,'p',null,[count(r.runs,'run'),count(r.products,'product'),count(r.checkpoints,'checkpoint')].join(' · '));
+          add(block,'code',null,r.sha256);
+        }
+      } else if (!coverage.hidden && study !== here) {
+        add(detail,'p',null,'No backup listed for this entry. Other copies may exist.');
+      }
       if (Array.isArray(study.inventorySources) && study.inventorySources.length) {
         add(detail,'p',null,'A listed inventory identifies a source project. It cannot establish which runs were used.');
         for (const source of study.inventorySources) {
@@ -621,7 +665,7 @@ window.LabLibrary = (() => {
       try {
         const next = (await Promise.all(files.map(read))).flat();
         if (!box.open || dialog !== box) return;
-        saved = next;
+        saved = next; coverage.value = '';
         const match = saved.find(s=>s.project === here.project && s.models.has(selected));
         pick(match || saved[0], match?.models.get(selected));
       } catch {
