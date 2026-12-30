@@ -847,8 +847,16 @@ def save_product_layout(directory):
         raise Error(f'Cannot save product layout: {exc}', 'invalid') from exc
 
 
-def recover_project(archive, destination, *, expect, dsn=None):
-    """Restore a trusted private backup to a new checkout and unused local project store."""
+def recover_project(archive, destination, *, expect, dsn=None, source_only=False):
+    """Restore a trusted backup, optionally recovering just its source without a database."""
+    if type(source_only) is not bool:
+        raise Error('Choose true or false for source_only.', 'invalid')
+    if source_only:
+        from . import snapshot, study_sources
+        try:
+            return study_sources.recover_source(archive, destination, expect)
+        except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+            raise Error(f'Cannot recover the project source. {exc}', 'invalid') from exc
     from . import recover_project as recovery
     return recovery.recover(archive, destination, expect, dsn)
 
@@ -1105,6 +1113,7 @@ def capabilities():
                               'requires_database': False, 'executes_project_code': False,
                               'requires_new_directory': True},
             'recover_project': {'python': 'v1.recover_project', 'cli': 'tu recover-project',
+                                'source_only': {'requires_database': False, 'executes_project_code': False},
                                 'requires_database': True, 'requires_new_directory': True,
                                 'requires_trusted_backup': True, 'requires_expected_sha256': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),

@@ -717,6 +717,8 @@ def _parser(only=None):
     recovery.add_argument('archive', help='trusted backup directory, including a database dump that can execute SQL')
     recovery.add_argument('destination', help='new checkout path outside the backup and product home')
     recovery.add_argument('--expect', required=True, help='SHA-256 recorded separately when making the backup')
+    recovery.add_argument('--source-only', action='store_true',
+                          help='recover only Git source, branches and tags without a database or research Map')
     recovery.add_argument('--database-url', help=f'the local Postgres database, default ${DATABASE_VARIABLE}')
     recovery.add_argument('--json', action='store_true')
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
@@ -5841,6 +5843,24 @@ def main(argv=None):
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1
+    if arguments.command == 'recover-project' and arguments.source_only:
+        from . import v1
+        try:
+            report = v1.recover_project(arguments.archive, arguments.destination, expect=arguments.expect,
+                                        source_only=True)
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(report)
+        else:
+            position = f"on branch {report['branch']}" if report['branch'] is not None else 'with detached HEAD'
+            print(f"Recovered source at {report['revision']} {position}. Open {report['manifest']}.")
+            print('Runs and products remain in the backup. No database was opened.')
+            print('Use refresh-map with --branches to include this checkout in your research library.')
+            for warning in report['warnings']:
+                print(warning)
+        return 0
     if arguments.command == 'restore-study':
         from . import v1
         try:
