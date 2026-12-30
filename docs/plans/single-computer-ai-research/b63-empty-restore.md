@@ -122,3 +122,26 @@ The separate [staging comparison](https://github.com/MrScripty/Tuldok/pull/608)
 kept all shared-host timings and added Accelerate. The prototype missed
 both 10% targets there. Its original 17.3% margin does not justify
 a change to the example.
+
+### Completed retry on 30 December 2026
+
+When both starting readings fell below 1%, we retried from the
+first warmup with the same criteria. The previous attempt had
+produced no launch records. All [20 launches](b63-quiet.json)
+passed admission. Maximum CPU and I/O readings before launch were
+0.33% and 0.97%. Other processes could still run during a measurement.
+Every trace and final state fingerprint matched the first series.
+Peak trainer RSS was 1,243,364 KiB.
+
+| Method | Median seconds through restore | Step 25 | Step 27 |
+| --- | ---: | ---: | ---: |
+| Managed | 2.029 | 3.190 | 5.312 |
+| Managed empty | 2.016 | 3.199 | 5.394 |
+| Direct | 2.214 | 3.338 | 5.492 |
+| Direct empty | 2.098 | 3.303 | 5.540 |
+
+**Neither timing result replicated.** Empty allocation reduced median
+restore time by 0.66%. It reached step 27 in 1.77% less time than
+the faster direct control and 1.56% more time than ordinary managed
+recovery. Keep ordinary initialization. The two series do not isolate
+which host conditions contributed to the different margins.

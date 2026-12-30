@@ -51,3 +51,13 @@ class DecoderAllocation(unittest.TestCase):
         for row in result['trials']:
             self.assertTrue(0 < row['peak_kib'] <= 3*1024**2)
             self.assertTrue(0 < row['restored'] < row['first'] < row['past'])
+
+    def test_quiet_repeat_matches_the_first_series_and_admits_every_launch(self):
+        first = base.read(PLAN/'b63-starts.json')
+        quiet = base.read(PLAN/'b63-quiet.json')
+        self.assertEqual(quiet, dict(first, trials=quiet['trials'], summary=replay['summarize'](quiet['trials'])))
+        for row in quiet['trials']:
+            for key in ('cpu', 'io'):
+                self.assertTrue(0 <= row['pressure'][key]['avg10'] < 1)
+            self.assertTrue(0 < row['peak_kib'] <= 3*1024**2)
+            self.assertTrue(0 < row['restored'] < row['first'] < row['past'])
