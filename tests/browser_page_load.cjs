@@ -14,6 +14,11 @@ function pageLoadTracker() {
         loaded.add(identity(frameId,loaderId));
       }
     },
+    async reload(send, until) {
+      const previous = (await send('Page.getFrameTree')).frameTree.frame;
+      await send('Page.reload');
+      await until(() => this.reloaded(previous));
+    },
     reloaded(previous) {
       const loader = mainLoaders.get(previous.id);
       return Boolean(loader && loader !== previous.loaderId && loaded.has(identity(previous.id,loader)));

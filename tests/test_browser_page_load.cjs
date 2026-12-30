@@ -17,3 +17,27 @@ assert.equal(tracker.reloaded(previous),false,'A late old-loader load event must
 lifecycle('main','new-document');
 assert.equal(tracker.reloaded(previous),true,'Only the changed main loader with its own load event qualifies');
 console.log('CDP reopen barrier rejects old documents, subframes and mismatched lifecycle events.');
+
+async function testReloadBarrier() {
+  const commands = [];
+  async function send(method) {
+    commands.push(method);
+    if (method === 'Page.getFrameTree') {
+      return {frameTree:{frame:{id:'main',loaderId:'new-document'}}};
+    }
+    assert.equal(method, 'Page.reload');
+  }
+  async function until(ready) {
+    assert.deepEqual(commands, ['Page.getFrameTree', 'Page.reload']);
+    assert.equal(ready(), false, 'The previous workbench can still say Collection ready.');
+    navigate('main','next-document');
+    lifecycle('main','next-document','DOMContentLoaded');
+    assert.equal(ready(), false, 'Do not query the DOM during navigation.');
+    lifecycle('main','next-document');
+    assert.equal(ready(), true);
+    commands.push('loaded');
+  }
+  await tracker.reload(send, until);
+  assert.deepEqual(commands, ['Page.getFrameTree', 'Page.reload', 'loaded']);
+}
+testReloadBarrier().catch(error => { console.error(error); process.exitCode = 1; });
