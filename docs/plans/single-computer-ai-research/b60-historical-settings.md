@@ -37,3 +37,17 @@ Never relabel the JEPA scores or attribute a fit to this child commit.
 Require fewer than 12 Git calls and at least a 3x speedup on the
 external grid. Check missing, linked, invalid and repeated paths,
 changes after checkout, exact budget and over-budget refusals.
+
+## Intermediate result and follow-up
+
+At c2644ba3, external median times fell by 34–39% across both series
+and JEPA external lookup fell from 149 Git calls to nine. Inline plume
+time rose from 20.47 to 22.72 ms in the first series (11.0%) and
+from 20.70 to 21.34 in the repeat (3.1%). The first series missed the
+10% ceiling. Both readers still located the same project twice.
+
+Keep the original criteria and repeat both series against d96dfbd2
+after reusing the exact project location from the verified benchmark.
+Require a single repository discovery for each single-commit panel.
+Retain both sets of timings. Rehearsals on other cores may affect
+wall times. One decoder qualification is running on a separate core.
