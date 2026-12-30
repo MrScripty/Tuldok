@@ -23,7 +23,8 @@ def _scalar(value):
 class _Predictions:
     """Keep only the selected subjects' optional traces from the product verification walk."""
 
-    def __init__(self, reference, subject, baseline):
+    def __init__(self, reference, subject, baseline, *, follow_limit=0):
+        self.follow_limit = follow_limit
         self.targets = {reference}
         self.subjects = {subject, baseline}
         self.files = {}
@@ -239,10 +240,10 @@ def _metrics(metric, also_metrics):
 
 
 def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None,
-            run=None, baseline_run=None, rank='value', also_metrics=None, limit=None, locate=None):
+            run=None, baseline_run=None, rank='value', also_metrics=None, limit=None, locate=None, predictions=None):
     name = documents.bare_name(benchmark, 'benchmarks')
     reference = 'benchmarks/' + name
-    traces = _Predictions(reference, subject, baseline)
+    traces = predictions if predictions is not None else _Predictions(reference, subject, baseline)
     inspection = builds.Inspection(project, files=traces)
     doc = project._require_benchmark(name, subject, baseline, definitions=inspection.definitions)
     if baseline == subject:
@@ -375,6 +376,10 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
     result['selected'], result['selected_group'] = selected[:2]
     result['trace'], result['reason'] = _read_trace(traces.files[run_id], selected[0], metric, selected[2],
                                                    selected[1], selected[5])
+    if traces.follow_limit:
+        for i, row in enumerate(result['rows'][:traces.follow_limit]):
+            trace, issue = _read_trace(traces.files[run_id], row['case'], metric, row['value'], row['group'], rows[i][5])
+            row.update(position=result['offset'] + i + 1, total=result['total'], trace=trace, trace_reason=issue)
     comparison = result.get('comparison')
     if comparison and not comparison.get('reason'):
         row = next(r for r in result['rows'] if (r['case'], r['group']) == selected[:2])
@@ -396,19 +401,69 @@ def _shared_cases(pages):
             for (case, group), ranks in sorted(positions.items()) if len(ranks) > 1]
 
 
+def _follow_columns(project, page, specs, keys, predictions):
+    """Rank inside the group filter, count repetitions across all groups, then select exact rows."""
+    run = page['lineage'][0]['run']
+    rows = page['rows']
+    higher = [key for key in keys if specs[key].get('better') == 'higher']
+    records = project._execute('''WITH linked AS (
+            SELECT s.metric FROM {schema}.result_summaries s
+            JOIN {schema}.products p ON p.run_id = s.run_id AND p.current
+            WHERE s.run_id = %s AND s.benchmark = %s AND s.subject = %s
+              AND s.grp = '' AND s.metric = ANY(%s)
+        ), measurements AS (
+            SELECT metric, case_id, grp, value, reason,
+                   count(*) OVER (PARTITION BY metric, case_id) AS occurrences
+            FROM {schema}.result_values JOIN linked USING (metric)
+            WHERE benchmark = %s AND subject = %s
+        ), ranked AS (
+            SELECT *, count(*) OVER (PARTITION BY metric) AS total,
+                   row_number() OVER (PARTITION BY metric ORDER BY
+                       CASE WHEN metric = ANY(%s::text[]) THEN value ELSE -value END ASC NULLS LAST,
+                       case_id COLLATE "C", grp COLLATE "C") AS position
+            FROM measurements WHERE %s = '' OR %s = ANY(string_to_array(grp, ';'))
+        )
+        SELECT metric, case_id, grp, value, reason, occurrences, position, total
+        FROM linked LEFT JOIN (
+            SELECT * FROM ranked
+            WHERE (case_id, grp) IN (SELECT * FROM unnest(%s::text[], %s::text[]))
+        ) selected USING (metric)''',
+        (run, page['benchmark'], page['subject'], list(keys), page['benchmark'], page['subject'],
+         higher, page['group'], page['group'], [r['case'] for r in rows], [r['group'] for r in rows]))
+    linked = {}
+    for key, case, labels, value, reason, occurrences, position, total in records:
+        linked.setdefault(key, {})[case, labels] = (value, reason, occurrences, position, total)
+    for row in rows:
+        case, labels = row['case'], row['group']
+        row['readings'] = {key: {} for key in keys}
+        for key, cell in row['readings'].items():
+            match = linked.get(key, {}).get((case, labels))
+            if not match:
+                reason = 'No matching row' if key in linked else 'No measurements linked to this run'
+                cell.update(value=None, reason=reason, position=None, total=None, trace=[], trace_reason=reason)
+                continue
+            value, reason, occurrences, position, total = match
+            trace, issue = _read_trace(predictions.files[run], case, key, value, labels, occurrences)
+            cell.update(value=value, reason=reason, position=position, total=total, trace=trace, trace_reason=issue)
+
+
 def readings(project, benchmark, subject, metric, *, show_metrics=None, also_metrics=None, group='', offset=0,
-             limit=10, case=None, case_group=None):
+             limit=10, case=None, case_group=None, follow=False):
     """Rank a subject once with extra columns or independently on each requested outcome."""
     if type(limit) is not int or not 1 <= limit <= PAGE or type(offset) is not int or not 0 <= offset < 2**31:
         raise ProjectError(f'Choose a limit of 1 to {PAGE} and an offset of 0 to 2147483647.', 'invalid')
     if not all(isinstance(item, str) for item in (benchmark, subject, group)):
         raise ProjectError('Supply benchmark, subject and group as text.', 'invalid')
+    if type(follow) is not bool or follow and (limit > 10 or also_metrics is not None):
+        raise ProjectError('Follow up to ten rows with optional extra columns, without separate rankings.', 'invalid')
     if show_metrics is not None and also_metrics is not None:
         raise ProjectError('Choose extra columns or separate rankings.', 'invalid')
     keys = _metrics(metric, show_metrics)
     name = documents.bare_name(benchmark, 'benchmarks')
     locate = None if case is None and case_group is None else (case, '' if case_group is None else case_group)
-    page = inspect(project, name, subject, metric, group=group, offset=offset, also_metrics=also_metrics, locate=locate)
+    predictions = _Predictions('benchmarks/' + name, subject, None, follow_limit=limit if follow else 0)
+    page = inspect(project, name, subject, metric, group=group, offset=offset, also_metrics=also_metrics,
+                   locate=locate, predictions=predictions)
     doc = project.definition_record('benchmarks/' + name)['document']
     specs = {m['id']: m for m in doc['metrics']}
     if any(key not in specs for key in keys):
@@ -419,11 +474,13 @@ def readings(project, benchmark, subject, metric, *, show_metrics=None, also_met
                       better=specs[key].get('better', 'none'), baseline=None, rows=report['rows'][:limit])
     if also_metrics:
         page['shared_cases'] = _shared_cases(pages)
-    if not show_metrics:
-        return page
     rows = page['rows']
-    page['shown_metrics'] = {key: specs[key].get('better', 'none') for key in show_metrics}
-    if not rows:
+    if show_metrics:
+        page['shown_metrics'] = {key: specs[key].get('better', 'none') for key in show_metrics}
+    if not show_metrics or not rows:
+        return page
+    if follow:
+        _follow_columns(project, page, specs, show_metrics, predictions)
         return page
     run = page['lineage'][0]['run']
     values = project._execute('''SELECT s.metric, v.case_id, v.grp, v.value, v.reason
