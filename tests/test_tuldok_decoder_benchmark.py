@@ -185,6 +185,10 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
+            current = study.b1.read(study.REFERENCE.with_name('r28-decoder.json'))
+            self.assertEqual(study.b1.digest(sources), current['sources'])
+            # The interrupted write diagnostic changed only the bundled reader.
+            sources['code/tuldok_log/checkpoints.py'] = '89d371a0d8249948ca8c4ee2891b107aab11bc2520eee992a4b3d20c751b38c0'
             current = study.b1.read(study.REFERENCE.with_name('b39-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
             # Staging changed only the checkpoint module shipped with the decoder.
@@ -213,7 +217,7 @@ class Evidence(unittest.TestCase):
     def test_reader_diagnostics_preserve_both_requested_stop_checkpoints(self):
         original = study.b1.read(study.REFERENCE)['studies']['byte-decoder']
         before = study.b1.read(study.REFERENCE.with_name('r21-decoder.json'))
-        for revision in ('r23', 'b39'):
+        for revision in ('r23', 'b39', 'r28'):
             with self.subTest(revision=revision):
                 after = study.b1.read(study.REFERENCE.with_name(f'{revision}-decoder.json'))
                 self.assertNotEqual(before['sources'], after['sources'])
@@ -279,14 +283,14 @@ class Evidence(unittest.TestCase):
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json',
-                  'b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json')
+                  'b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json', 'r28-decoder.json')
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):
                 data = study.b1.read(study.REFERENCE.with_name(name))
                 if name in recent:
                     expected = study.SHARED_RUNNER if name == 'g23a-decoder.json' else study.DECODER_GPU_RUNNER
                     self.assertEqual(data['runner'], expected)
-                    if name in ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json'):
+                    if name in ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json', 'r28-decoder.json'):
                         self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
                         self.assertIs(data['verification_only'], True)
                         self.assertEqual(set(data['summary']), {'saved_fraction'})

@@ -843,6 +843,8 @@ check the recent state files before reviewing a continuation.
 ```python
 check = v1.verify_checkpoints('project', run_id)
 print(check['status'], check['omitted'])
+if check.get('unpublished_writes'):
+    print('Unpublished writes were ignored. Review the verified steps.')
 for item in check['checkpoints']:
     gap = item.get('logged_step_gap')
     seconds = item.get('logged_interval_seconds')
