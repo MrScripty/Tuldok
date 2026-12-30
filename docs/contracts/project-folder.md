@@ -8056,6 +8056,7 @@ The source attempt must have ended as failed, cancelled, timed-out,
 over-disk or unknown with no live processes detected. Choose a command
 recipe with the same definition and exact input runs already built. A
 continuation without `parent_commit` also requires pending work.
+
 A continuation plan warns when this process would inherit a different
 `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL` or `TZ`. It names
 added, removed and changed settings without printing values. For
