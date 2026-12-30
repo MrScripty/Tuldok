@@ -797,6 +797,12 @@ def save_product_layout(directory):
         raise Error(f'Cannot save product layout: {exc}', 'invalid') from exc
 
 
+def recover_project(archive, destination, *, expect, dsn=None):
+    """Restore a trusted private backup to a new checkout and unused local project store."""
+    from . import recover_project as recovery
+    return recovery.recover(archive, destination, expect, dsn)
+
+
 def restore_products(directory, destination):
     """Copy a checkout and reconstruct recorded empty directories in a new verified export."""
     from . import product_layout
@@ -996,6 +1002,9 @@ def capabilities():
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
                               'requires_database': False, 'executes_project_code': False,
                               'requires_new_directory': True},
+            'recover_project': {'python': 'v1.recover_project', 'cli': 'tu recover-project',
+                                'requires_database': True, 'requires_new_directory': True,
+                                'requires_trusted_backup': True, 'requires_expected_sha256': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},

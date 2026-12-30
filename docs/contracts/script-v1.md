@@ -163,6 +163,35 @@ apply. Errors raise `v1.Error` without partial results. The inventory
 supplies the metadata and expected tree hashes. Protect it separately.
 Compare each destination with its reported file hash after copying.
 
+## Recover a private project
+
+Use a trusted private project backup and an independently saved digest.
+Database restoration executes SQL. See [profile and space requirements](../research-projects.md#recover-a-private-project-in-one-command).
+
+```python
+from tuldok_project import v1
+
+report = v1.recover_project(backup, new_checkout, expect=saved_sha256)
+print(report["folder"], report["revision"], report["branch"])
+```
+
+The optional keyword `dsn` selects a local database. The selected home
+comes from the local profile. Both this call and `tu recover-project
+BACKUP CHECKOUT --expect SHA256 --json` return `tuldok_recovery_v1`.
+The report records the project ID (`project`), backup digest (`backup`),
+absolute project folder and store root (`folder`, `home`), selected Git
+revision and branch, counts of runs, products and interrupted checkpoints
+and the original backup warnings. A project folder can be nested under
+the checkout. No environment is installed or trainer invoked.
+
+The command verifies a private copy before loading the database.
+PostgreSQL stages the import outside the project namespace. The final
+transaction verifies run files, updates run and product locations
+and binds the new checkout. The checkout and product directories
+are published separately before committing that transaction.
+PostgreSQL cannot roll back filesystem renames. Following an uncertain
+commit, inspect both storage locations and the database before retrying.
+
 ## Check paired training results
 
 [Choose the independent unit](project-folder.md#choose-the-unit-before-requesting-intervals)

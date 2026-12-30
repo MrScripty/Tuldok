@@ -455,15 +455,15 @@ def _parser(only=None):
     def add(name, parents, help_text):
         return commands.add_parser(name, parents=parents, help=help_text, description=help_text)
 
-    add('open', [reading], 'import the folder into the database, or attach to it when nothing changed')
+    add('open', [reading], 'open a project and import changed files')
     listing = add('list', [reading], 'list the definitions with their state')
     listing.add_argument('--kind', choices=KINDS, help='only definitions of this kind')
     show = add('show', [reading], 'show one definition, what it uses and what uses it')
     show.add_argument('reference', help='for example recipes/pilot-dense-k1')
-    graph = add('graph', [reading], 'print the definitions with their state and the uses between them')
+    graph = add('graph', [reading], 'show definition states and dependencies')
     graph.add_argument('--order', action='store_true', help='print the build order instead')
-    add('status', [reading], 'list unsaved edits and files changed on disk since the last import')
-    add('map', [reading], 'print the groups with their models by kind of change, the lines, comparisons and track')
+    add('status', [reading], 'list unsaved edits and changed project files')
+    add('map', [reading], 'show model groups, ancestry, comparisons and track')
     setting = add('set', [opening], 'replace or add a definition in the database (not saved to the folder)')
     setting.add_argument('reference', help='for example recipes/pilot-dense-k1')
     setting.add_argument('file', help='the file holding the new definition text')
@@ -676,12 +676,18 @@ def _parser(only=None):
                                   help='with --save-to, include recorded input run IDs for an offline guide')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
-    source = commands.add_parser('restore-study', help='check out the exact saved study revision from a local Git bundle')
+    source = commands.add_parser('restore-study', help='restore a mapped revision from a local Git bundle')
     source.add_argument('map', help='trusted local research map JSON')
     source.add_argument('study', help='entry ID in the saved map')
     source.add_argument('bundle', help='trusted local Git bundle containing the recorded commit and its history')
     source.add_argument('destination', help='new local checkout directory')
     source.add_argument('--json', action='store_true', help='print the manifest path, revision and project ID')
+    recovery = commands.add_parser('recover-project', help='restore a trusted private backup into unused storage')
+    recovery.add_argument('archive', help='trusted backup directory, including a database dump that can execute SQL')
+    recovery.add_argument('destination', help='new checkout path outside the backup and product home')
+    recovery.add_argument('--expect', required=True, help='SHA-256 recorded separately when making the backup')
+    recovery.add_argument('--database-url', help=f'the local Postgres database, default ${DATABASE_VARIABLE}')
+    recovery.add_argument('--json', action='store_true')
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
@@ -5245,6 +5251,8 @@ def _database_command(arguments):
     try:
         if arguments.command == 'decision-review':
             return _decision_review(arguments, dsn)
+        if arguments.command == 'recover-project':
+            return _recover_project(arguments, dsn)
         if arguments.command in ('resume', 'check-trials'):
             return _comparison(arguments, dsn)
         if arguments.command in ('script', 'trial', 'vary'):
@@ -5305,6 +5313,25 @@ def _database_command(arguments):
     except psycopg.Error as exc:
         print(f'The database failed: {str(exc).strip() or type(exc).__name__}', file=sys.stderr)
         return 1
+
+
+def _recover_project(arguments, dsn):
+    from . import v1
+
+    report = v1.recover_project(arguments.archive, arguments.destination, expect=arguments.expect, dsn=dsn)
+    if arguments.json:
+        print(json.dumps(report, ensure_ascii=True))
+    else:
+        def count(key, name):
+            return f"{report[key]} {name}{'' if report[key] == 1 else 's'}"
+
+        print(f"Recovered {count('runs', 'run')}, {count('products', 'product')} and "
+              f"{count('checkpoints', 'interrupted checkpoint')}.")
+        print(f"Open {report['folder']} on branch {report['branch']} with this profile.")
+        print("Review environments and external data before starting work.")
+        for warning in report['warnings']:
+            print(warning)
+    return 0
 
 
 def _print_experiment(arguments, item):
