@@ -247,6 +247,53 @@ class Conditions(unittest.TestCase):
         return v1.compare_saved_seeds(self.project, self.outputs, 'score', 'error',
                                       **(dict(arms=['arm', 'x', 'y']) | options))
 
+    def set_arms(self, left, right):
+        for i, value in enumerate((right, left, left, right)):
+            path = self.project/f'recipes/arm-{i}.json' if i else self.settings
+            doc = json.loads(path.read_bytes())
+            settings = doc['run']['settings'] if i else doc
+            settings['arm'] = value
+            path.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+
+    def test_typed_arms_across_both_readers_and_historical_settings(self):
+        expected = self.seeds()['comparisons'][0]
+        for kind, left, right, labels in [('integer', -2, 0, ['-2', '0']), ('boolean', False, True, ['false', 'true'])]:
+            self.set_arms(left, right)
+            self.settings.write_text('{}')
+            args = dict(arms=['arm', *labels], arm_type=kind)
+            report = self.seeds(**args)
+            self.assertEqual(report['arm_type'], kind)
+            self.assertEqual(report['comparisons'][0], dict(expected, candidate=labels[1]))
+            self.assertEqual(list(report['levels']), labels)
+            reversed_arms = self.seeds(arms=['arm', *reversed(labels)], arm_type=kind)
+            self.assertEqual(reversed_arms['comparisons'][0]['mean'], -expected['mean'])
+            conditions = self.read(**args)
+            self.assertEqual(conditions['arm_type'], kind)
+            self.assertEqual(conditions['interaction']['mean'], 4)
+            for name, result, extra in [('seeds', report, []), ('conditions', conditions,
+                                        ['--change', 'read', 'a', 'b', '--split', 'move', 'stay', 'turn'])]:
+                cmd = run('compare-saved-'+name, self.project, self.outputs, 'score', 'error',
+                          '--arms', *args['arms'], '--arm-type', kind, *extra, '--json', database=False)
+                self.assertEqual(cmd.returncode, 0, cmd.stderr)
+                self.assertEqual(json.loads(cmd.stdout), result)
+            self.git('restore', 'code/config.json')
+            with self.assertRaisesRegex(v1.Error, 'arm-type'):
+                self.seeds(arms=args['arms'])
+
+    def test_arm_labels_do_not_cross_types(self):
+        for left, right, kind, labels in [
+                (0, 1, 'boolean', ['false', 'true']), (False, True, 'integer', ['0', '1']),
+                (0.0, 1.0, 'integer', ['0', '1']), ('false', 'true', 'boolean', ['false', 'true']),
+                (0, '1', 'integer', ['0', '1']), (0, 1, 'integer', ['0', '01']),
+                (False, True, 'boolean', ['False', 'True']), (None, True, 'boolean', ['false', 'true'])]:
+            self.set_arms(left, right)
+            with self.subTest(kind=kind, left=left), self.assertRaises(v1.Error):
+                self.seeds(arms=['arm', *labels], arm_type=kind)
+        with self.assertRaises(v1.Error):
+            self.seeds(arm_type='float')
+
     def test_saved_seed_means_weight_each_family_once_and_keep_all_runs(self):
         # Give the first case an extra measurement with a tie.
         for doc in self.files:

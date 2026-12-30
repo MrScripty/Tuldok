@@ -861,7 +861,10 @@ def _parser(only=None):
     conditions.add_argument('benchmark', help='benchmark name or reference')
     conditions.add_argument('metric', help='metric to compare')
     conditions.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
-                            help='recipe setting and two string values')
+                            help='recipe setting and two arm labels')
+    for reader in (seeds, conditions):
+        reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'), default='string',
+                            help='type of the recipe setting, default string. Use false and true for booleans')
     conditions.add_argument('--seed-key', default='seed', help='integer recipe setting to pair on (default seed)')
     conditions.add_argument('--change', required=True, nargs=3, metavar=('FIELD', 'BEFORE', 'AFTER'),
                             help='measurement group field and two values to compare within each case')
@@ -3207,7 +3210,7 @@ def _compare_saved_seeds(arguments):
     try:
         report = v1.compare_saved_seeds(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                        limit=arguments.limit)
+                                        limit=arguments.limit, arm_type=arguments.arm_type)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3236,7 +3239,7 @@ def _compare_saved_conditions(arguments):
     try:
         report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
                                              arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                             change=arguments.change, split=arguments.split)
+                                             change=arguments.change, split=arguments.split, arm_type=arguments.arm_type)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1

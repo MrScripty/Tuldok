@@ -871,22 +871,23 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
 
-def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20):
+def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string'):
     """Compare complete saved arms by committed seed and rank mean case losses, without a database."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seeds(project, Path(directory), benchmark, metric, arms=arms,
-                                              seed_key=seed_key, limit=limit)
+                                              seed_key=seed_key, limit=limit, arm_type=arm_type)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
-def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed'):
+def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed',
+                             arm_type='string'):
     """Compare complete paired two-by-two evaluations by committed recipe settings, offline."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare(project, Path(directory), benchmark, metric, arms=arms,
-                                        change=change, split=split, seed_key=seed_key)
+                                        change=change, split=split, seed_key=seed_key, arm_type=arm_type)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved conditions: {exc}', 'invalid') from exc
 
