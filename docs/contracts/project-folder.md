@@ -7475,6 +7475,22 @@ incompatible state stops the operation. There is no automatic fallback.
 Only load checkpoints from trusted sources. A digest cannot establish
 authorship.
 
+**Independent setup.** For large checkpoints you can pass
+`prepare=build_trainer` to `open_checkpoint`. This no-argument callable
+runs on the calling thread after identity, compatibility and size checks.
+The reader may hash the pinned file on a helper thread while you construct
+the model and optimizer. It waits for both operations and rechecks the
+file before giving you the stream. The callback receives no checkpoint
+data. It can run even if the digest fails, so use it only for private
+setup that is safe to discard. Keep it free of training, publication,
+retention and any operation waiting for exclusive access to the file.
+
+With one CPU, less than 64 MiB of state or no available helper thread,
+verification precedes setup. Omitting the callback keeps the usual
+synchronous read. Let failures propagate and discard the trainer on
+error. Write the continuation confirmation only after the context
+closes successfully and all training state has been restored.
+
 **Retention.** `CheckpointWriter(output, compatibility=key, parent=selected,
 keep_last=K)` chains successive `save(step, write)` calls. Omit the limit
 to retain all. A positive K keeps the latest K saves this writer made.

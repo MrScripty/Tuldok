@@ -330,10 +330,21 @@ def _verify(stream, item, before):
 
 
 @contextmanager
-def open_checkpoint(output, step, *, identity, compatibility):
-    """Yield the selected read-only stream, rewound after verification. Never select a fallback."""
+def open_checkpoint(output, step, *, identity, compatibility, prepare=None):
+    """Yield verified bytes at offset zero. Optionally prepare the trainer on the calling thread.
+
+    Preparation may run during verification and even if verification fails. It must be
+    independent of checkpoint contents and must not publish results or request retention.
+    """
     with _pinned(output, step, identity, compatibility) as (stream, item, before):
-        _verify(stream, item, before)
+        if prepare is None:
+            _verify(stream, item, before)
+        else:
+            with _overlap(item.size, _verify, stream, item, before):
+                prepare()
+            # The setup callback can outlast the digest, including on a single CPU.
+            if _check_size(stream, item) != before:
+                raise CheckpointError(f'Checkpoint changed while preparing step {step}.')
         stream.seek(0)
         yield stream
 
