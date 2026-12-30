@@ -52,3 +52,63 @@ the same margin. Byte decoder is a single-outcome control. Flag over
 timing with researcher usability. The direct control has no automatic
 checkout or upstream verification. The two CLI commands can see
 different evaluations if another build publishes between calls.
+
+## Results on December 29, 2026
+
+[Raw elapsed milliseconds](b38-timing.json) from a Core Ultra 9 275HX
+on Linux, Python 3.12.3 with bytecode writes disabled and PostgreSQL
+16.15. The original was a clean export of ef1c07a9. Both versions
+used the same projects, database socket and Python environment.
+The host was shared, including regression tests on CPUs 6 and 8.
+
+| Validation study | Metrics | Original median ms | Combined median ms | Direct median ms | Less time vs original |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Byte decoder | 1 | 961.27 | 959.63 | 27.96 | 0.2% |
+| Character flow | 7 | 1023.58 | 590.46 | 25.98 | 42.3% |
+| Plume world | 6 | 1019.48 | 591.35 | 30.23 | 42.0% |
+
+Both multi-metric lookups cleared 10%. The decoder single-command
+control met the regression bound. The direct script was fastest on
+every project. It checked the digest of a known results file with
+the producer IDs supplied. It did not resolve a checkout, identify the
+producer, verify the upstream products or supply traces. The two-command
+control's second read fetched the whole small panel. This result
+describes the cost of a specific terminal workflow on these projects.
+
+All 54 timed responses matched on the three producer IDs, the top
+five cases and all requested readings. Each combined response matched
+the Python API. Removing the new fields recovered the original page
+including its first trace. Run lists and products stayed unchanged.
+These panels have no repeated groups. Tests cover shuffled readings,
+repeated IDs, missing rows, zero, an unavailable measurement and a
+metric detached from its producer.
+
+### A diagnostic example
+
+On the pilot plume model, scene 50 had the largest endpoint error
+(92.14%). Scene 54 ranked third (82.85%) but had the largest mass
+drift of all 12 scenes (96.05%). Checked the displayed endpoint,
+maximum mass drift and teacher-forced errors of the top five directly
+against the two futures and 48 steps in curves.npz. All 15 matched
+exactly. These are descriptive validation examples from one fit.
+
+### Reproduction
+
+Use the three recovered CPU projects from the private
+evaluator-cost-2026-12-29 archive. It holds both profiles per project,
+the code edits, raw controls, plan checks, test logs, a local database
+dump and the curve verifier. A second import using the original file
+locations reopened all three pages with no pending work. Keep paths
+and the database private. Use a separate source export in ORIGINAL
+and set TULDOK_DATABASE_URL and TULDOK_PROJECT_HOME for this profile.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 taskset -c 4 \
+  "$CPU" -m scripts.benchmark_case_readings "$ORIGINAL" "$PROJECTS" "$OUT"
+```
+
+All 110 case inspection, result, Python v1 and CLI tests passed.
+Five focused tests passed after adding the timing checks and a
+same-size change to a producer's weights. Ruff passed.

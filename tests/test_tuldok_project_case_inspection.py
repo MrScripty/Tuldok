@@ -1,7 +1,9 @@
 """Ranked values, run lineage and optional prediction traces must refer to the same case."""
 import json
+from itertools import permutations
 import math
 from pathlib import Path
+from statistics import median
 import sys
 import tempfile
 import unittest
@@ -17,6 +19,18 @@ from tuldok_project import snapshot, v1
 
 
 class InspectionMeasurements(unittest.TestCase):
+    def test_single_subject_timings_include_all_orders_and_outcomes(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b38-timing.json'
+        reports = json.loads(path.read_bytes())
+        self.assertEqual({k: len(p['metrics']) for k, p in reports.items()},
+                         {'byte-decoder': 1, 'character-flow': 7, 'plume-world': 6})
+        routes = ('original', 'combined', 'direct')
+        for report in reports.values():
+            rounds = report['rounds']
+            self.assertEqual([tuple(r) for r in rounds], list(permutations(routes)))
+            self.assertTrue(all(math.isfinite(t) and t > 0 for r in rounds for t in r.values()))
+            self.assertEqual(report['median_ms'], {k: median(r[k] for r in rounds) for k in routes})
+
     def test_recompute_paired_read_timings(self):
         path = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-research/b11-inspection.json'
         reports = json.loads(path.read_text())
@@ -106,6 +120,75 @@ for i in range(65):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def test_show_metrics_on_the_ranked_cases_with_full_groups(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
+        script = (self.code / 'score.py').read_text()
+        self.write_code('score.py', script[:script.index('values = []')] + """
+values = [dict(case='repeat', metric='error', value=value, group=dict(region=key))
+          for key, value in [('a', 8), ('b', 7), ('c', 6), ('d', 5)]]
+values.extend([
+    dict(case='repeat', metric='seconds', value=80, group=dict(region='d')),
+    dict(case='repeat', metric='seconds', value=None, reason='No timer', group=dict(region='b')),
+    dict(case='repeat', metric='seconds', value=0, group=dict(region='a'))])
+""" + script[script.index('document = '):])
+        self.commit('Time only selected measurements in a different order.')
+        self.build_all()
+        before = self.runs()
+        args = ('--show-metric', 'seconds')
+        page = self.ranked(*args, '--json')
+        self.assertEqual([r['group'] for r in page['rows']], ['region=' + key for key in 'abcd'])
+        self.assertEqual([r['readings']['seconds'] for r in page['rows']], [
+            dict(value=0, reason=None), dict(value=None, reason='No timer'),
+            dict(value=None, reason='No matching row'), dict(value=80, reason=None)])
+        text = self.ranked(*args)
+        self.assertIn('No timer', text)
+        self.assertIn('seconds', text)
+        self.assertEqual(self.ranked(*args, '--group', 'region=d', '--json')['rows'], page['rows'][3:])
+
+        def read(**options):
+            return v1.case_readings(self.folder, 'benchmarks/score', 'fit-a', 'error',
+                                    show_metrics=['seconds'], **options)
+
+        with patch.object(snapshot, 'located', wraps=snapshot.located) as revision:
+            self.assertEqual(read(), page)
+            self.assertEqual(revision.call_count, 1)
+        self.assertEqual(read(offset=1, limit=2)['rows'], page['rows'][1:3])
+        original = self.ranked('--json')
+        page.pop('shown_metrics')
+        for row in page['rows']:
+            row.pop('readings')
+        self.assertEqual(page, original)
+        self.assertEqual(before, self.runs())
+        with self.opened() as project:
+            project._execute("UPDATE {schema}.result_summaries SET run_id = NULL WHERE metric = 'seconds'")
+        for row in read()['rows']:
+            self.assertIsNone(row['readings']['seconds']['value'])
+            self.assertIn('run', row['readings']['seconds']['reason'])
+
+    def test_show_metrics_rechecks_evidence_and_rejects_ambiguous_options(self):
+        self.build_all()
+
+        def read(**options):
+            return v1.case_readings(self.folder, 'score', 'fit-a', 'error', **options)
+
+        for metrics in [[], ['error'], ['seconds', 'seconds'], ['unknown'], ['seconds'] * 8, 'seconds']:
+            with self.subTest(metrics=metrics), self.assertRaises(v1.Error):
+                read(show_metrics=metrics)
+        for key, value in [('limit', True), ('limit', 51), ('limit', 0), ('offset', -1), ('group', 1)]:
+            with self.assertRaises(v1.Error):
+                read(show_metrics=['seconds'], **{key: value})
+        for args in [('--baseline', 'zero'), ('--also-metric', 'seconds'), ('--rank', 'regression')]:
+            self.ranked('--show-metric', 'seconds', *args, status=2)
+        self.assertTrue(read(show_metrics=['seconds'])['rows'])
+        weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
+        original = weights.read_bytes()
+        weights.write_bytes(b'?' + original[1:])
+        self.assertFalse(read(show_metrics=['seconds'])['rows'])
+        weights.write_bytes(original)
+        self.assertTrue(read(show_metrics=['seconds'])['rows'])
+        self.write_code('score.py', '# pending evaluator edit')
+        self.assertFalse(read(show_metrics=['seconds'])['rows'])
+
     def test_rank_multiple_metrics_with_one_checked_pair(self):
         self.edit('benchmarks/score', lambda doc: doc['metrics'][1].update(better='higher'))
         self.git('add', 'project/benchmarks/score.json')

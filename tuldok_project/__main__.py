@@ -510,6 +510,8 @@ def _parser(only=None):
     selection.add_argument('--pair-seeds', nargs=2, metavar=('BASELINE_PREFIX', 'CANDIDATE_PREFIX'), action='append',
                            help='rank readings that regressed across all recorded fit seeds')
     cases.add_argument('--metric', required=True, help='the metric id, worst first when a direction is declared')
+    cases.add_argument('--show-metric', action='append', dest='show_metrics', metavar='ID',
+                       help='show another metric on these same cases for one subject (repeat up to seven times)')
     cases.add_argument('--also-metric', action='append', dest='also_metrics', metavar='ID',
                        help='add an outcome with --pair-seeds or --rank regression (repeat up to seven times)')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
@@ -1401,7 +1403,7 @@ def _case_table(page):
     start = page['offset'] + 1
     print(f"{page['subject']} by {page['metric']}, {direction}. "
           f"Rows {start}–{start + len(page['rows']) - 1} of {page['total']}.")
-    header = ('case', 'group', 'value')
+    header = ('case', 'group', 'value', *page.get('shown_metrics', ()))
     if 'counts' in comparison:
         header += ('baseline',)
     if page['rank'] == 'regression':
@@ -1410,6 +1412,8 @@ def _case_table(page):
     for row in page['rows']:
         value = row['value'] if row['value'] is not None else json.dumps(row['reason'])
         cells = (json.dumps(row['case']), json.dumps(row['group']) if row['group'] else '-', value)
+        cells += tuple(r['value'] if r['value'] is not None else json.dumps(r['reason'])
+                       for r in row.get('readings', {}).values())
         if 'baseline' in row:
             cells += (row['baseline'] if row['baseline'] is not None else json.dumps(row['baseline_reason']),)
         if 'difference' in row:
@@ -1446,6 +1450,17 @@ def _cases(project, arguments):
         raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
     if not 0 <= arguments.offset < 2**31:
         raise UsageError('Choose --offset between 0 and 2147483647.')
+    if arguments.show_metrics:
+        if arguments.pair_seeds or arguments.baseline or arguments.rank == 'regression' or arguments.also_metrics:
+            raise UsageError('Use --show-metric with one --subject and no comparison or --also-metric.')
+        page = case_inspection.readings(project, arguments.benchmark, arguments.subject, arguments.metric,
+                                        show_metrics=arguments.show_metrics, group=arguments.group,
+                                        offset=arguments.offset, limit=arguments.limit)
+        if arguments.json:
+            _json(page)
+        else:
+            _case_table(page)
+        return 0 if page['rows'] else 1
     if arguments.also_metrics and not arguments.pair_seeds and arguments.rank != 'regression':
         raise UsageError('Use --also-metric with --pair-seeds or with --subject, --baseline and --rank regression.')
     if arguments.pair_seeds:

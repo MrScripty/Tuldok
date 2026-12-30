@@ -4442,6 +4442,11 @@ includes the group and its linked summary. Changing metric or page keeps
 the group. Choose **Show all groups** or the subject table to see all
 measurements (omitted or empty group). Select a case to see its prediction.
 
+For a single subject, use [`tu cases --show-metric`](script-v1.md#read-other-outcomes-on-the-same-cases)
+to read other measurements for each ranked case and full group from
+that run. This option keeps one ranking. Use `--also-metric` with
+regression ranking to rank each outcome independently.
+
 To find where a change hurt performance, select another subject under
 **Compare cases against**, then choose **Worst change first**. This
 option needs a metric where lower or higher is better. The list shows

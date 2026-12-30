@@ -213,6 +213,45 @@ It cannot verify matching, training ancestry, independence or provenance.
 
 ## Rank current cases
 
+### Read other outcomes on the same cases
+
+When looking at one model, start with the outcome that defines the
+ranking. In the plume validation pilot, for example, find the five
+largest endpoint errors and check how much mass drift and one-step
+error each scene had. This reads the current verified evaluation.
+It never schedules a fit or evaluator.
+
+```sh
+tu cases project validation --subject baseline --metric endpoint \
+  --show-metric mass --show-metric teacher --limit 5
+```
+
+```python
+from tuldok_project import v1
+
+page = v1.case_readings("project", "validation", "baseline", "endpoint",
+                        show_metrics=["mass", "teacher"], limit=5)
+for row in page["rows"]:
+    print(row["case"], row["group"], row["value"], row["readings"]["mass"])
+```
+
+Use the benchmark and subject IDs in your own project. The local
+Python call accepts `group`, `offset` (default 0), `limit` (default 10,
+maximum 50), `dsn`, `rebind` and `on_conflict`. It returns the same
+page as CLI `--json`. With one to seven extra metric IDs, the page
+includes `shown_metrics` mapping each ID to its declared direction or
+`none`. Each row adds `readings` keyed by those IDs. The original
+metric determines the order, selected case and optional trace.
+
+Each reading contains `value` and `reason`. Look for null explicitly
+so that a measured zero survives. An unavailable reading carries its
+recorded reason. A missing match or a missing link to this run has an
+explanation in the same field. Rows match on the full group even when
+the filter names only one key. This is a descriptive view of the
+selected cases. It cannot show whether mass loss caused the errors.
+
+### Rank scores and compare with a baseline
+
 ```sh
 tu cases project validation --subject baseline --metric nll --limit 4 --json
 ```
