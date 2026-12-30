@@ -9,7 +9,7 @@ import re
 from pathlib import Path, PurePosixPath
 import tempfile
 
-from . import documents, folder, graph, saved_products, snapshot
+from . import documents, folder, graph, research_results, saved_products, snapshot
 
 FORMAT = 'tuldok_research_map_v1'
 MAP_LIMIT = 8 << 20  # The workspace file picker accepts up to 8 MiB.
@@ -326,6 +326,7 @@ def _load(raw):
         raise ValueError('Choose a Tuldok research map JSON file or a new filename.')
     _check(data['studies'])
     for entry in data['studies']:
+        research_results.validate(entry)
         if (not isinstance(entry.get('models'), list) or not isinstance(entry.get('project', ''), str)
                 or any(not isinstance(m, dict) or not isinstance(m.get('sha256', ''), str)
                        or not isinstance(m.get('settingsSha256', ''), str)

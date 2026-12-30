@@ -6,7 +6,9 @@ window.LabLibrary = (() => {
   let saved = [], desktop = [], dialog, loading = false, failed = false, generation = 0;
   const configured = new URLSearchParams(location.search).get('library') === '1';
 
+  const resultSearch = new WeakMap();
   function matches(m,q) {
+    if (q && resultSearch.get(m)?.includes(q)) return true;
     const src = m.origin || m.savedOrigin;
     return !q || [m.id,m.title,m.project,m.revision,m.branchLabel,m.backupDigests,m.seed == null ? '' : 'seed '+m.seed,
       src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
@@ -119,6 +121,18 @@ window.LabLibrary = (() => {
     local(studies);
     const revisions = new Map();
     for (const s of studies.values()) {
+      const results = s.savedResults === undefined ? [] : s.savedResults;
+      require(Array.isArray(results));
+      const inventories = new Set();
+      for (const r of results) {
+        require(r && Object.keys(r).length === 6 && text(r.project) && /^[a-f0-9]{32}$/.test(r.project)
+          && r.project === s.project && text(r.revision) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(r.revision)
+          && r.revision === s.revision && text(r.sha256) && /^[a-f0-9]{64}$/.test(r.sha256)
+          && !inventories.has(r.sha256) && (r.recipes || r.benchmarks || r.other)
+          && [r.recipes,r.benchmarks,r.other].every(n=>Number.isSafeInteger(n) && n>=0 && n<=16777216));
+        inventories.add(r.sha256);
+      }
+      if (inventories.size) resultSearch.set(s, 'saved results '+[...inventories].join(' '));
       s.gitEarlier = []; s.gitLater = [];
       for (const key of ['gitBranches','gitParents','gitFirstParentPath']) {
         if (s[key] !== undefined) require(Array.isArray(s[key]) && s[key].every(text));
@@ -278,6 +292,7 @@ window.LabLibrary = (() => {
     const intro = add(box,'p');
     intro.textContent = desktop.length ? 'Read-only collection · Choose a study to see its family tree. Solid branches show designs or checkpoints. Select a model for its inputs, comparisons and imports.'
       : 'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.';
+    if (desktop.some(s=>s.savedResults?.length)) intro.textContent += ' Search for “Saved results” or a products.json digest to find archived outputs.';
     const error = add(box,'p','failure'); error.setAttribute('role','alert');
     if (failed) error.textContent = 'Cannot read the desktop collection. Open a saved map here or check the launcher’s JSON file.';
     const tools = add(box,'div','library-tools');
@@ -517,6 +532,7 @@ window.LabLibrary = (() => {
       for (const [s,visible] of options) {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
         add(b,'small',null,s.filename);
+        if (s.savedResults?.length) add(b,'small',null,'Saved results');
         if (s.branchLabel) add(b,'small',null,'Seen on '+s.branchLabel);
         if (s.projectBackups.length) add(b,'small',null,s.hasCheckpoint ? 'Backup with checkpoints' : 'Backup recorded');
         if (s === study) b.setAttribute('aria-current','true');
@@ -617,6 +633,18 @@ window.LabLibrary = (() => {
         add(detail,'p',null,'Git history tracks source changes. It does not establish which weights were used.');
         relatives('Earlier Git revisions',study.gitEarlier,'library-git-earlier');
         relatives('Later Git revisions',study.gitLater,'library-git-later');
+      }
+      if (study.savedResults?.length) {
+        add(detail,'h4',null,'Saved results for this revision');
+        add(detail,'p',null,'Each inventory lists outputs from this project and commit. Copies can overlap. Verify the files before use. Run history requires a separate project backup.');
+        const count = (n,word) => n+' '+word+(n===1 ? '' : 's');
+        for (const r of study.savedResults) {
+          const block = add(detail,'div','library-results');
+          add(block,'p',null,[count(r.recipes,'recipe output'),count(r.benchmarks,'benchmark output'),
+            count(r.other,'other output')].join(' · '));
+          add(block,'small',null,'products.json SHA-256');
+          add(block,'code',null,r.sha256);
+        }
       }
       for (const hash of study.gitParents || []) fact('Git parent commit',hash);
       fact('Report in the collection',study.report);

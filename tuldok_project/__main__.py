@@ -747,6 +747,12 @@ def _parser(only=None):
                               help='verify a run and its recorded inputs in a --with-lineage export (repeatable)')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
+    results = commands.add_parser('map-results', help='find verified run outputs by producing revision in Map')
+    results.add_argument('map', help='existing private research library JSON')
+    results.add_argument('--products', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
+                         help='saved products and separately recorded products.json digest (repeatable)')
+    results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
+    results.add_argument('--json', action='store_true')
     restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
     restore.add_argument('directory', help='saved directory beside its DIRECTORY.layout.json')
     restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
@@ -5960,6 +5966,21 @@ def main(argv=None):
             if result.get('updated'):
                 print(f"Studies with updated branches or settings: {len(result['updated'])}")
         return 3 if arguments.check and (result['added'] or result['linked'] or result.get('updated')) else 0
+    if arguments.command == 'map-results':
+        from . import v1
+        try:
+            result = v1.map_results(arguments.map, arguments.products, check=arguments.check)
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        else:
+            action = 'would change' if arguments.check else 'changed'
+            print(f"Verified {result['inventories']} distinct inventories. Study entries {action} · {len(result['updated'])}.")
+            print(f"Output records · {result['matched']} matched, {result['unmapped']} without a matching revision, "
+                  f"{result['unpinned']} scratch or adopted. Inventories can overlap.")
+        return 3 if arguments.check and result['updated'] else 0
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':

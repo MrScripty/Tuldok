@@ -224,6 +224,32 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+## Locate saved outputs in a research Map
+
+```python
+from tuldok_project import v1
+
+copies = [(directory, original_products_json_sha256)]
+preview = v1.map_results(library, copies, check=True)
+print(preview["updated"], preview["unmapped"], preview["unpinned"])
+```
+
+Omit `check=True` to apply after review. The equivalent CLI is
+`tu map-results LIBRARY --products DIRECTORY SHA256 --check --json`.
+Supply a list of pairs with separately recorded SHA-256 digests.
+The call verifies every copy offline, including duplicate directories
+and outputs outside the Map. A failure raises `v1.Error` and leaves
+the library untouched. The result includes `check`, `updated` study
+IDs and the number of distinct `inventories`. Counts of output records
+separate `matched` project and commit pairs, `unmapped` pairs and
+`unpinned` scratch or adopted runs. Counts are per distinct inventory.
+A shared run can appear in more than one inventory.
+
+Each entry's optional `savedResults` list holds `project`, `revision`,
+`sha256` of products.json, and output counts for `recipes`, `benchmarks`
+and `other` for that revision. It omits paths and training history.
+Search the library by digest to locate every matched revision.
+
 ## Trace a saved result
 
 ```python
