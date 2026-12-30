@@ -20,6 +20,8 @@ class PlumeJEPA(unittest.TestCase):
         except metadata.PackageNotFoundError as exc:
             raise unittest.SkipTest('Requires CPU PyTorch and SafeTensors.') from exc
         import torch
+        # Keep the public error class shared with lazy recipe imports after restoring sys.modules.
+        from tuldok_project import v1  # noqa: F401
         cls.torch = torch
         cls.addClassCleanup(torch.set_rng_state, torch.get_rng_state())
         cls.addClassCleanup(torch.set_num_threads, torch.get_num_threads())
@@ -56,6 +58,8 @@ class PlumeJEPA(unittest.TestCase):
         paths = [str(EXAMPLE), str(EXAMPLE.parent/'plume-world/code'), *sys.path]
         with patch.object(sys, 'path', paths), patch.dict(sys.modules):
             sys.modules['prepare_readouts'] = self.replication
+            teacher = import_module('prepare_teacher')
+            generators['teacher'] = (lambda root, quick: teacher.prepare(root, 'six', quick), 4)
             for study, size in [('material', 8), ('scale', 2), ('constraints', 2),
                                 ('commands', 3), ('head', 4), ('update', 16)]:
                 generators[study] = (import_module('prepare_' + study).generate, size)
@@ -85,6 +89,9 @@ class PlumeJEPA(unittest.TestCase):
                             ref = doc['derived_from']
                             self.assertIn(ref, [c['recipe'] for c in doc['compared_with']])
                             doc = members[ref]
+                if name == 'teacher':
+                    for arm in ('center', 'radial', 'direct'):
+                        self.assertEqual(recipes[f'recipes/{arm}-s307']['derived_from'], 'recipes/jepa-s307')
                 if name == 'replication':
                     self.assertEqual(recipes['recipes/jepa-s307']['derived_from'], 'recipes/direct-s307')
                 if name == 'crossed':
@@ -94,6 +101,33 @@ class PlumeJEPA(unittest.TestCase):
                     variant = recipes['recipes/b311-s307-w307-m307-h307']
                     self.assertEqual(variant['derived_from'], 'recipes/b311-s307-w307-m307-h311')
                     self.assertEqual(len(variant['compared_with']), 4)
+
+    def test_teacher_projection_reads_only_the_requested_spatial_information(self):
+        torch = self.torch
+        torch.manual_seed(317)
+        model = self.study.JEPA(8).double().eval()
+        state = {k: v.clone() for k, v in model.state_dict().items()}
+        frame = torch.randn(2, 7, 7, dtype=torch.double)
+        constant = torch.ones_like(frame)
+        axes = (-2, -1)
+        # Independent construction by averaging four rotated patch responses.
+        first, activation, last = model.target
+        radial = sum(first(frame.rot90(k, axes)[:, None]).rot90(-k, axes) for k in range(4)) / 4
+        point = first.bias[None, :, None, None] + frame[:, None] * first.weight.sum((2, 3))[None, :, :, None]
+        for view, hidden in [('radial', radial), ('center', point)]:
+            actual = model.encode_target(frame, view)
+            torch.testing.assert_close(actual, self.study.normalize(last(activation(hidden))))
+            torch.testing.assert_close(actual.rot90(1, axes), model.encode_target(frame.rot90(1, axes), view))
+            torch.testing.assert_close(model.encode_target(constant, view), model.encode_target(constant))
+        changed = frame.clone()
+        changed[:, 0, 0] += 10
+        for view in ('center', 'radial'):
+            delta = model.encode_target(changed, view) - model.encode_target(frame, view)
+            self.assertEqual(delta[..., -1, -1].abs().max().item() == 0, view == 'center')
+        with self.assertRaises(ValueError):
+            model.encode_target(frame, 'unknown')
+        for key, value in model.state_dict().items():
+            self.assertTrue(torch.equal(value, state[key]))
 
     def test_design_refuses_an_incomplete_grid_before_annotating(self):
         with tempfile.TemporaryDirectory() as folder:

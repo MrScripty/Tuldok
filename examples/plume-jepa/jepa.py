@@ -37,6 +37,17 @@ def normalize(features):
     return F.layer_norm(features.movedim(1, -1), (features.size(1),)).movedim(-1, 1)
 
 
+def teacher_kernel(weight, view):
+    """Project the teacher at read time, leaving the EMA and student untouched."""
+    if view == 'radial':
+        return torch.stack([weight.rot90(k, (-2, -1)) for k in range(4)]).mean(0)
+    if view == 'center':
+        projected = torch.zeros_like(weight)
+        projected[..., 1, 1] = weight.sum((-2, -1))
+        return projected
+    raise ValueError('Unknown teacher projection')
+
+
 class JEPA(nn.Module):
     def __init__(self, width):
         super().__init__()
@@ -52,8 +63,13 @@ class JEPA(nn.Module):
         return normalize(code + self.predictor(torch.cat((code, commands), dim=1)))
 
     @torch.no_grad()
-    def encode_target(self, future):
-        return normalize(self.target(future[:, None]))
+    def encode_target(self, future, view='patch'):
+        if view == 'patch':
+            return normalize(self.target(future[:, None]))
+        first, activation, last = self.target
+        padded = F.pad(future[:, None], (1, 1, 1, 1), mode='circular')
+        hidden = F.conv2d(padded, teacher_kernel(first.weight, view), first.bias)
+        return normalize(last(activation(hidden)))
 
     @torch.no_grad()
     def update_target(self):
@@ -129,7 +145,8 @@ def train_backbone(data, cfg, out):
                     prediction = model.head(prediction).squeeze(1)
                     target = future
                 else:
-                    target = model.encode_target(future)
+                    view = variant if variant in ('radial', 'center') else 'patch'
+                    target = model.encode_target(future, view)
                 loss = F.smooth_l1_loss(prediction, target)
                 loss.backward()
                 norm = nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)

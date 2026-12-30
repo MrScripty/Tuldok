@@ -11,12 +11,16 @@ COUNTS = dict(train=96, validation=32, test=64)
 QUICK = dict(train=4, validation=2, test=4)
 
 
-def build(out, quick, training_width=False):
+def build(out, quick, training_width=False, original=False):
     out.mkdir(exist_ok=True)
     ordinary, sharp = {}, {}
     start = 9_000_000 if quick else 6_000_000
+    if original and not quick:
+        start = 3_000_000
     for split, count in (QUICK if quick else COUNTS).items():
         ids = np.arange(start, start + count)
+        if original and not quick and split == 'train':
+            ids = np.random.default_rng(741).permutation(120)[:count]
         start += 1_000_000
         frames, actions = simulate(ids)
         check(ids, frames, actions, ordinary)
@@ -42,4 +46,4 @@ def build(out, quick, training_width=False):
 
 
 if __name__ == '__main__':
-    build(Path(sys.argv[2]), sys.argv[1] == 'quick', sys.argv[3:] == ['training-width'])
+    build(Path(sys.argv[2]), sys.argv[1] == 'quick', sys.argv[3:] == ['training-width'], sys.argv[3:] == ['original'])
