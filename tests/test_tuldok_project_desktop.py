@@ -619,16 +619,16 @@ class Projects(unittest.TestCase):
 
     def test_desktop_library_rejects_other_files_and_links(self):
         path = self.root/'saved.json'
-        self.assertEqual(desktop._library_snapshot(path), b'')
+        self.assertEqual(desktop._library_snapshot(path), (b'', 0))
         for raw in [b'<html>', b'{}', b'x' * (8 * 1024 * 1024 + 1)]:
             path.write_bytes(raw)
-            self.assertEqual(desktop._library_snapshot(path), b'')
+            self.assertEqual(desktop._library_snapshot(path), (b'', 0))
         path.write_text(json.dumps(dict(format='tuldok_research_map_v1', studies=[
             dict(id='jepa', title='JEPA', links={}, models=[])])))
         link = self.root/'link.json'
         link.symlink_to(path)
-        self.assertTrue(desktop._library_snapshot(path))
-        self.assertEqual(desktop._library_snapshot(link), b'')
+        self.assertEqual(desktop._library_snapshot(path)[1], 1)
+        self.assertEqual(desktop._library_snapshot(link), (b'', 0))
 
     @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
     def test_desktop_library_uses_only_the_signed_in_owners_snapshot(self):
@@ -682,6 +682,57 @@ class Projects(unittest.TestCase):
                 research_profile.control(self.root, ['stop', '--research-map', page])
             self.assertEqual(error.exception.code, 2)
             service.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL') and os.environ.get('TULDOK_TEST_DESKTOP'),
+                         'Run with TULDOK_TEST_DESKTOP=1 under Xvfb against a disposable database.')
+    def test_picker_chooses_library_before_open_and_locks_active_snapshot(self):
+        import tkinter
+        window = tkinter.Tk()
+        self.addCleanup(gc.collect)
+        self.addCleanup(window.destroy)
+        picker = desktop.Picker(window)
+        picker.dialog = mock.Mock()
+        picker.files = mock.Mock()
+        self.addCleanup(picker.close)
+        project = desktop.create_project(self.repo, 'Study')
+        manifest = str(project / 'tuldok.json')
+        library = self.root / 'Research comparisons.map.json'
+        library.write_text(json.dumps(dict(format='tuldok_research_map_v1', studies=[
+            dict(id='jepa', title='JEPA', links={}, models=[])])))
+        empty = self.root / 'empty.json'
+        empty.write_text(json.dumps(dict(format='tuldok_research_map_v1', studies=[])))
+        link = self.root / 'link.json'
+        link.symlink_to(library)
+        picker.files.askopenfilename.side_effect = [str(library), '', str(empty), str(link), manifest,
+                                                   manifest, manifest]
+
+        def press(name):
+            picker.buttons[name].invoke()
+
+        self.assertTrue(picker.buttons['detach'].instate(['disabled']))
+        for errors in (0, 0, 1, 2):
+            press('library')
+            self.assertIn(str(library), picker.library.get())
+            self.assertEqual(picker.dialog.showerror.call_count, errors)
+        press('open')
+        self.assertIn('1 study', picker.library.get())
+        self.assertTrue(picker.workspace.start_page.endswith('?library=1#map'))
+        library.unlink()
+        for name in ('library', 'detach'):
+            self.assertTrue(picker.buttons[name].instate(['disabled']))
+        picker.refresh()
+        self.assertIn('1 study', picker.library.get())
+        press('close')
+        press('open')
+        self.assertIn('unavailable', picker.library.get())
+        self.assertIsNotNone(picker.workspace)
+        press('close')
+        press('detach')
+        self.assertIsNone(picker.research_library)
+        self.assertNotIn(str(library), picker.library.get())
+        press('open')
+        self.assertTrue(picker.workspace.start_page.endswith('#overview'))
+        self.assertEqual(picker.dialog.showerror.call_count, 2)
 
     @unittest.skipUnless(os.environ.get('TULDOK_TEST_DESKTOP'), 'Run with TULDOK_TEST_DESKTOP=1 under Xvfb.')
     def test_saved_map_is_explicit_and_independent_of_the_workspace(self):
