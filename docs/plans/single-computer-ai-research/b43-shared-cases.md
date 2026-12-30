@@ -40,3 +40,10 @@ separate calls on both multi-outcome studies and no more than 10%
 overhead on the decoder. Report a competitive advantage only for at
 least 10% less time than the fastest alternative. Report every miss.
 These are automated diagnosis times on the CPU pilot projects.
+
+Also time the strongest existing single-request shortcut. On these
+small complete panels, --show-metric with a limit of 50 can retrieve
+every row once, then Python can sort each outcome. This route lacks
+individual traces for the other rankings. Include it for the common
+numerical answer. Rotate its position through the three-method orders
+twice at the beginning, twice in the middle and twice at the end.
