@@ -29,10 +29,11 @@ class Switches(unittest.TestCase):
         return subprocess.check_output(['git', '-C', self.root, '-c', 'user.name=Fixture',
                                         '-c', 'user.email=test@example.invalid', *args], text=True).strip()
 
-    def build(self, *, confound=False, grouped=True):
+    def build(self, *, confound=False, grouped=True, shifts=None, better="lower"):
         template = json.loads((self.project/'recipes/fit-b.json').read_bytes())
         path = self.project/'benchmarks/score.json'
         doc = json.loads(path.read_bytes())
+        doc['metrics'][0]['better'] = better
         doc['subjects'] = []
         doc['cases']['count'] = 2
         if grouped:
@@ -54,6 +55,8 @@ class Switches(unittest.TestCase):
                     for future in (('turn', 'stay') if grouped else (None,)):
                         delta = gap + (1 if case == 1 else -1)
                         row = dict(case=str(case), metric='error', value=100*case + (delta if arm == 'y' else 0))
+                        if shifts:
+                            row['value'] += shifts.get((a, b), 0)
                         if grouped:
                             row.update(group=dict(future=future))
                             row['value'] += 1 if future == 'turn' else -1
@@ -105,6 +108,31 @@ class Switches(unittest.TestCase):
         self.assertIn('interaction', text)
         self.assertIn('omitting any one of [1]', text)
         self.assertEqual(run(*args, '--average-over', 'f', 'a', 'b', database=False).returncode, 2)
+
+    def scores(self, *arms):
+        return run('compare-saved-switches', self.project, self.outputs, 'score', 'error',
+                   '--arms', 'arm', *arms, '--factors', 'a', 'b', '--anchor', '0',
+                   '--average-over', 'future', 'stay', 'turn', database=False).stdout
+
+    def test_apparent_gain_can_hide_two_worse_scores(self):
+        self.cells.update({(1, 0): -7, (1, 2): 11, (2, 1): 12})
+        self.build(shifts={(1, 0): 20, (0, 1): -1, (1, 1): -30})
+        text = self.scores('x', 'y')
+        self.assertIn('Arm means · a · b · x · y', text)
+        self.assertIn('Anchor · 0 · 0 · 150 · 147', text)
+        self.assertIn('Switch · 1 · 0 · 170 · 163 · both worse', text)
+        self.assertIn('Switch · 1 · 1 · 120 · 123 · both better', text)
+        self.assertEqual(text.count('both worse'), 1)
+        self.assertEqual(text.count('both better'), 1)
+        self.assertNotIn('Switch · 1 · 2', text)
+        self.assertIn('Switch · 1 · 0 · 163 · 170 · both worse', self.scores('y', 'x'))
+
+    def test_higher_is_better_and_a_tied_arm_cannot_count_as_a_gain(self):
+        self.build(shifts={(1, 0): 20, (1, 1): -30}, better='higher')
+        text = self.scores('x', 'y')
+        self.assertIn('Switch · 1 · 0 · 170 · 172 · both better', text)
+        self.assertIn('Switch · 1 · 1 · 120 · 123 · both worse', text)
+        self.assertEqual(text.count('both better'), 1)
 
     def test_single_alternative_cannot_test_stability(self):
         self.cells = {k: v for k, v in self.cells.items() if 2 not in k}

@@ -7036,6 +7036,14 @@ baseline in the original metric units. A positive change increases
 that gap, even for a metric where lower is better. The interaction is
 the joint change minus the two separate changes.
 
+Check **Arm means** in the text output before interpreting a wider lead.
+Each row lists the two setting values and then the baseline and candidate
+means. If both means got strictly worse or strictly better than their
+own starting scores, the row says so. The check uses unrounded values
+and the metric's declared direction. A tie or opposite movements leave
+the row unmarked. These are descriptive changes. The matched rows share
+an anchor and give no significance test.
+
 Python and `--json` return `tuldok_saved_switches_v1`. Read `cells` for
 settings, evaluation identities, absolute means and gaps. Read
 `changes` for each alternative, `mean` for their equal-weight average
