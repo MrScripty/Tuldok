@@ -858,7 +858,10 @@ def _parser(only=None):
     seeds.add_argument('project', help='project folder with the evaluation commit in Git')
     seeds.add_argument('directory', help='directory from products --save-to')
     seeds.add_argument('benchmark', help='benchmark name or reference')
-    seeds.add_argument('metric', help='metric with a better direction')
+    outcomes = seeds.add_mutually_exclusive_group(required=True)
+    outcomes.add_argument('metric', nargs='?', help='metric with a better direction')
+    outcomes.add_argument('--metrics', nargs='+', action='append', metavar='METRIC',
+                          help='compare 1 to 8 outcomes and count losses on every seed')
     seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
@@ -3312,16 +3315,30 @@ def _print_saved_case_ranking(report):
 def _compare_saved_seeds(arguments):
     from . import v1
 
+    if arguments.metrics and len(arguments.metrics) != 1:
+        print('Give all outcomes together in one --metrics option.', file=sys.stderr)
+        return 1
     try:
-        report = v1.compare_saved_seeds(arguments.project, arguments.directory, arguments.benchmark,
-                                        arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                        limit=arguments.limit, arm_type=arguments.arm_type)
+        compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
+        report = compare(arguments.project, arguments.directory, arguments.benchmark,
+                         arguments.metrics[0] if arguments.metrics else arguments.metric,
+                         arms=arguments.arms, seed_key=arguments.seed_key,
+                         limit=arguments.limit, arm_type=arguments.arm_type)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
+    if 'metrics' in report:
+        for metric in report['metrics']:
+            _print_seed_comparison(dict(report, **metric))
+    else:
+        _print_seed_comparison(report)
+    return 0
+
+
+def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
     print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, fit lineage unverified")
     for arm, level in report['levels'].items():
@@ -3333,9 +3350,14 @@ def _compare_saved_seeds(arguments):
             if bounds:
                 print(f"  Omit one {axis} · [{bounds[0]:+.6g}, {bounds[1]:+.6g}]")
         print(f"  {row['regressed_cases']} cases worse on average")
+        if 'unanimous_regressions' in row:
+            print(f"  {row['unanimous_regressions']} cases worse on every seed")
+        if overlap := row.get('primary_overlap'):
+            first = report['metrics'][0]['metric']
+            print(f"  On mean losses for {first} · {overlap['worse']} worse · {overlap['better']} better · "
+                  f"{overlap['tied']} tied · {overlap['unanimous_both']} worse on every seed for both")
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
-    return 0
 
 
 def _compare_saved_switches(arguments):

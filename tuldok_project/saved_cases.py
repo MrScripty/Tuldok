@@ -61,11 +61,15 @@ def _read(root, item, name, benchmark, path, remaining):
     return values.values, len(captured[path])
 
 
-def measurements(root, item, name, benchmark, path, metric, *, remaining=result_rows.VALUES_LIMIT):
+def measurements(root, item, name, benchmark, path, metrics, *, remaining=result_rows.VALUES_LIMIT):
     values, size = _read(root, item, name, benchmark, path, remaining)
-    selected = [row for row in values if row.metric == metric]
-    if not selected:
-        raise ValueError(f'No {metric} measurements for {item["subject"]}.')
+    selected = {key: [] for key in metrics}
+    for row in values:
+        if row.metric in selected:
+            selected[row.metric].append(row)
+    for metric, rows in selected.items():
+        if not rows:
+            raise ValueError(f'No {metric} measurements for {item["subject"]}.')
     return selected, size
 
 
