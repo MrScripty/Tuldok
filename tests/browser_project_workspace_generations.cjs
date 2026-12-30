@@ -290,12 +290,15 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   const filename = await until(() => fs.readdirSync(downloads).find(f => f.endsWith('.json')), 'saved map');
   const saved = readJson(path.join(downloads, filename));
   const adapter = saved.studies[0].models.find(m => m.id === 'recipes/stepper-k2');
+  adapter.settingsSha256 = 'e'.repeat(64);
   assert.deepEqual(adapter.comparedWith, ['recipes/stepper-k1']);
   for (const field of ['explanation', 'excerpt']) assert.ok(!JSON.stringify(saved).includes(k2.compared_with[0][field]));
   await load(JSON.stringify(saved));
   await until(() => evaluate("document.querySelectorAll('.library-studies button').length===2"), 'reopened snapshot');
   const selectAdapter = "Array.from(document.querySelectorAll('.library-models button')).find(b=>b.querySelector('small').textContent==='recipes/stepper-k2').click()";
   await evaluate(selectAdapter);
+  const metadata = await evaluate("document.querySelector('.library-detail').textContent");
+  assert.ok(metadata.includes('Settings file SHA-256') && metadata.includes(adapter.settingsSha256));
   assert.equal(await evaluate("document.querySelectorAll('.library-tree .node').length"),saved.studies[0].models.length);
   assert.ok(await evaluate("document.querySelector('.library-tree .node.sel').getAttribute('aria-label').length > 0"));
   assert.ok(await evaluate("!!document.querySelector('.library-tree .cmp')"));

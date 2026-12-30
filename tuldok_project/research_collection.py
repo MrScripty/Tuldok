@@ -108,7 +108,7 @@ def _projects(repository, revision=None):
             raise ValueError(f'Invalid project manifest at {repository / manifest}.')
         definitions = zip(files, contents, strict=True)
         if base in recipes:
-            yield tree.commit, project, [_model(path, raw) for path, raw in definitions], {}, None
+            yield tree.commit, project, _models(tree, base, project, definitions), {}, None
         else:
             analysis, prior = _analysis(tree, base, project, definitions, inventories)
             yield tree.commit, project, [], analysis, prior
@@ -194,7 +194,35 @@ def _link_analyses(studies, repaired):
     return changed
 
 
-def _model(path, raw):
+def _models(tree, base, project, definitions):
+    """Resolve regular settings alongside the recipes from the same committed tree."""
+    requests = {}
+    models = [_model(path, raw, settings_files=requests) for path, raw in definitions]
+    code = snapshot.committed_code_root(str(base), project.get('code_root', '.'))
+    if code is None or not requests:
+        return models
+    paths = {str(PurePosixPath(code) / file): rows for file, rows in requests.items()}
+    names = list(paths)
+    for start in range(0, len(names), 8):
+        selected, _ = tree.optional(names[start:start+8], count=8, per_file=folder.DEFINITION_LIMIT,
+                                    budget=8 * folder.DEFINITION_LIMIT)
+        for name, raw in selected.items():
+            if raw is None:
+                continue
+            digest = hashlib.sha256(raw).hexdigest()
+            try:
+                seed = documents.decode(raw).get('seed')
+            except (ValueError, RecursionError):
+                # Arbitrary trainers can use non-JSON formats. Never run a parser supplied by the project.
+                seed = None
+            for model in paths[name]:
+                model['settingsSha256'] = digest
+                if type(seed) is int:
+                    model['seed'] = seed
+    return models
+
+
+def _model(path, raw, *, settings_files=None):
     recipe = documents.decode(raw)
     if (not documents.is_name(path.stem) or recipe.get('kind') != 'recipe'
             or documents.schema_problems('recipe', recipe)):
@@ -211,7 +239,11 @@ def _model(path, raw):
                sha256=hashlib.sha256(raw).hexdigest())
     if peers:
         row['comparedWith'] = peers
-    settings = recipe.get('run', {}).get('settings')
+    run = recipe.get('run', {})
+    settings = run.get('settings')
+    file = run.get('settings_file')
+    if settings_files is not None and 'settings' not in run and not documents.relative_path_problem(file):
+        settings_files.setdefault(file, []).append(row)
     if isinstance(settings, dict) and type(settings.get('seed')) is int:
         row['seed'] = settings['seed']
     return row
@@ -222,7 +254,12 @@ def _identity(project, models, analysis=None):
         if not isinstance(analysis, str):
             raise ValueError('Invalid analysis digest.')
         return project, analysis
-    return project, tuple(sorted((m['id'], m.get('sha256')) for m in models if m['id'].startswith('recipes/')))
+
+    def key(row):
+        recipe = row['id'], row.get('sha256')
+        return (*recipe, row['settingsSha256']) if 'settingsSha256' in row else recipe
+
+    return project, tuple(sorted(key(m) for m in models if m['id'].startswith('recipes/')))
 
 
 def _identities(studies):
@@ -291,6 +328,7 @@ def _load(raw):
     for entry in data['studies']:
         if (not isinstance(entry.get('models'), list) or not isinstance(entry.get('project', ''), str)
                 or any(not isinstance(m, dict) or not isinstance(m.get('sha256', ''), str)
+                       or not isinstance(m.get('settingsSha256', ''), str)
                        for m in entry['models'])):
             raise ValueError('Invalid study in the saved collection.')
         _check(entry['models'])
@@ -339,6 +377,26 @@ def _observations(repository, branches):
     for revision, tip in _tips(repository):
         for project in _projects(repository, revision):
             yield project, tip
+
+
+def _add_settings(study, models):
+    """Fill gaps left by older readers without replacing curated models or links."""
+    saved = {m['id']: m for m in study['models']}
+    changed = False
+    for model in models:
+        row = saved.get(model['id'])
+        if 'settingsSha256' not in model or not row or row.get('sha256') != model['sha256']:
+            continue
+        for field in ('settingsSha256', 'seed'):
+            if field not in model:
+                continue
+            if row.get(field) is None:
+                row[field] = model[field]
+                changed = True
+            elif type(row[field]) is not type(model[field]) or row[field] != model[field]:
+                raise ValueError(f"Check {field} for {row['id']} in {study['title']}. "
+                                 "The saved value disagrees with the committed settings.")
+    return changed
 
 
 def _record_tip(study, tip):
@@ -438,14 +496,17 @@ def refresh(destination, roots, *, check=False, branches=False):
                 projects += 1
                 _check(models)
                 identity = _identity(project['id'], models, analysis.get('analysisDigest'))
-                if analysis or tip:
+                has_settings = any('settingsSha256' in m for m in models)
+                if analysis or tip or has_settings:
                     existing = [s for s in studies if s.get('project') == project['id']
                                 and s.get('revision') == revision and bool(s['models']) == bool(models)]
                     if existing:
-                        if tip:
-                            for study in existing:
-                                if _record_tip(study, tip):
-                                    updated.append(study['title'])
+                        for study in existing:
+                            enriched = has_settings and _add_settings(study, models)
+                            if enriched:
+                                known = _identities(studies)
+                            if (tip and _record_tip(study, tip)) or enriched:
+                                updated.append(study['title'])
                         # Only repair an exact match to the previous scanner's output.
                         # Preserve curated entries and stable IDs used by reports and other links.
                         if prior and len(existing) == 1 and all(existing[0].get(k) == v for k, v in prior.items()):
@@ -471,7 +532,7 @@ def refresh(destination, roots, *, check=False, branches=False):
         if added or linked or updated:
             _save(path, fd, before, data, check)
         result = dict(repositories=repositories, projects=projects, studies=len(studies), added=added, linked=linked, check=check)
-        if branches:
+        if branches or updated:
             result['updated'] = updated
         return result
 

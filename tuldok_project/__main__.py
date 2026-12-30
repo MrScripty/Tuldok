@@ -5893,7 +5893,7 @@ def main(argv=None):
                 print(f"Analysis links to update: {len(result['linked'])}" if arguments.check else
                       f"Updated links for {len(result['linked'])} analyses.")
             if result.get('updated'):
-                print(f"Studies with changed Git branch information: {len(result['updated'])}")
+                print(f"Studies with updated branches or settings: {len(result['updated'])}")
         return 3 if arguments.check and (result['added'] or result['linked'] or result.get('updated')) else 0
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)

@@ -603,6 +603,7 @@ window.LabLibrary = (() => {
           fact('Import run',src.import_run_id); fact('Source product SHA-256',src.content_sha256);
         }
         if (Number.isInteger(model.seed)) fact('Seed',String(model.seed));
+        if (model.settingsSha256) fact('Settings file SHA-256',model.settingsSha256);
         for (const [key,value] of Object.entries(model.fields || {})) {
           if (['string','number','boolean'].includes(typeof value)) fact(key,String(value));
         }
