@@ -37,3 +37,29 @@ the bare median. Report each order and each session, including misses.
 Check the sample steps separately within the fifth-step schedule.
 These repeated steps are dependent. Do not treat the two sessions
 as a precise estimate of future costs.
+
+## Observation and follow-up before changing admission diagnostics
+
+On December 30 the CPU rehearsal passed all 68 tests. The CPU
+fifth-step trial's final memory report matched G31 byte for byte.
+One gated Linux child exited successfully. With one simulated GPU
+row the supervisor waited 387 ms and did not retain a descriptor.
+
+The read-only hardware check saw no compute clients for 20 seconds.
+After four successful admission checks the fifth reading stopped the
+observation at 2.005 seconds. The status was external with 169,648,128
+aggregate client bytes, 24,250,023,936 free bytes and 3% utilization.
+The version under test did not store which check failed within
+external. No trainer launched. Stop the GPU series here. Both the GPU
+cost and actual exercise of delayed exit remain open.
+
+The monitor already records the triggering allocation and reason for
+a supervised run. Admission discards both. Keep those two fields on
+an external refusal for one-shot checks and observations. Preserve
+aggregate samples, status codes, deadlines, privacy and the admission
+decision. Explain why a new client cannot join a running observation
+even below the background allowance. Verify through the stand-in
+probe, text and JSON CLI and local Python. Recreate the five-reading
+pattern with a simulated arrival and the same final byte total, then
+distinguish a replacement, an unreadable process and disabled sharing.
+Do not infer an identity or specific cause for the historical refusal.
