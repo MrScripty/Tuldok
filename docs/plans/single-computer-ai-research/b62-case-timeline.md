@@ -55,3 +55,18 @@ Require identical answers including ties, and 10% lower median time for
 the full mean query compared with the old reader interleaved on the
 same CPU. Repeat all B62 comparisons on the final version. Keep both
 sets of timings even if the follow-up misses.
+
+## Exploratory check after observing student 97 and teacher 71
+
+In that selected full-teacher fit, 125 density observations and
+41 edge observations regressed from update 128 through the end.
+Check how often this ordering holds on the entire existing grid.
+Compare each of 30 mismatches with its matched teacher in each
+view. Keep the future labels, count persistent regressions at 128
+and report ties and reversals. Check both forecast metrics at every
+level against direct comparisons of the stored NumPy arrays. Use
+the original export only. The two outcomes have different scales.
+A count compares signs, without measuring size or isolating the
+steering component. The same six students, matched controls,
+training windows and scenes recur. No additional fits or claim of
+independent evidence.
