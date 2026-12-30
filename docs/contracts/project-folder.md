@@ -4812,7 +4812,7 @@ run's build is alive; use `cancel` for that.
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
-| `verify-products DIRECTORY [--file RUN PATH ... | --index] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
+| `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
@@ -5016,6 +5016,37 @@ and the selected output bytes. Protect the inventory separately. These
 links cannot authenticate a modified inventory, establish independent
 fits or recover unrecorded dependencies, design parents or checkpoint
 restores. Older exports alone cannot supply this history.
+
+#### Trace a saved result offline
+
+If a score looks wrong, take its evaluation run ID from the comparison
+report. For a [copy with recorded inputs](#follow-inputs-in-a-saved-copy)
+you can check the result, model and upstream data together. No project
+store, Git checkout or new inference is needed.
+
+```sh
+tu verify-products study --trace "$EVALUATION_RUN"
+tu verify-products study --trace "$EVALUATION_RUN" --json
+```
+
+Choose a unique reference or at least six leading characters of a
+run ID. Use the ID to distinguish subjects of the same benchmark.
+Read `{recipe}` for the evaluated model. Follow the IDs under each
+run to its inputs, including their named outputs. A shared dataset
+is checked once, even when both training and evaluation used it.
+
+This checks inventory structure and membership across the copy,
+then verifies the complete output trees of the selected run and every
+recorded upstream run. Unrelated payloads stay unchecked. Keep the
+copy stable. Missing upstream runs, unavailable scratch or adopted
+history, a changed selected tree or an inventory change detected on
+reread stop the command with exit 1 and no partial report. A newer
+fit of the same recipe cannot fill a missing run ID. Use the original
+complete export. A v1 copy lacks these links.
+
+Treat the inventory as a trusted record. Checking the bytes against
+it cannot prove that links were recorded honestly or reveal dependencies
+the script never declared. See the [Python result](script-v1.md#trace-a-saved-result).
 
 #### Check individual file origins
 
@@ -6789,8 +6820,28 @@ print(report["comparisons"][0]["regressions"])
 ```
 
 Give the recipe setting, baseline value and every other value in
-the benchmark. Use distinct string values. The reader matches by the
-integer `seed` setting. Use `--seed-key` or `seed_key=` to change it.
+the benchmark. The default matches distinct text settings. For integers
+or switches, specify the type of the setting in the committed recipes.
+Keep the labels as strings in Python too.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
+  --arms window 0 32 --arm-type integer
+tu compare-saved-seeds "$PROJECT" "$copy" chars-validation energy \
+  --arms gated false true --arm-type boolean
+```
+
+```python
+report = v1.compare_saved_seeds(project, copy, "plume-validation", "endpoint",
+                                arms=("scatter", "false", "true"), arm_type="boolean")
+```
+
+Use decimal integers without leading zeros, or lowercase `false` and
+`true`. All subjects must use the same type. A JSON number like `1.0`
+does not qualify as an integer. JSON and Python reports keep text
+keys and add `arm_type` for integer and boolean comparisons.
+
+The reader matches by the integer `seed` setting. Use `--seed-key` or `seed_key=` to change it.
 The [same historical checks](#compare-saved-conditions-offline) apply.
 Each seed needs one recipe for every arm. All cases and reading labels
 must match exactly. Missing scores stop the report.
@@ -6843,8 +6894,10 @@ print(report["pooled"]["change"]["mean"], report["interaction"]["mean"])
 print(report["pooled"]["reversals"]["candidate_to_baseline"])
 ```
 
-The first triple selects two string values of a top-level recipe
-setting. Tuldok pairs all subjects of the benchmark by their integer
+The first triple selects two values of a top-level recipe setting.
+Use the same [arm types](#compare-saved-seeds-offline) as for saved
+seeds. The default is text. The change and split labels stay text.
+Tuldok pairs all subjects of the benchmark by their integer
 `seed` setting. Use `--seed-key` or `seed_key=` for another top-level
 name. The evaluation commit must declare a different recipe per
 subject and each recipe must consume `{settings}`. Within an arm the

@@ -93,7 +93,11 @@ def _recover(project, report, payload, checkout, target, storage):
     root = checkout / report['folder']
     final = target / report['folder']
     copied = payload / 'products' / project.project_id
-    _, branch = study_sources._checkout(checkout, payload / 'project.bundle', report['revision'], keep_branches=True)
+    _, branch = study_sources._checkout(checkout, payload / 'project.bundle', report['revision'],
+                                       keep_branches=True, saved_branch=report.get('branch', ''))
+    warnings = list(report['warnings'])
+    if 'branch' not in report:
+        warnings.append('This backup did not record the active branch. Check the selected branch before editing.')
     manifest = folder.read_project_file(root)
     if not manifest or manifest['id'] != project.project_id or snapshot.head(checkout) != report['revision']:
         raise ProjectError('The recovered checkout differs from the backup.', 'stale')
@@ -116,7 +120,7 @@ def _recover(project, report, payload, checkout, target, storage):
     return dict(format='tuldok_recovery_v1', project=project.project_id, backup=report['sha256'],
                 folder=str(final), home=str(storage.parent), revision=report['revision'], branch=branch,
                 runs=report['runs'], products=report['products'], checkpoints=report['checkpoints'],
-                warnings=report['warnings'])
+                warnings=warnings)
 
 
 def recover(archive, destination, expect, dsn):

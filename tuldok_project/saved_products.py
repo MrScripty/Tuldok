@@ -1,4 +1,5 @@
 """Private, independent copies of selected run outputs. No run-store access here."""
+from collections import deque
 from contextlib import contextmanager
 from functools import partial
 import json
@@ -287,6 +288,47 @@ def _selected_files(root, requests, inventory):
             if digest is None:
                 raise ValueError(f'No regular file {name!r} in saved run {run}.')
     return {key: (row, leaves[row['run_id']]) for key, row in rows.items()}
+
+
+def verify_inputs(directory, run):
+    """Follow exact recorded IDs, even if a newer product has the same reference."""
+    root = Path(directory)
+    inventory = _inventory(root)
+    if 'inputs' not in inventory:
+        raise ValueError('Save products with --with-lineage to verify recorded inputs.')
+    selected, = _matches(inventory, [run])
+    start = selected['run_id']
+    by_id = {row['run_id']: row for row in inventory['products']}
+    # Resolve the graph before reading any payload. A dataset can serve several roles.
+    pending = deque([start])
+    seen = {start}
+    products = []
+    while pending:
+        key = pending.popleft()
+        row = by_id[key]
+        edges = inventory['inputs'][key]
+        if edges is None:
+            raise ValueError(f'Input history unavailable for {key} ({row["reference"]}). '
+                             'Scratch and adopted products have no recorded input graph.')
+        products.append(dict(row, inputs=edges))
+        for edge in edges.values():
+            source = edge['run_id']
+            if source not in by_id:
+                raise ValueError(f'Run {key} needs {source} ({edge["reference"]}) outside this copy. '
+                                 'Locate a complete export containing that exact run.')
+            if source not in seen:
+                pending.append(source)
+                seen.add(source)
+    for row in products:
+        try:
+            _verify_run(root, row)
+        except OSError as exc:
+            raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
+    if _inventory(root) != inventory:
+        raise ValueError('Saved run metadata changed during verification.')
+    return dict(format='tuldok_saved_inputs_v1', project_id=inventory['project_id'], root=start,
+                scope='Verified output trees of this run and its recorded inputs only. '
+                      'The inventory and its links are unauthenticated.', products=products)
 
 
 def verify_files(directory, files):

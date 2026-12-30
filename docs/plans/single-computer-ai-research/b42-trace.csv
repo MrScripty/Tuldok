@@ -1,0 +1,55 @@
+batch,project,round,order,whole_ms,direct_ms,trace_ms
+before,byte-decoder,1,direct whole,23.07321,11.733879,
+before,byte-decoder,2,whole direct,22.574357,11.240477,
+before,byte-decoder,3,direct whole,20.671176,10.780348,
+before,byte-decoder,4,whole direct,18.944683,9.498017,
+before,byte-decoder,5,direct whole,17.574093,9.30719,
+before,byte-decoder,6,whole direct,18.228268,10.577568,
+before,byte-decoder,7,direct whole,19.760653,13.624813,
+before,byte-decoder,8,whole direct,19.865703,10.649398,
+before,byte-decoder,9,direct whole,20.665469,10.002663,
+before,character-flow,1,direct whole,36.861984,27.075494,
+before,character-flow,2,whole direct,41.017901,34.535092,
+before,character-flow,3,direct whole,43.90458,31.340691,
+before,character-flow,4,whole direct,45.799507,30.292472,
+before,character-flow,5,direct whole,37.747951,28.127318,
+before,character-flow,6,whole direct,34.817718,29.172096,
+before,character-flow,7,direct whole,37.309045,28.050987,
+before,character-flow,8,whole direct,39.865038,27.234443,
+before,character-flow,9,direct whole,38.528988,32.37001,
+before,plume-world,1,direct whole,55.202315,36.344892,
+before,plume-world,2,whole direct,64.280711,36.909095,
+before,plume-world,3,direct whole,53.407959,33.792746,
+before,plume-world,4,whole direct,57.746389,41.950523,
+before,plume-world,5,direct whole,65.625137,40.907886,
+before,plume-world,6,whole direct,58.391168,34.800003,
+before,plume-world,7,direct whole,51.86956,35.876529,
+before,plume-world,8,whole direct,59.312152,39.715186,
+before,plume-world,9,direct whole,59.835771,40.411408,
+after,byte-decoder,1,direct trace whole,22.304634,16.12788,13.706513
+after,byte-decoder,2,trace whole direct,22.023904,12.758616,12.35813
+after,byte-decoder,3,whole direct trace,21.505484,12.40731,12.64361
+after,byte-decoder,4,direct trace whole,21.086196,13.205339,13.312247
+after,byte-decoder,5,trace whole direct,22.317089,12.717209,11.246022
+after,byte-decoder,6,whole direct trace,21.599321,10.038913,12.334491
+after,byte-decoder,7,direct trace whole,27.118059,12.50938,12.727246
+after,byte-decoder,8,trace whole direct,22.402348,11.777115,11.729889
+after,byte-decoder,9,whole direct trace,24.130027,11.373272,11.256028
+after,character-flow,1,direct trace whole,42.136319,32.41462,37.034052
+after,character-flow,2,trace whole direct,49.148458,35.196471,29.49155
+after,character-flow,3,whole direct trace,49.788909,33.097781,32.555653
+after,character-flow,4,direct trace whole,46.154679,29.369269,29.425888
+after,character-flow,5,trace whole direct,44.883339,32.535638,30.21884
+after,character-flow,6,whole direct trace,44.839997,30.483166,29.211111
+after,character-flow,7,direct trace whole,41.223263,27.414544,29.356578
+after,character-flow,8,trace whole direct,46.532368,33.045697,30.896321
+after,character-flow,9,whole direct trace,44.253513,32.536198,30.433939
+after,plume-world,1,direct trace whole,70.229058,45.896318,48.943423
+after,plume-world,2,trace whole direct,68.166357,45.597398,46.512048
+after,plume-world,3,whole direct trace,72.315479,49.174215,51.74971
+after,plume-world,4,direct trace whole,67.51228,45.255403,49.821837
+after,plume-world,5,trace whole direct,91.881064,62.771402,59.443715
+after,plume-world,6,whole direct trace,92.604656,45.565468,42.225164
+after,plume-world,7,direct trace whole,67.139821,45.421203,44.044513
+after,plume-world,8,trace whole direct,65.607929,45.275278,44.309177
+after,plume-world,9,whole direct trace,68.660651,49.768605,48.99541

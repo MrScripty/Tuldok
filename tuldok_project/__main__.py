@@ -728,6 +728,8 @@ def _parser(only=None):
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
+    verification.add_argument('--trace', metavar='RUN',
+                              help='verify one run and all its recorded inputs in a --with-lineage export')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
     restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
@@ -863,7 +865,10 @@ def _parser(only=None):
     conditions.add_argument('benchmark', help='benchmark name or reference')
     conditions.add_argument('metric', help='metric to compare')
     conditions.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
-                            help='recipe setting and two string values')
+                            help='recipe setting and two arm labels')
+    for reader in (seeds, conditions):
+        reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'), default='string',
+                            help='type of the recipe setting, default string. Use false and true for booleans')
     conditions.add_argument('--seed-key', default='seed', help='integer recipe setting to pair on (default seed)')
     conditions.add_argument('--change', required=True, nargs=3, metavar=('FIELD', 'BEFORE', 'AFTER'),
                             help='measurement group field and two values to compare within each case')
@@ -2144,6 +2149,18 @@ def _saved_products(arguments, selection=None):
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes)
         elif selection is None:
             path = arguments.directory
+            if arguments.trace is not None:
+                report = saved_products.verify_inputs(path, arguments.trace)
+                if arguments.json:
+                    _json(report)
+                else:
+                    print(report['scope'])
+                    print('Project', report['project_id'])
+                    for row in report['products']:
+                        print(_run_name(row), row['run_id'], 'at', row['commit'])
+                        for name, edge in row['inputs'].items():
+                            print(f"  {name} → {edge['reference']} {edge['run_id']} · {edge['output'] or 'whole product'}")
+                return 0
             if arguments.file:
                 report = saved_products.verify_files(path, arguments.file)
                 if arguments.json:
@@ -2172,6 +2189,7 @@ def _saved_products(arguments, selection=None):
             arguments.command, 'save' if selection else 'verify')
         print(f'Cannot {action} products: {exc}', file=sys.stderr)
         if (arguments.command == 'verify-products' and not arguments.layout and not arguments.file
+                and arguments.trace is None
                 and os.path.isfile(os.path.abspath(arguments.directory) + '.layout.json')):
             print('If Git omitted empty directories, use tu restore-products DIRECTORY --save-to NEW_DIRECTORY. '
                   'Missing or changed files still require the original copy.', file=sys.stderr)
@@ -3216,7 +3234,7 @@ def _compare_saved_seeds(arguments):
     try:
         report = v1.compare_saved_seeds(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                        limit=arguments.limit)
+                                        limit=arguments.limit, arm_type=arguments.arm_type)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3245,7 +3263,7 @@ def _compare_saved_conditions(arguments):
     try:
         report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
                                              arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                             change=arguments.change, split=arguments.split)
+                                             change=arguments.change, split=arguments.split, arm_type=arguments.arm_type)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -5462,7 +5480,8 @@ def _recover_project(arguments, dsn):
 
         print(f"Recovered {count('runs', 'run')}, {count('products', 'product')} and "
               f"{count('checkpoints', 'interrupted checkpoint')}.")
-        print(f"Open {report['folder']} on branch {report['branch']} with this profile.")
+        position = f"on branch {report['branch']}" if report['branch'] is not None else 'with detached HEAD'
+        print(f"Open {report['folder']} {position} with this profile.")
         print("Review environments and external data before starting work.")
         for warning in report['warnings']:
             print(warning)

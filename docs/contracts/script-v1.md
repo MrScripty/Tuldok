@@ -167,12 +167,37 @@ the argument keeps the ordinary layout and omits the field.
 
 Both calls return the `tuldok_project_backup_v1` receipt. Fields include
 `format`, project ID in `project`, relative project `folder`, Git `revision`,
-counts of `runs`, `products` and interrupted `checkpoints`, `warnings`,
+active Git `branch` (null for detached HEAD), counts of `runs`,
+`products` and interrupted `checkpoints`, `warnings`,
 the payload tree digest `payload_sha256` and the complete receipt identity
-`sha256`. The CLI equivalents are `tu backup-project PROJECT DIRECTORY --json`
+`sha256`. Earlier receipts have no `branch` field. Use a current verifier
+for new receipts. The CLI equivalents are `tu backup-project PROJECT DIRECTORY --json`
 and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
+
+## Trace a saved result
+
+```python
+from tuldok_project import v1
+
+report = v1.verify_saved_inputs("study", evaluation_run_id)
+runs = {row["run_id"]: row for row in report["products"]}
+model = runs[report["root"]]["inputs"].get("{recipe}")
+if model:
+    print(model["run_id"], runs[model["run_id"]]["commit"])
+```
+
+Use a trusted [export with recorded inputs](project-folder.md#trace-a-saved-result-offline).
+The `run` argument accepts a unique reference or run ID prefix of six
+or more characters. The `tuldok_saved_inputs_v1` result includes
+`project_id`, `root` (full run ID), `scope` and `products`. The selected
+product comes first. Each reachable run appears once, with its original
+product fields and an `inputs` object keyed by role. Each link gives
+`reference`, `run_id` and `output` (null for the whole product).
+An empty object means the run has no recorded inputs. Missing history
+or a failed verification raises `v1.Error`. The check covers selected
+trees and relies on the supplied inventory for attribution.
 
 ## Verify files in a saved export
 
@@ -215,8 +240,11 @@ comes from the local profile. Both this call and `tu recover-project
 BACKUP CHECKOUT --expect SHA256 --json` return `tuldok_recovery_v1`.
 The report records the project ID (`project`), backup digest (`backup`),
 absolute project folder and store root (`folder`, `home`), selected Git
-revision and branch, counts of runs, products and interrupted checkpoints
-and the original backup warnings. A project folder can be nested under
+revision and branch (null for detached HEAD), counts of runs, products
+and interrupted checkpoints and any backup or recovery warnings. A
+recorded branch must point at the recorded revision in the bundle.
+Older receipts use the mapped study branch selection and include a
+warning to check the result before editing. A project folder can be nested under
 the checkout. No environment is installed or trainer invoked.
 
 The command verifies a private copy before loading the database.

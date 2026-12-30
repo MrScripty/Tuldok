@@ -940,6 +940,13 @@ local Git branches, tags, recorded runs, saved products and interrupted
 checkpoints. It refuses an existing project schema, project storage
 directory or checkout. It leaves other projects alone.
 
+Check `git -C "$CHECKOUT" status --short --branch` before the next edit.
+New backups remember the active branch even if several experiments
+share a starting commit. A detached HEAD stays detached. Create a branch
+with `git -C "$CHECKOUT" switch -c next-experiment` to keep new commits
+on their own line. Older backups identify the commit alone. Recovery
+warns when it has to select a branch for you.
+
 Check local interpreter bindings, external training data and paths
 in your own code before building. Review `tu doctor PROJECT`, your
 study verifier and `tu plan PROJECT TARGET`. Choose any continuation

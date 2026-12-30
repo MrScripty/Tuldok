@@ -67,9 +67,12 @@ def _read_receipt(root, expect):
 
         required = {'format', 'project', 'revision', 'folder', 'runs', 'products', 'checkpoints',
                     'warnings', 'payload_sha256'}
-        if set(report) - {'library'} != required or report['format'] != FORMAT:
+        if set(report) - {'branch', 'library'} != required or report['format'] != FORMAT:
             raise ProjectError('This Tuldok version cannot read the backup receipt format or fields. '
                                'Keep the original files and try the version that wrote the backup.', 'stale')
+        branch = report.get('branch')
+        if branch is not None and (not isinstance(branch, str) or not branch):
+            raise ValueError('Invalid branch.')
         if (not isinstance(report['project'], str) or not re.fullmatch('[0-9a-f]{32}', report['project'])
                 or not isinstance(report['revision'], str) or not snapshot._COMMIT.fullmatch(report['revision'])
                 or not isinstance(report['folder'], str) or not report['folder']
@@ -128,7 +131,13 @@ def _dump(project, target):
                            'unavailable') from exc
 
 
-def _bundle(top, revision, commits, target):
+def _active_branch(root):
+    # A bundle's HEAD records an object ID, even if several branches point to it.
+    name = snapshot._git(root, 'identify the active branch', 'branch', '--show-current', isolated=True)
+    return name.removesuffix(b'\n').decode('utf-8') or None
+
+
+def _bundle(top, revision, commits, target, branch):
     if snapshot._git(top, 'check history', 'rev-parse', '--is-shallow-repository').strip() != b'false':
         raise ValueError('Use a full Git checkout for backups.')
     with target.open('xb') as stream:
@@ -140,6 +149,11 @@ def _bundle(top, revision, commits, target):
         review = Path(temporary) / 'review.git'
         if snapshot.head(review) != revision:
             raise ValueError('The Git revision changed during backup.')
+        if branch is not None:
+            tip = snapshot._git(review, 'check the saved branch', 'show-ref', '--verify', '--hash',
+                                'refs/heads/' + branch, isolated=True)
+            if tip.strip() != revision.encode():
+                raise ValueError('The active branch changed during backup.')
         if commits:
             if not all(snapshot._COMMIT.fullmatch(commit) for commit in commits):
                 raise ValueError('Invalid recorded Git revision.')
@@ -228,6 +242,7 @@ def backup(root, project_id, destination, dsn, *, library=None):
     from . import desktop_git, local, store
 
     try:
+        branch = _active_branch(root)
         top, prefix, revision, read, warnings, _ = desktop_git._check_export(root)
         if read.project.document['id'] != project_id:
             raise ValueError('Project identity changed.')
@@ -256,7 +271,7 @@ def backup(root, project_id, destination, dsn, *, library=None):
             if any(row.scratch for row in rows):
                 warnings.append('Scratch run files are included. Their uncommitted source may be unavailable.')
             commits = {row.commit for row in rows if row.commit and not row.scratch}
-            _bundle(top, revision, commits, payload / 'project.bundle')
+            _bundle(top, revision, commits, payload / 'project.bundle', branch)
             runs = payload / 'products' / project_id / 'runs'
             runs.mkdir(parents=True)
             saves = set()
@@ -269,9 +284,9 @@ def backup(root, project_id, destination, dsn, *, library=None):
                             or type(choice.get('step')) is not int or not isinstance(choice.get('identity'), str)
                             or (choice['run'], choice['step'], choice['identity']) not in saves):
                         raise ValueError(f'The parent checkpoint selected by run {row.id} is missing or changed.')
-            if snapshot.head(top) != revision or _runs(project) != rows:
+            if snapshot.head(top) != revision or _active_branch(top) != branch or _runs(project) != rows:
                 raise ValueError('Project changed during backup.')
-            report = dict(format=FORMAT, project=project_id, folder=prefix or '.', revision=revision,
+            report = dict(format=FORMAT, project=project_id, folder=prefix or '.', revision=revision, branch=branch,
                           runs=len(rows), products=sum(bool(row.product) for row in rows), checkpoints=len(saves),
                           warnings=warnings, payload_sha256=integrity.tree_digest(payload))
             if library is not None:

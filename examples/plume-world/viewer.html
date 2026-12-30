@@ -28,6 +28,12 @@ button{width:84px;border-color:#115348;background:#115348;color:white;font-weigh
 .map canvas{margin:0}
 .cell{position:absolute;width:calc(100% / 24);height:calc(100% / 24);outline:2px solid #152537;box-shadow:inset 0 0 0 2px white}
 .local{white-space:pre-line}
+#budget{margin-top:14px}
+#budget canvas[hidden]{display:none}
+#budget p{margin:6px 0}
+#budget .balance{font-weight:650;color:#142e39}
+#budget .map{background:#f5f3eb}
+#budget .cell{border-radius:50%}
 input{min-width:100px;flex:1}
 output{min-width:106px;font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
@@ -116,6 +122,24 @@ It does not apply to step 48.</p>
 <div class="map"><canvas id="sDiff" aria-label="Scatter signed error"></canvas><span class="cell" id="sCell" hidden></span></div>
 <p class="local" id="sLocal"></p></article>
 </div>
+<section id="budget" hidden aria-labelledby="balanceTitle">
+<div class="grid">
+<article>
+<small id="transition"></small>
+<h2 id="balanceTitle">Where did mass change?</h2>
+<p>Each source cell supplies density to nearby destinations. Red shows excess drawn from that source. Blue shows density left unused.</p>
+<p>The circle marks the largest imbalance. The command is sampled at the source, which can differ from the destination with the largest forecast error.</p>
+<p>Gains and losses are fractions of the starting mass. The maps share a density scale across both commands and all steps in this scene.</p>
+<div class="scale"><span id="lossLimit"></span><i class="signed"></i><span id="gainLimit"></span></div>
+</article>
+<article><h3 id="gHeading"></h3>
+<div class="map"><canvas id="gBudget"></canvas><span class="cell" id="gSource" hidden></span></div>
+<p class="balance" id="gChange"></p><p id="gTotals"></p><p id="gCommand"></p></article>
+<article><h3 id="sHeading"></h3>
+<div class="map"><canvas id="sBudget"></canvas><span class="cell" id="sSource" hidden></span></div>
+<p class="balance" id="sChange"></p><p id="sTotals"></p><p id="sCommand"></p></article>
+</div>
+</section>
 <footer>Blue indicates too little density. Red indicates too much. Mass change is relative to the initial field.
 <p>Each square marks the largest absolute error. Coordinates start at (0, 0) in the top left.
 The local command is the velocity applied at that cell for this step. Mass drift is measured over the whole grid.</p>
@@ -151,7 +175,53 @@ function draw(id, field, maximum, signed=false) {
   });
   ctx.putImageData(image,0,0);
 }
-let states, high, limit, errors, initial, timer;
+let states, high, limit, errors, initial, timer, budgets, balanceLimit;
+function loadBudget(scene) {
+  el('budget').hidden=!scene.balances;
+  if(!scene.balances) { budgets=null; return; }
+  budgets=scene.balances.map(item=>decode(item.field));
+  balanceLimit=1e-6;
+  for(const values of budgets) for(const value of values) balanceLimit=Math.max(balanceLimit,Math.abs(value));
+  el('lossLimit').textContent='−'+balanceLimit.toPrecision(3);
+  el('gainLimit').textContent='+'+balanceLimit.toPrecision(3);
+  for(const [index,key] of ['g','s'].entries()) {
+    const title=labels[index]+' · Source balance';
+    el(key+'Heading').textContent=title;
+    el(key+'Budget').setAttribute('aria-label',title);
+  }
+}
+function showBalance(key,index,k) {
+  if(!budgets) return;
+  const change=el(key+'Change'), mark=el(key+'Source'), totals=el(key+'Totals'), command=el(key+'Command');
+  const canvas=el(key+'Budget');
+  mark.hidden=true;
+  canvas.hidden=!k;
+  el('transition').textContent=k ? 'Step '+(k-1)+' → '+k : 'Initial state';
+  if(!k) {
+    change.textContent='No transfer yet';
+    totals.textContent=command.textContent='';
+    return;
+  }
+  const branch=el('branch').selectedIndex, start=(branch*last+k-1)*cells;
+  const field=budgets[index].subarray(start,start+cells);
+  draw(key+'Budget',field,balanceLimit,true);
+  const gain=field.reduce((s,x)=>s+Math.max(0,x),0);
+  const loss=field.reduce((s,x)=>s+Math.max(0,-x),0);
+  const net=(gain-loss)/initial;
+  change.textContent='This step '+(net>=1e-6?'+':'')+changes(net);
+  const scene=data.scenes[el('scene').selectedIndex];
+  const [x,y,u,v]=scene.balances[index].peaks[branch][k-1], peak=field[y*24+x];
+  totals.textContent='Gained '+changes(gain/initial)+' · Lost '+changes(loss/initial);
+  if(Math.abs(peak)<1e-6) {
+    command.textContent='All cell imbalances below 0.000001 density.';
+    return;
+  }
+  mark.hidden=false;
+  mark.style.left=x*100/24+'%';
+  mark.style.top=y*100/24+'%';
+  command.textContent='Source ('+x+', '+y+') · '+(peak>0?'+':'')+peak.toPrecision(4)+
+    ' density. Velocity ('+u.toFixed(5)+', '+v.toFixed(5)+')';
+}
 function frame(k,branch=el('branch').selectedIndex) {
   const start=(branch*(last+1)+k)*cells;
   return states.map(a=>a.subarray(start,start+cells));
@@ -187,6 +257,7 @@ function render() {
     el(key+'Score').textContent='Relative error  '+percent(errors[i][k]);
     el(key+'Mass').textContent='Mass change  '+changes(sum(p)/initial-1);
     showPeak(key,i,k,p,r);
+    showBalance(key,i,k);
   }
 }
 function pause() {
@@ -196,7 +267,9 @@ function pause() {
 }
 function select() {
   pause();
-  states=data.scenes[el('scene').selectedIndex].arrays.map(decode);
+  const scene=data.scenes[el('scene').selectedIndex];
+  states=scene.arrays.map(decode);
+  loadBudget(scene);
   high=0;limit=1e-12;
   for(let i=0;i<states[0].length;i++) {
     const r=states[0][i],g=states[1][i],s=states[2][i];
