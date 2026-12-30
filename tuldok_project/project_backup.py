@@ -15,6 +15,7 @@ from .errors import ProjectError
 
 FORMAT = 'tuldok_project_backup_v1'
 RECEIPT = 'backup.json'
+LIBRARY = 'research.map.json'
 RECEIPT_LIMIT = 1 << 20
 
 
@@ -36,6 +37,17 @@ def _seal(report):
     return dict(report, sha256=hashlib.sha256(content).hexdigest())
 
 
+def _library(path, project_id, revision):
+    """Capture the reviewed library as one bounded file. Never resolve report links."""
+    from . import research_collection
+
+    raw = folder.read_relative(path.parent, path.name, research_collection.MAP_LIMIT)
+    studies = research_collection._load(raw)['studies']
+    if not any(s.get('project') == project_id and s.get('revision') == revision for s in studies):
+        raise ValueError('The library lacks this project at HEAD. Refresh the map with --branches and try again.')
+    return raw, dict(studies=len(studies), sha256=hashlib.sha256(raw).hexdigest())
+
+
 def verify(directory, expect=None):
     root = Path(directory)
     try:
@@ -43,8 +55,9 @@ def verify(directory, expect=None):
             raise ValueError('Incomplete backup or unexpected entries.')
         report = documents.decode(folder.read_relative(root, RECEIPT, RECEIPT_LIMIT))
         digest = report.pop('sha256', None)
-        if (set(report) != {'format', 'project', 'revision', 'folder', 'runs', 'products', 'checkpoints',
-                            'warnings', 'payload_sha256'}
+        required = {'format', 'project', 'revision', 'folder', 'runs', 'products', 'checkpoints',
+                    'warnings', 'payload_sha256'}
+        if (set(report) - {'library'} != required
                 or report['format'] != FORMAT or digest != _seal(report)['sha256']
                 or not isinstance(report['project'], str) or not re.fullmatch('[0-9a-f]{32}', report['project'])
                 or not isinstance(report['revision'], str) or not snapshot._COMMIT.fullmatch(report['revision'])
@@ -56,8 +69,14 @@ def verify(directory, expect=None):
                 or (expect is not None and expect != digest)):
             raise ValueError('The backup receipt differs from the expected identity.')
         payload = root / 'payload'
+        expected = {'history.dump', 'project.bundle', 'products'}
+        if 'library' in report:
+            expected.add(LIBRARY)
+            _, metadata = _library(payload / LIBRARY, report['project'], report['revision'])
+            if metadata != report['library'] or type(report['library']['studies']) is not int:
+                raise ValueError('Saved library changed.')
         if (integrity.tree_digest(payload) != report['payload_sha256']
-                or set(os.listdir(payload)) != {'history.dump', 'project.bundle', 'products'}
+                or set(os.listdir(payload)) != expected
                 or not (payload / 'history.dump').is_file() or not (payload / 'project.bundle').is_file()
                 or len(os.listdir(payload / 'products' / report['project'] / 'runs')) != report['runs']):
             raise ValueError('Backup content changed.')
@@ -183,7 +202,7 @@ def _publish(target, report):
     _sync_directory(target.parent)
 
 
-def backup(root, project_id, destination, dsn):
+def backup(root, project_id, destination, dsn, *, library=None):
     import psycopg
     from . import desktop_git, local, store
 
@@ -191,6 +210,8 @@ def backup(root, project_id, destination, dsn):
         top, prefix, revision, read, warnings, _ = desktop_git._check_export(root)
         if read.project.document['id'] != project_id:
             raise ValueError('Project identity changed.')
+        if library is not None:
+            raw, metadata = _library(Path(library), project_id, revision)
         target = Path(destination)
         target = target.parent.resolve(strict=True) / target.name
         with store.lock_project(project_id, dsn) as project:
@@ -207,6 +228,9 @@ def backup(root, project_id, destination, dsn):
                 target.mkdir(mode=0o700)
                 payload = target / 'payload'
                 payload.mkdir(mode=0o700)
+                if library is not None:
+                    with (payload / LIBRARY).open('xb') as stream:
+                        stream.write(raw)
                 _dump(project, payload / 'history.dump')
             if any(row.scratch for row in rows):
                 warnings.append('Scratch run files are included. Their uncommitted source may be unavailable.')
@@ -226,9 +250,12 @@ def backup(root, project_id, destination, dsn):
                         raise ValueError(f'The parent checkpoint selected by run {row.id} is missing or changed.')
             if snapshot.head(top) != revision or _runs(project) != rows:
                 raise ValueError('Project changed during backup.')
-            report = _seal(dict(format=FORMAT, project=project_id, folder=prefix or '.', revision=revision,
-                                runs=len(rows), products=sum(bool(row.product) for row in rows), checkpoints=len(saves),
-                                warnings=warnings, payload_sha256=integrity.tree_digest(payload)))
+            report = dict(format=FORMAT, project=project_id, folder=prefix or '.', revision=revision,
+                          runs=len(rows), products=sum(bool(row.product) for row in rows), checkpoints=len(saves),
+                          warnings=warnings, payload_sha256=integrity.tree_digest(payload))
+            if library is not None:
+                report['library'] = metadata
+            report = _seal(report)
             _publish(target, report)
             return report
     except psycopg.Error as exc:

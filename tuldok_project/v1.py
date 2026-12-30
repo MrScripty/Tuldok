@@ -797,10 +797,10 @@ def restore_study(collection, study, bundle, destination, *, keep_branches=False
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
 
-def backup_project(directory, destination, *, dsn=None):
-    """Save one idle local project into a fresh private directory."""
+def backup_project(directory, destination, *, library=None, dsn=None):
+    """Save an idle local project, optionally including an entire private research map JSON."""
     from . import project_backup
-    return project_backup.backup(*_checkout(directory), destination, dsn)
+    return project_backup.backup(*_checkout(directory), destination, dsn, library=library)
 
 
 def verify_backup(directory, *, expect=None):
@@ -1027,7 +1027,7 @@ def capabilities():
                                 'input_check': 'explicit-selectors-only'},
             'read_receipt': True, 'read_committed_note': True, 'benchmark_variants': True, 'benchmark_name_placeholder': True,
             'export_preview': {'comparisons': True, 'snapshot': True},
-            'backup_project': {'python': 'v1.backup_project', 'cli': 'tu backup-project',
+            'backup_project': {'python': 'v1.backup_project', 'cli': 'tu backup-project', 'include_library': True,
                                'requires_database': True, 'private': True},
             'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
