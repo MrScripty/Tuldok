@@ -1420,7 +1420,8 @@ p.csv-explain { max-width: none; margin: 6px 0 10px; }
 .library-focus { padding: 10px; background: var(--accent-wash); border-left: 3px solid var(--accent); font-weight: 600; }
 .library-grid .library-detail h3 { font-size: 20px; margin: 4px 0; }
 .library-detail h4 { margin: 15px 0 4px; color: var(--ink-2); font-size: 13px; }
-.library-detail .library-row { color: var(--accent); border: 1px solid var(--line); margin-bottom: 5px; }
+.library-project-studies p { margin-bottom: 10px; }
+.library-project-studies .library-row, .library-detail .library-row { color: var(--accent); border: 1px solid var(--line); margin-bottom: 5px; }
 .library-detail p, .library-current { margin-top: 12px; }
 @media(max-width:759px) {
   #research-library { padding: 12px; }
