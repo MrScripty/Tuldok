@@ -524,9 +524,29 @@ Use the offset to move a case to the first row.
 The default `--rank value` uses the subject's own metric. Smaller values come first for
 `better=higher`, larger values otherwise. Without a direction the
 ranking is descriptive. Ties break by case ID then full group. Missing
-measurements come last with their reasons. Filter on one declared pair
-with `--group KEY=VALUE`. With `--baseline NAME`, pair by ID and full
-group. The comparison counts lower, higher, equal and missing across
+measurements come last with their reasons.
+
+### Filter cases by several conditions
+
+Repeat `--group KEY=VALUE` to require all listed pairs. For example,
+to rank only turns at update 8 and see the edge error for each case,
+use the steering timeline project.
+
+```bash
+tu cases "$project" test --subject jepa-s307-t311 --metric field_forecast \
+  --group update=8 --group future=turn --show-metric raw_forecast --follow
+```
+
+In `v1.case_readings` or `inspect_cases`, use `group="future=turn;update=8"`.
+Keys may appear in any order. Each must be declared in `summary.group_by`
+and appear at most once. The response orders filter keys by name.
+Rows retain their full group, including any additional labels.
+The summary and positions cover the entire filtered population before
+pagination. For several keys the reader computes the summary from
+the selected values. Stored summaries in `tu results` cover only one
+pair at a time and reject repeated `--group` arguments.
+
+With `--baseline NAME`, pair by ID and full group. The comparison counts lower, higher, equal and missing across
 the union of both subjects in the filter, including cases outside the
 displayed page. A baseline-only case contributes to missing.
 

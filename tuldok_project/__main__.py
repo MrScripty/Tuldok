@@ -518,7 +518,7 @@ def _parser(only=None):
     showing.add_argument('benchmark', nargs='?', help='a benchmark, for example rollout or benchmarks/rollout')
     showing.add_argument('--subject', help='only this subject')
     showing.add_argument('--metric', help='only this metric id')
-    showing.add_argument('--group', help="only this group key; '' for the ungrouped rows")
+    showing.add_argument('--group', action='append', help="only this group key; '' for the ungrouped rows")
     cases = add('cases', [reading], 'rank current cases and show their committed producing runs')
     cases.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     selection = cases.add_mutually_exclusive_group(required=True)
@@ -534,7 +534,8 @@ def _parser(only=None):
                        help='include positions and prediction traces for up to ten rows and their --show-metric columns')
     cases.add_argument('--case', help='locate this case in each ranking and show its trace')
     cases.add_argument('--case-group', help='full group string for --case (default ungrouped)')
-    cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
+    cases.add_argument('--group', action='append', metavar='KEY=VALUE',
+                       help='require this group pair, repeat for more keys (all must match)')
     cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
     cases.add_argument('--rank', choices=('value', 'regression'),
                        help='rank by subject value (default) or deterioration relative to --baseline')
@@ -1402,6 +1403,8 @@ def _assess(project, arguments):
 
 
 def _results(project, arguments):
+    if len(arguments.group or []) > 1:
+        raise UsageError('Stored summaries accept one --group. Use cases to filter on several keys.')
     if arguments.benchmark is None:
         overview = project.results_overview()
         if arguments.json:
@@ -1413,7 +1416,7 @@ def _results(project, arguments):
                     for item in overview)])
         return 0
     stored = project.result_summaries(arguments.benchmark, subject=arguments.subject, metric=arguments.metric,
-                                      group=arguments.group)
+                                      group=arguments.group[0] if arguments.group else None)
     if arguments.json:
         _json([item.as_dict() for item in stored])
         return 0
@@ -1534,9 +1537,10 @@ def _shared_cases(shared):
 def _cases(project, arguments):
     from . import case_inspection
 
+    group = ';'.join(arguments.group or [])
     locate = None
     if arguments.case is not None or arguments.case_group is not None:
-        if not arguments.case or arguments.pair_seeds or arguments.group or arguments.offset:
+        if not arguments.case or arguments.pair_seeds or group or arguments.offset:
             raise UsageError('Use --case ID with --subject and optional --case-group, without --offset or --group.')
         locate = (arguments.case, arguments.case_group or '')
     if arguments.limit > case_inspection.PAGE:
@@ -1556,7 +1560,7 @@ def _cases(project, arguments):
         page = case_inspection.readings(project, arguments.benchmark, arguments.subject, arguments.metric,
                                         show_metrics=arguments.show_metrics, also_metrics=arguments.also_metrics,
                                         case=arguments.case, case_group=arguments.case_group, follow=arguments.follow,
-                                        group=arguments.group, offset=arguments.offset, limit=arguments.limit)
+                                        group=group, offset=arguments.offset, limit=arguments.limit)
         pages = [page, *page.get('additional', {}).values()]
         if arguments.json:
             _json(page)
@@ -1567,7 +1571,7 @@ def _cases(project, arguments):
                 _shared_cases(page['shared_cases'])
         return 0 if all(report['rows'] for report in pages) else 1
     if arguments.pair_seeds:
-        if len(arguments.pair_seeds) != 1 or arguments.baseline is not None or arguments.group or arguments.rank:
+        if len(arguments.pair_seeds) != 1 or arguments.baseline is not None or group or arguments.rank:
             raise UsageError('Use --pair-seeds once, without --baseline, --rank or --group.')
         page = case_inspection.recurring(project, arguments.benchmark, *arguments.pair_seeds[0], arguments.metric,
                                          offset=arguments.offset, limit=arguments.limit,
@@ -1590,7 +1594,7 @@ def _cases(project, arguments):
     if arguments.rank == 'regression' and not arguments.baseline:
         raise UsageError('Choose --baseline SUBJECT to rank regressions.')
     page = case_inspection.inspect(project, arguments.benchmark, arguments.subject, arguments.metric,
-                                   group=arguments.group, offset=arguments.offset, baseline=arguments.baseline,
+                                   group=group, offset=arguments.offset, baseline=arguments.baseline,
                                    rank=arguments.rank, also_metrics=arguments.also_metrics, locate=locate)
     doc = project.definition_record('benchmarks/' + arguments.benchmark)['document']
     pages = {arguments.metric: page, **page.get('additional', {})}
