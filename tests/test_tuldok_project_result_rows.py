@@ -155,6 +155,44 @@ class ValuesCheck(unittest.TestCase):
         self.assertPointer(self.one(group={'horizon': 'a;b'}), '/values/0/group/horizon')
         self.assertPointer(self.one(group={'horizon': 'a=b'}), '/values/0/group/horizon')
 
+    def test_repeated_groups_share_only_validated_labels_within_one_file(self):
+        labels = [True, 1, 1.0, -0.0, 0.0, '1', 'true', True]
+        rows = [dict(case=str(i), metric='rmse', value=i, group=dict(horizon=level))
+                for i, level in enumerate(labels)]
+        with patch.object(result_rows, 'group_key', wraps=result_rows.group_key) as make_key:
+            found, problems = result_rows.check_values(values_file(values=rows), find)
+            self.assertEqual(problems, [])
+            expected = ['true', '1', '1.0', '-0.0', '0.0', '1', 'true', 'true']
+            self.assertEqual([v.group for v in found.values], ['horizon=' + v for v in expected])
+            self.assertEqual([v.pairs for v in found.values], [(('horizon', v),) for v in expected])
+            self.assertEqual(make_key.call_count, 5)
+            result_rows.check_values(values_file(values=rows), find)
+            self.assertEqual(make_key.call_count, 10)
+        rows[-1]['case'] = '0'
+        self.assertPointer(values_file(values=rows), '/values/7')
+        rows[-1].update(case='', value=False, reason='bad', unknown=1)
+        self.assertEqual([p for p, _ in self.problems(values_file(values=rows))],
+                         ['/values/7/unknown', '/values/7/case', '/values/7/value', '/values/7/reason'])
+
+    def test_group_reuse_respects_the_benchmark_and_reports_every_invalid_row(self):
+        rows = [dict(case=str(i), metric='rmse', value=i, group=dict(horizon=1, kind='left')) for i in range(3)]
+        rows[1]['group'] = dict(kind='left', horizon=1)
+        source = result_rows.ValuesSource(values_file(values=rows))
+        other = dict(BENCHMARK, summary=dict(group_by=['horizon', 'kind']))
+        accepted, errors = result_rows.check_values(source, lambda _: other)
+        self.assertEqual(errors, [])
+        self.assertEqual([r.group for r in accepted.values], ['horizon=1;kind=left']*3)
+        self.assertEqual([p for p, _ in self.problems(source)],
+                         [f'/values/{i}/group/kind' for i in range(3)])
+
+    def test_distinct_groups_beyond_reuse_limit_keep_duplicate_checks(self):
+        rows = [dict(case='same', metric='rmse', value=i, group=dict(horizon=i)) for i in range(300)]
+        found, problems = result_rows.check_values(values_file(values=rows), find)
+        self.assertEqual(problems, [])
+        self.assertEqual(found.values[-1].group, 'horizon=299')
+        self.assertPointer(values_file(values=rows + [rows[-1]]), '/values/300')
+        self.assertPointer(self.one(group=[]), '/values/0/group')
+
     def test_group_values_are_stored_as_text(self):
         for written, text in ((1, '1'), (1.5, '1.5'), (2.0, '2.0'), (True, 'true'), (False, 'false'), ('x', 'x')):
             found, problems = result_rows.check_values(self.one(group={'horizon': written}), find)

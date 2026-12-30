@@ -64,7 +64,8 @@ SUMMARY_TABLES = ('result_summaries', 'results_files', 'runs')   # every table _
 _ORDER = ' ORDER BY benchmark COLLATE "C", subject COLLATE "C", metric COLLATE "C", grp COLLATE "C"'
 
 _TOP_FIELDS = ('format', 'benchmark', 'subject', 'commit', 'produced', 'values')
-_VALUE_FIELDS = ('case', 'metric', 'value', 'reason', 'group')
+_VALUE_FIELDS = frozenset(('case', 'metric', 'value', 'reason', 'group'))
+_GROUP_REUSE_LIMIT = 128
 
 
 @dataclass(frozen=True)
@@ -117,17 +118,19 @@ def sha256_text(text):
 
 def _group_text(value):
     """The stored text of a group value (strings as they are, true/false, numbers by repr), or None if not allowed."""
+    if isinstance(value, str):
+        return value
     if isinstance(value, bool):
         return 'true' if value else 'false'
     if isinstance(value, (int, float)):
         return repr(value)
-    if isinstance(value, str):
-        return value
     return None
 
 
 def _number(value):
     """value as a finite float, or None when it is not a finite number."""
+    if type(value) is float:
+        return value if math.isfinite(value) else None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -201,9 +204,9 @@ def check_values(text, find_benchmark, *, path=''):
         rows = []
     elif 'values' in document and not rows:
         add('/values', 'The values list is empty; a values file holds at least one value.')
-    values, seen = [], set()
+    values, seen, groups = [], set(), {}
     for index, row in enumerate(rows or []):
-        found, found_problems = _check_value(row, index, metrics, group_by, benchmark is not None)
+        found, found_problems = _check_value(row, index, metrics, group_by, benchmark is not None, groups)
         for pointer, message in found_problems:
             add(pointer, message)
         if found is None:
@@ -223,7 +226,7 @@ def group_key(pairs):
     return ';'.join(f'{key}={text}' for key, text in pairs)
 
 
-def _check_value(row, index, metrics, group_by, known):
+def _check_value(row, index, metrics, group_by, known, groups):
     """Check one entry of values[]; return (Value or None, [(pointer, message)])."""
     problems = []
     here = ('values', index)
@@ -235,8 +238,9 @@ def _check_value(row, index, metrics, group_by, known):
     if not isinstance(row, dict):
         add('Each value must be an object.')
         return None, problems
-    for key in sorted(set(row) - set(_VALUE_FIELDS)):
-        add(key, f'The field {key!r} is not part of a value; remove it.')
+    if not row.keys() <= _VALUE_FIELDS:
+        for key in sorted(row.keys() - _VALUE_FIELDS):
+            add(key, f'The field {key!r} is not part of a value; remove it.')
     case = row.get('case')
     if not (isinstance(case, str) and 1 <= len(case) <= 200):
         add('case', 'The case must be a string of 1 to 200 characters.')
@@ -257,24 +261,36 @@ def _check_value(row, index, metrics, group_by, known):
     elif 'reason' in row:
         add('reason', 'A reason is allowed only when the value is null.')
     group = row.get('group', {})
-    pairs = []
     if not isinstance(group, dict):
         add('group', 'The group must be an object.')
-        group = {}
-    for key in sorted(group):
-        if known and key not in group_by:
-            add('group', key, f"The group key {key!r} is not in the benchmark's summary.group_by.")
-        text = _group_text(group[key])
-        if text is None:
-            add('group', key, 'A group value must be a string, a number or a boolean.')
-        elif any(mark in text for mark in ';=\r\n'):
-            add('group', key, 'A group value may not contain ";", "=" or a line break.')
-        else:
-            pairs.append((key, text))
-    if problems:
         return None, problems
-    return Value(case, metric, group_key(pairs),
-                 value, None if value is not None else reason, tuple(pairs)), problems
+    if not group:
+        return (None if problems else Value(case, metric, '', value, reason)), problems
+    # Cache only valid groups within this file. Key by the stored text,
+    # since True, 1 and 1.0 compare equal in Python.
+    if len(group) == 1:
+        key, = group
+        labels = ((key, _group_text(group[key])),)
+    else:
+        labels = tuple((k, _group_text(group[k])) for k in sorted(group))
+    entry = groups.get(labels)
+    if entry is None:
+        for key, text in labels:
+            if known and key not in group_by:
+                add('group', key, f"The group key {key!r} is not in the benchmark's summary.group_by.")
+            if text is None:
+                add('group', key, 'A group value must be a string, a number or a boolean.')
+            elif ';' in text or '=' in text or '\r' in text or '\n' in text:
+                add('group', key, 'A group value may not contain ";", "=" or a line break.')
+        if problems:
+            return None, problems
+        entry = group_key(labels), labels
+        if len(groups) < _GROUP_REUSE_LIMIT:
+            groups[labels] = entry
+    elif problems:
+        return None, problems
+    key, labels = entry
+    return Value(case, metric, key, value, reason, labels), problems
 
 
 # ------------------------------------------------------------ summaries (3)
