@@ -488,7 +488,17 @@ See [measured stops](../../docs/contracts/project-folder.md#interrupted-training
   `decoder_project build --review "$base/resume.json"`. Use the actual
   interrupted recipe name. Restore requires the same settings, sources,
   data, torch build and runtime. Check `continuation.json` and the
-  resumed trace. By default the matrix requires uninterrupted fits.
+  resumed trace. On a large restart the reader can verify the pinned
+  file while the trainer constructs the model and optimizer. It checks
+  the digest before PyTorch loads the state. In the confirmation,
+  `construction_seconds` measures model and optimizer setup.
+  `restore_seconds` measures additional elapsed time for selection,
+  verification and loading outside that setup. Add them for the
+  combined interval, which excludes imports and dataset setup.
+  Older projects should keep the original trainer and checkpoint
+  module together. Changing trainer source invalidates its key.
+
+  By default the matrix requires uninterrupted fits.
   To compare equal **retained updates**, pass `--effective-updates`
   to `prepare.py` before the first matrix preview and commit the
   design with the project. New trainers

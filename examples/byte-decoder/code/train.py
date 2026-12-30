@@ -72,16 +72,24 @@ def compatibility(cfg, data):
 
 
 class Fit:
-    def __init__(self, cfg, data):
+    def __init__(self, cfg, data, *, resume=None, output=None):
         configure(cfg)
         self.cfg = cfg
         self.device = cfg['device']
         self.key = compatibility(cfg, data)
         self.stream = Packed(data, cfg)
+        self.total = WARMUP + cfg['steps']
+        self.parent = None
+        if resume:
+            self.parent = self.restore(*resume, output, construct=True)
+        else:
+            self._construct()
+
+    def _construct(self):
+        cfg = self.cfg
         self.model = Decoder(cfg).to(self.device)
         self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=cfg['lr'], betas=(0.9, 0.95),
                                            weight_decay=0.1, foreach=False, fused=False)
-        self.total = WARMUP + cfg['steps']
         self.schedule = torch.optim.lr_scheduler.CosineAnnealingLR(self.optimizer, self.total, eta_min=cfg['lr'] / 10)
         self.step = 0
 
@@ -109,14 +117,23 @@ class Fit:
             state['cuda_rng'] = torch.cuda.get_rng_state()
         torch.save(state, stream)
 
-    def restore(self, source, step, identity, output):
+    def restore(self, source, step, identity, output, *, construct=False):
         from tuldok_log import checkpoints
 
         start = time.perf_counter()
         parent = checkpoints.inspect_checkpoint(source, step)
         if not WARMUP <= step < self.total or parent.identity != identity:
             raise ValueError('Choose a matching checkpoint before the end of training.')
-        with checkpoints.open_checkpoint(source, step, identity=identity, compatibility=self.key) as stream:
+        construction = 0.0
+
+        def prepare():
+            nonlocal construction
+            begin = time.perf_counter()
+            self._construct()
+            construction = time.perf_counter() - begin
+
+        with checkpoints.open_checkpoint(source, step, identity=identity, compatibility=self.key,
+                                         prepare=prepare if construct else None) as stream:
             state = torch.load(stream, weights_only=True, map_location='cpu')
         if state['key'] != self.key or state['step'] != step or state['scheduler']['last_epoch'] != step:
             raise ValueError('The saved training state does not match the requested update.')
@@ -128,7 +145,9 @@ class Fit:
         if self.device == 'cuda':
             torch.cuda.set_rng_state(state['cuda_rng'])
         confirmation = dict(parent_run=parent.run_id, parent_checkpoint=identity, restored_step=step,
-                            restore_seconds=time.perf_counter() - start)
+                            restore_seconds=time.perf_counter() - start - construction)
+        if construct:
+            confirmation['construction_seconds'] = construction
         (output / 'continuation.json').write_text(json.dumps(confirmation))
         return parent
 
@@ -137,7 +156,9 @@ def train(cfg, data, out, *, bare=False, resume=None):
     if out.exists() and any(out.iterdir()):
         raise ValueError('Use a new directory for each attempt.')
     out.mkdir(exist_ok=True)
-    fit = Fit(cfg, data)
+    if bare and resume:
+        raise ValueError('Use the managed checkpoint reader to resume.')
+    fit = Fit(cfg, data, resume=resume, output=out)
     begin = fit.step
     log = meter = writer = None
     variant = 'local' if cfg['window'] else 'full'
@@ -148,18 +169,14 @@ def train(cfg, data, out, *, bare=False, resume=None):
 
         stopping = CheckpointStop()
 
-        parent = fit.restore(*resume, out) if resume else None
-        begin = fit.step
         log = Logger(out)
         first = max(begin, WARMUP)
         save = PhaseSchedule(cfg['save_every'], offset=first % cfg['save_every'], skip_last=True, keep_last=1)
-        writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent, keep_last=save.keep_last)
+        writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=fit.parent, keep_last=save.keep_last)
         meter = WorkMeter('python-bytes', 'tokens', batch_size=cfg['batch'], context_length=cfg['context'],
                           measured_steps=fit.total - first, schedule={'checkpoint': save},
                           precision=cfg['precision'], synchronize=torch.cuda.synchronize if fit.device == 'cuda' else None,
                           training=TrainingCost(convention(cfg), variant, cost(cfg), 0 if resume else WARMUP))
-    elif resume:
-        raise ValueError('Use the managed checkpoint reader to resume.')
     saved = []
     with log or nullcontext(), (out / 'trace.jsonl').open('x') as trace, stopping as stop:
         while fit.step < fit.total:
