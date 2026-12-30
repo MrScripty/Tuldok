@@ -590,6 +590,8 @@ def _parser(only=None):
         command.add_argument('--scratch', action='store_true',
                              help='use working files and check prior scratch commands for reuse')
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
+    building.add_argument('--json', action='store_true',
+                          help='with --yes, return run IDs and exact local product paths as one JSON result')
     building.add_argument('--recipe-jobs', type=int, choices=range(1, 5), default=1,
                           help='run up to this many independent CPU training recipes together (default 1)')
     building.add_argument('--evaluation-jobs', type=int, choices=range(1, 5), default=1,
@@ -3574,7 +3576,7 @@ def _handoff(project, arguments):
     return 0
 
 
-def _local_runtime(project, binding):
+def _local_runtime(project, binding, *, quiet=False):
     if binding is None:
         return None
     from . import environments
@@ -3582,7 +3584,8 @@ def _local_runtime(project, binding):
     if not separator or not name or not executable:
         raise UsageError('Use --connect ENVIRONMENT=INTERPRETER.')
     current = environments.ensure_connected(project, name, executable)
-    print(f'Using {current["interpreter"]} for {current["reference"]}.')
+    if not quiet:
+        print(f'Using {current["interpreter"]} for {current["reference"]}.')
     return current
 
 
@@ -3903,6 +3906,8 @@ def _comparison(arguments, dsn):
 
 
 def _build_selection(arguments):
+    if arguments.json and not arguments.yes:
+        raise UsageError('Review with tu plan first, then pass --yes with build --json to confirm execution.')
     if arguments.review is None:
         if not arguments.targets and not arguments.all and not arguments.eligible:
             raise UsageError('Name at least one definition to build, or pass --all, --eligible or --review FILE.')
@@ -3935,27 +3940,42 @@ def _build(arguments, dsn):
             selection = dict(targets=choice['targets'], every=choice['every'], recover=choice['recover'],
                              expected=choice['review'], targets_only=arguments.targets_only,
                              continuation=choice.get('continuation'))
-        current = _local_runtime(project, arguments.connect)
+        current = _local_runtime(project, arguments.connect, quiet=arguments.json)
         made = plan.review(project, **selection, working_files=arguments.scratch, runtime=current, extra_env=extra_env)
         if choice is not None and choice['targets'] != made['targets']:
             raise UsageError('The resolved targets differ. Save a fresh plan before building.')
     finally:
         project.close()
-    for line in _plan_lines(made):
-        print(line.rstrip())
-    if arguments.recipe_jobs > 1:
-        print(f'Up to {arguments.recipe_jobs} CPU recipes at once. Allow memory and threads for each. '
-              'Use separate output directories. GPU commands stay sequential.')
-    if arguments.evaluation_jobs > 1:
-        print(f'Up to {arguments.evaluation_jobs} CPU evaluations at once. Allow memory and threads for each. '
-              'GPU commands stay sequential.')
+    if not arguments.json:
+        for line in _plan_lines(made):
+            print(line.rstrip())
+        if arguments.recipe_jobs > 1:
+            print(f'Up to {arguments.recipe_jobs} CPU recipes at once. Allow memory and threads for each. '
+                  'Use separate output directories. GPU commands stay sequential.')
+        if arguments.evaluation_jobs > 1:
+            print(f'Up to {arguments.evaluation_jobs} CPU evaluations at once. Allow memory and threads for each. '
+                  'GPU commands stay sequential.')
     nothing = made['counts']['build'] == 0
     confirm = (lambda _plan: True) if arguments.yes or nothing else _ask
     done = builds.execute(arguments.folder, made, confirm=confirm, extra_env=extra_env, scratch=arguments.scratch,
-                          dsn=dsn, on_event=_build_event, evaluation_jobs=arguments.evaluation_jobs,
-                          recipe_jobs=arguments.recipe_jobs)
+                          dsn=dsn, on_event=None if arguments.json else _build_event,
+                          evaluation_jobs=arguments.evaluation_jobs, recipe_jobs=arguments.recipe_jobs,
+                          with_products=arguments.json)
     if not done['confirmed']:
         return 1
+    if arguments.json:
+        # Keep trainer text, launch arguments and environment values out of this local result.
+        steps = [{key: row.get(key) for key in ('reference', 'subject', 'run_id', 'state', 'seconds')}
+                 for row in done['steps']]
+        products = done.get('products', [])
+        exploratory = arguments.scratch or any(row['scratch'] or row['adopted'] for row in products)
+        result = dict(format='tuldok_build_result_v1', project=project.project_id, plan_id=done['plan_id'],
+                      targets=made['targets'], scratch=arguments.scratch, ok=done['ok'], steps=steps,
+                      skipped=done['skipped'], exploratory=exploratory, products=products)
+        if made.get('sweep'):
+            result['sweep_run'] = done.get('sweep_run')
+        print(json.dumps(result, default=str, allow_nan=False))
+        return 0 if done['ok'] else 1
     if done.get('sweep_run'):
         import shlex
         # A finished schedule can include failed, cancelled and reused fits.

@@ -618,6 +618,33 @@ files shown in the report. Increase the limit if paths were omitted.
 Check for shared runs and use the [full report](contracts/project-folder.md#compare-two-saved-builds)
 to inspect commits before treating this as an independent replay.
 
+### Get the files from this build
+
+After changing an evaluator, check the plan. If only the evaluator should
+run, keep `--targets-only` on the build. This refuses a new upstream fit.
+Save the result outside the checkout in a private folder.
+
+```bash
+tu plan "$PROJECT" benchmarks/chars-validation
+tu build "$PROJECT" benchmarks/chars-validation --targets-only --yes --json > "$result"
+```
+
+On success the `tuldok_build_result_v1` object lists the selected
+`products`, including reused inputs. Match `reference` and `subject`,
+then read `directory` and `outputs`. Each row identifies the exact
+`run_id` and commit, even if another build has already published a newer
+version. It also marks reuse, scratch work and adopted files. If nothing
+ran, `steps` is empty and the selected products are still present.
+An `exploratory` result needs review before use as evidence. The local
+paths are private and historical files can be removed later.
+
+The command requires explicit confirmation with `--yes`. You can use
+`--review FILE` with a saved selection. Check the exit status first.
+A refusal can leave stdout empty. A failed step returns `ok: false`,
+step states and run IDs with an empty product list. Inspect the run logs
+locally. A sweep returns `sweep_run` for `tu sweep --run`. Check individual
+trial outcomes there even when the schedule finished successfully.
+
 ### Return to an earlier evaluator
 
 After committing a return to earlier evaluation code, check whether
