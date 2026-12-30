@@ -156,6 +156,39 @@ command alone explains the global imbalance. Scatter stays within the
 threshold but still has local errors. A small mass change alone cannot
 establish forecast accuracy.
 
+### Account for gains and losses
+
+To inspect what happened to density at each **source** cell, request
+an additional CPU pass over the saved forecasts.
+
+```bash
+CUDA_VISIBLE_DEVICES="" python "$example/compare.py" "$root" "$base/balance.html" --seed 17 --mass-budget
+```
+
+Use the same Scene 33, Turn, step 9 example on the original CPU
+pilot. The new **Where did mass change?** maps show how much of a
+source cell's density the model used above or below the amount
+available. The largest imbalance at (6, 15) was −0.04559 density.
+The largest prediction error was at a different location, (7, 11).
+
+![Source balance and destination error at step 9](../../docs/plans/single-computer-ai-research/s7-balance.png)
+
+Over the transition from step 8 to 9, Gather drew 2.42% extra and left
+1.66% unused. The net gain of 0.76% added to earlier changes, reaching
+1.60% cumulative drift. All percentages use the scene's starting mass.
+Scatter can have substantial local prediction error while conserving
+the total. The two maps use separate scales for source balance and
+destination error. The viewer hides the circle when every source
+imbalance is below 0.000001 density.
+
+The optional pass replays one transition at a time with the previous
+forecast and that step's velocity field. Each Gather destination mixes
+five sources. We sum the weights applied to each source by all five
+destinations. A sum of one uses exactly the available density. Scatter
+already normalizes the weights at each source. These sums explain the
+accounting, but cannot show which features caused the learned weights.
+See [the checks and measured overhead](../../docs/plans/single-computer-ai-research/s7-plume-mass.md).
+
 Older exports keep their original controls. Run `compare.py` again
 on the saved project to add the new controls without training. To check
 a full export against the original prediction arrays with NumPy, set
@@ -324,6 +357,12 @@ Use a new destination outside the project. This loads verified weights
 on CPU and regenerates the validation cases. It checks the original
 dataset digest without scoring the test panel. It cannot continue the
 fit, change selection or publish a completed model.
+
+Pass `--mass-budget` to the same command to show both checkpoints'
+source balances. The trainer source and PyTorch version are part of
+checkpoint compatibility. If these changed, use the original trusted
+version of the example and its runtime. The [S7 instructions](../../docs/plans/single-computer-ai-research/s7-plume-mass.md)
+describe using the newer diagnostic with the earlier trainer.
 
 Open `comparison.html` to compare the selected restore point with the
 last verified save in the child. The first scene has the largest signed

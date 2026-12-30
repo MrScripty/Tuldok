@@ -1,0 +1,214 @@
+{
+  "protocol": "S7",
+  "thresholds": {
+    "destination": 1e-05,
+    "step_mass_fraction": 1e-06,
+    "cumulative_mass_fraction": 1e-05
+  },
+  "original_cpu": [
+    [
+      {
+        "rule": "gather",
+        "seed": 17,
+        "run": {
+          "fit": "10699e105f1446de9f00b4a618f932e6",
+          "evaluation": "c174f5713e39421db8ec119b21ad1385"
+        },
+        "transitions": 1152,
+        "crossings": 24,
+        "peak_abs_cell": 0.08866656571626663,
+        "max_balance_error": 3.560434835847559e-09,
+        "max_step_residual": 1.3136894859744506e-08,
+        "max_cumulative_residual": 5.670362623915246e-08
+      },
+      {
+        "rule": "scatter",
+        "seed": 17,
+        "run": {
+          "fit": "b9dae60d8b6141d2a45151a0f938102c",
+          "evaluation": "d202a977f1494927895f04f3407aa90c"
+        },
+        "transitions": 1152,
+        "crossings": 0,
+        "peak_abs_cell": 3.9304168808484974e-07,
+        "max_balance_error": 1.4210854715202004e-14,
+        "max_step_residual": 1.683434871522124e-08,
+        "max_cumulative_residual": 8.034885925736751e-08
+      }
+    ],
+    [
+      {
+        "rule": "gather",
+        "seed": 29,
+        "run": {
+          "fit": "a665048b03c149c4bc20820635aa11a8",
+          "evaluation": "3e008e42984a4426ab031f0cbf8d4f1a"
+        },
+        "transitions": 1152,
+        "crossings": 24,
+        "peak_abs_cell": 0.07968231290578842,
+        "max_balance_error": 3.711943863393685e-09,
+        "max_step_residual": 1.4666941010171126e-08,
+        "max_cumulative_residual": 4.753933642680903e-08
+      },
+      {
+        "rule": "scatter",
+        "seed": 29,
+        "run": {
+          "fit": "a362512be1a248cdaf2bb28c74d75147",
+          "evaluation": "dec8ceb5c0a848d59c8be2658f533cdf"
+        },
+        "transitions": 1152,
+        "crossings": 0,
+        "peak_abs_cell": 4.137101257128961e-07,
+        "max_balance_error": 1.3766765505351941e-14,
+        "max_step_residual": 1.3128588041703769e-08,
+        "max_cumulative_residual": 7.713058179075904e-08
+      }
+    ]
+  ],
+  "s6_quick": [
+    [
+      {
+        "rule": "gather",
+        "seed": 17,
+        "run": {
+          "fit": "b5ae47b7a73b4025ab7c561b0b241aab",
+          "evaluation": "6dae5fbb99d74b0386882c9638d5a689"
+        },
+        "transitions": 1152,
+        "crossings": 22,
+        "peak_abs_cell": 0.008401553146541119,
+        "max_balance_error": 3.8178171735125943e-10,
+        "max_step_residual": 8.269023836455129e-09,
+        "max_cumulative_residual": 4.293296229429305e-08
+      },
+      {
+        "rule": "scatter",
+        "seed": 17,
+        "run": {
+          "fit": "cdce91104dda49ab80b3fb9c0cfc35d5",
+          "evaluation": "7055e2d6f309432f9c7b3617d296c79d"
+        },
+        "transitions": 1152,
+        "crossings": 0,
+        "peak_abs_cell": 1.0603663724850776e-07,
+        "max_balance_error": 3.552713678800501e-15,
+        "max_step_residual": 1.0181326042077961e-08,
+        "max_cumulative_residual": 5.4275665704621236e-08
+      }
+    ],
+    [
+      {
+        "rule": "gather",
+        "seed": 29,
+        "run": {
+          "fit": "861e569afd0c4bfbbfc9baa26a24f7f3",
+          "evaluation": "4f3a6fc945a2495e913a35e06ac664c6"
+        },
+        "transitions": 1152,
+        "crossings": 18,
+        "peak_abs_cell": 0.0054252189584076405,
+        "max_balance_error": 2.269153753786668e-10,
+        "max_step_residual": 8.484576643978818e-09,
+        "max_cumulative_residual": 3.097265252544797e-08
+      },
+      {
+        "rule": "scatter",
+        "seed": 29,
+        "run": {
+          "fit": "bb66e0194aaf4fdc85209fac0455b5b6",
+          "evaluation": "571af4b944d74989adee7fc07debbe32"
+        },
+        "transitions": 1152,
+        "crossings": 0,
+        "peak_abs_cell": 1.0035187614221286e-07,
+        "max_balance_error": 3.552713678800501e-15,
+        "max_step_residual": 9.794426272231471e-09,
+        "max_cumulative_residual": 4.8658706714906155e-08
+      }
+    ]
+  ],
+  "s6_validation": [
+    {
+      "rule": "2500",
+      "seed": 17,
+      "run": {
+        "run": "84830634f1be42cdb636340980996fbf",
+        "commit": "d5d9077f1f80d0473b307ebfed8b571e8e741425",
+        "checkpoint": "1b3db47d6beb9451c7cf725fab72f7363613f9d4175839f53c04b0463b97ce7f"
+      },
+      "transitions": 1152,
+      "crossings": 24,
+      "peak_abs_cell": 0.2586107850074768,
+      "max_balance_error": 1.4901161193847656e-08,
+      "max_step_residual": 1.9147676377320574e-08,
+      "max_cumulative_residual": 4.662206517253737e-08
+    },
+    {
+      "rule": "3500",
+      "seed": 17,
+      "run": {
+        "run": "9dbf8d65fdd743b8a39fa015b663d645",
+        "commit": "d5d9077f1f80d0473b307ebfed8b571e8e741425",
+        "checkpoint": "b39ddef8fcc5ff93cfd1ed8def0f1e184e8c61c0cac1373adf131bf1fcfb3c0a"
+      },
+      "transitions": 1152,
+      "crossings": 24,
+      "peak_abs_cell": 0.2819155752658844,
+      "max_balance_error": 7.450580596923828e-09,
+      "max_step_residual": 1.434290707754166e-08,
+      "max_cumulative_residual": 5.291784566792662e-08
+    }
+  ],
+  "s6_quick_export": [
+    {
+      "round": 1,
+      "budget": false,
+      "wall": 1.7007249610032886,
+      "size": 10985677
+    },
+    {
+      "round": 1,
+      "budget": true,
+      "wall": 2.698384448995057,
+      "size": 18193576
+    },
+    {
+      "round": 2,
+      "budget": true,
+      "wall": 2.8093493720007245,
+      "size": 18193576
+    },
+    {
+      "round": 2,
+      "budget": false,
+      "wall": 1.8679700229986338,
+      "size": 10985677
+    },
+    {
+      "round": 3,
+      "budget": false,
+      "wall": 1.8393407510011457,
+      "size": 10985677
+    },
+    {
+      "round": 3,
+      "budget": true,
+      "wall": 3.1563752130023204,
+      "size": 18193576
+    },
+    {
+      "round": 4,
+      "budget": true,
+      "wall": 3.210658671996498,
+      "size": 18193576
+    },
+    {
+      "round": 4,
+      "budget": false,
+      "wall": 1.8786846799994237,
+      "size": 10985677
+    }
+  ]
+}
