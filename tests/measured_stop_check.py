@@ -60,3 +60,38 @@ def check_stops(case, *args):
         case.assertEqual(expected.keys(), actual.keys())
         for key, tensor in expected.items():
             case.assertTrue(tensor.equal(actual[key]), key)
+
+    # Deliver the request inside the scheduled write, after the normal
+    # end-of-update check. The same bytes must serve both purposes.
+    directory = case.root / 'during-save'
+    directory.mkdir()
+    out = directory / 'output'
+    writes = []
+    write = training.Fit.write
+
+    def request_while_saving(fit, stream):
+        writes.append(fit.step)
+        case.assertTrue((directory / checkpoint_stop.READY).exists())
+        (directory / checkpoint_stop.REQUEST).touch()
+        write(fit, stream)
+
+    with patch.dict(os.environ, TULDOK_RUN_ID='scheduled', TULDOK_CHECKPOINT_STOP=str(directory)), \
+            patch.object(training.Fit, 'write', request_while_saving), case.assertRaises(SystemExit) as stopped:
+        training.train(*args, out)
+    case.assertEqual(stopped.exception.code, checkpoint_stop.EXIT_STATUS)
+    case.assertEqual(writes, [8])
+    case.assertFalse(list(out.glob('*.safetensors')))
+    item = checkpoints.inspect_checkpoint(out, 8)
+    case.assertEqual(json.loads((directory / checkpoint_stop.RECEIPT).read_bytes()),
+                     dict(step=8, identity=item.identity))
+    case.assertEqual(item.window['steps'], 6)
+    case.assertNotIn('stop_step', item.window)
+    child = directory / 'resumed'
+    training.train(*args, child, resume=(out, 8, item.identity))
+    case.assertEqual((out / 'trace.jsonl').read_bytes() + (child / 'trace.jsonl').read_bytes(),
+                     (direct / 'trace.jsonl').read_bytes())
+    for name in files:
+        expected, actual = load_file(direct / name), load_file(child / name)
+        case.assertEqual(expected.keys(), actual.keys())
+        for key, tensor in expected.items():
+            case.assertTrue(tensor.equal(actual[key]), key)
