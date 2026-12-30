@@ -199,6 +199,23 @@ An empty object means the run has no recorded inputs. Missing history
 or a failed verification raises `v1.Error`. The check covers selected
 trees and relies on the supplied inventory for attribution.
 
+Check several results together or take their complete recorded inputs
+to another machine. The copy can contain full private datasets.
+
+```python
+ids = [baseline_run_id, candidate_run_id]
+report = v1.verify_saved_inputs_many("study", ids)
+v1.select_saved_products("study", "comparison", runs=ids, with_inputs=True)
+assert v1.verify_saved_inputs_many("comparison", ids) == report
+```
+
+Pass 1–256 selectors in a list or tuple. Each must resolve to a
+distinct run. The `tuldok_saved_input_set_v1` report replaces `root`
+with `roots` in request order, even for one selector. The selected
+runs come first. Shared dependencies appear once. Any failed check
+raises `v1.Error` without returning a partial report. See the
+[copy options](project-folder.md#take-selected-saved-runs-to-a-new-analysis).
+
 ## Verify files in a saved export
 
 ```python

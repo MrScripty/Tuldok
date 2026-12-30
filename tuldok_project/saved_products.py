@@ -234,8 +234,10 @@ def _matches(inventory, selectors):
         yield dict(row, project_id=inventory['project_id'])
 
 
-def select(directory, destination, *, runs=None, recipes=False):
+def select(directory, destination, *, runs=None, recipes=False, with_inputs=False):
     """Copy whole runs from a stable offline export. Only selected output trees are read."""
+    if type(with_inputs) is not bool:
+        raise ValueError('with_inputs must be a boolean.')
     if type(recipes) is not bool or recipes == (runs is not None):
         raise ValueError('Choose either all recipes or explicit saved runs.')
     root = Path(directory)
@@ -248,6 +250,8 @@ def select(directory, destination, *, runs=None, recipes=False):
         selected_rows = list(_matches(inventory, runs))
     if not selected_rows:
         raise ValueError('No saved products selected. Check products.json.')
+    if with_inputs:
+        selected_rows = _input_chain(inventory, [row['run_id'] for row in selected_rows])
     rows = [dict(row, directory=root / row['run_id']) for row in selected_rows]
 
     def recheck():
@@ -290,18 +294,15 @@ def _selected_files(root, requests, inventory):
     return {key: (row, leaves[row['run_id']]) for key, row in rows.items()}
 
 
-def verify_inputs(directory, run):
-    """Follow exact recorded IDs, even if a newer product has the same reference."""
-    root = Path(directory)
-    inventory = _inventory(root)
+def _input_chain(inventory, roots):
+    """Resolve the union before opening any selected tree, preserving root order."""
     if 'inputs' not in inventory:
         raise ValueError('Save products with --with-lineage to verify recorded inputs.')
-    selected, = _matches(inventory, [run])
-    start = selected['run_id']
+    seen = set(roots)
+    if len(seen) != len(roots):
+        raise ValueError('Choose each saved run only once.')
+    pending = deque(roots)
     by_id = {row['run_id']: row for row in inventory['products']}
-    # Resolve the graph before reading any payload. A dataset can serve several roles.
-    pending = deque([start])
-    seen = {start}
     products = []
     while pending:
         key = pending.popleft()
@@ -310,7 +311,7 @@ def verify_inputs(directory, run):
         if edges is None:
             raise ValueError(f'Input history unavailable for {key} ({row["reference"]}). '
                              'Scratch and adopted products have no recorded input graph.')
-        products.append(dict(row, inputs=edges))
+        products.append(row)
         for edge in edges.values():
             source = edge['run_id']
             if source not in by_id:
@@ -319,15 +320,48 @@ def verify_inputs(directory, run):
             if source not in seen:
                 pending.append(source)
                 seen.add(source)
-    for row in products:
+    return products
+
+
+def _verified_inputs(directory, runs):
+    root = Path(directory)
+    inventory = _inventory(root)
+    roots = [row['run_id'] for row in _matches(inventory, runs)]
+    products = _input_chain(inventory, roots)
+    for start in range(0, len(products), 16):
+        batch = products[start:start + 16]
+        paths = []
         try:
-            _verify_run(root, row)
+            for row in batch:
+                path = root / row['run_id']
+                if not stat.S_ISDIR(os.lstat(path).st_mode):
+                    raise ValueError(f'Expected a directory without links for saved run {row["run_id"]}.')
+                paths.append(path)
+            ahead = integrity.ReadAhead(paths)
+            for row in batch:
+                _verify_run(root, row, ahead=ahead)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
     if _inventory(root) != inventory:
         raise ValueError('Saved run metadata changed during verification.')
-    return dict(format='tuldok_saved_inputs_v1', project_id=inventory['project_id'], root=start,
+    return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
+
+
+def verify_inputs(directory, run):
+    """Follow exact recorded IDs, even if a newer product has the same reference."""
+    project, roots, products = _verified_inputs(directory, [run])
+    return dict(format='tuldok_saved_inputs_v1', project_id=project, root=roots[0],
                 scope='Verified output trees of this run and its recorded inputs only. '
+                      'The inventory and its links are unauthenticated.', products=products)
+
+
+def verify_inputs_many(directory, runs):
+    """Verify the union of the recorded inputs for distinct saved results."""
+    if not isinstance(runs, (list, tuple)) or not 1 <= len(runs) <= 256:
+        raise ValueError('Choose a list of 1 to 256 saved references or run IDs.')
+    project, roots, products = _verified_inputs(directory, runs)
+    return dict(format='tuldok_saved_input_set_v1', project_id=project, roots=roots,
+                scope='Verified output trees of these runs and their recorded inputs only. '
                       'The inventory and its links are unauthenticated.', products=products)
 
 

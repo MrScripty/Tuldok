@@ -730,8 +730,8 @@ def _parser(only=None):
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
-    verification.add_argument('--trace', metavar='RUN',
-                              help='verify one run and all its recorded inputs in a --with-lineage export')
+    verification.add_argument('--trace', metavar='RUN', action='append',
+                              help='verify a run and its recorded inputs in a --with-lineage export (repeatable)')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
     restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
@@ -742,6 +742,8 @@ def _parser(only=None):
     subset.add_argument('directory', help='directory made by products --save-to')
     subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     subset.add_argument('--json', action='store_true', help='print the new verified inventory')
+    subset.add_argument('--with-inputs', action='store_true',
+                        help='include all recorded inputs, including complete private datasets')
     selection = subset.add_mutually_exclusive_group(required=True)
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
@@ -2196,16 +2198,20 @@ def _saved_products(arguments, selection=None):
             inventory = product_layout.restore(arguments.directory, path)
         elif arguments.command == 'select-products':
             path = arguments.save_to
-            inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes)
+            inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes,
+                                              with_inputs=arguments.with_inputs)
         elif selection is None:
             path = arguments.directory
             if arguments.trace is not None:
-                report = saved_products.verify_inputs(path, arguments.trace)
+                report = (saved_products.verify_inputs(path, arguments.trace[0]) if len(arguments.trace) == 1
+                          else saved_products.verify_inputs_many(path, arguments.trace))
                 if arguments.json:
                     _json(report)
                 else:
                     print(report['scope'])
                     print('Project', report['project_id'])
+                    if 'roots' in report:
+                        print('Selected runs', *report['roots'])
                     for row in report['products']:
                         print(_run_name(row), row['run_id'], 'at', row['commit'])
                         for name, edge in row['inputs'].items():

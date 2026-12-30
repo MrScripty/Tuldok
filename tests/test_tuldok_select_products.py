@@ -76,3 +76,104 @@ class SelectProducts(unittest.TestCase):
         with patch.object(saved_products, '_copy', side_effect=change), self.assertRaisesRegex(v1.Error, 'changed'):
             v1.select_saved_products(self.root, self.out, recipes=True)
         self.assertFalse((self.out/'products.json').exists())
+
+    def linked(self):
+        left, right, score, other = self.rows
+        for row in (left, right):
+            row.update(commit='a'*40, adopted=False, scratch=False)
+        left.update(reference='datasets/shared')
+        inputs = {}
+        for row, source in ((left, None), (right, left), (score, right), (other, left)):
+            inputs[row['run_id']] = {} if source is None else {
+                'input': dict(reference=source['reference'], run_id=source['run_id'], output='weights')}
+        self.inventory.update(format=saved_products.WITH_INPUTS, inputs=inputs)
+        self.manifest.write_text(json.dumps(self.inventory))
+        return [r['run_id'] for r in self.rows]
+
+    def test_repeating_trace_never_silently_skips_the_first_run(self):
+        _, _, first, second = self.linked()
+        (self.root/first/'.hidden').write_bytes(b'wrong')
+        result = run('verify-products', self.root, '--trace', first, '--trace', second, '--json', database=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn(first, result.stderr)
+
+    def test_shared_graph_verified_once_and_copy_keeps_nested_inputs(self):
+        shared, fit, score, other = self.linked()
+        with patch.object(integrity, 'tree_digest', wraps=integrity.tree_digest) as walk:
+            report = v1.verify_saved_inputs_many(self.root, [other[:6], score])
+        self.assertEqual(report['roots'], [other, score])
+        self.assertEqual([r['run_id'] for r in report['products']], [other, score, shared, fit])
+        self.assertEqual(walk.call_count, 4)
+        spec = v1.capabilities()['offline_evidence']['verify_saved_inputs_many']
+        self.assertEqual(set(report), set(spec['result_keys']))
+        self.assertEqual(report['format'], spec['result_format'])
+        args = ('verify-products', self.root, '--trace', other[:6], '--trace', score)
+        self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), report)
+        self.assertIn(other, run(*args, database=False).stdout)
+
+        (self.root/other/'.hidden').write_bytes(b'skip this one')
+        narrow = v1.verify_saved_inputs_many(self.root, [score])
+        with self.assertRaisesRegex(v1.Error, other):
+            v1.verify_saved_inputs_many(self.root, [score, other])
+        result = run('select-products', self.root, '--run', score, '--with-inputs',
+                     '--save-to', self.out, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        moved = self.out.rename(self.out.with_name('moved'))
+        self.assertEqual([r['run_id'] for r in json.loads(result.stdout)['products']], [score, fit, shared])
+        self.assertEqual(v1.verify_saved_inputs_many(moved, [score]), narrow)
+        self.assertEqual({p.name for p in moved.iterdir()}, {fit, score, shared, 'products.json'})
+        recipes = v1.select_saved_products(self.root, self.out, recipes=True, with_inputs=True)
+        self.assertEqual([r['run_id'] for r in recipes['products']], [fit, shared])
+        self.assertEqual(saved_products.verify(self.out), recipes)
+
+    def test_require_distinct_bounded_roots_and_available_history(self):
+        with self.assertRaisesRegex(v1.Error, 'with-lineage'):
+            v1.select_saved_products(self.root, self.out, recipes=True, with_inputs=True)
+        shared, fit, score, other = self.linked()
+        aliases = [shared[:6], 'datasets/shared']
+        for bad in (None, score, [], [None], [other] * 257, aliases, [score, score], ['benchmarks/test']):
+            with self.subTest(bad=bad), self.assertRaises(v1.Error):
+                v1.verify_saved_inputs_many(self.root, bad)
+        for flag, runs in ((1, [other]), (True, aliases)):
+            with self.assertRaises(v1.Error):
+                v1.select_saved_products(self.root, self.out, runs=runs, with_inputs=flag)
+        self.rows[1].update(scratch=True, commit='')
+        self.inventory['inputs'][fit] = None
+        self.manifest.write_text(json.dumps(self.inventory))
+        with self.assertRaisesRegex(v1.Error, 'unavailable'):
+            v1.verify_saved_inputs_many(self.root, (other, score))
+        with self.assertRaisesRegex(v1.Error, 'unavailable'):
+            v1.select_saved_products(self.root, self.out, recipes=True, with_inputs=True)
+        self.assertFalse(self.out.exists())
+
+    def test_last_root_requires_exact_fit_before_opening_any_tree(self):
+        shared, fit, score, other = self.linked()
+        v1.select_saved_products(self.root, self.out, runs=[other, shared, score])
+        copy = self.out.with_name('retry')
+        with patch.object(integrity, 'tree_digest') as walk:
+            with self.assertRaisesRegex(v1.Error, fit):
+                v1.verify_saved_inputs_many(self.out, [other, score])
+            with self.assertRaisesRegex(v1.Error, fit):
+                v1.select_saved_products(self.out, copy, runs=[other, score], with_inputs=True)
+            walk.assert_not_called()
+        self.assertFalse(copy.exists())
+
+    def test_linked_directory_refused_before_read_ahead(self):
+        shared, fit, score, other = self.linked()
+        original = (self.root/fit).rename(self.root.with_name('linked'))
+        (self.root/fit).symlink_to(original, target_is_directory=True)
+        with patch.object(integrity.ReadAhead, '_unread') as read:
+            with self.assertRaisesRegex(v1.Error, fit):
+                v1.verify_saved_inputs_many(self.root, [other, score])
+            read.assert_not_called()
+
+    def test_changed_manifest_or_upstream_bytes_prevent_success(self):
+        shared, fit, score, other = self.linked()
+        changed = dict(self.inventory, project_id='b'*32)
+        with patch.object(saved_products, '_inventory', side_effect=[self.inventory, changed]):
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                v1.verify_saved_inputs_many(self.root, [other, score])
+        (self.root/shared/'.hidden').write_bytes(b'x')
+        with self.assertRaisesRegex(v1.Error, shared):
+            v1.select_saved_products(self.root, self.out, runs=[score, other], with_inputs=True)
+        self.assertFalse((self.out/'products.json').exists())

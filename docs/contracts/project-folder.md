@@ -4873,8 +4873,8 @@ run's build is alive; use `cancel` for that.
 | `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY [--with-lineage]]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
-| `select-products DIRECTORY (--recipes or --run SELECTOR ...) --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
-| `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
+| `select-products DIRECTORY (--recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
+| `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-switches PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --factors FIRST SECOND --anchor VALUE` | [Separate paired changes and their interaction offline](#compare-saved-switches-offline). |
 | `compare-saved-seeds PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
@@ -5090,6 +5090,7 @@ store, Git checkout or new inference is needed.
 ```sh
 tu verify-products study --trace "$EVALUATION_RUN"
 tu verify-products study --trace "$EVALUATION_RUN" --json
+tu verify-products study --trace "$BASELINE_RUN" --trace "$CANDIDATE_RUN" --json
 ```
 
 Choose a unique reference or at least six leading characters of a
@@ -5097,6 +5098,10 @@ run ID. Use the ID to distinguish subjects of the same benchmark.
 Read `{recipe}` for the evaluated model. Follow the IDs under each
 run to its inputs, including their named outputs. A shared dataset
 is checked once, even when both training and evaluation used it.
+
+Repeat `--trace` for up to 256 distinct runs. With multiple selections,
+JSON includes the full IDs in `roots` in request order. The shared
+inputs appear once. With one selection, JSON still uses `root`.
 
 This checks inventory structure and membership across the copy,
 then verifies the complete output trees of the selected run and every
@@ -5151,7 +5156,22 @@ characters. Repeat `--run` for more runs. A benchmark with multiple
 subjects needs individual run IDs. Empty, duplicate and ambiguous
 selections fail. The recipe shortcut includes scratch and adopted
 outputs and preserves their flags. It includes all files in those
-runs, even hidden or private ones. Dependencies are not added.
+runs, even hidden or private ones. By default, only selected runs
+are copied. The links in a lineage export can point outside that copy.
+
+To take the underlying models and data with you, start from an export
+made with `--with-lineage`. Check space and permissions before sharing.
+A single score can bring along an entire private dataset, including
+hidden files and other outputs of each recorded producer.
+
+```sh
+tu select-products saved --run "$BASELINE_RUN" --run "$CANDIDATE_RUN" --with-inputs --save-to comparison
+tu verify-products comparison --trace "$BASELINE_RUN" --trace "$CANDIDATE_RUN"
+```
+
+You can also combine `--recipes` with `--with-inputs`. Each required
+run must have a recorded input history. Scratch or adopted runs and
+missing dependencies stop the copy. Shared runs are included once.
 
 Keep the source stable and choose a new private directory outside the
 saved copy and local product storage. The command checks the inventory
