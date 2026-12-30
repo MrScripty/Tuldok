@@ -132,6 +132,10 @@ to require distinct run IDs, identical fit records, weights and scores.
 on fresh scenes. This follow-up reuses the paired models from the plume
 readout replication and schedules no backbone training.
 
+[Separate training scenes from paired seeds](../../docs/research/jepa-training-scenes.md)
+to see why the six pairs and twelve pairs responded differently to a
+change in the teacher, including the influence of seed 97.
+
 [Exchange frozen components within each training seed](../../docs/research/jepa-exchange.md)
 to test how the predictor and density readout work together.
 
