@@ -106,7 +106,8 @@ class StudyHandoff(Served):
 
         await rpc('initialize', 'initialize', **initialize()['params'])
         await rpc('ready', 'notifications/initialized')
-        names = await listing('listing', 14 if scoped else 126)
+        names = await listing('listing', 14 if scoped else 127)
+        self.assertEqual('project_request_checkpoint_stop' in names, not scoped)
         summary = await tool('summary', 'project_summary', dict(research={}))
         research = summary['research']
         self.assertEqual(research['state'], 'unchecked')

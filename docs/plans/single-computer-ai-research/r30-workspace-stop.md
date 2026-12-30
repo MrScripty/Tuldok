@@ -34,6 +34,13 @@ or the cost of an interrupted write. See also the
 [decoder interruption](r28-interrupted-save.md) and
 [deadline tests](r28-deadline-stop.md).
 
+The first CI run exposed a stale count in the study handoff test.
+The full menu grew from 126 to 127 actions. The scoped study menu
+kept its 14 actions. The test now checks that only the full menu
+exposes the checkpoint stop request. With the locked agent dependencies,
+76 tests passed and one was skipped. Both menus passed the handoff
+test.
+
 ## Repeat
 
 Use a private PostgreSQL database and project home, hide CUDA and set
