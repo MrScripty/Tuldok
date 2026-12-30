@@ -369,13 +369,20 @@ def _copy_pinned(fd, target, item):
 
 
 def _copy_verified(source, target, item, before):
-    """Overlap the source digest with a private copy. Both must finish before writing the receipt."""
+    """Overlap source verification with copying and then reading back the private bytes."""
     with _overlap(item.size, _verify, source, item, before) as parallel:
         if parallel:
             _copy_pinned(source.fileno(), target, item)
         else:
             source.seek(0)
             shutil.copyfileobj(source, target, length=1 << 20)
+        target.flush()
+        target.seek(0)
+        copied = _check_size(target, item)
+        _verify(target, item, copied)
+    if _check_size(target, item) != copied:
+        raise CheckpointError(f'Checkpoint copy changed at step {item.step}.')
+    return copied
 
 
 def stage_checkpoint(output, destination, item):
@@ -388,11 +395,13 @@ def stage_checkpoint(output, destination, item):
                 os.mkdir(name, 0o700, dir_fd=root)
                 with _directory(name, root) as directory:
                     with _file(directory, _STATE, create=True) as stream:
-                        _copy_verified(source, stream, selected, before)
+                        copied = _copy_verified(source, stream, selected, before)
                     with _file(directory, item.identity + '.json', create=True) as stream:
                         stream.write(item._manifest())
-    with open_checkpoint(destination, item.step, identity=item.identity, compatibility=item.compatibility):
-        pass
+    # The path and receipt must still identify the exact file we read back.
+    with _pinned(destination, item.step, item.identity, item.compatibility) as (_, _, stamp):
+        if stamp != copied:
+            raise CheckpointError(f'Checkpoint copy replaced at step {item.step}.')
 
 
 def _stage(directory, step, write, key, run_id, parent, window):
