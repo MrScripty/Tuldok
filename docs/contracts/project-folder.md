@@ -6789,8 +6789,28 @@ print(report["comparisons"][0]["regressions"])
 ```
 
 Give the recipe setting, baseline value and every other value in
-the benchmark. Use distinct string values. The reader matches by the
-integer `seed` setting. Use `--seed-key` or `seed_key=` to change it.
+the benchmark. The default matches distinct text settings. For integers
+or switches, specify the type of the setting in the committed recipes.
+Keep the labels as strings in Python too.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
+  --arms window 0 32 --arm-type integer
+tu compare-saved-seeds "$PROJECT" "$copy" chars-validation energy \
+  --arms gated false true --arm-type boolean
+```
+
+```python
+report = v1.compare_saved_seeds(project, copy, "plume-validation", "endpoint",
+                                arms=("scatter", "false", "true"), arm_type="boolean")
+```
+
+Use decimal integers without leading zeros, or lowercase `false` and
+`true`. All subjects must use the same type. A JSON number like `1.0`
+does not qualify as an integer. JSON and Python reports keep text
+keys and add `arm_type` for integer and boolean comparisons.
+
+The reader matches by the integer `seed` setting. Use `--seed-key` or `seed_key=` to change it.
 The [same historical checks](#compare-saved-conditions-offline) apply.
 Each seed needs one recipe for every arm. All cases and reading labels
 must match exactly. Missing scores stop the report.
@@ -6843,8 +6863,10 @@ print(report["pooled"]["change"]["mean"], report["interaction"]["mean"])
 print(report["pooled"]["reversals"]["candidate_to_baseline"])
 ```
 
-The first triple selects two string values of a top-level recipe
-setting. Tuldok pairs all subjects of the benchmark by their integer
+The first triple selects two values of a top-level recipe setting.
+Use the same [arm types](#compare-saved-seeds-offline) as for saved
+seeds. The default is text. The change and split labels stay text.
+Tuldok pairs all subjects of the benchmark by their integer
 `seed` setting. Use `--seed-key` or `seed_key=` for another top-level
 name. The evaluation commit must declare a different recipe per
 subject and each recipe must consume `{settings}`. Within an arm the

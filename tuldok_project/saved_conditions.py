@@ -54,7 +54,18 @@ def _recipes(project, commit, manifest, subjects):
         yield subject, run
 
 
-def _roster(project, doc, manifest, rows, arms, seed_key):
+def _arm_label(value, arm_type, field, subject):
+    # Keep JSON object keys stable. Python considers True equal to 1.
+    recorded = {str: 'string', int: 'integer', bool: 'boolean'}.get(type(value))
+    if not recorded:
+        raise ValueError(f"Check {field} for {subject}. Each recipe needs a string, integer or boolean setting.")
+    if recorded != arm_type:
+        raise ValueError(f"Check {field} for {subject}. Expected {arm_type}, found {recorded}. "
+                         f"For {recorded} settings use --arm-type {recorded} (arm_type='{recorded}' in Python).")
+    return value if recorded == 'string' else json.dumps(value)
+
+
+def _roster(project, doc, manifest, rows, arms, seed_key, arm_type):
     """Use the benchmark roster, never infer pairings from subject names or run order."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
@@ -67,9 +78,10 @@ def _roster(project, doc, manifest, rows, arms, seed_key):
         if not isinstance(settings, dict):
             raise ValueError('Use an object for recipe settings.')
         seed = settings.pop(seed_key, None)
-        arm = settings.get(field)
+        arm = _arm_label(settings.get(field), arm_type, field, subject['name'])
         if type(seed) is not int or arm not in labels:
-            raise ValueError(f"Check {seed_key} and {field} for {subject['name']}. Expected an integer and a named arm.")
+            raise ValueError(f"Check {seed_key} and {field} for {subject['name']}. "
+                             "Expected an integer seed and one of the declared arm labels.")
         pair = pairs.setdefault(seed, {})
         if arm in pair:
             raise ValueError(f'Duplicate {arm} evaluation for seed {seed}.')
@@ -169,11 +181,11 @@ def _summarize(gaps, split, better):
     return dict(pooled=pooled, levels=[first, second], interaction=interaction)
 
 
-def compare(project, root, benchmark, metric, *, arms, seed_key, change, split):
+def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, arm_type='string'):
     arms, change, split = (_factor(k, v) for k, v in [('arms', arms), ('change', change), ('split', split)])
     if not isinstance(seed_key, str) or not seed_key.strip() or arms[0] == seed_key or change[0] == split[0]:
         raise ValueError('Choose distinct arm and seed settings and distinct change and split fields.')
-    with _study(project, root, benchmark, metric, arms, seed_key) as (context, roster, read):
+    with _study(project, root, benchmark, metric, arms, seed_key, arm_type) as (context, roster, read):
         count = context['cases']
         if 8 * count * len(roster) > study_runs.MAX_ROWS:
             raise ValueError('Choose at most 200,000 measurements of the selected metric.')
@@ -195,8 +207,10 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split):
 
 
 @contextmanager
-def _study(project, root, benchmark, metric, arms, seed_key):
+def _study(project, root, benchmark, metric, arms, seed_key, arm_type):
     """Share one bounded set of historical products and recheck their identities before reporting."""
+    if arm_type not in ('string', 'integer', 'boolean'):
+        raise ValueError('Choose string, integer or boolean for the arm type.')
     name = documents.bare_name(benchmark, 'benchmarks')
     if not documents.is_name(name):
         raise ValueError('Choose a benchmark name or reference.')
@@ -209,7 +223,7 @@ def _study(project, root, benchmark, metric, arms, seed_key):
     specs = [m for m in doc['metrics'] if m['id'] == metric]
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
         raise ValueError('Declare cases.count and a metric with a better direction.')
-    roster = _roster(project, doc, manifest, rows, arms, seed_key)
+    roster = _roster(project, doc, manifest, rows, arms, seed_key, arm_type)
     remaining, budget = study_runs.MAX_BYTES, study_runs.MAX_ROWS
 
     def read(row):
@@ -224,6 +238,8 @@ def _study(project, root, benchmark, metric, arms, seed_key):
     context = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path,
                    metric=metric, better=specs[0]['better'], arms=list(arms), seed_key=seed_key, cases=count,
                    status='descriptive', fit_lineage_verified=False)
+    if arm_type != 'string':
+        context['arm_type'] = arm_type
     yield context, roster, read
     if saved_products.evaluation_metadata(root, reference) != (project_id, rows):
         raise ValueError('Saved evaluation identities changed during comparison.')
@@ -249,7 +265,7 @@ def _regressions(cases, gaps, better, limit):
     return dict(regressed_cases=len(losses), regressions=losses[:limit])
 
 
-def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit):
+def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string'):
     """Compare all declared arms to one baseline, pairing repeated readings before aggregation."""
     if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_runs.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
@@ -262,7 +278,7 @@ def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit):
     _, baseline, *candidates = arms
     levels = {label: [] for label in arms[1:]}
     gaps = {label: [] for label in candidates}
-    with _study(project, root, benchmark, metric, arms, seed_key) as (context, roster, read):
+    with _study(project, root, benchmark, metric, arms, seed_key, arm_type) as (context, roster, read):
         labels = None
         for group in roster.values():
             left = _readings(group[baseline], read, labels)
