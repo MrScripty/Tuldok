@@ -157,6 +157,51 @@ for i in range(65):
 
 
 class ProducingRuns(fixture.BuildCase):
+    def test_group_intersection_applies_to_summary_positions_and_comparison(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['future', 'update', 'zone']}))
+        script = (self.code / 'score.py').read_text()
+        self.write_code('score.py', script[:script.index('values = []')] + """
+values = []
+for future in ['continue', 'turn']:
+    for step in [0, 8, 80]:
+        for zone, score in [('a', 6), ('b', 2), ('c', None)]:
+            group = dict(future=future, update=step, zone=zone)
+            row = dict(case='repeat', metric='error', value=score, group=group)
+            if score is None:
+                row['reason'] = 'unavailable'
+            elif arguments.name == 'zero':
+                row['value'] = 4
+            values.append(row)
+            values.append(dict(case='repeat', metric='seconds', value=score or 0, group=group))
+""" + script[script.index('document = '):])
+        self.commit('Measure repeated regions before and after a turn')
+        self.build_all()
+        filters = ('--group', 'update=8', '--group', 'future=turn')
+        stored = run('results', self.folder, 'score', *filters, '--json')
+        self.assertEqual(stored.returncode, 2)
+        self.assertIn('Stored summaries', stored.stderr)
+        page = self.ranked(*filters, '--show-metric', 'seconds', '--follow', '--json')
+        self.assertEqual(page['group'], 'future=turn;update=8')
+        self.assertEqual(page['total'], 3)
+        self.assertEqual(page['summary'], cases.results.summarise([6, 2], 1))
+        self.assertEqual([r['group'] for r in page['rows']], [page['group']+';zone='+z for z in 'abc'])
+        self.assertEqual([r['readings']['seconds']['total'] for r in page['rows']], [3]*3)
+        self.assertEqual(page, v1.case_readings(self.folder, 'score', 'fit-a', 'error', group=page['group'],
+                                               show_metrics=['seconds'], follow=True))
+        change = self.ranked(*filters, '--baseline', 'zero', '--rank', 'regression', '--limit', '1', '--json')
+        self.assertEqual(change['total'], 3)
+        self.assertEqual(change['comparison']['counts'], dict(lower=1, higher=1, equal=0, missing=1))
+        self.assertEqual(change['rows'][0]['group'], page['group']+';zone=a')
+        extra = self.ranked(*filters, '--also-metric', 'seconds', '--json')
+        self.assertEqual(extra['additional']['seconds']['summary'], cases.results.summarise([0, 2, 6]))
+        absent = self.ranked(*filters, '--group', 'zone=absent', '--json', status=1)
+        self.assertIn('No rows match', absent['reason'])
+        missing = self.ranked(*filters, '--group', 'zone=c', '--json')
+        self.assertEqual(missing['summary'], cases.results.summarise([], 1))
+        self.assertEqual(missing['total'], 1)
+        for bad in ('update=8', 'update=0', 'unknown=1', ''):
+            self.ranked(*filters, '--group', bad, status=1)
+
     def test_show_metrics_on_the_ranked_cases_with_full_groups(self):
         self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
         script = (self.code / 'score.py').read_text()

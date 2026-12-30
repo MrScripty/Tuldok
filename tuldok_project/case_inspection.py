@@ -155,7 +155,7 @@ def _control(inspection, name, subject, baseline, states, history):
 def _compare(project, name, subject, baseline, metric, page, *, exact):
     """Count the union in SQL. Only bring matches for the visible page across."""
     # Direct selections need the outcome of just this pair, even on a large panel.
-    condition = 'case_id = %s AND grp = %s' if exact else "(%s = '' OR %s = ANY(string_to_array(grp, ';')))"
+    condition = 'case_id = %s AND grp = %s' if exact else "(%s = '' OR string_to_array(grp, ';') @> string_to_array(%s, ';'))"
     filters = (page['rows'][0]['case'], page['rows'][0]['group']) if exact else (page['group'], page['group'])
     counts = project._execute(f'''WITH pairs AS (
         SELECT case_id, grp, max(value) FILTER (WHERE subject = %s) AS candidate,
@@ -206,7 +206,7 @@ def _changes(project, name, subject, baseline, metric, group, offset, order, loc
                 FROM candidate c LEFT JOIN {schema}.result_values b
                   ON b.benchmark = %s AND b.subject = %s AND b.metric = %s
                   AND b.case_id = c.case_id AND b.grp = c.grp
-                WHERE %s = '' OR %s = ANY(string_to_array(c.grp, ';'))'''
+                WHERE %s = '' OR string_to_array(c.grp, ';') @> string_to_array(%s, ';')'''
             params = (name, subject, metric, name, baseline, metric, group, group)
             by = f'difference {order} NULLS LAST, case_id COLLATE "C", grp COLLATE "C"'
             return _ranked(project, query, params, by, offset, locate)
@@ -217,7 +217,7 @@ def _changes(project, name, subject, baseline, metric, group, offset, order, loc
 def _values(project, name, subject, metric, group, offset, order, run, case, case_group, locate):
     # A pinned lookup can narrow by ID before counting all its groups, never by group before counting.
     where = ' AND case_id = %s' if run is not None else ''
-    selection = 'grp = %s' if run is not None else "(%s = '' OR %s = ANY(string_to_array(grp, ';')))"
+    selection = 'grp = %s' if run is not None else "(%s = '' OR string_to_array(grp, ';') @> string_to_array(%s, ';'))"
     filters = (case, case_group) if run is not None else (group, group)
     query = f'''WITH measurements AS (
           SELECT case_id, grp, value, reason, count(*) OVER (PARTITION BY case_id) AS occurrences
@@ -253,7 +253,33 @@ class _MetricEvidence:
         self.history = run_lineage.Lineage(inspection)
         self._summaries = self._lineage = self._comparison = None
 
+    def _intersections(self):
+        # Stored summaries cover single pairs only. Reuse the importer's statistics
+        # on the whole selection, before paging or limiting additional rankings.
+        rows = self.inspection.project._execute("""WITH linked AS (
+                SELECT s.benchmark, s.subject, s.metric
+                FROM {schema}.products p JOIN {schema}.result_summaries s ON s.run_id = p.run_id
+                WHERE p.current AND p.run_id = %s AND s.benchmark = %s AND s.subject = %s
+                  AND s.metric = ANY(%s) AND s.grp = ''
+            )
+            SELECT s.metric, array_agg(v.value) FILTER (WHERE v.value IS NOT NULL),
+                   count(v.case_id) FILTER (WHERE v.value IS NULL)
+            FROM linked s LEFT JOIN {schema}.result_values v
+              ON (v.benchmark, v.subject, v.metric) = (s.benchmark, s.subject, s.metric)
+              AND string_to_array(v.grp, ';') @> string_to_array(%s, ';')
+            GROUP BY s.metric""", (self.run_id, self.name, self.subject, self.metrics, self.group))
+        summaries = {}
+        for key, values, unavailable in rows:
+            try:
+                summary = results.summarise(values or (), unavailable)
+            except OverflowError as exc:
+                raise ProjectError('Rescale measurements before summarising this group.', 'invalid') from exc
+            summaries[key] = [summary[k] for k in ('count', 'unavailable', *results.STATISTICS)]
+        return summaries
+
     def summary(self, metric):
+        if self._summaries is None and ';' in self.group:
+            self._summaries = self._intersections()
         if self._summaries is None:
             rows = self.inspection.project._execute("""SELECT s.metric, s.count, s.unavailable, s.mean, s.median,
                 s.p10, s.p90, s.min, s.max FROM {schema}.products p
@@ -299,8 +325,11 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     if rank == 'regression' and (not baseline or run is not None or
                                  any(specs[k].get('better') not in ('lower', 'higher') for k in metrics)):
         raise ProjectError('Rank regressions with a baseline and a metric declaring lower or higher as better.', 'invalid')
-    if ';' in group or results._group_problems(group, doc.get('summary', {}).get('group_by', [])):
-        raise ProjectError('Choose one declared key=value group or all groups.', 'invalid')
+    if not isinstance(group, str) or '\0' in group:
+        raise ProjectError('Supply the group filter as text.', 'invalid')
+    group = ';'.join(sorted(group.split(';'), key=lambda pair: pair.partition('=')[0]))
+    if results._group_problems(group, doc.get('summary', {}).get('group_by', [])):
+        raise ProjectError('Choose declared key=value groups, each key at most once.', 'invalid')
     if locate is not None:
         identifier, full_group = locate
         if (case is not None or run is not None or offset or group or not isinstance(identifier, str)
@@ -359,6 +388,8 @@ def _page(evidence, traces, doc, spec, *, offset, case, case_group, run, baselin
             raise ProjectError('The checked measurements are no longer linked to this run.', 'stale')
         return dict(result, reason='No local measurements linked to this run. Rebuild the benchmark.')
     result['summary'] = dict(zip(('count', 'unavailable', *results.STATISTICS), product, strict=True))
+    if ';' in group and not (result['summary']['count'] or result['summary']['unavailable']):
+        return dict(result, reason='No rows match all the selected groups.')
     # Nulls come last. In the absence of an optimisation direction, show the largest values first.
     order = 'ASC' if spec.get('better') == 'higher' else 'DESC'
     if rank == 'regression':
@@ -455,7 +486,7 @@ def _follow_columns(project, page, specs, keys, predictions):
                    row_number() OVER (PARTITION BY metric ORDER BY
                        CASE WHEN metric = ANY(%s::text[]) THEN value ELSE -value END ASC NULLS LAST,
                        case_id COLLATE "C", grp COLLATE "C") AS position
-            FROM measurements WHERE %s = '' OR %s = ANY(string_to_array(grp, ';'))
+            FROM measurements WHERE %s = '' OR string_to_array(grp, ';') @> string_to_array(%s, ';')
         )
         SELECT metric, case_id, grp, value, reason, occurrences, position, total
         FROM linked LEFT JOIN (

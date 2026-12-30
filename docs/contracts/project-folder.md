@@ -4519,8 +4519,10 @@ In **Benchmarks**, select a point or chart table row. **Inspect cases**
 shows the selected statistic and ranks its observations, worst first for
 a directed metric. Unavailable rows appear last and do not contribute to
 the statistic. The optional `group` argument to `inspect_cases` selects
-one `key=value` pair. Measurements can have additional keys. The response
-includes the group and its linked summary. Changing metric or page keeps
+one or more `key=value` pairs separated by semicolons. The
+[filter](script-v1.md#filter-cases-by-several-conditions) requires every
+pair. Measurements can have additional keys. The response includes
+the group and a summary of the matching measurements. Changing metric or page keeps
 the group. Choose **Show all groups** or the subject table to see all
 measurements (omitted or empty group). Select a case to see its prediction.
 
