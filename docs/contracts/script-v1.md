@@ -153,6 +153,22 @@ the copy locally without opening a project, restoring SQL or executing
 the saved code. With no `expect` it checks internal agreement only.
 The digest provides no authentication of the original author.
 
+For an inventory of published saves in **all** run outputs, including
+completed products, pass `checkpoints=True` or use
+`tu verify-backup DIRECTORY --expect DIGEST --checkpoints --json`.
+Check `capabilities()['verify_backup'].get('checkpoints')` for support.
+Without the option the return value remains the receipt. With the option
+the result contains `backup` (the same receipt) and `output_checkpoints`,
+ordered by run ID and numeric step. Each entry gives `run`, `step`,
+`identity` (manifest SHA-256), `bytes` and `sha256` (state SHA-256).
+The receipt's `checkpoints` count covers interrupted recipes only.
+The inventory overlaps that count. Never add them together.
+
+Verification checks published manifests, run IDs, lengths and hashes
+without decoding trainer state. Private staging slots are excluded.
+An inconsistent save fails the whole request. A valid inventory cannot
+establish trainer compatibility or which attempts can continue.
+
 To preserve the entire private research library, pass the optional
 `library=path` keyword or use `--include-library FILE`. Check
 `capabilities()['backup_project'].get('include_library')` before

@@ -458,6 +458,8 @@ def _parser(only=None):
     verify_backup = commands.add_parser('verify-backup', help='check a private backup without opening a database')
     verify_backup.add_argument('directory')
     verify_backup.add_argument('--expect', help='compare with the original backup SHA-256')
+    verify_backup.add_argument('--checkpoints', action='store_true',
+                               help='verify published checkpoint files in all outputs, including completed fits')
     verify_backup.add_argument('--json', action='store_true')
 
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
@@ -5873,7 +5875,16 @@ def main(argv=None):
     if arguments.command == 'verify-backup':
         from . import v1
         try:
-            return _backup_report(v1.verify_backup(arguments.directory, expect=arguments.expect), arguments.json)
+            result = v1.verify_backup(arguments.directory, expect=arguments.expect, checkpoints=arguments.checkpoints)
+            if not arguments.checkpoints or arguments.json:
+                return _backup_report(result, arguments.json)
+            _backup_report(result['backup'], False)
+            items = result['output_checkpoints']
+            print(_plural(len(items), 'published checkpoint') + ' across all run outputs.')
+            for item in items:
+                print(f"Run {item['run']} · step {item['step']} · {item['bytes']} bytes · {item['identity']}")
+            print('A verified file alone does not establish that the run can resume.')
+            return 0
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1

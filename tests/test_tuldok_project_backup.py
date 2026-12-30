@@ -78,6 +78,47 @@ class Backup(BuildCase):
                 self.assertFalse(self.target.exists())
             dump.assert_not_called()
 
+    def test_verify_includes_completed_product_checkpoints_without_changing_the_receipt(self):
+        from tuldok_log import checkpoints
+
+        code = TRAINER.split('    sys.exit(8)')[0] + "    (out / 'weights.json').write_text('1')\n"
+        (self.code / 'train.py').write_text(code)
+        self.commit('Publish two intermediate saves in a completed product.')
+        self.assertTrue(self.build('recipes/fit-a')['ok'])
+        receipt = v1.backup_project(self.folder, self.target)
+        self.assertEqual(receipt['checkpoints'], 0)
+        run = self.runs('recipes/fit-a')[0]['id']
+        folder = self.target / 'payload/products' / self.project_id / 'runs' / run / 'output'
+        expected = [dict(run=run, step=item.step, identity=item.identity, bytes=item.size, sha256=item.sha256)
+                    for item in checkpoints.discover(folder)]
+        self.assertEqual([r['step'] for r in expected], [2, 4])
+        with patch.dict(os.environ, TULDOK_DATABASE_URL='invalid'), patch.object(
+                checkpoints, 'open_checkpoint', side_effect=AssertionError('Do not read state twice')):
+            inventory = v1.verify_backup(self.target, expect=receipt['sha256'], checkpoints=True)
+            cli = self.cli('verify-backup', self.target, '--checkpoints', '--json')
+        self.assertEqual(inventory, dict(backup=receipt, output_checkpoints=expected))
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), inventory)
+        self.assertEqual(v1.verify_backup(self.target), receipt)
+        text = self.cli('verify-backup', self.target, '--checkpoints')
+        self.assertIn('2 published checkpoints', text.stdout)
+        self.assertIn(run, text.stdout)
+        self.assertIn(expected[0]['identity'], text.stdout)
+
+    def test_inventory_refuses_a_valid_backup_with_a_damaged_product_save(self):
+        code = TRAINER.split('    sys.exit(8)')[0] + """
+    item = checkpoints.inspect_checkpoint(out, 2)
+    (out / item.path).write_bytes(b'x')
+    (out / 'weights.json').write_text('1')
+"""
+        (self.code / 'train.py').write_text(code)
+        self.commit('The product file matches the run but the save has changed.')
+        self.assertTrue(self.build('recipes/fit-a')['ok'])
+        receipt = v1.backup_project(self.folder, self.target)
+        self.assertEqual(receipt, v1.verify_backup(self.target))
+        with self.assertRaisesRegex(v1.Error, 'checkpoint'):
+            v1.verify_backup(self.target, checkpoints=True)
+
     def test_interrupted_branch_and_offline_verification(self):
         self.git('checkout', '-b', 'fit')
         (self.code / 'train.py').write_text(TRAINER)
@@ -89,6 +130,9 @@ class Backup(BuildCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         report = json.loads(done.stdout)
         self.assertEqual((report['runs'], report['products'], report['checkpoints']), (2, 1, 2))
+        inventory = v1.verify_backup(self.target, expect=report["sha256"], checkpoints=True)
+        self.assertEqual(inventory["backup"], report)
+        self.assertEqual([row["step"] for row in inventory["output_checkpoints"]], [2, 4])
         self.assertEqual(self.target.stat().st_mode & 0o077, 0)
         self.assertEqual(before, self.runs())
         data = self.target / 'payload'

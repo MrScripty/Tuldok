@@ -804,10 +804,12 @@ def backup_project(directory, destination, *, library=None, dsn=None):
     return project_backup.backup(*_checkout(directory), destination, dsn, library=library)
 
 
-def verify_backup(directory, *, expect=None):
+def verify_backup(directory, *, expect=None, checkpoints=False):
     """Check a backup offline, optionally against an independently retained identity."""
     from . import project_backup
-    return project_backup.verify(directory, expect)
+    if type(checkpoints) is not bool:
+        raise Error('Choose true or false for checkpoints.', 'invalid')
+    return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
 
 
 def verify_saved_inputs(directory, run):
@@ -1108,7 +1110,8 @@ def capabilities():
             'export_preview': {'comparisons': True, 'snapshot': True},
             'backup_project': {'python': 'v1.backup_project', 'cli': 'tu backup-project', 'include_library': True,
                                'requires_database': True, 'private': True},
-            'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False},
+            'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False,
+                              'checkpoints': True},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
                               'keep_branches': True,
                               'requires_database': False, 'executes_project_code': False,

@@ -833,6 +833,14 @@ to independent storage. This step works offline without a database.
 tu verify-backup "$BACKUP" --expect "$SAVED_SHA256"
 ```
 
+To find saves from successful fits too, run
+`tu verify-backup "$BACKUP" --expect "$SAVED_SHA256" --checkpoints`.
+An ordinary receipt can show zero interrupted checkpoints even when
+a trainer kept intermediate states in its final product. The optional
+[inventory](contracts/script-v1.md) lists published steps by run and
+checks the state files offline. Before continuing training, recover the
+project and check the interrupted attempt and trainer compatibility.
+
 If verification stops, keep the original and the separately saved
 SHA-256. Leave the receipt intact. The same checks run at the start
 of `recover-project`.
