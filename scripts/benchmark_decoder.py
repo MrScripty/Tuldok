@@ -18,7 +18,7 @@ SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93
 # af1d57b5 adds an opt-in GPU stage wrapper. CPU prepare still uses the original markers.
 DECODER_GPU_RUNNER = '7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217'
 REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json': DECODER_GPU_RUNNER,
-                     'g23a-decoder.json': SHARED_RUNNER}
+                     'b36-decoder.json': DECODER_GPU_RUNNER, 'g23a-decoder.json': SHARED_RUNNER}
 RECOMPUTATION_RECORDS = (*REFERENCE_RUNNERS, 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 
 
@@ -139,7 +139,7 @@ def run_trial(base, engine, options, expected):
     return dict(row, sources=sources)
 
 
-def profile_fit(template, jobs, design, bench, engine, core, dvc=None):
+def profile_fit(template, jobs, design, bench, engine, core, dvc=None, *, verify_only=False):
     recipe = template / 'project/recipes/decoder.json'
     doc = b1.read(recipe)
     job = jobs['fit']
@@ -149,7 +149,7 @@ def profile_fit(template, jobs, design, bench, engine, core, dvc=None):
     doc['run'] = job
     b1.write(recipe, doc)
     flow = b1.Workflow(template, engine, jobs, design, dvc)
-    initial = quiet_start()
+    initial = profile_decoder.pressure() if verify_only else quiet_start()
     b1.require(shutil.disk_usage(template).free >= 6 << 30, 'Need at least 6 GiB free before a build.')
     dirs, row = flow.request('first')
     verified, fit = b1.verify_fit(dirs, jobs, 'tokens')
