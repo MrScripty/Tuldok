@@ -388,15 +388,39 @@ class RunTests(LauncherCase):
                     self.assertEqual(outcome.strays, 1)
 
     def test_sigterm_to_launcher_cancels_and_caller_continues(self):
+        # A fixed timer can fire before forwarding is installed and terminate
+        # the entire suite. Signal only a dedicated caller, after its command runs.
+        command = """
+            from pathlib import Path
+            import sys, time
+            Path(sys.argv[1]).write_text("1")
+            time.sleep(30)
+        """
+        caller = textwrap.dedent(f"""
+            import signal, sys
+            sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+            from test_tuldok_project_launcher import RunTests
+
+            case = RunTests()
+            case.setUp()
+            try:
+                outcome = case.run_script({command!r}, args=(sys.argv[1],))
+                case.assertEqual(outcome.state, 'cancelled')
+                case.assertEqual(outcome.exit_status, -signal.SIGTERM)
+            finally:
+                case.doCleanups()
+        """)
         for signum in (signal.SIGTERM, signal.SIGINT):
             with self.subTest(signal=signum.name):
-                timer = threading.Timer(0.3, os.kill, (os.getpid(), signum))
-                timer.start()
-                self.addCleanup(timer.cancel)
-                outcome = self.run_script('import time; time.sleep(30)')
-                timer.join()
-                self.assertEqual(outcome.state, 'cancelled')
-                self.assertEqual(outcome.exit_status, -signal.SIGTERM)
+                ready = self.scratch / signum.name
+                with subprocess.Popen([sys.executable, '-c', caller, str(ready)]) as process:
+                    try:
+                        self.wait_for(ready)
+                        process.send_signal(signum)
+                        self.assertEqual(process.wait(timeout=15), 0)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
 
     def test_run_from_another_thread(self):
         results = []
