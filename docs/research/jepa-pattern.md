@@ -16,6 +16,10 @@ twelve-pair sharp panel the mean errors were 54.84% for JEPA's learned
 front, 58.54% for direct's learned front, 35.49% for JEPA via density
 and 30.58% for direct via density.
 
+A [follow-up using only one cell](jepa-signals.md) tests whether
+the learned estimate adds useful information beyond local density.
+Changing the calibration width changed the winner for a combined predictor.
+
 ## Exchange predictions without changing the models
 
 On a periodic 24 × 24 field, keep the mean and details finer than four
