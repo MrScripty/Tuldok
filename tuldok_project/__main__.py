@@ -728,6 +728,8 @@ def _parser(only=None):
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
+    verification.add_argument('--trace', metavar='RUN',
+                              help='verify one run and all its recorded inputs in a --with-lineage export')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
     restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
@@ -2147,6 +2149,18 @@ def _saved_products(arguments, selection=None):
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes)
         elif selection is None:
             path = arguments.directory
+            if arguments.trace is not None:
+                report = saved_products.verify_inputs(path, arguments.trace)
+                if arguments.json:
+                    _json(report)
+                else:
+                    print(report['scope'])
+                    print('Project', report['project_id'])
+                    for row in report['products']:
+                        print(_run_name(row), row['run_id'], 'at', row['commit'])
+                        for name, edge in row['inputs'].items():
+                            print(f"  {name} → {edge['reference']} {edge['run_id']} · {edge['output'] or 'whole product'}")
+                return 0
             if arguments.file:
                 report = saved_products.verify_files(path, arguments.file)
                 if arguments.json:
@@ -2175,6 +2189,7 @@ def _saved_products(arguments, selection=None):
             arguments.command, 'save' if selection else 'verify')
         print(f'Cannot {action} products: {exc}', file=sys.stderr)
         if (arguments.command == 'verify-products' and not arguments.layout and not arguments.file
+                and arguments.trace is None
                 and os.path.isfile(os.path.abspath(arguments.directory) + '.layout.json')):
             print('If Git omitted empty directories, use tu restore-products DIRECTORY --save-to NEW_DIRECTORY. '
                   'Missing or changed files still require the original copy.', file=sys.stderr)
