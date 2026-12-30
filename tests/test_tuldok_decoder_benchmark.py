@@ -185,6 +185,13 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
+            current = study.b1.read(study.REFERENCE.with_name('b48-decoder.json'))
+            self.assertEqual(study.b1.digest(sources), current['sources'])
+            # Overlapping setup changes the trainer and its checkpoint reader.
+            sources['code/train.py'] = '0c40c88e49a1886ed01c0e591c7c982c05d5576c27aa3b9ab21f648c49674ce6'
+            sources['code/tuldok_log/checkpoints.py'] = '89d371a0d8249948ca8c4ee2891b107aab11bc2520eee992a4b3d20c751b38c0'
+            # The intervening memory snapshot optimization also ships in the template.
+            sources['code/tuldok_log/memory.py'] = 'e67356103fa8edc09c8475c2db77c9ebd568a5147bdd47e5c34171b9e61ce519'
             current = study.b1.read(study.REFERENCE.with_name('b39-decoder.json'))
             self.assertEqual(study.b1.digest(sources), current['sources'])
             # Staging changed only the checkpoint module shipped with the decoder.
@@ -222,6 +229,18 @@ class Evidence(unittest.TestCase):
                     self.assertEqual(checked['fingerprint'], before[mode])
                 for field in ('settings', 'storage', 'packages', 'profile', 'runner', 'harness'):
                     self.assertEqual(after[field], before[field], field)
+
+    def test_overlapped_restart_controls_match_the_qualified_decoder(self):
+        before = study.b1.read(study.REFERENCE.with_name('b39-decoder.json'))
+        after = study.b1.read(study.REFERENCE.with_name('b48-decoder.json'))
+        starts = study.b1.read(study.REFERENCE.with_name('b48-starts.json'))
+        self.assertEqual(starts['sources'], after['sources'])
+        self.assertEqual([row['step'] for row in starts['trace']], [25, 26, 27])
+        for key in ('dataset', 'weights', 'trace', 'checkpoint'):
+            self.assertEqual(starts['control'][key], after['standard'][key])
+        for mode in ('standard', 'recompute'):
+            self.assertNotEqual(before[mode]['checkpoint'], after[mode]['checkpoint'])
+            self.assertEqual(after[mode], dict(before[mode], checkpoint=after[mode]['checkpoint']))
 
     def test_requested_stop_preserves_scientific_results_with_new_compatibility_keys(self):
         before = study.b1.read(study.REFERENCE.with_name('b36-decoder.json'))
@@ -279,14 +298,14 @@ class Evidence(unittest.TestCase):
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json',
-                  'b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json')
+                  'b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json', 'b48-decoder.json')
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):
                 data = study.b1.read(study.REFERENCE.with_name(name))
                 if name in recent:
                     expected = study.SHARED_RUNNER if name == 'g23a-decoder.json' else study.DECODER_GPU_RUNNER
                     self.assertEqual(data['runner'], expected)
-                    if name in ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json'):
+                    if name in ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json', 'b48-decoder.json'):
                         self.assertEqual(data['harness'], study.b1.file_digest(Path(recomputation.__file__)))
                         self.assertIs(data['verification_only'], True)
                         self.assertEqual(set(data['summary']), {'saved_fraction'})
