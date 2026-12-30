@@ -503,6 +503,22 @@ window.LabTraining = (() => {
     }
     if (forecast.differences?.length) box.appendChild(h('p', 'reason',
       'Controls differ across pilots. Check ' + forecast.differences.join(', ') + ' before comparing rates.'));
+    if (forecast.checkpoint_intervals) {
+      const disk = forecast.runs[0].pilot_limits.disk_bytes;
+      box.append(h('h4', null, 'Checkpoint intervals'),
+        h('span', 'small', 'Maximum replay includes warmup and a failed save. Assumes blocking writes and readable earlier saves.'));
+      for (const [i, plan] of forecast.checkpoint_intervals.entries()) {
+        const row = h('div', 'budget-interval');
+        row.append(h('strong', null, 'Every ' + plan.every + ' updates' + (i ? '' : ' · pilot')),
+          h('div', null, 'Up to ' + plan.max_replay_steps + ' updates to repeat · ' +
+            plan.saves + (plan.saves === 1 ? ' save' : ' saves') + ' (' + plan.retained + ' kept)'),
+          h('div', null, duration(plan.target_seconds) + ' total including ' + duration(plan.saving_seconds) + ' saving'),
+          h('div', null, storage(plan.output_bytes) + ' output · ' + storage(plan.with_rotation_bytes) + ' with rotation'));
+        if (disk != null && plan.with_rotation_bytes > disk)
+          row.appendChild(h('span', 'reason', 'Rotation may exceed the pilot disk limit.'));
+        box.appendChild(row);
+      }
+    }
     const maximum = Math.max(...forecast.runs.map(r => r.budget_units ?? 0));
     for (const item of forecast.runs) {
       const card = h('div', 'budget-card'), w = item.window, schedule = item.schedule;
@@ -639,6 +655,8 @@ window.LabTraining = (() => {
     hours.type = 'number'; hours.step = 'any'; hours.value = '8';
     const units = field('units', 'Target in ' + unit), flops = field('flops', 'FLOP ceiling per run');
     units.inputMode = flops.inputMode = 'numeric';
+    const intervals = field('intervals', 'Compare checkpoint intervals in updates (optional)');
+    intervals.placeholder = 'e.g. 100, 250';
     const repeat = field('repeats', 'Use the median of 3 to 16 matching pilots');
     repeat.type = 'checkbox';
     repeat.parentNode.className = 'budget-repeat';
@@ -671,6 +689,9 @@ window.LabTraining = (() => {
       invalidate();
       const checking = mode.value === 'actual';
       units.parentNode.hidden = mode.value !== 'units';
+      const w = run.work_report.window;
+      intervals.parentNode.hidden = mode.value !== 'units' || pilots.size !== 1 || repeated() ||
+        !!run.continuation || !w.training || !w.phases?.checkpoint?.count || !w.phases.checkpoint.skip_last;
       flops.parentNode.hidden = mode.value !== 'flops';
       repeat.parentNode.hidden = !['units','actual'].includes(mode.value);
       manual.parentNode.hidden = chooser.value !== 'manual';
@@ -696,6 +717,12 @@ window.LabTraining = (() => {
       }
       if (!(args.hours >= 1/3600 && args.hours <= 8760)) throw Error('Enter a duration from one second to 8760 hours.');
       if (mode.value === 'units') {
+        if (!intervals.parentNode.hidden && intervals.value.trim()) {
+          const parts = intervals.value.split(',').map(value => value.trim());
+          if (parts.length > 16 || parts.some(s => !/^[1-9][0-9]*$/.test(s) || !Number.isSafeInteger(Number(s))))
+            throw Error('Enter up to 16 positive whole checkpoint intervals separated by commas.');
+          args.checkpoint_every = parts.map(Number);
+        }
         args.units = Number(units.value);
         if (!/^[1-9][0-9]*$/.test(units.value) || !Number.isSafeInteger(args.units)) throw Error('Enter a whole target from 1 to 9007199254740991.');
       } else if (mode.value === 'flops') {

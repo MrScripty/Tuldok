@@ -127,7 +127,7 @@ from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter
 out = Path(sys.argv[1])
 batch, steps = map(int, sys.argv[2:])
 meter = WorkMeter('training-browser', 'tokens', batch_size=batch, context_length=4, precision='fp32',
-                  schedule={'save': PhaseSchedule(2, offset=1, skip_last=True, keep_last=1)},
+                  schedule={'checkpoint': PhaseSchedule(2, offset=1, skip_last=True, keep_last=1)},
                   measured_steps=steps, training=TrainingCost('test-v1', 'tiny', batch * 9007199254740993, 1))
 with Logger(out) as log:
     for i in range(1, steps + 1):
@@ -135,8 +135,8 @@ with Logger(out) as log:
             step.compute(batch * 4)
             time.sleep(0.002)
         log.log(i, loss=1 / i)
-        if meter.due('save'):
-            with meter.phase('save') as saved:
+        if meter.due('checkpoint'):
+            with meter.phase('checkpoint') as saved:
                 (out / 'latest.bin').write_bytes(b'm' * 600_000)
                 saved.retain_total(600_000)
 meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
@@ -388,6 +388,15 @@ with open("gpu.lock", "a") as slot:
     await choose(byKey('budget-mode'), 'units');
     await slide(byKey('budget-hours'), 2);
     await slide(byKey('budget-units'), 65);
+    await slide(byKey('budget-intervals'), '4, 20');
+    await update(1);
+    const intervals = await readAside();
+    assert.match(intervals, /Every 2 updates · pilot/);
+    assert.match(intervals, /Up to 4 updates to repeat · 4 saves/);
+    assert.match(intervals, /Up to 18 updates to repeat · 0 saves/);
+    await fits();
+    await intoView('.budget-interval');
+    await shot('checkpoint-intervals-' + width);
     await choose(byKey('budget-candidate'), larger);
     await click(byKey('budget-add'));
     assert.deepEqual(await cards(), []);
@@ -398,12 +407,12 @@ with open("gpu.lock", "a") as slot:
     assert.match(projected, /68 tokens/);
     assert.match(projected, /72 tokens/);
     assert.match(projected, /Growing output .* across 4 measured steps/);
-    assert.match(projected, /Rotation reserve for save/);
+    assert.match(projected, /Rotation reserve for checkpoint/);
     assert.match(projected, /Rotation may exceed the pilot disk limit/);
     assert.match(projected, /3 timed steps · 12 tokens · limited by pilot disk limit/);
     assert.match(projected, /3 timed steps · 36 tokens · limited by pilot disk limit/);
     assert.doesNotMatch(projected, /Scheduled output alone exceeds/);
-    assert.ok(projected.includes('save × 8 (1 kept)') && projected.includes('save × 3 (1 kept)'));
+    assert.ok(projected.includes('checkpoint × 8 (1 kept)') && projected.includes('checkpoint × 3 (1 kept)'));
     assert.ok(projected.includes('offset 1 · skip final step · keep last 1'));
     for (const item of cliForecast.runs) {
       const bytes = item.schedule.target_output_bytes;
@@ -508,7 +517,7 @@ with open("gpu.lock", "a") as slot:
   await slide(byKey('budget-units'), 40);
   await update(1);
   assert.match(await readAside(), /Time fit unknown/);
-  assert.match(await readAside(), /Extend the pilot to measure save/);
+  assert.match(await readAside(), /Extend the pilot to measure checkpoint/);
   assert.deepEqual((await api('runs')).runs.map(r => r.id), initialRuns);
   check('Compared scheduled pilots, exact FLOPs and an observed run at both widths without starting a job');
   const planReady = () => until(() => evaluate('!!' + control('Save for approval')), 'a committed continuation plan', 100);

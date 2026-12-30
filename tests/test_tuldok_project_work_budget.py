@@ -908,6 +908,33 @@ out.joinpath('weights.bin').write_bytes(b'M' * 1024)
                 read([pilot], **bad)
         self.assertEqual(len(served.call('runs', {}, agent('inspect'))['runs']), 5)
 
+    def test_compare_checkpoint_intervals_without_changing_the_pilot(self):
+        file = self.root / 'fit.py'
+        template = file.read_text().replace('import WorkMeter', 'import PhaseSchedule, TrainingCost, WorkMeter')
+        template = template.replace("precision='fp32'", """precision='fp32', measured_steps=int(sys.argv[3]),
+                  training=TrainingCost('dense', 'base', 50, 1),
+                  schedule={'checkpoint': PhaseSchedule(3, offset=1, skip_last=True, keep_last=1)}""")
+        file.write_text(template.replace('meter.publish()', """    if meter.due('checkpoint'):
+        with meter.phase('checkpoint') as phase:
+            out.joinpath('latest').write_bytes(b'a' * 300)
+            phase.retain_total(300)
+meter.publish()"""))
+        pilot = self.trial('pilot', steps=5)
+        previous = v1.budget(self.folder, [pilot], units=320)
+        report = v1.budget(self.folder, [pilot], units=320, checkpoint_every=[2, 12])
+        args = ('budget', self.folder, pilot, '--units', '320', '--checkpoint-every', '2', '--checkpoint-every', '12')
+        self.assertEqual(json.loads(run(*args, '--json').stdout), report)
+        self.assertIn('max replay', run(*args).stdout)
+        served = Service(self.folder)
+        self.addCleanup(served.close)
+        options = dict(runs=[pilot], units=320, checkpoint_every=[2, 12])
+        self.assertEqual(served.call('training_budget', options, agent('inspect'))['forecast'], report)
+        rows = report.pop('checkpoint_intervals')
+        self.assertEqual(report, previous)
+        self.assertEqual([row['max_replay_steps'] for row in rows], [3, 2, 11])
+        self.assertEqual([row['saves'] for row in rows], [3, 5, 0])
+        self.assertEqual(v1.budget(self.folder, [pilot], units=320), previous)
+
     def test_cli_distinguishes_writes_from_rotating_output(self):
         file = self.root / 'fit.py'
         template = file.read_text().replace('import WorkMeter', 'import PhaseSchedule, WorkMeter')

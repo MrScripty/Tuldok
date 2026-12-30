@@ -5416,8 +5416,8 @@ Changing a control clears the previous estimate and download.
 
 The read-only `project.training_budget` operation requires `inspect`.
 Supply `runs` as 1 to 16 distinct full run IDs. Optional `hours`,
-`units`, `actual`, `repeats`, `flops` and `verify` use the same rules as
-`tu budget`. Supply full IDs for `actual` and `verify`. For the wire
+`units`, `checkpoint_every`, `actual`, `repeats`, `flops` and `verify` follow
+the CLI rules. Supply full IDs for `actual` and `verify`. For the wire
 operation only, supply `flops` as a positive decimal string of up to
 40 digits with no leading zeros. The response contains `forecast`,
 `candidates` and `truncated`. The forecast is the CLI JSON object.
@@ -5633,6 +5633,52 @@ still covers the whole window. The schedule changes the forecasts.
 - Actual checks also require identical names, intervals and units per
   step. The pilot must have observed every phase. The optional
   `scheduled_output_error_bytes` uses the same signed convention.
+
+#### Compare checkpoint intervals before training
+
+Suppose a 48-update decoder saves at step 24. If training stops at
+step 35, you would repeat 11 updates. Saving every eight updates would
+leave three to repeat from step 32. Check how much this could add to
+runtime and disk usage before changing the recipe.
+
+In **Train → Compare training budgets**, select **Time for a work target**.
+Use a single pilot and enter the target and optional comma-separated
+intervals. To try the same comparison from the terminal on a counted
+decoder pilot with 46 timed updates of 256 tokens each, run
+
+```sh
+tu budget PROJECT RUN --units 11776 --checkpoint-every 8 --checkpoint-every 12
+```
+
+Use `v1.budget(directory, [run], units=11776, checkpoint_every=[8, 12])`
+or the same list in `project.training_budget`. Supply up to 16 positive
+whole intervals and one work target. Omit repeats, actual, FLOPs and
+verify. The forecast reads saved measurements and leaves the recipe
+unchanged. Use an uninterrupted counted pilot with just one phase,
+`checkpoint`, aligned to global updates, skipping the last save. It
+must have measured a save. The pilot interval and each proposed
+interval must exceed the warmup length.
+
+The optional `checkpoint_intervals` list gives the pilot interval
+first, then distinct alternatives in order. The rest of the forecast,
+including capacity and launch limits, still describes the pilot.
+Each row includes
+
+- `every`, `saves`, `retained` and `last_save_step` (null for no saves).
+- `max_replay_steps`, the largest number of completed updates at risk
+  before a save or final publication. Count warmup once, starting
+  from zero. Assume a blocking writer and readable prior saves. If
+  training ends before the first save, all updates are at risk.
+- `saving_seconds` for all saves at their pilot mean cost and
+  `target_seconds` including that cost and fixed overhead once.
+- `output_bytes` after retention and `with_rotation_bytes` allowing for
+  a replacement. Unknown or unrepresentable sizes are null. Check
+  available space separately, including temporary files, prior runs
+  and any copy staged for continuation.
+
+These estimates assume the same update costs and checkpoint sizes.
+They exclude any crash, restart and replay time. A changed interval
+can affect compatibility. Start a new fit to test it.
 
 #### Checkpoints that rotate or skip the last update
 
