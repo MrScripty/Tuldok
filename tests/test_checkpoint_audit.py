@@ -142,3 +142,25 @@ class PayloadAudit(unittest.TestCase):
                     continuation.verify_checkpoints(dict(row, **changes))
             with patch.object(continuation.launcher, 'strays', return_value=[1]), self.assertRaises(ProjectError):
                 continuation.verify_checkpoints(row)
+
+    def test_latest_verifies_one_slot_or_refuses_even_with_older_usable_states(self):
+        self.out = self.out / 'output'
+        self.out.mkdir()
+        row = dict(id=self.run_id, reference='recipes/train', directory=str(self.out.parent), scratch=False,
+                   state='failed', commit='f'*40)
+        with self.assertRaisesRegex(ProjectError, 'no published checkpoint'):
+            continuation.latest_checkpoint(row)
+        self.save(2)
+        last = self.save(12)
+        (self.out/'checkpoints-v1'/('.writing-'+'c'*32)).mkdir()
+        self.assertEqual(continuation.latest_checkpoint(row)['continuation'],
+                         dict(step=12, run=self.run_id, identity=last.identity))
+        with patch.object(cp, '_AUDIT_BYTES', last.size-1), patch.object(os, 'pread', side_effect=AssertionError):
+            with self.assertRaisesRegex(ProjectError, 'byte limit'):
+                continuation.latest_checkpoint(row)
+        (self.out/last.path).unlink()
+        with self.assertRaisesRegex(ProjectError, 'step 12'):
+            continuation.latest_checkpoint(row)
+        self.save(13, run='b'*32)
+        with self.assertRaisesRegex(ProjectError, 'wrong run'):
+            continuation.latest_checkpoint(row)
