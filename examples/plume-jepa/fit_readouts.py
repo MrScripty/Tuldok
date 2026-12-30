@@ -21,12 +21,12 @@ def fields(model, panel, domain):
     return model(frames[:, 0], commands, True), frames[:, 1].double()
 
 
-def fit(data, calibration, settings, out):
+def fit(data, calibration, settings, out, *, observe=None):
     out.mkdir(exist_ok=True)
     cfg = json.loads(settings.read_bytes())
     if 'updates' in cfg:
         cfg['steps'] = cfg['updates'][cfg['objective']] - WARMUP
-    model, _, report = train_backbone(data, cfg, out)
+    model, _, report = train_backbone(data, cfg, out, observe=observe)
     state = model.state_dict()
     with np.load(calibration) as panel:
         features, density = fields(model, panel, 'ordinary')

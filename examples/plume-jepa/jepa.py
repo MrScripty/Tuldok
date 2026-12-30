@@ -127,7 +127,7 @@ def initialize(cfg):
     return model
 
 
-def train_backbone(data, cfg, out):
+def train_backbone(data, cfg, out, *, observe=None):
     from tuldok_log import Logger, TrainingCost, WorkMeter
 
     batch, steps = cfg['batch'], cfg['steps']
@@ -149,6 +149,8 @@ def train_backbone(data, cfg, out):
     batches = sampled_batches(cfg, size) if 'stream' in cfg else None
     stream = hashlib.sha256()
     prefix = None
+    if observe is not None:
+        observe(0, model)
     with Logger(out) as logger:
         for step in range(1, steps + WARMUP + 1):
             with meter.step() if step > WARMUP else nullcontext() as timing:
@@ -175,6 +177,8 @@ def train_backbone(data, cfg, out):
             if step == cfg.get('paired_steps'):
                 prefix = stream.hexdigest()
             logger.log(step, loss=loss.item(), grad=norm.item())
+            if observe is not None:
+                observe(step, model)
     meter.publish()
     model.requires_grad_(False).eval()
     report = dict(windows_sha256=stream.hexdigest(), steps=steps + WARMUP,
