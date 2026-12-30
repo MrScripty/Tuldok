@@ -189,6 +189,54 @@ values.extend([
         self.write_code('score.py', '# pending evaluator edit')
         self.assertFalse(read(show_metrics=['seconds'])['rows'])
 
+    def test_single_run_rankings_share_verification_and_match_full_group_on_visible_pages(self):
+        self.edit('benchmarks/score', lambda doc: doc.update(summary={'group_by': ['region']}))
+        self.edit('benchmarks/score', lambda doc: doc['metrics'][1].update(better='higher'))
+        script = (self.code / 'score.py').read_text()
+        self.write_code('score.py', script[:script.index('values = []')] + """
+values = [dict(case='repeat', metric='error', value=value, group=dict(region=key))
+          for key, value in [('a', 8), ('c', 6), ('b', 6), ('d', 5)]]
+values.extend([
+    dict(case='repeat', metric='seconds', value=80, group=dict(region='d')),
+    dict(case='repeat', metric='seconds', value=None, reason='No timer', group=dict(region='b')),
+    dict(case='repeat', metric='seconds', value=0, group=dict(region='a'))])
+""" + script[script.index('document = '):])
+        self.commit('Track time across repeated IDs and tied errors.')
+        self.build_all()
+
+        def read(**options):
+            return v1.case_readings(self.folder, 'benchmarks/score', 'fit-a', 'error', **options)
+
+        args = ('--also-metric', 'seconds')
+        with patch.object(snapshot, 'located', wraps=snapshot.located) as revision:
+            both = read(also_metrics=['seconds'])
+            self.assertEqual(revision.call_count, 1)
+        self.assertEqual(both, self.ranked(*args, '--json'))
+        self.assertIn('Cases on multiple pages', self.ranked(*args))
+        self.assertEqual(both.pop('shared_cases'), [
+            dict(case='repeat', group='region=a', positions=dict(error=1, seconds=1)),
+            dict(case='repeat', group='region=d', positions=dict(error=4, seconds=2))])
+        self.assertEqual(both.pop('additional')['seconds'], v1.case_readings(self.folder, 'score', 'fit-a', 'seconds'))
+        self.assertEqual(both, read())
+        self.assertEqual(read(also_metrics=['seconds'], limit=2)['shared_cases'],
+                         [dict(case='repeat', group='region=a', positions=dict(error=1, seconds=1))])
+        self.assertEqual(read(also_metrics=['seconds'], offset=1, limit=2)['shared_cases'], [])
+        self.assertEqual(read(also_metrics=['seconds'], offset=1)['shared_cases'],
+                         [dict(case='repeat', group='region=d', positions=dict(error=4, seconds=2))])
+        self.assertIsNone(read(also_metrics=['seconds'], offset=3)['shared_cases'])
+        self.assertIsNone(self.ranked(*args, '--group', 'region=c', '--json', status=1)['shared_cases'])
+        for extra in [[], ['error'], ['unknown'], ['seconds', 'seconds'], 'seconds']:
+            with self.assertRaises(v1.Error):
+                read(also_metrics=extra)
+        with self.assertRaises(v1.Error):
+            read(also_metrics=['seconds'], show_metrics=['seconds'])
+        self.ranked(*args, '--baseline', 'zero', status=2)
+        weights = Path(self.products('recipes/fit-a')[0]['directory']) / 'weights.json'
+        weights.write_bytes(b'?' + weights.read_bytes()[1:])
+        stale = self.ranked(*args, '--json', status=1)
+        self.assertIsNone(stale['shared_cases'])
+        self.assertFalse(stale['rows'] or stale['additional']['seconds']['rows'])
+
     def test_rank_multiple_metrics_with_one_checked_pair(self):
         self.edit('benchmarks/score', lambda doc: doc['metrics'][1].update(better='higher'))
         self.git('add', 'project/benchmarks/score.json')

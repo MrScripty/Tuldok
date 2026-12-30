@@ -202,8 +202,9 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     if baseline == subject:
         raise ProjectError('Choose a different baseline subject.', 'invalid')
     if also_metrics is not None or limit is not None:
-        if rank != 'regression' or case is not None:
-            raise ProjectError('Use rank=regression without a case for additional metrics or a row limit.', 'invalid')
+        single = rank == 'value' and baseline is None and run is None and also_metrics is not None
+        if (rank != 'regression' and not single) or case is not None:
+            raise ProjectError('Use one subject or rank=regression without a case for additional metrics.', 'invalid')
     metrics = _metrics(metric, also_metrics)
     specs = {m['id']: m for m in doc['metrics']}
     if any(key not in specs for key in metrics):
@@ -323,24 +324,43 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
     return result
 
 
-def readings(project, benchmark, subject, metric, *, show_metrics=None, group='', offset=0, limit=10):
-    """Keep the primary ranking and add columns only for its exact evaluation and measurement keys."""
+def _shared_cases(pages):
+    """Match measured positions on these pages only, keeping repeated IDs in distinct groups."""
+    positions = {}
+    for metric, page in pages.items():
+        if not page['rows']:
+            return None
+        for rank, row in enumerate(page['rows'], page['offset'] + 1):
+            if row['value'] is not None:
+                positions.setdefault((row['case'], row['group']), {})[metric] = rank
+    return [dict(case=case, group=group, positions=ranks)
+            for (case, group), ranks in sorted(positions.items()) if len(ranks) > 1]
+
+
+def readings(project, benchmark, subject, metric, *, show_metrics=None, also_metrics=None, group='', offset=0, limit=10):
+    """Rank a subject once with extra columns or independently on each requested outcome."""
     if type(limit) is not int or not 1 <= limit <= PAGE or type(offset) is not int or not 0 <= offset < 2**31:
         raise ProjectError(f'Choose a limit of 1 to {PAGE} and an offset of 0 to 2147483647.', 'invalid')
     if not all(isinstance(item, str) for item in (benchmark, subject, group)):
         raise ProjectError('Supply benchmark, subject and group as text.', 'invalid')
+    if show_metrics is not None and also_metrics is not None:
+        raise ProjectError('Choose extra columns or separate rankings.', 'invalid')
     keys = _metrics(metric, show_metrics)
     name = documents.bare_name(benchmark, 'benchmarks')
-    page = inspect(project, name, subject, metric, group=group, offset=offset)
+    page = inspect(project, name, subject, metric, group=group, offset=offset, also_metrics=also_metrics)
     doc = project.definition_record('benchmarks/' + name)['document']
     specs = {m['id']: m for m in doc['metrics']}
     if any(key not in specs for key in keys):
         raise ProjectError('Choose metrics declared by the benchmark.', 'not-found')
-    rows = page['rows'][:limit]
-    page.update(benchmark=name, subject=subject, metric=metric, rank='value',
-                better=specs[metric].get('better', 'none'), baseline=None, rows=rows)
+    pages = {metric: page, **page.get('additional', {})}
+    for key, report in pages.items():
+        report.update(benchmark=name, subject=subject, metric=key, rank='value',
+                      better=specs[key].get('better', 'none'), baseline=None, rows=report['rows'][:limit])
+    if also_metrics:
+        page['shared_cases'] = _shared_cases(pages)
     if not show_metrics:
         return page
+    rows = page['rows']
     page['shown_metrics'] = {key: specs[key].get('better', 'none') for key in show_metrics}
     if not rows:
         return page

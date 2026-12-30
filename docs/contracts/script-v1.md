@@ -314,6 +314,39 @@ explanation in the same field. Rows match on the full group even when
 the filter names only one key. This is a descriptive view of the
 selected cases. It cannot show whether mass loss caused the errors.
 
+### Find cases that rank high on several outcomes
+
+Which scenes have both large endpoint error and large mass drift?
+Use one subject with a separate ranking for each metric.
+
+```sh
+tu cases project validation --subject baseline --metric endpoint \
+  --also-metric mass --also-metric teacher --limit 5
+```
+
+```python
+from tuldok_project import v1
+
+page = v1.case_readings("project", "validation", "baseline", "endpoint",
+                        also_metrics=["mass", "teacher"], limit=5)
+print(page["additional"]["mass"]["rows"])
+print(page["shared_cases"])
+```
+
+Choose up to seven extra metrics. Each page follows its own declared
+direction and has its own summary, selected case and optional trace.
+An outcome without a direction lists the largest values first.
+Use `--show-metric` instead if you want columns on one ranking.
+The two options cannot be combined.
+
+`shared_cases` lists case and full group pairs measured on at least
+two displayed pages. The `positions` start at one and include the
+offset. Ties are ordered by case ID then group. Null values cannot
+create overlap. An empty list means no overlap on these pages.
+If any page has no rows, overlap is null and the CLI exits 1.
+Changing the page size, offset or group may change the list.
+This describes selected examples and gives no test of association.
+
 ### Rank scores and compare with a baseline
 
 ```sh

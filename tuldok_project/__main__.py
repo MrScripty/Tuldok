@@ -529,7 +529,7 @@ def _parser(only=None):
     cases.add_argument('--show-metric', action='append', dest='show_metrics', metavar='ID',
                        help='show another metric on these same cases for one subject (repeat up to seven times)')
     cases.add_argument('--also-metric', action='append', dest='also_metrics', metavar='ID',
-                       help='add an outcome with --pair-seeds or --rank regression (repeat up to seven times)')
+                       help='rank another metric separately on the same run or comparison (repeat up to seven times)')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
     cases.add_argument('--baseline', help='compare with this subject on matching cases and full groups')
     cases.add_argument('--rank', choices=('value', 'regression'),
@@ -1470,6 +1470,18 @@ def _recurring_table(metric, page):
         print(f"Continue with --offset {page['offset'] + len(page['rows'])}.")
 
 
+def _shared_cases(shared):
+    if shared is None:
+        print('Overlap unavailable. Check the empty rankings above.')
+    elif not shared:
+        print('No measured cases appear on multiple displayed pages.')
+    else:
+        print('Cases on multiple pages and their positions in each ranking')
+        _columns([('case', 'group', 'positions'), *(
+            (json.dumps(row['case']), json.dumps(row['group']) if row['group'] else '-',
+             ', '.join(f'{key} #{rank}' for key, rank in row['positions'].items())) for row in shared)])
+
+
 def _cases(project, arguments):
     from . import case_inspection
 
@@ -1477,19 +1489,24 @@ def _cases(project, arguments):
         raise UsageError(f'Choose --limit up to {case_inspection.PAGE}.')
     if not 0 <= arguments.offset < 2**31:
         raise UsageError('Choose --offset between 0 and 2147483647.')
-    if arguments.show_metrics:
-        if arguments.pair_seeds or arguments.baseline or arguments.rank == 'regression' or arguments.also_metrics:
-            raise UsageError('Use --show-metric with one --subject and no comparison or --also-metric.')
+    if arguments.show_metrics and (arguments.pair_seeds or arguments.baseline or arguments.rank == 'regression'
+                                   or arguments.also_metrics):
+        raise UsageError('Use --show-metric with one --subject and no comparison or --also-metric.')
+    if arguments.subject and arguments.rank != 'regression' and (arguments.show_metrics or arguments.also_metrics):
+        if arguments.baseline:
+            raise UsageError('Use --rank regression with --baseline and --also-metric.')
         page = case_inspection.readings(project, arguments.benchmark, arguments.subject, arguments.metric,
-                                        show_metrics=arguments.show_metrics, group=arguments.group,
-                                        offset=arguments.offset, limit=arguments.limit)
+                                        show_metrics=arguments.show_metrics, also_metrics=arguments.also_metrics,
+                                        group=arguments.group, offset=arguments.offset, limit=arguments.limit)
+        pages = [page, *page.get('additional', {}).values()]
         if arguments.json:
             _json(page)
         else:
-            _case_table(page)
-        return 0 if page['rows'] else 1
-    if arguments.also_metrics and not arguments.pair_seeds and arguments.rank != 'regression':
-        raise UsageError('Use --also-metric with --pair-seeds or with --subject, --baseline and --rank regression.')
+            for report in pages:
+                _case_table(report)
+            if arguments.also_metrics:
+                _shared_cases(page['shared_cases'])
+        return 0 if all(report['rows'] for report in pages) else 1
     if arguments.pair_seeds:
         if len(arguments.pair_seeds) != 1 or arguments.baseline is not None or arguments.group or arguments.rank:
             raise UsageError('Use --pair-seeds once, without --baseline, --rank or --group.')
