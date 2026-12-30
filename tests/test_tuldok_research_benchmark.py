@@ -16,6 +16,23 @@ EVIDENCE = Path(__file__).resolve().parents[1] / 'docs/plans/single-computer-ai-
 
 
 class Benchmark(unittest.TestCase):
+    def test_build_result_timings_cover_the_same_edits_and_alternate_order(self):
+        timing = json.loads(EVIDENCE.with_name('b37-timing.json').read_text())
+        self.assertEqual(set(timing), set(benchmark.STUDIES))
+        for offset, name in enumerate(benchmark.STUDIES):
+            case = timing[name]
+            rows = case['requests']
+            self.assertEqual([r['count'] for r in rows], [2, 4, 8, 6, 4, 2, 6, 8])
+            for index, row in enumerate(rows):
+                route = ('two', 'one')[(index + offset) % 2]
+                order = ['direct', route]
+                self.assertEqual(row['order'], order[::-1] if (index // 2) % 2 else order)
+                self.assertEqual(set(row['seconds']), set(order))
+                self.assertTrue(all(math.isfinite(v) and v > 0 for v in row['seconds'].values()))
+            self.assertEqual(case['medians'], {
+                mode: statistics.median(r['seconds'][mode] for r in rows if mode in r['seconds'])
+                for mode in ('one', 'two', 'direct')})
+
     def test_profile_comparison_rejects_reordered_pairs_missing_edits_and_extra_work(self):
         rows = []
         for i in range(6):

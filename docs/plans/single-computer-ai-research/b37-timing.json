@@ -1,0 +1,293 @@
+{
+  "byte-decoder": {
+    "medians": {
+      "one": 12.306683822502237,
+      "two": 12.485831930000131,
+      "direct": 10.5343306950017
+    },
+    "requests": [
+      {
+        "count": 2,
+        "order": [
+          "direct",
+          "two"
+        ],
+        "seconds": {
+          "direct": 11.959730843002035,
+          "two": 15.51400870100042
+        }
+      },
+      {
+        "count": 4,
+        "order": [
+          "direct",
+          "one"
+        ],
+        "seconds": {
+          "direct": 11.882751352000923,
+          "one": 14.860021600994514
+        }
+      },
+      {
+        "count": 8,
+        "order": [
+          "two",
+          "direct"
+        ],
+        "seconds": {
+          "two": 13.572601626998221,
+          "direct": 11.360973269001988
+        }
+      },
+      {
+        "count": 6,
+        "order": [
+          "one",
+          "direct"
+        ],
+        "seconds": {
+          "one": 13.254438057003426,
+          "direct": 10.651009824003268
+        }
+      },
+      {
+        "count": 4,
+        "order": [
+          "direct",
+          "two"
+        ],
+        "seconds": {
+          "direct": 10.223443631999544,
+          "two": 11.399062233002041
+        }
+      },
+      {
+        "count": 2,
+        "order": [
+          "direct",
+          "one"
+        ],
+        "seconds": {
+          "direct": 9.703130043999408,
+          "one": 11.358929588001047
+        }
+      },
+      {
+        "count": 6,
+        "order": [
+          "two",
+          "direct"
+        ],
+        "seconds": {
+          "two": 10.930602001004445,
+          "direct": 9.046810061998258
+        }
+      },
+      {
+        "count": 8,
+        "order": [
+          "one",
+          "direct"
+        ],
+        "seconds": {
+          "one": 10.320961410005111,
+          "direct": 10.417651566000131
+        }
+      }
+    ]
+  },
+  "character-flow": {
+    "medians": {
+      "one": 4.885435466498166,
+      "two": 5.2663921725034015,
+      "direct": 3.6442777490010485
+    },
+    "requests": [
+      {
+        "count": 2,
+        "order": [
+          "direct",
+          "one"
+        ],
+        "seconds": {
+          "direct": 3.9894565639988286,
+          "one": 4.266713561002689
+        }
+      },
+      {
+        "count": 4,
+        "order": [
+          "direct",
+          "two"
+        ],
+        "seconds": {
+          "direct": 3.16004694399453,
+          "two": 5.309547980003117
+        }
+      },
+      {
+        "count": 8,
+        "order": [
+          "one",
+          "direct"
+        ],
+        "seconds": {
+          "one": 4.814422632996866,
+          "direct": 3.102350535998994
+        }
+      },
+      {
+        "count": 6,
+        "order": [
+          "two",
+          "direct"
+        ],
+        "seconds": {
+          "two": 4.659101748999092,
+          "direct": 3.149252659997728
+        }
+      },
+      {
+        "count": 4,
+        "order": [
+          "direct",
+          "one"
+        ],
+        "seconds": {
+          "direct": 4.15174688299885,
+          "one": 5.302646732001449
+        }
+      },
+      {
+        "count": 2,
+        "order": [
+          "direct",
+          "two"
+        ],
+        "seconds": {
+          "direct": 3.6149119039982907,
+          "two": 5.493141113998718
+        }
+      },
+      {
+        "count": 6,
+        "order": [
+          "one",
+          "direct"
+        ],
+        "seconds": {
+          "one": 4.956448299999465,
+          "direct": 4.002743704004388
+        }
+      },
+      {
+        "count": 8,
+        "order": [
+          "two",
+          "direct"
+        ],
+        "seconds": {
+          "two": 5.223236365003686,
+          "direct": 3.6736435940038064
+        }
+      }
+    ]
+  },
+  "plume-world": {
+    "medians": {
+      "one": 4.432355559001735,
+      "two": 4.65625066949724,
+      "direct": 3.1884192199977406
+    },
+    "requests": [
+      {
+        "count": 2,
+        "order": [
+          "direct",
+          "two"
+        ],
+        "seconds": {
+          "direct": 3.156761088001076,
+          "two": 4.0422395350033185
+        }
+      },
+      {
+        "count": 4,
+        "order": [
+          "direct",
+          "one"
+        ],
+        "seconds": {
+          "direct": 2.9664049839993822,
+          "one": 3.7081655170040904
+        }
+      },
+      {
+        "count": 8,
+        "order": [
+          "two",
+          "direct"
+        ],
+        "seconds": {
+          "two": 4.537879645999055,
+          "direct": 3.187000154997804
+        }
+      },
+      {
+        "count": 6,
+        "order": [
+          "one",
+          "direct"
+        ],
+        "seconds": {
+          "one": 4.2832079349973355,
+          "direct": 3.189838284997677
+        }
+      },
+      {
+        "count": 4,
+        "order": [
+          "direct",
+          "two"
+        ],
+        "seconds": {
+          "direct": 3.21708579800179,
+          "two": 4.844465264999599
+        }
+      },
+      {
+        "count": 2,
+        "order": [
+          "direct",
+          "one"
+        ],
+        "seconds": {
+          "direct": 4.231772303995967,
+          "one": 4.640240786000504
+        }
+      },
+      {
+        "count": 6,
+        "order": [
+          "two",
+          "direct"
+        ],
+        "seconds": {
+          "two": 4.774621692995424,
+          "direct": 3.672376331000123
+        }
+      },
+      {
+        "count": 8,
+        "order": [
+          "one",
+          "direct"
+        ],
+        "seconds": {
+          "one": 4.581503183006134,
+          "direct": 2.9629049330033013
+        }
+      }
+    ]
+  }
+}
