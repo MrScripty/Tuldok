@@ -964,6 +964,26 @@ The database dump can execute SQL with your local role's privileges.
 The digest establishes which bytes you selected. It cannot establish
 trust in the author or in the training code.
 
+If your Map is missing an archived experiment, recover its **source
+only** into a new directory. This works without PostgreSQL, a database
+driver or an existing Map. It reads the entire archive for integrity
+and needs temporary space for the Git bundle and checkout. It never
+imports the dump, runs a trainer or copies the product store.
+
+```sh
+tu recover-project "$BACKUP" "$CHECKOUT" --expect "$SAVED_SHA256" --source-only
+tu refresh-map "$LIBRARY" "$CHECKOUT" --branches --check
+tu refresh-map "$LIBRARY" "$CHECKOUT" --branches
+```
+
+The preview exits with status 3 when it finds changes. Review the
+branch names before applying them. The scan includes earlier branch
+tips and analyses with committed definitions. A newly visible Git parent
+describes source history. Check training inputs separately for evidence
+of inherited weights. The recovered project keeps its original ID.
+Avoid rebinding an existing live project when inspecting the copy.
+
+For **full recovery**, use a different, unused checkout.
 Choose a fresh local profile for a rehearsal. Configure
 `TULDOK_DATABASE_URL` and `TULDOK_PROJECT_HOME` for that profile.
 Install Git and compatible PostgreSQL clients (`pg_restore` and

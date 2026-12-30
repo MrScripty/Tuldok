@@ -90,17 +90,9 @@ def _publish(copied, storage, checkout, target):
 
 
 def _recover(project, report, payload, checkout, target, storage):
-    root = checkout / report['folder']
     final = target / report['folder']
     copied = payload / 'products' / project.project_id
-    _, branch = study_sources._checkout(checkout, payload / 'project.bundle', report['revision'],
-                                       keep_branches=True, saved_branch=report.get('branch', ''))
-    warnings = list(report['warnings'])
-    if 'branch' not in report:
-        warnings.append('This backup did not record the active branch. Check the selected branch before editing.')
-    manifest = folder.read_project_file(root)
-    if not manifest or manifest['id'] != project.project_id or snapshot.head(checkout) != report['revision']:
-        raise ProjectError('The recovered checkout differs from the backup.', 'stale')
+    branch, warnings = study_sources.checkout_backup(checkout, payload / 'project.bundle', report)
     stage = 'recover_' + project.project_id + '_' + uuid.uuid4().hex[:20]
     _import_history(project, payload / 'history.dump', stage)
     connection = project._connection

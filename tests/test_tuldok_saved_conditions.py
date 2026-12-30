@@ -328,6 +328,25 @@ class Conditions(unittest.TestCase):
         with self.assertRaises(v1.Error):
             self.read()
 
+    def test_swapped_model_links_cannot_silently_pair_scores(self):
+        expected = self.seeds(), self.read()
+        path = self.outputs/'products.json'
+        inventory = json.loads(path.read_bytes())
+        edges = {}
+        for index, row in enumerate(self.rows):
+            edges[row['run_id']] = {
+                'data': dict(reference='datasets/numbers', output='data', run_id='a'*32),
+                '{recipe}': dict(reference='recipes/'+row['subject'], output=None, run_id=str(index+5)*32)}
+        inventory.update(format=saved_products.WITH_INPUTS, inputs=edges)
+        path.write_text(json.dumps(inventory))
+        self.assertEqual((self.seeds(), self.read()), expected)
+        x, y = [edges[self.rows[i]['run_id']] for i in (0, 2)]
+        x['{recipe}'], y['{recipe}'] = y['{recipe}'], x['{recipe}']
+        path.write_text(json.dumps(inventory))
+        for reader in (self.seeds, self.read):
+            with self.assertRaisesRegex(v1.Error, self.rows[0]['run_id']):
+                reader()
+
     def test_single_unit_and_cancellation(self):
         self.assertIsNone(saved_conditions._direction([1])['omit_one_range'])
         self.assertEqual(saved_conditions._direction([1e22, -2, 1])['omit_one_range'][0], -0.5)

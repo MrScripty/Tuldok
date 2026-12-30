@@ -236,6 +236,9 @@ def pointer(*parts):
     return ''.join('/' + str(part).replace('~', '~0').replace('/', '~1') for part in parts)
 
 
+RECIPE_INPUT = '{recipe}'   # the inputs key of a benchmark subject's recipe; never a valid input name
+
+
 def run_input_entries(document):
     """Yield (name, target, output, object_form) in declaration order, without validating.
 
@@ -250,6 +253,32 @@ def run_input_entries(document):
                 yield name, value, None, False
             elif isinstance(value, dict):
                 yield name, value.get('from'), value.get('output'), True
+
+
+def declared_inputs(document):
+    """{name: (reference, output or None)} of a definition's run.inputs."""
+    return {name: (reference, output) for name, reference, output, _ in run_input_entries(document)}
+
+
+def benchmark_subjects(document):
+    subjects = document.get('subjects') if isinstance(document, dict) else None
+    return [subject for subject in (subjects if isinstance(subjects, list) else ())
+            if isinstance(subject, dict) and isinstance(subject.get('name'), str)]
+
+
+def recorded_inputs(document, subject, inputs):
+    """Check recorded links against the declared inputs and any subject recipe."""
+    expected = declared_inputs(document)
+    if subject:
+        entry = next((s for s in benchmark_subjects(document) if s['name'] == subject), None)
+        if not entry:
+            return False
+        if entry.get('recipe'):
+            expected[RECIPE_INPUT] = (entry['recipe'], None)
+    return (isinstance(inputs, dict) and inputs.keys() == expected.keys() and
+            all(isinstance(item, dict) and isinstance(item.get('run_id'), str) and item['run_id'] and
+                'output' in item and (item.get('reference'), item['output']) == expected[key]
+                for key, item in inputs.items()))
 
 
 # ------------------------------------------------------------- paths (2.6)

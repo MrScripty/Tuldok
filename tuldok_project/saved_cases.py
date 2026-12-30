@@ -40,6 +40,9 @@ def benchmark_definition(project, project_id, reference, rows):
     for row in rows:
         if sum(entry['name'] == row['subject'] for entry in doc.get('subjects', [])) != 1:
             raise ValueError(f"Expected one declaration of {row['subject']} at the saved commit.")
+        if 'inputs' in row and not documents.recorded_inputs(doc, row['subject'], row['inputs']):
+            raise ValueError(f"Saved evaluation {row['run_id']} for {row['subject']} has input links that disagree "
+                             f"with {reference} at {row['commit']}. Check the original export and benchmark.")
     outputs = doc.get('run', {}).get('outputs', {})
     paths = [spec['path'] for spec in outputs.values() if spec.get('role') == 'results']
     if len(paths) != 1:
@@ -201,7 +204,8 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
     if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')
     header = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path)
-    evidence = dict(candidate=rows[0], baseline=rows[1], fit_lineage_verified=False)
+    candidate, control = map(saved_products.product_identity, rows)
+    evidence = dict(candidate=candidate, baseline=control, fit_lineage_verified=False)
     if not also and not spec:
         return dict(format='tuldok_saved_cases_v1', **header, metric=metric, better=directions[metric],
                     **evidence, **rankings[metric])
