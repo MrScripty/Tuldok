@@ -151,6 +151,64 @@ def _definitions(entry):
     return recipes, entry.get('analysisDigest')
 
 
+def _destination(destination):
+    target = Path(destination).absolute()
+    target = target.parent.resolve(strict=True) / target.name
+    if target.exists() or target.is_symlink():
+        raise ValueError('Choose a new folder for the restored checkout.')
+    return target
+
+
+def checkout_backup(checkout, bundle, report):
+    """Select the same branch and validate the same manifest for both recovery modes."""
+    from .errors import ProjectError
+
+    _, branch = _checkout(checkout, bundle, report['revision'], keep_branches=True,
+                          saved_branch=report.get('branch', ''))
+    manifest = folder.read_project_file(checkout / report['folder'])
+    if not manifest or manifest['id'] != report['project'] or snapshot.head(checkout) != report['revision']:
+        raise ProjectError('The recovered checkout differs from the backup.', 'stale')
+    warnings = list(report['warnings'])
+    if 'branch' not in report:
+        warnings.append('This backup did not record the active branch. Check the selected branch before editing.')
+    return branch, warnings
+
+
+def recover_source(archive, destination, expect):
+    """Recover only the verified Git bundle, without trusting the archived SQL."""
+    from . import integrity, project_backup, saved_products
+
+    if not isinstance(expect, str) or not re.fullmatch('[0-9a-f]{64}', expect):
+        raise ValueError('Supply the separately recorded backup SHA-256.')
+    root = Path(archive).absolute()
+    target = _destination(destination)
+    if target.is_relative_to(root.resolve()):
+        raise ValueError('Choose a new checkout outside the backup.')
+    report = project_backup._read_receipt(root, expect)
+    # Verify the whole payload and retain only the bundle digest. The private
+    # copy must still match it before Git sees any bytes from the archive.
+    digests = {'project.bundle': None}
+    try:
+        integrity.verified_files(root / 'payload', report['payload_sha256'], [], limit=0, digests=digests)
+    except OSError as exc:
+        raise ValueError('Cannot verify the backup payload. Check the original archive.') from exc
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        bundle = Path(temp) / 'project.bundle'
+        with folder.relative_parent(root, 'payload/project.bundle') as (fd, name):
+            size = os.stat(name, dir_fd=fd, follow_symlinks=False).st_size
+            saved_products.copy_file(fd, name, bundle, size)
+        if integrity.file_digest(bundle).hex() != digests['project.bundle']:
+            raise ValueError('The project bundle changed during recovery.')
+        checkout = Path(temp) / 'source'
+        checkout.mkdir(mode=0o700)
+        branch, warnings = checkout_backup(checkout, bundle, report)
+        target.mkdir(mode=0o700)
+        checkout.replace(target)
+    return dict(format='tuldok_source_recovery_v1', backup=expect, project=report['project'],
+                revision=report['revision'], branch=branch, warnings=warnings,
+                manifest=str(target / report['folder'] / folder.PROJECT_FILE))
+
+
 def restore(collection, study, bundle, destination, *, keep_branches=False):
     """Trust only explicit local files. A map never supplies a clone URL or destination."""
     if type(keep_branches) is not bool:
@@ -159,10 +217,7 @@ def restore(collection, study, bundle, destination, *, keep_branches=False):
     bundle = Path(bundle).absolute()
     if bundle.is_symlink() or not bundle.is_file():
         raise ValueError('Choose a local regular Git bundle.')
-    target = Path(destination).absolute()
-    target = target.parent.resolve(strict=True) / target.name
-    if target.exists() or target.is_symlink():
-        raise ValueError('Choose a new folder for the restored checkout.')
+    target = _destination(destination)
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         checkout = Path(temp)/'source'
         checkout.mkdir(mode=0o700)

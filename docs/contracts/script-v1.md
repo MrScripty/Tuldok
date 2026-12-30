@@ -284,6 +284,21 @@ report = v1.recover_project(backup, new_checkout, expect=saved_sha256)
 print(report["folder"], report["revision"], report["branch"])
 ```
 
+To open just the source before a study appears in the Map, use
+`v1.recover_project(backup, new_checkout, expect=saved_sha256, source_only=True)`
+or add `--source-only` to `tu recover-project`. Detect support with
+`v1.capabilities()['recover_project'].get('source_only')`. The reader
+verifies the receipt and the full payload digest, then verifies its
+private copy of the Git bundle before checkout. It needs Git and a
+new destination outside the trusted backup. It preserves local branches
+and tags, omits remotes and skips the database and product store.
+The `tuldok_source_recovery_v1` report includes `backup`, `project`,
+`revision`, `branch`, the absolute `manifest` path and `warnings`.
+Detached HEAD returns a null branch. A missing active branch record
+produces a warning. Recovery leaves the research library unchanged
+until you scan the checkout with `tu refresh-map --branches`.
+
+For full recovery, omit `source_only` or pass `False`.
 The optional keyword `dsn` selects a local database. The selected home
 comes from the local profile. Both this call and `tu recover-project
 BACKUP CHECKOUT --expect SHA256 --json` return `tuldok_recovery_v1`.
