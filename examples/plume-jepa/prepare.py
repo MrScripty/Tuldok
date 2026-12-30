@@ -31,6 +31,7 @@ def prepare(root, quick):
     shutil.copy2(HERE / 'jepa.py', code)
     shutil.copy2(HERE / 'evaluate.py', code)
     shutil.copy2(SIMULATOR / 'simulate.py', code)
+    shutil.copy2(SIMULATOR / 'forecast_trace.py', code)
     shutil.copytree(HERE.parents[1] / 'tuldok_log', code / 'tuldok_log',
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
 
@@ -47,7 +48,7 @@ def prepare(root, quick):
             run['inputs'] = {'data': {'from': 'datasets/plumes', 'output': split}}
             run['sources'].append('jepa.py')
         if split and not settings:
-            run['sources'].append('evaluate.py')
+            run['sources'].extend(['evaluate.py', 'forecast_trace.py'])
         if settings:
             run['settings'] = settings
             run['sources'].append('tuldok_log')
@@ -63,7 +64,8 @@ def prepare(root, quick):
     define('recipe', 'jepa', 'Joint embedding predictive architecture',
            run=command(['jepa.py', '{inputs.data}', '{settings}'], weights, 'train', cfg))
     for split in ('validation', 'test'):
-        outputs = dict(results=('results.json', 'results'), fields=('fields.npz', 'report'))
+        outputs = dict(results=('results.json', 'results'), fields=('fields.npz', 'report'),
+                       predictions=('predictions.json', 'report'))
         args = ['evaluate.py', '{inputs.data}', split, '{subject}', '{subject.name}', '{benchmark.name}']
         define('benchmark', split, 'Frozen readout on ' + split, subjects=[], run=command(args, outputs, split),
                cases=dict(dataset='datasets/plumes', split=split, count=COUNTS[split]),

@@ -91,13 +91,13 @@ def prepare(root, profile):
     for split in ('validation', 'test'):
         outputs = dict(results=('results.json', 'results'), curves=('curves.npz', 'report'),
                        index=('field-index.json', 'report'), probe=('probe.json', 'report'),
-                       timing=('timing.json', 'report'))
+                       timing=('timing.json', 'report'), predictions=('predictions.json', 'report'))
         for role in ('reference', 'predicted'):
             for i in range(2 * COUNTS[split]):
                 outputs[f'{role}_{i}'] = (f'{role}-{i}.npy', 'file')
         argv = ['evaluate.py', '{inputs.data}', split, '{subject}', '{subject.name}', '{benchmark.name}', '{output}']
         define('benchmark', split, 'Open-loop forecasts on ' + split, subjects=[],
-               run=command(argv, outputs, ['evaluate.py', 'transport.py'], [('data', split)]),
+               run=command(argv, outputs, ['evaluate.py', 'transport.py', 'forecast_trace.py'], [('data', split)]),
                cases=dict(dataset='datasets/plumes', split=split, count=COUNTS[split]),
                metrics=[dict(id=name, title=title, better='lower') for name, title in METRICS])
     per_step = cost(cfg)

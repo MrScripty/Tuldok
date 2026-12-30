@@ -9,6 +9,7 @@ import numpy as np
 from safetensors import safe_open
 import torch
 
+from forecast_trace import observation
 from transport import Transport
 
 
@@ -50,6 +51,31 @@ def measure(frames, forecasts, teacher):
     return scores, curves
 
 
+def predictions(names, frames, forecasts, scores, curves):
+    """Report each prefix using the same reductions as the final scores."""
+    free = curves['rollout']
+    initial = frames[:, :, 0].astype('f8')
+    rows = []
+    for step in range(1, frames.shape[2]):
+        target = frames[:, :, step].astype('f8')
+        predicted = forecasts[:, :, step-1].astype('f8')
+        if step == frames.shape[2] - 1:
+            measures = scores
+        else:
+            change = target[:, 1] - target[:, 0]
+            effect = predicted[:, 1] - predicted[:, 0]
+            defined = change.any(axis=(-1, -2))
+            response = np.full(len(names), None)
+            response[defined] = relative(effect[defined], change[defined])
+            measures = dict(endpoint=free[:, :, step-1].mean(1), average=free[:, :, :step].mean((1, 2)),
+                            teacher=curves['one_step'][:, :, :step].mean((1, 2)),
+                            mass=curves['mass'][:, :, :step].max((1, 2)), response=response,
+                            persistence=relative(initial, target).mean(1))
+        rows.extend(observation(name, step, target[i], predicted[i], measures, i)
+                    for i, name in enumerate(names))
+    return rows
+
+
 def fields(out, names, split, forecasts, real):
     cases, members = [], []
     for i, name in enumerate(names):
@@ -89,6 +115,8 @@ def evaluate(data, split, weights, subject, benchmark, out):
                    produced=date.today().isoformat(), values=values)
     out.mkdir(exist_ok=True)
     (out / 'results.json').write_text(json.dumps(payload, allow_nan=False))
+    trace = predictions(names, frames, forecasts, scores, curves)
+    (out / 'predictions.json').write_text(json.dumps(trace, allow_nan=False))
     np.savez(out / 'curves.npz', ids=ids, forced=teacher, **curves)
     fields(out, names, split, forecasts, frames[:, :, 1:])
     timing = dict(seconds=seconds, frames=len(x)*controls.size(1))
