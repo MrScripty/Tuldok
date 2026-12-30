@@ -104,7 +104,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   assert.equal(requests.filter(route=>route==='GET /v1/models').length,1);
   assert.ok(requests.every(route=>['GET /.well-known/pumas','GET /v1/models'].includes(route)),JSON.stringify(requests));
   assert.deepEqual(await api('records/'+seed.id),before);assert.deepEqual(await api('history/'+seed.id),history);
-  await evaluate('dirty=false');await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));
+  await evaluate('dirty=false');await tracker.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));
   assert.equal(await evaluate('document.getElementById("pumas-gateway-choice").options.length'),1);
   assert.deepEqual((await providerState()).requests,requests,'Reload makes no automatic discovery or model request');
   assert.deepEqual(errors,[]);assert.ok(!serverErrors.includes('Traceback'),serverErrors);

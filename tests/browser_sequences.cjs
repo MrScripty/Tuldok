@@ -78,7 +78,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   assert.match(await evaluate('document.getElementById("release-preview").textContent'),/transport-only/);
   await evaluate('document.getElementById("release-form").requestSubmit()');await until(()=>evaluate('!!document.querySelector("#release-result a")'));
   const frozen=await fetch(await evaluate('document.querySelector("#release-result a").href'));assert.equal(frozen.status,200);
-  await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));
+  await tracker.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));
   assert.equal((await api('records?kind=sequence')).total,1);
   await evaluate('openRecord('+JSON.stringify(row.id)+')');assert.equal(await evaluate('current.review'),'human_reviewed');
   await evaluate('document.getElementById("sequence-inspection").scrollIntoView()');
