@@ -724,6 +724,12 @@ def _parser(only=None):
     refresh.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
     refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
     refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
+    histories = commands.add_parser('map-backups', help='record verified project backup counts in a private Map')
+    histories.add_argument('map', help='existing research library JSON')
+    histories.add_argument('--backup', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
+                           help='trusted backup and separately recorded digest, repeat for each copy')
+    histories.add_argument('--check', action='store_true', help='preview only, exit 3 if records are missing')
+    histories.add_argument('--json', action='store_true', help='print updated study IDs and unmatched digests')
     verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
     verify_products.add_argument('--json', action='store_true', help='print the inventory or selected hashes as JSON')
@@ -5825,6 +5831,22 @@ def main(argv=None):
                 print(f"Kept local branches and tags. Current branch is {result['branch']}.")
             print('Runs, weights, data outside Git and environment connections remain separate.')
         return 0
+    if arguments.command == 'map-backups':
+        from . import folder as project_folder, research_collection
+        try:
+            result = research_collection.map_backups(arguments.map, arguments.backup, check=arguments.check)
+        except (ValueError, OSError, RecursionError, project_folder.Unsafe) as exc:
+            print(f'Cannot record project backups. {exc}', file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        else:
+            action = 'would change' if arguments.check else 'changed'
+            print(f"Matched {_plural(result['matched'], 'distinct backup')}. "
+                  f"Study entries {action} · {len(result['updated'])}.")
+            for digest in result['unmatched']:
+                print('No matching project and revision for', digest)
+        return 3 if arguments.check and result['updated'] else 0
     if arguments.command == 'refresh-map':
         from . import folder as project_folder, research_collection, snapshot
         try:

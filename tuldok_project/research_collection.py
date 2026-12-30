@@ -5,6 +5,7 @@ from graphlib import TopologicalSorter
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import tempfile
 
@@ -258,6 +259,28 @@ def _check(rows):
     TopologicalSorter({row['id']: row['links'] for row in rows}).prepare()
 
 
+_BACKUP_COUNTS = ('runs', 'products', 'checkpoints')
+_BACKUP_FIELDS = ('project', 'revision', 'sha256', *_BACKUP_COUNTS)
+
+
+def _check_backups(study):
+    records = study.get('projectBackups', [])
+    seen = set()
+    if not isinstance(records, list):
+        raise ValueError('Expected a list of project backups.')
+    for record in records:
+        if (not isinstance(record, dict) or record.keys() != set(_BACKUP_FIELDS)
+                or not all(isinstance(record[k], str) for k in ('project', 'revision', 'sha256'))
+                or not re.fullmatch('[0-9a-f]{32}', record['project'])
+                or not snapshot._COMMIT.fullmatch(record['revision'])
+                or (record['project'], record['revision']) != (study.get('project'), study.get('revision'))
+                or not re.fullmatch('[0-9a-f]{64}', record['sha256']) or record['sha256'] in seen
+                or any(type(record[k]) is not int or not 0 <= record[k] < 2**53 for k in _BACKUP_COUNTS)
+                or record['products'] > record['runs']):
+            raise ValueError(f"Invalid project backup record for {study['id']}.")
+        seen.add(record['sha256'])
+
+
 def _load(raw):
     if raw is None:
         return dict(format=FORMAT, studies=[])
@@ -271,6 +294,7 @@ def _load(raw):
                        for m in entry['models'])):
             raise ValueError('Invalid study in the saved collection.')
         _check(entry['models'])
+        _check_backups(entry)
     suppliers = {s['id']: (s.get('project'), {m['id'] for m in s['models']}) for s in data['studies']}
     for entry in data['studies']:
         for model in entry['models']:
@@ -335,6 +359,65 @@ def _record_tip(study, tip):
     return True
 
 
+def map_backups(destination, backups, *, check=False):
+    """Record verified receipts for exact project revisions, without persisting local paths."""
+    from . import project_backup
+    from .errors import ProjectError
+
+    path = Path(destination)
+    if path.suffix != '.json' or not backups:
+        raise ValueError('Choose an existing .json research library and at least one backup.')
+    before = folder.read_relative(path.parent, path.name, MAP_LIMIT)
+    data = _load(before)
+    by_identity = {}
+    for study in data['studies']:
+        if isinstance(study.get('revision'), str):
+            by_identity.setdefault((study.get('project'), study['revision']), []).append(study)
+    matched, unmatched, changed = set(), set(), set()
+    for number, (directory, digest) in enumerate(backups, 1):
+        if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+            raise ValueError(f'Backup {number} requires a separately recorded SHA-256.')
+        try:
+            report = project_backup.verify(directory, digest)
+        except ProjectError as exc:
+            raise ValueError(f'Cannot verify backup {number}. {exc}') from exc
+        targets = by_identity.get((report['project'], report['revision']))
+        if not targets:
+            unmatched.add(digest)
+            continue
+        matched.add(digest)
+        record = {key: report[key] for key in _BACKUP_FIELDS}
+        for study in targets:
+            records = study.setdefault('projectBackups', [])
+            previous = next((r for r in records if r['sha256'] == digest), None)
+            if previous is None:
+                records.append(record)
+                changed.add(study['id'])
+            elif previous != record:
+                raise ValueError(f"Saved backup counts conflict with the receipt for {study['id']}.")
+    updated = []
+    for study in data['studies']:
+        if study['id'] in changed:
+            _check_backups(study)
+            study['projectBackups'].sort(key=lambda r: r['sha256'])
+            updated.append(study['id'])
+    # Hashing large archives must not hold up unrelated library refreshes.
+    with _locked(path.parent) as fd:
+        if _read(fd, path.name) != before:
+            raise ValueError('The research map changed during backup verification. Check it and retry.')
+        if updated:
+            _save(path, fd, before, data, check)
+    return dict(matched=len(matched), unmatched=sorted(unmatched), updated=updated, check=check)
+
+
+def _save(path, fd, before, data, check):
+    encoded = documents.render_copy(data).encode()
+    if len(encoded) > MAP_LIMIT:
+        raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
+    if not check:
+        _publish(path, fd, before, encoded)
+
+
 def refresh(destination, roots, *, check=False, branches=False):
     """Append new snapshots and resolve inventory links against all known projects."""
     path = Path(destination)
@@ -386,11 +469,7 @@ def refresh(destination, roots, *, check=False, branches=False):
             raise ValueError('No committed Tuldok recipes, steps or benchmarks found. Choose a Git checkout or its directory.')
         linked = _link_analyses(studies, repaired)
         if added or linked or updated:
-            encoded = documents.render_copy(data).encode()
-            if len(encoded) > MAP_LIMIT:
-                raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
-            if not check:
-                _publish(path, fd, before, encoded)
+            _save(path, fd, before, data, check)
         result = dict(repositories=repositories, projects=projects, studies=len(studies), added=added, linked=linked, check=check)
         if branches:
             result['updated'] = updated
