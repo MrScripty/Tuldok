@@ -177,6 +177,13 @@ learning rate schedules or AdamW tensors differ. See the
 [paired measurements](../../docs/plans/single-computer-ai-research/g31-decoder-probes.md)
 for timing limits and hardware results.
 
+On the [50.76M decoder](../../docs/plans/single-computer-ai-research/g35-decoder-meter.md),
+taking four snapshots every update added 15.92% to measured training
+time in one session. Sampling every fifth update added 1.30% in
+another. The next trial stopped when other compute was detected.
+Start with occasional snapshots and measure the overhead on your own
+workload before collecting them continuously.
+
 ### Trade extra compute for less activation memory
 
 Add `--recompute-blocks` to the preparation command for a fresh study.
