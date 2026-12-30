@@ -2275,7 +2275,8 @@ class _Build:
             started_problem = self.gpu_problem if outcome.state == 'failed' else None
             if not started_problem and not self.scratch and prepared['kind'] == 'recipe':
                 directory = prepared['directory']
-                outcome = checkpoint_stop.check_exit(outcome, directory, os.path.join(directory, OUTPUT), prepared['id'])
+                outcome = checkpoint_stop.check_exit(outcome, directory, os.path.join(directory, OUTPUT), prepared['id'],
+                                                     disk_bytes=prepared['limits']['disk_bytes'])
             if 'checkpoint' in prepared:
                 try:
                     continuation.verify_stage(prepared)
@@ -2432,7 +2433,11 @@ def _outcome_problem(outcome, prepared):
     if outcome.state == 'failed':
         return f'The command exited with status {outcome.exit_status}; see {logs}.'
     if outcome.state == 'timed-out':
-        return f'It ran past its wall-time limit of {prepared["limits"]["wall_seconds"] / 3600:.3g} h and was stopped.'
+        text = f'It ran past its wall-time limit of {prepared["limits"]["wall_seconds"] / 3600:.3g} h and was stopped.'
+        if run_limits.CHECKPOINT_MARGIN in prepared['limits']:
+            text += (' The scheduled checkpoint stop did not finish in time. Verify available checkpoints, '
+                     'check trainer support and allow more time for the next save.')
+        return text
     if outcome.state == 'over-disk':
         return f'Its run directory grew past its disk limit of {prepared["limits"]["disk_bytes"] / run_limits.GB:.3g} GB.'
     if outcome.state == 'cancelled':

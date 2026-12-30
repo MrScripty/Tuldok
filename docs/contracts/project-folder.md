@@ -201,7 +201,7 @@ object. It is required unless `earlier_work.rebuild` is `no`.
 | `settings_file` | no | code path of a settings file whose path replaces `{settings}` |
 | `env` | no | at most 32 environment variables; names `^[A-Z_][A-Z0-9_]*$`; string values |
 | `outputs` | no | keys as for `inputs`; each value `{"path": <path inside the output directory>, "role": <role>}`; role `data`, `weights`, `results`, `log`, `report` or `file` |
-| `resources` | no | any of `gpu` (boolean), `cpu_threads` (integer ≥ 1), `memory_gb`, `wall_hours`, `disk_gb` (numbers > 0) |
+| `resources` | no | any of `gpu` (boolean), `cpu_threads` (integer ≥ 1), `memory_gb`, `wall_hours`, `disk_gb` (numbers > 0). A recipe can also [reserve time to stop](#reserve-time-to-save-before-timeout) with `checkpoint_before_timeout_seconds`. |
 | `sources` | no | at most 64 code paths (files or directories); a change in them means the code changed |
 | `estimate` | no | `{"command": [...]}`, 1 to 64 strings; the command prints one JSON object with any of `disk_bytes`, `wall_seconds`, `items` |
 | `annotations` | with `step: "freeze"` or `"annotate"` only | 1 to 32 different references to `annotations/`: the tasks a freeze reads, or the one task an annotate makes a set for |
@@ -3693,9 +3693,9 @@ Each step:
 | `action` | `build`, `set-up`, `blocked`, `ready` or `built` |
 | `command`, `environment` | from `run`, placeholders not filled in; null when absent |
 | `inputs` | each input name to `{"reference", "output"}`; `output` is null for a whole product |
-| `limits` | For a build action, [launcher thresholds](#limits) per command, including defaults. `wall_seconds` is a number and `disk_bytes` is an integer. Applies separately to each benchmark subject and sweep trial. |
+| `limits` | For a build action, [launcher thresholds](#limits) per command, including defaults. `wall_seconds` is a number and `disk_bytes` is an integer. Applies separately to each benchmark subject and sweep trial. A recipe with a scheduled stop includes `checkpoint_before_timeout_seconds`. |
 | `trial_resources` | For a sweep to build, the recipe declarations behind each trial’s limits. The sweep’s overall time budget stays in `resources`. |
-| `resources` | `gpu`, `cpu_threads`, `memory_gb`, `wall_hours`, `disk_gb` as declared; null when not declared (a null `gpu` means no GPU is needed) |
+| `resources` | `gpu`, `cpu_threads`, `memory_gb`, `wall_hours`, `disk_gb` as declared; null when not declared (a null `gpu` means no GPU is needed). The optional checkpoint margin appears only when set. |
 | `estimate` | the stored estimate, `{"disk_bytes", "wall_seconds", "items", "measured_at"}` with null for a figure the command did not print, while the measured definition, inputs and estimator code agree, otherwise null |
 | `reasons` | why a `build` step is out of date, failed or running; empty otherwise |
 | `scratch` | true when the step's current product was made by a scratch run |
@@ -5545,6 +5545,12 @@ queueing, environment checks and any time beyond the managed command.
     targets give null for the corresponding checks. Counts beyond
     53 bits are omitted as null. Wall limits beyond that many seconds
     have no capacity projection.
+  - For recipes with a scheduled checkpoint stop, `checkpoint_stop`
+    reports the request time from launch in `seconds`, estimated
+    `units` before the request, and `target_fits` at that time.
+    Missing estimates or targets give null. Allow for one more update
+    and a complete save. The estimate assumes trainer participation
+    and does not measure an unscheduled save.
   - `scheduled_output_exceeds_disk` compares scheduled retained output
     at the target (or at the requested hours when no target was given)
     with the disk threshold. Without a scheduled size it is null.
@@ -5662,7 +5668,9 @@ still covers the whole window. The schedule changes the forecasts.
   `steps` and corresponding `units` within both the requested hours and
   the pilot's wall and disk limits. `limit` is `hours` or `wall` for the
   shorter duration (hours wins ties), or `disk` when storage reduces
-  that count. `output_bytes` includes the [rotation allowance](#checkpoints-that-rotate-or-skip-the-last-update)
+  that count. An earlier scheduled checkpoint request gives a
+  `checkpoint` limit unless disk reduces the count further.
+  `output_bytes` includes the [rotation allowance](#checkpoints-that-rotate-or-skip-the-last-update)
   at this capacity. It is null for zero steps or an oversized byte count.
   The whole estimate is null for missing costs or a unit count beyond
   53 bits. Older forecasts can omit it. A work or FLOP target stays
@@ -7442,6 +7450,39 @@ Check the final state and saved steps with
 `tu run FOLDER RUN --verify-checkpoints` after the interruption.
 Review the continuation separately. A crash during saving still
 requires a previously published checkpoint.
+
+### Reserve time to save before timeout
+
+For an unattended fit, set wall hours and the checkpoint warning
+in the recipe editor under Resources, or add both to `run.resources`.
+For example, this recipe asks to stop five minutes before an eight-hour
+limit.
+
+```json
+{
+  "wall_hours": 8,
+  "checkpoint_before_timeout_seconds": 300
+}
+```
+
+Commit the recipe before building. Check the margin in the plan.
+It must be at least one second and shorter than the explicit wall
+limit. Allow for the longest remaining update, the full save and
+process shutdown. The launcher measures elapsed time from command
+startup, including model construction and restoration. Each attempt
+gets a new timer, including a reviewed continuation. A margin that
+leaves too little time for startup and training can lead to repeated
+short attempts. Estimate commands keep their own limits.
+
+When the warning is due, the launcher uses the same registered
+trainer protocol as [a manual request](#stopping-at-a-safe-training-boundary).
+It retries registration until the time limit. A trainer can finish
+first, miss the warning or ignore it. The hard timeout, cancellation,
+disk and GPU checks still apply. Unsupported trainers continue under
+the ordinary limits. A verified stop records a cancelled run with a
+checkpoint. Review it before resuming. No automatic restart occurs.
+The warning applies to each recipe launch, including sweep trials.
+It does not protect against earlier pruning or a separate sweep budget.
 
 ### Continuing training from a checkpoint
 

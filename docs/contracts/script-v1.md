@@ -842,6 +842,11 @@ An unavailable trainer raises `v1.Error`. This request never falls
 back to immediate cancellation. Wait for the run to end before
 inspecting its checkpoints. A short fit can complete during the request.
 
+For unattended training, set `run.resources.wall_hours` and
+[`checkpoint_before_timeout_seconds`](project-folder.md#reserve-time-to-save-before-timeout)
+on a committed recipe. Check the plan's `limits` before approval.
+The same checkpoint verification and continuation review apply.
+
 ## Check recent training checkpoints
 
 For an interrupted committed recipe with no remaining processes,

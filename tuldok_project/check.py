@@ -20,7 +20,7 @@ import math
 import os
 import re
 
-from . import annotations, dependencies, documents, folder as folder_reader, freeze_groups, generations, graph, results, steps
+from . import annotations, dependencies, documents, folder as folder_reader, freeze_groups, generations, graph, results, run_limits, steps
 from .documents import Problem
 from .kept import Kept
 
@@ -166,6 +166,14 @@ def check_execution(document, kind, path, add):
     if isinstance(run, dict):
         if 'local_inputs' in run and kind != 'step':
             add('error', path, '/run/local_inputs', 'Local data arguments require an ordinary step.')
+        resources = run.get('resources')
+        if isinstance(resources, dict) and run_limits.CHECKPOINT_MARGIN in resources:
+            margin = resources[run_limits.CHECKPOINT_MARGIN]
+            hours = resources.get('wall_hours')
+            if (kind != 'recipe' or type(hours) not in (int, float) or type(margin) not in (int, float)
+                    or not 1 <= margin < hours * 3600):
+                add('error', path, '/run/resources/' + run_limits.CHECKPOINT_MARGIN,
+                    'Set wall_hours on the recipe and reserve at least one second, less than the wall limit.')
         _check_run(run, path, benchmark=kind == 'benchmark', add=add)
     if kind == 'benchmark':
         _check_benchmark(document, path, add)

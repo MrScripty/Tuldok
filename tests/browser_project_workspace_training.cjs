@@ -148,7 +148,7 @@ meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
     fs.writeFileSync(path.join(folder, 'recipes', name + '.json'), JSON.stringify({
       format:'tuldok_definition_v1', kind:'recipe', title:'Measured ' + name,
       run:{command:['python', 'pilot.py', '{output}', String(batch), String(steps)], environment:'environments/test-python',
-        resources:{wall_hours:1/60, disk_gb:0.001},
+        resources:{wall_hours:1/60, disk_gb:0.001, checkpoint_before_timeout_seconds:10},
         env:{PYTHONPATH:root}, outputs:{weights:{path:'weights.json', role:'weights'}}, sources:['pilot.py']}
     }));
   }
@@ -407,6 +407,8 @@ with open("gpu.lock", "a") as slot:
     assert.deepEqual(await cards(), [pilot, larger]);
     const projected = await readAside();
     assert.match(projected, /65 tokens · 2 h/);
+    assert.match(projected, /Checkpoint request at 50 s/);
+    assert.match(cli('budget', folder, pilot, '--hours', '2', '--units', '65'), /Checkpoint stop requested at 50 s/);
     assert.match(projected, /68 tokens/);
     assert.match(projected, /72 tokens/);
     assert.match(projected, /Growing output .* across 4 measured steps/);
@@ -436,6 +438,7 @@ with open("gpu.lock", "a") as slot:
     const conflict = await readAside();
     assert.match(conflict, /Within requested hours/);
     assert.match(conflict, /Pilot wall limit 60 s/);
+    assert.match(conflict, /Target exceeds the work expected before the checkpoint request/);
     assert.match(conflict, /Target exceeds the pilot wall limit/);
     assert.match(conflict, /Scheduled output alone exceeds the pilot disk limit/);
     await fits();

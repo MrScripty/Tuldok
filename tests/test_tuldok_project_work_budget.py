@@ -539,6 +539,20 @@ class Observations(unittest.TestCase):
         row['work_report'] = self.periodic(every=100, count=0, elapsed_ns=0, retained_bytes=None)
         self.assertIsNone(capacity())
 
+    def test_planned_checkpoint_limits_capacity_without_moving_the_deadline(self):
+        row = dict(state='succeeded', id='p', scratch=False, commit='c' * 40, reference='recipes/p', seconds=5,
+                   work_report=self.periodic(), memory_report=None,
+                   resources=dict(wall_hours=5/3600, checkpoint_before_timeout_seconds=1, disk_gb=123e-9))
+        report = work_budget._project(row, 8, 60)
+        limits = report['pilot_limits']
+        self.assertEqual(limits['wall_units'], 60)
+        self.assertTrue(limits['target_fits_wall'])
+        self.assertEqual(limits['checkpoint_stop'], dict(seconds=4, units=40, target_fits=False))
+        self.assertEqual(report['schedule']['capacity'], dict(limit='checkpoint', steps=8, units=40, output_bytes=103))
+        self.assertEqual(work_budget._project(row, 4/3600, 40)['schedule']['capacity']['limit'], 'hours')
+        row['resources']['disk_gb'] = 62e-9
+        self.assertEqual(work_budget._project(row, 8, 60)['schedule']['capacity']['limit'], 'disk')
+
     def test_launcher_limits_are_separate_from_the_selected_budget(self):
         row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
                    work_report=self.periodic(), memory_report=None, resources=dict(wall_hours=5/3600, disk_gb=123e-9))

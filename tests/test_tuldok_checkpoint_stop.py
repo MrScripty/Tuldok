@@ -3,12 +3,13 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
 from test_tuldok_project_build_requests import REPOSITORY, RequestCase
 from tuldok_log import checkpoints
-from tuldok_project import builds, launcher, v1
+from tuldok_project import builds, check, launcher, v1
 from tuldok_project.errors import ProjectError
 
 FIT = 'recipes/fit-a'
@@ -29,6 +30,50 @@ with checkpoint_stop.CheckpointStop() as stop:
     assert stop.requested()
     item = checkpoints.publish(out, 7, lambda stream: stream.write(b'weights'), compatibility='test')
 """
+
+
+class Deadline(unittest.TestCase):
+    def test_late_registration_still_gets_one_request_and_the_original_deadline(self):
+        limits = dict(wall_seconds=4.25, disk_bytes=1000, checkpoint_before_timeout_seconds=2)
+        clock = 0
+        sweeper = mock.Mock(run_id='a' * 32)
+        with tempfile.TemporaryDirectory() as path:
+            ready = Path(path) / 'checkpoint-ready'
+            request = Path(path) / 'checkpoint-request'
+            requested = []
+
+            def advance(seconds):
+                nonlocal clock
+                if clock < 2.75:
+                    self.assertFalse(request.exists())
+                if request.is_file():
+                    requested.append(clock)
+                    request.unlink()
+                clock += seconds
+                if clock >= 2.75:
+                    ready.write_text(sweeper.run_id)
+
+            with mock.patch.object(launcher, '_leader_exited', return_value=False), \
+                    mock.patch.object(launcher.time, 'monotonic', side_effect=lambda: clock):
+                reason = launcher._watch(None, sweeper, 0, path, limits, [], wake=advance)
+            self.assertEqual(requested, [2.75])
+            self.assertEqual((reason, clock), ('timed-out', 4.25))
+
+    def test_only_recipes_support_checkpoint_stops(self):
+        run = dict(resources=dict(wall_hours=1, checkpoint_before_timeout_seconds=30))
+        for kind in ['dataset', 'step', 'benchmark']:
+            add = mock.Mock()
+            check.check_execution(dict(run=run), kind, 'test', add)
+            self.assertTrue(any(c.args[2] == '/run/resources/checkpoint_before_timeout_seconds'
+                                for c in add.call_args_list), kind)
+
+    def test_margin_requires_the_private_run_directory(self):
+        with tempfile.TemporaryDirectory() as path:
+            for target in [None, '/somewhere/else']:
+                env = {} if target is None else {'TULDOK_CHECKPOINT_STOP': target}
+                limits = dict(wall_seconds=10, disk_bytes=1000, checkpoint_before_timeout_seconds=2)
+                with self.assertRaisesRegex(ValueError, 'checkpoint stop directory'):
+                    launcher._check_arguments(['python'], env, 'a' * 32, path, limits)
 
 
 class CheckpointStop(RequestCase):
@@ -65,6 +110,55 @@ class CheckpointStop(RequestCase):
         self.assertEqual(requests[0]['id'], row['id'])
         self.assertFalse((Path(row['directory']) / launcher.CANCEL_FILE).exists())
         return row
+
+    def scheduled(self, ending, *, hours=0.002, seconds=5):
+        trainer = TRAINER.replace("not (out / 'release').exists()", "not stop.requested()")
+        self.write_code('train.py', trainer + '    ' + ending)
+        resources = dict(wall_hours=hours, checkpoint_before_timeout_seconds=seconds)
+        self.edit(FIT, lambda d: d['run'].update(resources=resources))
+        self.commit('Budget time for a checkpoint')
+
+    def test_scheduled_checkpoint_needs_no_interactive_request(self):
+        self.scheduled('stop.finish(item)')
+        step = next(s for s in self.plan(FIT)['steps'] if s['reference'] == FIT)
+        self.assertEqual(step['limits']['checkpoint_before_timeout_seconds'], 5)
+        done = self.build(FIT)
+        self.assertEqual(self.ran(done)[-1], (FIT, '', 'cancelled'), done)
+        row = self.runs(FIT)[0]
+        self.assertIn('step 7', row['problem'])
+        self.assertFalse(self.products(FIT))
+        self.assertEqual(checkpoints.inspect_checkpoint(Path(row['directory']) / 'output', 7).run_id, row['id'])
+
+    def test_scheduled_checkpoint_never_extends_the_deadline(self):
+        self.scheduled('time.sleep(30)', hours=.001, seconds=2)
+        done = self.build(FIT)
+        self.assertEqual(self.ran(done)[-1], (FIT, '', 'timed-out'), done)
+        row = self.runs(FIT)[0]
+        self.assertTrue((Path(row['directory']) / 'checkpoint-request').is_file())
+        self.assertIn('scheduled checkpoint stop did not finish', row['problem'])
+        self.assertFalse(self.products(FIT))
+
+    def test_scheduled_stop_requires_a_committed_recipe(self):
+        self.scheduled('stop.finish(item)')
+        with self.assertRaisesRegex(ProjectError, 'committed recipe'):
+            self.build(FIT, scratch=True)
+
+    def test_invalid_margins_are_rejected_before_launch(self):
+        for hours, seconds in [(None, 10), (1, 0), (1, True), (1, 3600), (1, 3601), (.001, .5)]:
+            resources = dict(checkpoint_before_timeout_seconds=seconds)
+            if hours is not None:
+                resources['wall_hours'] = hours
+            with self.subTest(hours=hours, seconds=seconds), self.assertRaises(ProjectError) as raised:
+                self.edit(FIT, lambda d: d['run'].update(resources=resources))
+            self.assertTrue(any('checkpoint_before_timeout_seconds' in p.pointer for p in raised.exception.problems))
+
+    def test_last_save_cannot_exceed_the_disk_budget(self):
+        self.scheduled("stop.finish(item)", hours=.001, seconds=2)
+        self.edit(FIT, lambda d: d['run']['resources'].update(disk_gb=.0000001))
+        self.commit('Exercise the disk limit on exit')
+        done = self.build(FIT)
+        self.assertEqual(self.ran(done)[-1], (FIT, '', 'over-disk'), done)
+        self.assertFalse(self.products(FIT))
 
     def test_stop_requires_verified_publication(self):
         row = self.exercise('stop.finish(item)', 'cancelled')

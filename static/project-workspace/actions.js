@@ -263,6 +263,8 @@ window.LabActions = (() => {
         const wall = st.limits.wall_seconds + ' seconds' + (r.wall_hours == null ? ' (default)' : '');
         const disk = st.limits.disk_bytes.toLocaleString('en-US') + ' bytes' + (r.disk_gb == null ? ' (default)' : '');
         out.push('Sampled limits ' + per + ' · ' + wall + ' · ' + disk + ' in the run directory.');
+        const margin = st.limits.checkpoint_before_timeout_seconds;
+        if (margin != null) out.push('Request a checkpoint stop ' + margin + ' seconds before timeout. The trainer must support it.');
       } else {
         if (typeof r.disk_gb === 'number') said.push(gb(r.disk_gb) + ' of disk');
         if (typeof r.wall_hours === 'number') said.push(hours(r.wall_hours));

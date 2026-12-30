@@ -258,9 +258,15 @@ def _project(row, hours, target):
         if target > work.MAX_INT:
             raise ProjectError('The target rounded to whole steps exceeds the supported count.', 'invalid')
         extra['planned_units'] = target
+    stop = None
+    if run_limits.CHECKPOINT_MARGIN in limits:
+        stop = wall - limits[run_limits.CHECKPOINT_MARGIN]
+        before_stop = _capacity(w, outside, stop / 3600) if stop <= work.MAX_INT else None
     if 'phases' in w:
         schedule = _schedule_projection(w, report['output_bytes'], target, capacity)
         time_units, limit = (wall_capacity, 'wall') if wall < hours * 3600 else (exact_capacity, 'hours')
+        if stop is not None and stop < hours * 3600:
+            time_units, limit = before_stop, 'checkpoint'
         schedule['capacity'] = _joint_capacity(report, time_units, limit, limits['disk_bytes'])
         extra['schedule'] = schedule
         if target is not None:
@@ -270,12 +276,16 @@ def _project(row, hours, target):
                 seconds = float((outside + duration) / NS)
     elif target is not None:
         seconds = (outside + w['elapsed_ns'] * target / w['units']) / NS
+    pilot = _pilot_limits(limits, wall_capacity, target, extra.get('schedule', {}))
+    if stop is not None:
+        fits = None if target is None or before_stop is None else target <= before_stop
+        pilot['checkpoint_stop'] = dict(seconds=stop, units=_reported_count(before_stop), target_fits=fits)
     return dict(run=row['id'], reference=row['reference'], commit=row['commit'], scratch=row['scratch'],
                 device=report['device'], window=w, seconds=row['seconds'],
                 units_per_second=report['units_per_second'], outside_seconds=outside / NS,
                 budget_units=capacity, budget_linear_output_bytes=scaled(capacity), target_seconds=seconds,
                 target_fits=None if target is None or exact_capacity is None else target <= exact_capacity,
-                pilot_limits=_pilot_limits(limits, wall_capacity, target, extra.get('schedule', {})),
+                pilot_limits=pilot,
                 fixed_output_bytes=report['output_bytes'], linear_output_bytes=scaled(target),
                 peak_compute_bytes=(row.get('gpu_report') or {}).get('peak_compute_bytes'),
                 **extra,
