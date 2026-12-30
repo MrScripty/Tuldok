@@ -636,6 +636,28 @@ tu products "$PROJECT" --save-to "$copy"
 tu verify-products "$copy"
 ```
 
+To find these outputs in **Map → Research library**, keep the SHA-256
+of `products.json` separately when saving the original. Choose your
+existing private library JSON and preview the change.
+
+```sh
+tu map-results "$LIBRARY" --products "$copy" "$INVENTORY_SHA256" --check
+tu map-results "$LIBRARY" --products "$copy" "$INVENTORY_SHA256"
+```
+
+The preview exits with 3 for changes, 0 when current and 1 on failure.
+Repeat `--products DIRECTORY SHA256` to check several copies in one
+update. Open the refreshed Map and search for **Saved results** or
+paste a digest. Each listed inventory counts only outputs produced by
+that project at that exact commit. One inventory can appear under
+several revisions. Copies can overlap. A recorded count describes the
+time of verification. Verify the copy again before relying on it.
+
+The Map keeps counts and inventory digests. Store locations privately
+alongside the original digests. A saved product can survive without
+a project backup. To recover run history, see
+[private project backups](#make-a-private-project-backup).
+
 To find a model or evaluation by name, run `tu verify-products "$copy" --index`
 and open `first-fit.html` beside the copy. Expand a run for filenames and
 sizes or choose **Open folder**. Keep the page private. Move it with the
@@ -832,6 +854,14 @@ to independent storage. This step works offline without a database.
 ```sh
 tu verify-backup "$BACKUP" --expect "$SAVED_SHA256"
 ```
+
+To find saves from successful fits too, run
+`tu verify-backup "$BACKUP" --expect "$SAVED_SHA256" --checkpoints`.
+An ordinary receipt can show zero interrupted checkpoints even when
+a trainer kept intermediate states in its final product. The optional
+[inventory](contracts/script-v1.md) lists published steps by run and
+checks the state files offline. Before continuing training, recover the
+project and check the interrupted attempt and trainer compatibility.
 
 If verification stops, keep the original and the separately saved
 SHA-256. Leave the receipt intact. The same checks run at the start
@@ -1261,6 +1291,34 @@ project revision can add an entry even if only code or notes changed.
 Several branches at one commit share an entry. Saved names record
 where a commit was seen and remain after a branch moves or disappears.
 Keep the map private since it contains branch names and history.
+
+### Find an earlier training revision
+
+A saved run can point to a commit between branch tips. Take its full
+commit ID from a verified products.json, then choose the root of the
+local Git checkout that holds it. Preview the selected commit before
+adding it to the Map.
+
+```sh
+tu refresh-map "$LIBRARY" "$CHECKOUT" --revision "$COMMIT" --check --json
+tu refresh-map "$LIBRARY" "$CHECKOUT" --revision "$COMMIT"
+```
+
+The preview exits with 3 when the Map would change. Repeat
+`--revision` for up to 64 commit IDs in one repository. The scan reads
+committed definitions without switching branches or touching local edits.
+It includes every eligible project at those commits. Compare the recorded
+project ID to the run, especially in a repository containing multiple
+projects. One missing commit or a selection with no study definitions
+stops the update. To record current branch names, run a separate
+`--branches` scan. The historical scan records parent commits and
+preserves previously observed names.
+
+A newly indexed revision can resolve an analysis source previously
+known only by project. An **Inventory revision** link identifies a
+commit recorded in an input inventory. Confirm the particular runs
+and any weight transfer separately. See the
+[JEPA producer check](plans/single-computer-ai-research/r37-producer-history.md).
 
 ### Analyses without training recipes
 

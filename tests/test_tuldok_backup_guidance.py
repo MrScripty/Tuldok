@@ -78,3 +78,43 @@ class BackupGuidance(unittest.TestCase):
                                     capture_output=True, text=True, timeout=30)
             self.assertEqual((result.returncode, result.stdout, result.stderr.strip()), (1, '', hint))
         self.assertFalse(dest.exists())
+
+    def test_checkpoint_inventory_ignores_unpublished_slots_and_requires_a_boolean(self):
+        output = self.payload / 'products' / self.report['project'] / 'runs' / ('c'*32) / 'output'
+        stage = output / 'checkpoints-v1' / ('.writing-' + 'd'*32)
+        stage.mkdir(parents=True)
+        (stage / 'state').write_bytes(b'partial')
+        digest = self.save(dict(self.report, runs=1, payload_sha256=integrity.tree_digest(self.payload)))
+        result = v1.verify_backup(self.root, expect=digest, checkpoints=True)
+        self.assertEqual(result['output_checkpoints'], [])
+        with self.assertRaisesRegex(v1.Error, 'true or false'):
+            v1.verify_backup(self.root, checkpoints=1)
+
+    def test_checkpoint_inventory_validates_each_published_slot_even_in_an_intact_archive(self):
+        from tuldok_log import checkpoints
+
+        run = 'c' * 32
+        output = self.payload / 'products' / self.report['project'] / 'runs' / run / 'output'
+        output.mkdir(parents=True)
+        with patch.dict('os.environ', TULDOK_RUN_ID=run):
+            first = checkpoints.publish(output, 1, lambda f: f.write(b'good'), compatibility='v1')
+        state = output / first.path
+        for contents in (b'short', None, b'good'):
+            with self.subTest(contents=contents):
+                if contents is None:
+                    state.unlink()
+                else:
+                    state.write_bytes(contents)
+                    if contents == b'good':
+                        with patch.dict('os.environ', TULDOK_RUN_ID='d'*32):
+                            checkpoints.publish(output, 2, lambda f: f.write(b'other'), compatibility='v1')
+                digest = self.save(dict(self.report, runs=1, payload_sha256=integrity.tree_digest(self.payload)))
+                self.assertEqual(v1.verify_backup(self.root)['sha256'], digest)
+                with self.assertRaisesRegex(v1.Error, 'published checkpoints'):
+                    v1.verify_backup(self.root, expect=digest, checkpoints=True)
+        state.write_bytes(b'tampered')
+        result = subprocess.run([sys.executable, '-m', 'tuldok_project', 'verify-backup', self.root,
+                                 '--expect', digest, '--checkpoints', '--json'],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('payload', result.stderr)

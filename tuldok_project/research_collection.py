@@ -9,7 +9,7 @@ import re
 from pathlib import Path, PurePosixPath
 import tempfile
 
-from . import documents, folder, graph, saved_products, snapshot
+from . import documents, folder, graph, research_results, saved_products, snapshot
 
 FORMAT = 'tuldok_research_map_v1'
 MAP_LIMIT = 8 << 20  # The workspace file picker accepts up to 8 MiB.
@@ -52,11 +52,16 @@ def _tips(repository):
             revision, name = line.split(' ', 1)
             tips.setdefault(revision, []).append(name)
     for revision, names in tips.items():
-        raw = snapshot._git(repository, 'read Git parent commits', 'log', '--first-parent', '-65',
-                            '--no-show-signature', '--no-notes', '--format=%H %P', revision)
-        tip, *earlier = [line.split() for line in raw.decode('ascii').splitlines()]
-        yield revision, dict(gitBranches=names, gitParents=tip[1:],
-                             gitFirstParentPath=[row[0] for row in earlier])
+        yield revision, _history(repository, revision, names)
+
+
+def _history(repository, revision, names):
+    raw = snapshot._git(repository, 'read Git parent commits', 'log', '--first-parent', '-65',
+                        '--no-show-signature', '--no-notes', '--format=%H %P', revision)
+    lines = [line.split() for line in raw.decode('ascii').splitlines()]
+    if not lines or lines[0][0] != revision:
+        raise ValueError('Choose the full object ID of a local Git commit.')
+    return dict(gitBranches=names, gitParents=lines[0][1:], gitFirstParentPath=[row[0] for row in lines[1:]])
 
 
 def _projects(repository, revision=None):
@@ -328,6 +333,7 @@ def _load(raw):
         raise ValueError('Choose a Tuldok research map JSON file or a new filename.')
     _check(data['studies'])
     for entry in data['studies']:
+        research_results.validate(entry)
         if (not isinstance(entry.get('models'), list) or not isinstance(entry.get('project', ''), str)
                 or any(not isinstance(m, dict) or not isinstance(m.get('sha256', ''), str)
                        or not isinstance(m.get('settingsSha256', ''), str)
@@ -372,7 +378,16 @@ def _read(fd, name):
         return None
 
 
-def _observations(repository, branches):
+def _observations(repository, branches, revisions):
+    if revisions:
+        for revision in dict.fromkeys(revisions):
+            tip = _history(repository, revision, [])
+            projects = list(_projects(repository, revision))
+            if not projects:
+                raise ValueError(f'No committed Tuldok recipes, steps or benchmarks found at {revision}.')
+            for project in projects:
+                yield project, tip
+        return
     if not branches:
         for project in _projects(repository):
             yield project, None
@@ -493,11 +508,18 @@ def _save(path, fd, before, data, check):
         _publish(path, fd, before, encoded)
 
 
-def refresh(destination, roots, *, check=False, branches=False):
+def refresh(destination, roots, *, check=False, branches=False, revisions=()):
     """Append new snapshots and resolve inventory links against all known projects."""
     path = Path(destination)
     if path.suffix != '.json':
         raise ValueError('Choose a .json file for the research library.')
+    if revisions:
+        roots = list(roots)
+        if branches or len(roots) != 1 or not (Path(roots[0]) / '.git').exists():
+            raise ValueError('Choose one Git checkout and omit --branches when selecting revisions.')
+        if (not isinstance(revisions, (list, tuple)) or len(revisions) > 64
+                or not all(isinstance(r, str) and snapshot._COMMIT.fullmatch(r) for r in revisions)):
+            raise ValueError('Choose up to 64 full Git commit IDs.')
     with _locked(path.parent) as fd:
         before = _read(fd, path.name)
         data = _load(before)
@@ -509,7 +531,7 @@ def refresh(destination, roots, *, check=False, branches=False):
         added, repositories, projects = [], 0, 0
         for repository in _repositories(map(Path, roots)):
             repositories += 1
-            for (revision, project, models, analysis, prior), tip in _observations(repository, branches):
+            for (revision, project, models, analysis, prior), tip in _observations(repository, branches, revisions):
                 projects += 1
                 _check(models)
                 identity = _identity(project['id'], models, analysis.get('analysisDigest'))

@@ -1,0 +1,107 @@
+"""Attach counts of verified outputs to exact producing revisions in a private Map."""
+from collections import Counter, defaultdict
+import hashlib
+from pathlib import Path
+import re
+
+from . import documents, folder, saved_products, snapshot
+
+
+def validate(study):
+    records = study.get('savedResults', [])
+    if not isinstance(records, list):
+        raise ValueError('Expected a list of saved result inventories.')
+    seen = set()
+    for row in records:
+        if (not isinstance(row, dict) or row.keys() != {'project', 'revision', 'sha256', 'recipes', 'benchmarks', 'other'}
+                or not all(isinstance(row[k], str) for k in ('project', 'revision', 'sha256'))
+                or not re.fullmatch('[a-f0-9]{32}', row['project']) or not snapshot._COMMIT.fullmatch(row['revision'])
+                or (row['project'], row['revision']) != (study.get('project'), study.get('revision'))
+                or not re.fullmatch('[a-f0-9]{64}', row['sha256']) or row['sha256'] in seen
+                or not all(type(row[k]) is int and 0 <= row[k] <= saved_products.LIMIT for k in ('recipes', 'benchmarks', 'other'))
+                or not (row['recipes'] or row['benchmarks'] or row['other'])):
+            raise ValueError('Invalid saved result counts for the recorded project and revision.')
+        seen.add(row['sha256'])
+
+
+def _read(number, root, expected):
+    if not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected):
+        raise ValueError(f'Supply the separately recorded SHA-256 of products.json for directory {number}.')
+    try:
+        raw = folder.read_relative(root, saved_products.MANIFEST, saved_products.LIMIT)
+        if hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError('Inventory digest mismatch.')
+        inventory = saved_products.verify(root)
+        if inventory != documents.decode(raw):
+            raise ValueError('Inventory changed.')
+        return inventory
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise ValueError(f'Cannot verify products in directory {number}. Check the original products.json '
+                         'digest and run verify-products on that directory.') from exc
+
+
+def record(destination, products, *, check=False):
+    """Verify all supplied copies before publishing a single update. Never save local paths."""
+    from . import research_collection as maps
+
+    path = Path(destination)
+    if path.suffix != '.json' or not products:
+        raise ValueError('Choose an existing .json library and at least one saved product directory.')
+    before = folder.read_relative(path.parent, path.name, maps.MAP_LIMIT)
+    data = maps._load(before)
+    targets = defaultdict(list)
+    for s in data['studies']:
+        if isinstance(s.get('revision'), str):
+            targets[s.get('project'), s['revision']].append(s)
+    changed, inventories = set(), set()
+    runs = {}
+    matched = unmapped = unpinned = 0
+    for number, (directory, expected) in enumerate(products, 1):
+        root = Path(directory)
+        if path.resolve().is_relative_to(root.resolve()):
+            raise ValueError('Keep the research Map outside saved products.')
+        inventory = _read(number, root, expected)
+        if expected in inventories:
+            continue
+        inventories.add(expected)
+        project = inventory['project_id']
+        counts = defaultdict(Counter)
+        for item in inventory['products']:
+            key = project, item['run_id']
+            if runs.setdefault(key, item) != item:
+                raise ValueError('Conflicting saved results for the same project and run ID.')
+            if item['scratch'] or item['adopted']:
+                unpinned += 1
+                continue
+            revision = item['commit']
+            if (project, revision) not in targets:
+                unmapped += 1
+                continue
+            matched += 1
+            kind = item['reference'].split('/')[0]
+            counts[revision][kind if kind in ('recipes', 'benchmarks') else 'other'] += 1
+        for revision, c in counts.items():
+            row = dict(project=project, revision=revision, sha256=expected,
+                       recipes=c['recipes'], benchmarks=c['benchmarks'], other=c['other'])
+            for s in targets[project, revision]:
+                records = s.setdefault('savedResults', [])
+                if row not in records:
+                    records.append(row)
+                    changed.add(s['id'])
+    updated = []
+    for s in data['studies']:
+        if s['id'] in changed:
+            validate(s)
+            s['savedResults'].sort(key=lambda r: r['sha256'])
+            updated.append(s['id'])
+    with maps._locked(path.parent) as fd:
+        if maps._read(fd, path.name) != before:
+            raise ValueError('The research Map changed during verification. Check it and retry.')
+        if updated:
+            encoded = documents.render_copy(data).encode()
+            if len(encoded) > maps.MAP_LIMIT:
+                raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
+            if not check:
+                maps._publish(path, fd, before, encoded)
+    return dict(inventories=len(inventories), matched=matched, unmapped=unmapped, unpinned=unpinned,
+                updated=updated, check=check)

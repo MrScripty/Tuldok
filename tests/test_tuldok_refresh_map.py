@@ -272,6 +272,54 @@ class Refresh(unittest.TestCase):
             maps.refresh(self.path, [self.repo], branches=True)
         self.assertFalse(self.path.exists())
 
+    def test_index_exact_earlier_producers_without_moving_the_checkout(self):
+        first = self.git('rev-parse', 'HEAD')
+        (self.repo / 'fit.py').write_text('lr=1')
+        commit(self.repo)
+        second = self.git('rev-parse', 'HEAD')
+        (self.repo / 'fit.py').write_text('lr=2')
+        commit(self.repo)
+        last = self.git('rev-parse', 'HEAD')
+        self.recipe.write_text('invalid edit')
+        initial = self.git('status', '--porcelain')
+        args = ['refresh-map', self.path, self.repo, '--revision', first, '--revision', second, '--json']
+        preview = run(*args, '--check', database=False)
+        self.assertEqual(preview.returncode, 3, preview.stderr)
+        self.assertFalse(self.path.exists())
+        applied = run(*args, database=False)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(json.loads(preview.stdout), dict(json.loads(applied.stdout), check=True))
+        before = self.path.read_bytes()
+        self.assertEqual(run(*args, '--check', database=False).returncode, 0)
+        self.assertEqual(before, self.path.read_bytes())
+        rows = json.loads(before)['studies']
+        self.assertEqual([row['revision'] for row in rows], [first, second])
+        self.assertEqual(rows[1]['gitParents'], [first])
+        self.assertEqual(rows[1]['gitFirstParentPath'], [first])
+        self.assertTrue(all(row['gitBranches'] == [] for row in rows))
+        self.assertEqual(self.git('rev-parse', 'HEAD'), last)
+        self.assertEqual(self.git('status', '--porcelain'), initial)
+        self.assertEqual(maps.refresh(self.path, [self.repo], branches=True)['studies'], 3)
+
+    def test_invalid_revision_selection_never_publishes_a_partial_library(self):
+        self.update()
+        before = self.path.read_bytes()
+        first = self.git('rev-parse', 'HEAD')
+        self.git('rm', '-qr', 'project')
+        (self.repo / 'notes').touch()
+        commit(self.repo)
+        current = self.git('rev-parse', 'HEAD')
+        for bad in (first[:10], 'HEAD', '--all', 'f'*40, current, self.git('rev-parse', 'HEAD^{tree}')):
+            answer = run('refresh-map', self.path, self.repo, '--revision', first, '--revision', bad, database=False)
+            self.assertNotEqual(answer.returncode, 0, bad)
+            self.assertEqual(self.path.read_bytes(), before)
+        for roots in ([self.root], [self.repo, self.repo]):
+            with self.assertRaises(ValueError):
+                maps.refresh(self.path, roots, revisions=[first])
+        with self.assertRaises(ValueError):
+            maps.refresh(self.path, [self.repo], branches=True, revisions=[first])
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_analysis_branches_keep_inventory_evidence_separate(self):
         other, _ = self.analysis()
         subprocess.run(['git', '-C', other, 'branch', 'original'], check=True)

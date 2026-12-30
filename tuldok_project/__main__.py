@@ -458,6 +458,8 @@ def _parser(only=None):
     verify_backup = commands.add_parser('verify-backup', help='check a private backup without opening a database')
     verify_backup.add_argument('directory')
     verify_backup.add_argument('--expect', help='compare with the original backup SHA-256')
+    verify_backup.add_argument('--checkpoints', action='store_true',
+                               help='verify published checkpoint files in all outputs, including completed fits')
     verify_backup.add_argument('--json', action='store_true')
 
     opening = argparse.ArgumentParser(add_help=False, parents=[database])
@@ -730,7 +732,10 @@ def _parser(only=None):
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
-    refresh.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
+    selection = refresh.add_mutually_exclusive_group()
+    selection.add_argument('--revision', action='append', default=[], metavar='COMMIT',
+                           help='index a full commit ID in one local checkout without switching branches (repeatable)')
+    selection.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
     refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
     refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
     histories = commands.add_parser('map-backups', help='record verified project backup counts in a private Map')
@@ -751,6 +756,12 @@ def _parser(only=None):
                               help='verify a run and its recorded inputs in a --with-lineage export (repeatable)')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
+    results = commands.add_parser('map-results', help='find verified run outputs by producing revision in Map')
+    results.add_argument('map', help='existing private research library JSON')
+    results.add_argument('--products', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
+                         help='saved products and separately recorded products.json digest (repeatable)')
+    results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
+    results.add_argument('--json', action='store_true')
     restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
     restore.add_argument('directory', help='saved directory beside its DIRECTORY.layout.json')
     restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
@@ -5879,7 +5890,16 @@ def main(argv=None):
     if arguments.command == 'verify-backup':
         from . import v1
         try:
-            return _backup_report(v1.verify_backup(arguments.directory, expect=arguments.expect), arguments.json)
+            result = v1.verify_backup(arguments.directory, expect=arguments.expect, checkpoints=arguments.checkpoints)
+            if not arguments.checkpoints or arguments.json:
+                return _backup_report(result, arguments.json)
+            _backup_report(result['backup'], False)
+            items = result['output_checkpoints']
+            print(_plural(len(items), 'published checkpoint') + ' across all run outputs.')
+            for item in items:
+                print(f"Run {item['run']} · step {item['step']} · {item['bytes']} bytes · {item['identity']}")
+            print('A verified file alone does not establish that the run can resume.')
+            return 0
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -5955,7 +5975,7 @@ def main(argv=None):
         from . import folder as project_folder, research_collection, snapshot
         try:
             result = research_collection.refresh(arguments.map, arguments.roots, check=arguments.check,
-                                                 branches=arguments.branches)
+                                                 branches=arguments.branches, revisions=arguments.revision)
         except (ValueError, OSError, RecursionError, project_folder.Unsafe, snapshot.SnapshotError) as exc:
             print(f'Cannot refresh research map. {exc}', file=sys.stderr)
             return 1
@@ -5973,6 +5993,21 @@ def main(argv=None):
             if result.get('updated'):
                 print(f"Studies with updated branches or settings: {len(result['updated'])}")
         return 3 if arguments.check and (result['added'] or result['linked'] or result.get('updated')) else 0
+    if arguments.command == 'map-results':
+        from . import v1
+        try:
+            result = v1.map_results(arguments.map, arguments.products, check=arguments.check)
+        except v1.Error as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if arguments.json:
+            _json(result)
+        else:
+            action = 'would change' if arguments.check else 'changed'
+            print(f"Verified {result['inventories']} distinct inventories. Study entries {action} · {len(result['updated'])}.")
+            print(f"Output records · {result['matched']} matched, {result['unmapped']} without a matching revision, "
+                  f"{result['unpinned']} scratch or adopted. Inventories can overlap.")
+        return 3 if arguments.check and result['updated'] else 0
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':

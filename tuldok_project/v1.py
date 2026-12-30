@@ -813,10 +813,12 @@ def backup_project(directory, destination, *, library=None, dsn=None):
     return project_backup.backup(*_checkout(directory), destination, dsn, library=library)
 
 
-def verify_backup(directory, *, expect=None):
+def verify_backup(directory, *, expect=None, checkpoints=False):
     """Check a backup offline, optionally against an independently retained identity."""
     from . import project_backup
-    return project_backup.verify(directory, expect)
+    if type(checkpoints) is not bool:
+        raise Error('Choose true or false for checkpoints.', 'invalid')
+    return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
 
 
 def verify_saved_inputs(directory, run):
@@ -844,6 +846,20 @@ def verify_saved_files(directory, files):
         return saved_products.verify_files(directory, files)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot verify saved files: {exc}', 'invalid') from exc
+
+
+def map_results(collection, products, *, check=False):
+    """Index (saved directory, expected products.json SHA-256) pairs by producing revision."""
+    from . import research_results
+    if type(check) is not bool:
+        raise Error('Choose true or false for check.', 'invalid')
+    if not isinstance(products, (list, tuple)) or not all(
+            isinstance(pair, (list, tuple)) and len(pair) == 2 for pair in products):
+        raise Error('Supply a list of directory and products.json digest pairs.', 'invalid')
+    try:
+        return research_results.record(collection, products, check=check)
+    except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot record saved results. {exc}', 'invalid') from exc
 
 
 def save_product_layout(directory):
@@ -1117,7 +1133,8 @@ def capabilities():
             'export_preview': {'comparisons': True, 'snapshot': True},
             'backup_project': {'python': 'v1.backup_project', 'cli': 'tu backup-project', 'include_library': True,
                                'requires_database': True, 'private': True},
-            'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False},
+            'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False,
+                              'checkpoints': True},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
                               'keep_branches': True,
                               'requires_database': False, 'executes_project_code': False,
@@ -1129,6 +1146,8 @@ def capabilities():
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
+            'map_results': {'python': 'v1.map_results', 'cli': 'tu map-results', 'requires_database': False,
+                            'check': True, 'requires_expected_sha256': True, 'executes_project_code': False},
             'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
                                'requires_database': False, 'mutation': False, 'executes_project_code': False,
                                'result_keys': list(ScriptPreview.__annotations__),

@@ -87,7 +87,54 @@ def _read_receipt(root, expect):
                            'the copy with the original backup.', 'stale') from exc
 
 
-def verify(directory, expect=None):
+class _OutputCheckpoints:
+    """Bind published manifests to the state bytes already hashed for the whole backup."""
+
+    def __init__(self, payload, project):
+        self.payload = payload
+        self.prefix = f'products/{project}/runs/'
+        self.runs = set()
+        self.digests = {}
+        self.sizes = {}
+
+    def entry(self, name, digest):
+        if not name.startswith(self.prefix):
+            return
+        run, _, path = name[len(self.prefix):].partition('/')
+        if path == 'output/checkpoints-v1':
+            if digest is not None or not re.fullmatch(r'[0-9a-f]{32}', run):
+                raise ValueError('Invalid checkpoint directory.')
+            self.runs.add(run)
+        elif path.startswith('output/checkpoints-v1/step-') and digest is not None:
+            self.digests[name] = digest.hex()
+
+    def file(self, name, size):
+        if '/output/checkpoints-v1/step-' in name and name.endswith('/state'):
+            self.sizes[name] = size
+
+    def checked(self, interrupted):
+        rows = []
+        try:
+            for run in sorted(self.runs):
+                output = self.prefix + run + '/output/'
+                for item in checkpoints.discover(self.payload / output):
+                    state = output + item.path
+                    manifest = state.rpartition('/')[0] + '/' + item.identity + '.json'
+                    if (item.run_id != run or self.sizes.get(state) != item.size
+                            or self.digests.pop(state, None) != item.sha256
+                            or self.digests.pop(manifest, None) != item.identity):
+                        raise ValueError(f'Check run {run} step {item.step}.')
+                    rows.append(dict(run=run, step=item.step, identity=item.identity,
+                                     bytes=item.size, sha256=item.sha256))
+            if self.digests or len(rows) < interrupted:
+                raise ValueError('Inconsistent checkpoint inventory.')
+        except (OSError, ValueError, RecursionError) as exc:
+            raise ProjectError('Cannot verify the published checkpoints in this backup. '
+                               'Check the original run outputs and receipt before using the states.', 'stale') from exc
+        return rows
+
+
+def verify(directory, expect=None, *, include_checkpoints=False):
     root = Path(directory)
     report = _read_receipt(root, expect)
     try:
@@ -98,11 +145,15 @@ def verify(directory, expect=None):
             _, metadata = _library(payload / LIBRARY, report['project'], report['revision'])
             if metadata != report['library'] or type(report['library']['studies']) is not int:
                 raise ValueError('Saved library changed.')
-        if (integrity.tree_digest(payload) != report['payload_sha256']
+        inventory = _OutputCheckpoints(payload, report['project']) if include_checkpoints else None
+        hooks = dict(on_entry=inventory.entry, on_file=inventory.file) if inventory else {}
+        if (integrity.tree_digest(payload, **hooks) != report['payload_sha256']
                 or set(os.listdir(payload)) != expected
                 or not (payload / 'history.dump').is_file() or not (payload / 'project.bundle').is_file()
                 or len(os.listdir(payload / 'products' / report['project'] / 'runs')) != report['runs']):
             raise ValueError('Backup content changed.')
+        if inventory:
+            return dict(backup=report, output_checkpoints=inventory.checked(report['checkpoints']))
         return report
     except (OSError, folder.Unsafe, ValueError, RecursionError) as exc:
         raise ProjectError('Cannot verify the backup payload against its receipt. Check for missing, '
