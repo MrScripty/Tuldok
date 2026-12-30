@@ -12,7 +12,7 @@ def reject_error(level, file, pointer, message):
         raise ValueError(f'{file} {pointer}: {message}')
 
 
-def benchmark_definition(project, project_id, reference, rows, links):
+def benchmark_definition(project, project_id, reference, rows):
     path = reference + '.json'
     limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT, path: folder.DEFINITION_LIMIT}
     original = None
@@ -38,7 +38,7 @@ def benchmark_definition(project, project_id, reference, rows, links):
     for row in rows:
         if sum(entry['name'] == row['subject'] for entry in doc.get('subjects', [])) != 1:
             raise ValueError(f"Expected one declaration of {row['subject']} at the saved commit.")
-        if links is not None and not documents.recorded_inputs(doc, row['subject'], links[row['run_id']]):
+        if 'inputs' in row and not documents.recorded_inputs(doc, row['subject'], row['inputs']):
             raise ValueError(f"Saved evaluation {row['run_id']} for {row['subject']} has input links that disagree "
                              f"with {reference} at {row['commit']}. Check the original export and benchmark.")
     outputs = doc.get('run', {}).get('outputs', {})
@@ -163,8 +163,8 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
         raise ValueError('Choose distinct metric names.')
     reference = 'benchmarks/' + name
     selection = root, reference, (subject, baseline)
-    project_id, rows, links = saved_products.evaluation_metadata(*selection)
-    doc, path, digest, _ = benchmark_definition(project, project_id, reference, rows, links)
+    project_id, rows = saved_products.evaluation_metadata(*selection)
+    doc, path, digest, _ = benchmark_definition(project, project_id, reference, rows)
     directions = {}
     for key in metrics:
         specs = [entry for entry in doc['metrics'] if entry['id'] == key]
@@ -192,10 +192,11 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
     if spec and any(left[m].keys() != right[m].keys() for m in metrics):
         raise ValueError('The two evaluations must match on case IDs and remaining group labels.')
     rankings = {m: _rank(left[m], right[m], better, limit, declared) for m, better in directions.items()}
-    if saved_products.evaluation_metadata(*selection) != (project_id, rows, links):
+    if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')
     header = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path)
-    evidence = dict(candidate=rows[0], baseline=rows[1], fit_lineage_verified=False)
+    candidate, control = map(saved_products.product_identity, rows)
+    evidence = dict(candidate=candidate, baseline=control, fit_lineage_verified=False)
     if not also and not spec:
         return dict(format='tuldok_saved_cases_v1', **header, metric=metric, better=directions[metric],
                     **evidence, **rankings[metric])

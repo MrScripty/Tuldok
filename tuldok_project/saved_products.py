@@ -146,7 +146,7 @@ def save(destination, project, project_id, code_root, rows, inputs=None):
 
 def _publish(destination, project_id, rows, protected, *, inputs=None, before_publish=None):
     inventory = dict(format=FORMAT, project_id=project_id,
-                     products=[{key: row[key] for key in FIELDS} for row in rows])
+                     products=[product_identity(row) for row in rows])
     if inputs is not None:
         inventory.update(format=WITH_INPUTS, inputs=inputs)
     _check(inventory)
@@ -210,11 +210,15 @@ def evaluation_metadata(root, benchmark, subjects=None):
             raise ValueError(f'No saved evaluation for {benchmark} and {subject}. Check products.json.')
         if row['scratch'] or row['adopted']:
             raise ValueError(f'Choose committed evaluation outputs for {subject}.')
+        if 'inputs' in inventory:
+            row = dict(row, inputs=inventory['inputs'][row['run_id']])
         rows.append(row)
-    links = None
-    if 'inputs' in inventory:
-        links = {row['run_id']: inventory['inputs'][row['run_id']] for row in rows}
-    return inventory['project_id'], rows, links
+    return inventory['project_id'], rows
+
+
+def product_identity(row):
+    """Keep the stable product fields in reports, excluding unverified input IDs."""
+    return {key: row[key] for key in FIELDS}
 
 
 def _resolve(root, selectors):

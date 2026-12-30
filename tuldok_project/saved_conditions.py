@@ -94,7 +94,7 @@ def _roster(project, doc, manifest, rows, arms, keys, arm_type):
         signature = json.dumps([subject.get('argument'), run], sort_keys=True)
         if signature != signatures.setdefault(scope, signature):
             raise ValueError(f'Recipe execution or subject argument varies beyond the matched settings in {arm}.')
-        pair[arm] = by_name[subject['name']]
+        pair[arm] = saved_products.product_identity(by_name[subject['name']])
     for index, pair in pairs.items():
         if len(pair) != len(labels):
             raise ValueError(f'Missing a paired arm at {index}.')
@@ -221,10 +221,10 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
     if not documents.is_name(name):
         raise ValueError('Choose a benchmark name or reference.')
     reference = 'benchmarks/' + name
-    project_id, rows, links = saved_products.evaluation_metadata(root, reference)
+    project_id, rows = saved_products.evaluation_metadata(root, reference)
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
-    doc, path, digest, manifest = saved_cases.benchmark_definition(project, project_id, reference, rows, links)
+    doc, path, digest, manifest = saved_cases.benchmark_definition(project, project_id, reference, rows)
     count = doc.get('cases', {}).get('count')
     specs = [m for m in doc['metrics'] if m['id'] == metric]
     if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
@@ -249,7 +249,7 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
     if arm_type != 'string':
         context['arm_type'] = arm_type
     yield context, roster, read, doc
-    if saved_products.evaluation_metadata(root, reference) != (project_id, rows, links):
+    if saved_products.evaluation_metadata(root, reference) != (project_id, rows):
         raise ValueError('Saved evaluation identities changed during comparison.')
 
 
