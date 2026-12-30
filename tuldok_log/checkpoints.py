@@ -387,7 +387,9 @@ def _copy_verified(source, target, item, before):
 
 def stage_checkpoint(output, destination, item):
     """Copy one pinned receipt to an empty private staging area, preserving its origin."""
-    with _pinned(output, item.step, item.identity, item.compatibility) as (source, selected, before):
+    manifest = item._manifest()
+    identity = hashlib.sha256(manifest).hexdigest()
+    with _pinned(output, item.step, identity, item.compatibility) as (source, selected, before):
         with _directory(destination) as target:
             os.mkdir(_ROOT, 0o700, dir_fd=target)
             with _directory(_ROOT, target) as root:
@@ -396,10 +398,10 @@ def stage_checkpoint(output, destination, item):
                 with _directory(name, root) as directory:
                     with _file(directory, _STATE, create=True) as stream:
                         copied = _copy_verified(source, stream, selected, before)
-                    with _file(directory, item.identity + '.json', create=True) as stream:
-                        stream.write(item._manifest())
+                    with _file(directory, identity + '.json', create=True) as stream:
+                        stream.write(manifest)
     # The path and receipt must still identify the exact file we read back.
-    with _pinned(destination, item.step, item.identity, item.compatibility) as (_, _, stamp):
+    with _pinned(destination, item.step, identity, item.compatibility) as (_, _, stamp):
         if stamp != copied:
             raise CheckpointError(f'Checkpoint copy replaced at step {item.step}.')
 
