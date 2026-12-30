@@ -1,4 +1,5 @@
 """Read a ranked page of current measurements with the producing runs and optional prediction traces."""
+from functools import cached_property
 import json
 import math
 
@@ -32,15 +33,38 @@ class _Predictions:
         files = integrity.verified_files(product['directory'], product['content_sha256'], paths,
                                          limit=TRACE_BYTES, optional=True)
         if paths:
-            self.files[product['run_id']] = files['predictions.json']
+            self.files[product['run_id']] = _TraceFile(files['predictions.json'])
+
+
+_INVALID = object()
+
+
+class _TraceFile:
+    """Decode a verified producer's bytes only if a page needs them. Lifetime is one inspection."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+    @cached_property
+    def rows(self):
+        raw, self.raw = self.raw, None
+        if raw is None:
+            return None
+        try:
+            data = json.loads(raw)
+            if isinstance(data, list) and all(isinstance(item, dict) for item in data):
+                return data
+        except (ValueError, OverflowError, RecursionError):
+            pass
+        return _INVALID
 
 
 def _trace(raw, case, metric, measurement, *, group='', repeated=False):
     """No interpolation or positional joins. A series needs unique integer checkpoints."""
-    if raw is None:
+    data = raw.rows if isinstance(raw, _TraceFile) else _TraceFile(raw).rows
+    if data is None:
         return [], 'No readable predictions.json (up to 4 MiB). A prediction trace is optional for this measurement.'
-    data = json.loads(raw)
-    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+    if data is _INVALID:
         raise ValueError
     rows = []
     seen = set()
