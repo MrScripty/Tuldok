@@ -1,8 +1,10 @@
 """Read-only profile and interpreter diagnostics. Never opens or binds a project."""
 from importlib import metadata
 import os
+import re
 from pathlib import Path
 import shutil
+import stat
 
 from . import check, local
 
@@ -65,6 +67,69 @@ def _storage(project):
                    'Check the settings, permissions and free space with tu home.')
 
 
+def _location(home, project_id, run_id, directory, run):
+    """Stay below the selected home, even when the original copy is still mounted."""
+    path = Path(directory)
+    if '..' in path.parts or not path.is_relative_to(home / project_id):
+        return 'outside'
+    if not re.fullmatch('[0-9a-f]{32}', run_id):
+        return 'mismatched'
+    expected = home / project_id / 'runs' / run_id
+    if path != (expected if run else expected / 'output'):
+        return 'mismatched'
+    current = home
+    for part in path.relative_to(home).parts:
+        current = current / part
+        try:
+            mode = current.lstat().st_mode
+        except OSError:
+            return 'missing'
+        if stat.S_ISLNK(mode):
+            return 'linked'
+        if not stat.S_ISDIR(mode):
+            return 'missing'
+    return 'present'
+
+
+def _run_paths(project_id):
+    """Check the locations recorded in a restored schema without opening a store."""
+    import psycopg
+    from metadata import StorageError, connection_info
+
+    counts = dict(present=0, outside=0, missing=0, linked=0, mismatched=0)
+    runs = products = 0
+    schema = psycopg.sql.Identifier('project_' + project_id)
+    query = psycopg.sql.SQL('SELECT true, id, directory FROM {0}.runs '
+                            'UNION ALL SELECT false, run_id, directory FROM {0}.products').format(schema)
+    try:
+        home = Path(local.projects_home())
+        with psycopg.connect(connection_info(), connect_timeout=4) as connection:
+            connection.read_only = True
+            connection.execute("SET LOCAL statement_timeout = '5s'")
+            with connection.cursor(name='recorded_locations') as cursor:
+                cursor.execute(query)
+                for run, run_id, directory in cursor:
+                    if run:
+                        runs += 1
+                    else:
+                        products += 1
+                    counts[_location(home, project_id, run_id, directory, run)] += 1
+    except (psycopg.Error, StorageError, local.SettingsError, ValueError):
+        return _result('run_paths', False, 'Cannot read recorded locations.',
+                       'Check the database, restored project schema and tu home.')
+    if not runs:
+        return _result('run_paths', False, 'No recorded runs to check.',
+                       'Check the project ID and restore the run database before testing a copy.')
+    summary = f'Checked {runs} run and {products} product locations. '
+    if counts['present'] != runs + products:
+        return _result('run_paths', False, summary +
+                       f"{counts['outside']} outside this project home, {counts['missing']} missing or inaccessible, "
+                       f"{counts['linked']} linked, {counts['mismatched']} mismatched.",
+                       'Compare tu home with the directories in tu runs PROJECT --json and tu products PROJECT --json. '
+                       'Keep the original storage. --rebind changes only the checkout binding.')
+    return _result('run_paths', True, summary + 'Directories present under this project home. Contents unchecked.')
+
+
 def _runtime(project, name, interpreter):
     definitions = {key: value.document for key, value in project.definitions.items()
                    if key.startswith('environments/')}
@@ -123,7 +188,7 @@ def _publication(project, benchmark):
                    'Local measurements have not been compared.')
 
 
-def diagnose(directory=None, *, environment=None, interpreter=None, benchmark=None):
+def diagnose(directory=None, *, environment=None, interpreter=None, benchmark=None, check_run_paths=False):
     """Return independent checks, including package mismatches when storage is offline."""
     rows = []
     missing = []
@@ -141,7 +206,8 @@ def diagnose(directory=None, *, environment=None, interpreter=None, benchmark=No
         rows.append(_result('git', True, 'Git found on PATH.'))
     else:
         rows.append(_result('git', False, 'Git unavailable.', 'Install Git and put it on PATH.'))
-    rows.append(_database())
+    database = _database()
+    rows.append(database)
     project = None
     if directory is not None:
         if 'jsonschema' not in missing:
@@ -156,4 +222,10 @@ def diagnose(directory=None, *, environment=None, interpreter=None, benchmark=No
             if benchmark is not None:
                 rows.append(_publication(project, benchmark))
     rows.append(_storage(project))
+    if check_run_paths:
+        if database['ok'] and project is not None and project.ok:
+            rows.append(_run_paths(project.project['id']))
+        else:
+            rows.append(_result('run_paths', False, 'A valid project and local database are required.',
+                                'Resolve the project or database check and repeat.'))
     return {'ok': all(row['ok'] is not False for row in rows), 'checks': rows}

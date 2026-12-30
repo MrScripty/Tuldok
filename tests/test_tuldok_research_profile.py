@@ -211,6 +211,8 @@ class FreshProfile(Study):
         self.assertEqual(list((profile / 'products').iterdir()), [])
         self.invoke(tu, 'connect', 'project', 'cpu', cpu)
         self.assertIn('8 runs succeeded', self.invoke(tu, 'build', 'project', '--all', '--yes'))
+        checked = json.loads(self.invoke(tu, 'doctor', 'project', '--check-run-paths', '--json'))
+        self.assertTrue(any(row['check'] == 'run_paths' and row['ok'] for row in checked['checks']))
         result = self.invoke(tu, 'assess', 'project', 'routing')
         self.assertIn('12 statistics, 0 differences', result)
         self.assertIn('8/9 passed', result)

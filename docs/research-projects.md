@@ -163,6 +163,30 @@ versions. Select `--environment NAME` if there are several. This leaves
 the binding unchanged. Packages, hardware, data access, available memory
 and device compatibility still require review before a build.
 
+When testing a restored project, use a separate database and set
+`TULDOK_PROJECT_HOME` to the restored storage. Before trusting the copy,
+run this check with the original storage disconnected if possible.
+
+```sh
+tu doctor "$PROJECT" --check-run-paths
+```
+
+This checks recorded run and product directories, including interrupted
+attempts and older products, against their expected locations under
+the selected home. The check requires recorded runs. Missing directories,
+links below the home, mismatched IDs and paths elsewhere fail this
+single-home test. A project deliberately spread over multiple locations
+can still work while failing this test. No binding or directory changes.
+
+Keep the original storage until you have verified the copy. Changing
+`TULDOK_PROJECT_HOME` affects future writes. Opening a copied checkout
+with `--rebind` leaves recorded run and product paths untouched. An
+apparently successful read may still depend on the original disk.
+Restore the recorded layout if needed. Check the contents separately
+with the [checkpoint checks](contracts/project-folder.md#continuing-training-from-a-checkpoint)
+and the study's own verifier. [The plume restoration](plans/single-computer-ai-research/r16-relocated-recovery.md)
+illustrates the difference.
+
 Use `--benchmark NAME` to check a committed summary against the current
 benchmark definition before spending training time. If the summary
 requires earlier definitions, keep the cited Git history and project

@@ -187,6 +187,8 @@ def _parser(only=None):
     doctor.add_argument('--interpreter', help='absolute path of the trusted Python to check against a project')
     doctor.add_argument('--environment', help='project environment name, required if there are multiple')
     doctor.add_argument('--benchmark', help='check the committed summary and producer evidence before rebuilding')
+    doctor.add_argument('--check-run-paths', action='store_true',
+                        help='check saved run and product directories against the current project home')
     doctor.add_argument('--json', action='store_true', help='print the checks and recovery actions as JSON')
     gpu = commands.add_parser('gpu-status', help='check GPU memory and desktop sharing without starting CUDA')
     gpu.add_argument('--json', action='store_true', help='print policy, aggregate readings and decision as JSON')
@@ -5474,13 +5476,14 @@ def main(argv=None):
         return _gpu_status(arguments)
     if arguments.command == 'doctor':
         from . import doctor
-        if (((arguments.interpreter is not None or arguments.benchmark is not None) and arguments.folder is None)
+        needs_folder = arguments.interpreter is not None or arguments.benchmark is not None or arguments.check_run_paths
+        if ((needs_folder and arguments.folder is None)
                 or (arguments.environment is not None and arguments.interpreter is None)):
-            print('Use tu doctor PROJECT [--benchmark NAME] [--interpreter PYTHON [--environment NAME]].',
+            print('Use tu doctor PROJECT [--check-run-paths] [--benchmark NAME] [--interpreter PYTHON [--environment NAME]].',
                   file=sys.stderr)
             return 2
         report = doctor.diagnose(arguments.folder, environment=arguments.environment, interpreter=arguments.interpreter,
-                                 benchmark=arguments.benchmark)
+                                 benchmark=arguments.benchmark, check_run_paths=arguments.check_run_paths)
         if arguments.json:
             _json(report)
         else:
