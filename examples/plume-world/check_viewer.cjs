@@ -70,6 +70,50 @@ async function checkDrift(run,send,expected) {
     keyboard:jump && {scene:jump.scene,branch:jump.branch,step:jump.first}};
 }
 
+async function checkBudget(run) {
+  return run(`(()=>{
+    const jump=(k)=>{el('step').value=k;el('step').dispatchEvent(new Event('input'));};
+    if(!data.scenes[0].balances) {
+      if(!el('budget').hidden) throw Error('Unexpected source diagnostics');
+      return null;
+    }
+    const original=[el('scene').selectedIndex,el('branch').selectedIndex,Number(el('step').value)];
+    let checked=0;
+    for(const [i,scene] of data.scenes.entries()) {
+      el('scene').selectedIndex=i;
+      for(const branch of [0,1]) {
+        el('branch').selectedIndex=branch;
+        el('branch').dispatchEvent(new Event('change'));
+        jump(0);
+        if(!['g','s'].every(key=>el(key+'Budget').hidden && el(key+'Source').hidden &&
+           !el(key+'Command').textContent && !el(key+'Totals').textContent)) throw Error('Stale source at start');
+        for(const k of [1,8,9,48]) {
+          jump(k);
+          for(const [n,key] of ['g','s'].entries()) {
+            const balance=scene.balances[n], src=decode(balance.field);
+            const offset=((branch*48)+k-1)*576, field=src.slice(offset,offset+576);
+            const [x,y,u,v]=balance.peaks[branch][k-1], mark=el(key+'Source');
+            const peak=field[y*24+x], max=Math.max(...field.map(Math.abs));
+            const net=field.reduce((s,a)=>s+a,0)/initial;
+            const label=el(key+'Command').textContent;
+            if(el('budget').hidden || el(key+'Budget').hidden || !el(key+'Heading').textContent.includes(labels[n]) ||
+               !el(key+'Change').textContent.endsWith(changes(net)) ||
+               Math.abs(peak)!==max || mark.hidden!==(max<1e-6)) throw Error('Budget differs from the frame');
+            if(!mark.hidden && (!label.includes('('+x+', '+y+')') ||
+               !label.includes('('+u.toFixed(5)+', '+v.toFixed(5)+')') ||
+               Math.round(parseFloat(mark.style.left)*0.24)!==x ||
+               Math.round(parseFloat(mark.style.top)*0.24)!==y)) throw Error('Wrong source location or command');
+            checked++;
+          }
+        }
+      }
+    }
+    el('scene').selectedIndex=original[0];el('branch').selectedIndex=original[1];
+    el('branch').dispatchEvent(new Event('change'));jump(original[2]);
+    return checked;
+  })()`);
+}
+
 async function main() {
   const [file, screenshot, reference] = process.argv.slice(2);
   assert(file && process.env.BROWSER, 'Set BROWSER to a Chromium executable and supply an exported viewer.');
@@ -106,7 +150,7 @@ async function main() {
         el('step').value=k;
         el('branch').selectedIndex=b;
         el('branch').dispatchEvent(new Event('change'));
-        return Array.from(document.querySelectorAll('canvas'),c=>c.toDataURL());
+        return Array.from(document.querySelectorAll('main > .grid canvas'),c=>c.toDataURL());
       };
       const first=row(8,0), second=row(8,1), last=row(48,0), turn=row(48,1);
       const different=(a,b)=>a.filter((x,i)=>x!==b[i]).length;
@@ -158,14 +202,25 @@ async function main() {
       delete summary.gather;
       delete summary.scatter;
     }
+    summary.balances=await checkBudget(run);
     if(reference) summary.drift=await checkDrift(run,send,JSON.parse(fs.readFileSync(reference,'utf8')));
     if(screenshot) {
+      await run('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
       const capture=await send('Page.captureScreenshot',{format:'png'});
       fs.writeFileSync(screenshot,Buffer.from(capture.data,'base64'),{flag:'wx'});
     }
     for(const width of [375,640,960,1440]){
       await size(width,900);
       assert(await run('document.documentElement.scrollWidth<=innerWidth'), 'Horizontal overflow at '+width);
+      if(summary.balances) assert(await run(`['g','s'].every((key,i)=>{
+        const k=Number(el('step').value), branch=el('branch').selectedIndex;
+        const mark=el(key+'Source');
+        if(mark.hidden) return el(key+'Command').textContent.includes('below');
+        const [x,y]=data.scenes[el('scene').selectedIndex].balances[i].peaks[branch][k-1];
+        const area=el(key+'Budget').getBoundingClientRect(), circle=mark.getBoundingClientRect();
+        return circle.width>0 && Math.abs(circle.x-area.x-x*area.width/24)<1 &&
+               Math.abs(circle.y-area.y-y*area.height/24)<1;
+      })`),'Source marker alignment at '+width);
       if(reference) assert(await run(`['g','s'].every(k=>{
         const area=el(k+'Diff').getBoundingClientRect(), square=el(k+'Cell').getBoundingClientRect();
         const [x,y]=el(k+'Local').textContent.match(/\\d+/g).map(Number);

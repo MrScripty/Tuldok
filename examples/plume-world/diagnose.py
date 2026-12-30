@@ -126,14 +126,15 @@ def diagnose(root, run, destination, *, mass_budget=False):
             np.testing.assert_array_equal(expected, saved[name])
     baseline = child['continuation']['step']
     records, predictions, budgets = [], {}, {}
-    for row, item, output in trajectory(parent, child):
+    history = list(trajectory(parent, child))
+    for row, item, output in history:
         model = restore(output, item, key, cfg['width'])
         scores, summary, fields = score(model, frames, actions)
         cases = {str(i): {key: float(v[k]) for key, v in scores.items()} for k, i in enumerate(ids)}
         records.append(dict(run=row['id'], commit=row['commit'], step=item.step, checkpoint=item.identity,
                             cases=cases, **summary))
         predictions[item.step] = fields
-        if mass_budget:
+        if mass_budget and item.step in (baseline, history[-1][1].step):
             budgets[item.step] = mass_trace(model, fields, actions)
     before = next(r for r in records if r['step'] == baseline)
     after = records[-1]

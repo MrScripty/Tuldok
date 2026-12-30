@@ -484,6 +484,15 @@ class PlumeWorld(unittest.TestCase):
         command(sys.executable, EXAMPLE / 'compare.py', root, export)
         payload, _ = json.JSONDecoder().raw_decode(export.read_text().split('const data = ', 1)[1])
         scenes = {scene['id']: scene for scene in payload['scenes']}
+        self.assertTrue(all('balances' not in scene for scene in scenes.values()))
+        traced = self.root / 'traced.html'
+        command(sys.executable, EXAMPLE / 'compare.py', root, traced, '--mass-budget', '--scene', '33')
+        updated, _ = json.JSONDecoder().raw_decode(traced.read_text().split('const data = ', 1)[1])
+        self.assertEqual(updated['runs'], payload['runs'])
+        only, = updated['scenes']
+        balances = only.pop('balances')
+        self.assertEqual(only, scenes[33])
+        self.assertEqual(len(balances), 2)
         expected = json.loads(command(sys.executable, EXAMPLE / 'check_drift.py', root, '--seed', '17'))
         self.assertEqual(len(expected), 48)
         for row in expected:
