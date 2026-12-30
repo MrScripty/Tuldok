@@ -1,8 +1,8 @@
 # How close is Tuldok to the single-computer research goal?
 
-**29 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `40c686bd`. The measurements below come from the
-individual study revisions. They have not all been repeated together
+**30 December 2026 · Active, acceptance pending.** This assessment covers
+work merged through `80a4d6b5`. It lists integration trials separately.
+The measurements below come from individual study revisions. They have not all been repeated together
 on one release candidate.
 
 All three reference projects completed training, interruption, checkpoint
@@ -27,12 +27,20 @@ the target of 10% less time to make new progress. The
 could restore saved evaluations faster than DVC while Python with the
 right folder supplied was faster still.
 
+[Retrieving multiple measurements](b38-evaluator-cost.md) in one
+command cut the median time for the image and plume case lists by
+42% compared with the previous Tuldok commands. Direct Python took
+26–30 ms given the correct file, digest and producer IDs. Include
+finding and checking those inputs in the next comparison.
+
 ## Evidence and remaining checks
 
 1. **Protect runs.** The [issue register](issues.md) records regression
    checks for parallel edits, changed inputs and interrupted publication.
-   [Checkpoint previews](r15-checkpoint-preview.md) expose logged work
-   beyond the last save. One [real GPU cancellation](g27-cancel-exit.md)
+   [Checkpoint review](r24-recovery-interval.md) shows elapsed trainer
+   time between the saved step and the last recorded step. Two decoder
+   steps spanned 5.44 seconds and 170 plume steps spanned 2.77 seconds.
+   One [real GPU cancellation](g27-cancel-exit.md)
    still lost 64 logged updates. Measure the cost of stopping and recovering
    each candidate trainer, including writes in progress.
 2. **Plan one GPU.** The [forecast measurements](plan.md#g23-results)
@@ -47,19 +55,38 @@ right folder supplied was faster still.
    regression coverage. [Validation overlap](d12-sensitivity.json) and
    [JEPA seed omissions](w56-fit-omissions.md) show how to check a
    conclusion. The JEPA ranking changed with the readout in both cohorts
-   and survived every single fit-pair omission. That leaves the training
-   mechanism open. Audit unknown source independence case by case.
+   and survived every single fit-pair omission. Changing the
+   [calibration data](../../research/jepa-signals.md) also reversed a
+   local comparison with the networks frozen. The training mechanism
+   remains open. Audit unknown source independence case by case.
 5. **Unify the workflow.** The [native map](a49-native-library.md)
    can find JEPA from a different open project. [Design ancestry](a51-design-ancestry.md)
-   distinguishes a variant from an inherited model. [Agent handoff tests](a33-handoff-regression.md)
-   measure retrieval and request cost. Verify that a fresh installation
-   can recover the entire project and follow its history without the
-   original storage.
+   distinguishes a variant from an inherited model. The
+   [study family](a53-study-family.md) also shows analyses without
+   models. [Private backups](r25-library-backup.md) can preserve
+   curated titles and links. [Agent handoff tests](a33-handoff-regression.md)
+   measure retrieval and request cost. Verify recovery and navigation
+   on a fresh candidate installation without the original storage.
 6. **Prove breadth.** Alongside the three GPU studies, the
    [smaller CPU experiments](../../../examples/model-families/) exercise
    audio, multimodal queries, adapters, four-bit weights and control.
    Repeat supported workflows together on a candidate and retain the
    exact revisions, failures and replay instructions.
+
+## Integration trials outside the merged revision
+
+- [JEPA handoff](r27-curves-handoff.md) recovered the curves analysis
+  with its active branch, all 137 Map entries and zero builds. Offline
+  verification identified a changed upstream prediction. This covers
+  one project and its library index on the same computer.
+- [Staging experiment](https://github.com/MrScripty/Tuldok/pull/540)
+  reduced median decoder staging time by 16.8% on two CPUs. The small
+  plume control missed its slowdown limit. Staging falls outside the
+  restart clock in the table above.
+- [Combined forecast](https://github.com/MrScripty/Tuldok/pull/541)
+  matched 12 independent calculations under time and disk limits.
+  An actual launch still requires headroom for forecast error,
+  temporary files and other work.
 
 ## What would justify completion?
 
