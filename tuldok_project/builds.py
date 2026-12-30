@@ -1236,6 +1236,8 @@ def status(project, *, reproduction_targets=(), recover=False, focus=(), inspect
                     entry['product_finished_at'] = finished.astimezone(datetime.timezone.utc).isoformat()
         if entry['state'] is None and reference in latest and latest[reference][1] in ENDED_BADLY:
             run_id, state, problem = latest[reference]
+            if _kind(reference) == 'recipe' and reference not in active:
+                entry['failed_run'] = run_id
             entry.update(state='failed', causes=[f'its last run {_short(run_id)} ended {state}'
                                                  + (f': {problem}' if problem else '')])
         if reference in active:

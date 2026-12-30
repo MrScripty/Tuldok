@@ -630,6 +630,13 @@ textarea { font: inherit; resize: vertical; }
 .rows > li.with-act { display: flex; align-items: center; gap: 8px; }
 .rows > li.with-act > .row { flex: 1 1 auto; min-width: 0; }
 .rows > li.with-act > .act-group { flex: none; margin-right: 8px; }
+.rows > li.with-act:has(> .todo) { flex-wrap: wrap; }
+.rows > li.with-act > .row.todo { flex-basis: 440px; }
+.rows > li.with-act > .todo + .act-group { margin-left: auto; }
+@media (max-width: 600px) {
+  .rows .row.todo { grid-template-columns: 100px minmax(0, 1fr); }
+  .rows .row.todo .chip { grid-column: 2; }
+}
 .sect .act-group { align-self: center; }
 .sect .act-group .btn { white-space: nowrap; }
 .hair { position: relative; display: inline-block; width: 120px; height: 2px; background: var(--grid); flex: none; vertical-align: middle; }

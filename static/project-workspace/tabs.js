@@ -3526,14 +3526,16 @@
       }
       // Models to build again: out of date or failed.
       const todo = recipes.filter(m => !m.planned && m.needsBuild);
-      const th = recipes.length ? sect('To build', todo.length + ' of ' + plural(recipes.length, 'model')) : sect('Project builds');
+      const first = never.filter(m => m.needsBuild).length;
+      const summary = (todo.length + first) + ' of ' + plural(recipes.length, 'model') + (first ? ' · ' + first + ' in Planned' : '');
+      const th = recipes.length ? sect('To build', summary) : sect('Project builds');
       th.classList.add('gap'); th.appendChild(h('span', 'spacer'));
       th.appendChild(A.group('train:every', [
         { id: 'plan', label: 'Plan all', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:*') },
         { id: 'eligible', label: 'Plan eligible targets', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:eligible') }
       ], { inline: true }));
       if (recipes.length || A.may('request')) frag.appendChild(th);
-      if (recipes.length && !todo.length) frag.appendChild(h('p', 'empty', 'No model is out of date or failed.'));
+      if (recipes.length && !todo.length) frag.appendChild(h('p', 'empty', 'No previously built model needs rebuilding.'));
       if (todo.length) {
         const ul = h('ul', 'rows');
         for (const m of todo) ul.appendChild(todoRow(m, sel, act));
@@ -3647,7 +3649,10 @@
     b.appendChild(h('span', 'chip ' + m.kind, P.kindLabel(m.kind)));
     b.addEventListener('click', () => act.select(m.id === sel ? null : m.id)); li.appendChild(b);
     if (!m.needsBuild) return li;
-    const plan = A.group('todo:' + m.id, [{ id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:' + m.id) }], { inline: true });
+    const plan = A.group('todo:' + m.id, [
+      { id: 'failure', label: 'Inspect failure', cls: 'btn sm', who: 'inspect', hidden: !m.failedRun, onClick: () => act.select('run:' + m.failedRun) },
+      { id: 'plan', label: 'Plan build', cls: 'btn sm', who: 'request', onClick: () => act.select('plan:' + m.id) }
+    ], { inline: true });
     if (!plan.hidden) { li.classList.add('with-act'); li.appendChild(plan); }
     if (window.LabEditor) window.LabEditor.decorate(li);
     return li;

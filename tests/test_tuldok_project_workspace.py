@@ -938,14 +938,15 @@ class BuildsAsBefore(builds_base.BuildCase):
     def test_first_failure_success_damage_and_recovery_keep_the_right_history(self):
         ref = 'recipes/fit-a'
 
-        def inspect_model():
+        def inspect_model(failed_run=None):
             with self.opened() as project:
                 model = next(m for m in workspace.project_map(project)['models'] if m['reference'] == ref)
+                self.assertEqual(model.get('failed_run'), failed_run)
                 return model['state'], model['build_history'], model['trained_at']
 
         self.assertEqual(inspect_model(), ('not-built', 'none', None))
         self.assertFalse(self.build(ref, extra_env={'BUILDABLE_FAIL': 'train'})['ok'])
-        self.assertEqual(inspect_model(), ('failed', 'none', None))
+        self.assertEqual(inspect_model(self.runs(ref)[0]['id']), ('failed', 'none', None))
         self.assertTrue(self.build(ref)['ok'])
         state, history, date = inspect_model()
         self.assertEqual((state, history), ('built', 'built'))
