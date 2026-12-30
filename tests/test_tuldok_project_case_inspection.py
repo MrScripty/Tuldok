@@ -264,6 +264,29 @@ values.extend([
         self.assertIsNone(stale['shared_cases'])
         self.assertFalse(stale['rows'] or stale['additional']['seconds']['rows'])
 
+    def test_metrics_share_database_reads_without_sharing_mutable_answers(self):
+        self.build_all()
+        with self.opened() as project:
+            def inspect():
+                return cases.inspect(project, 'score', 'fit-a', 'error', also_metrics=['seconds'])
+
+            with patch.object(project, '_execute', wraps=project._execute) as execute:
+                answer = inspect()
+                sql = [call.args[0] for call in execute.call_args_list]
+                self.assertEqual(sum('JOIN {schema}.result_summaries' in statement for statement in sql), 1)
+                self.assertEqual(sum('c.continuation IS NOT NULL' in statement for statement in sql), 1)
+            additional = answer['additional']['seconds']
+            self.assertTrue(additional['lineage'][0]['inputs'])
+            answer['lineage'][0]['inputs'].clear()
+            self.assertTrue(additional['lineage'][0]['inputs'])
+            # Removing a linked summary invalidates the entire result on a subsequent inspection.
+            project._execute("""DELETE FROM {schema}.result_summaries
+                                WHERE benchmark = 'score' AND subject = 'fit-a' AND metric = 'seconds'""")
+            changed = inspect()
+            for page in [changed, changed['additional']['seconds']]:
+                self.assertFalse(page['rows'])
+                self.assertIn('measurements', page['reason'])
+
     def test_rank_multiple_metrics_with_one_checked_pair(self):
         self.edit('benchmarks/score', lambda doc: doc['metrics'][1].update(better='higher'))
         self.git('add', 'project/benchmarks/score.json')
@@ -275,9 +298,13 @@ values.extend([
 
             error = read('error')
             seconds = read('seconds')
-            with patch.object(snapshot, 'located', wraps=snapshot.located) as revision:
+            with patch.object(snapshot, 'located', wraps=snapshot.located) as revision, \
+                    patch.object(cases, '_control', wraps=cases._control) as checked:
                 both = read('error', also_metrics=['seconds'])
                 self.assertEqual(revision.call_count, 1)
+                self.assertEqual(checked.call_count, 1)
+            other = both['additional']['seconds']
+            self.assertIsNot(both['comparison']['lineage'][0], other['comparison']['lineage'][0])
             self.assertEqual(both.pop('additional'), {'seconds': seconds})
             self.assertEqual(both, error)
             for metrics in [[], ['error'], ['seconds', 'seconds'], ['unknown'], ['seconds'] * 8]:

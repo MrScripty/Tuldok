@@ -1,6 +1,7 @@
 """Read a ranked page of current measurements with the producing runs and optional prediction traces."""
 import json
 import math
+from copy import deepcopy
 
 from . import builds, documents, integrity, result_rows, results, run_lineage
 from .errors import ProjectError
@@ -203,6 +204,43 @@ def _metrics(metric, also_metrics):
     return metrics
 
 
+class _MetricEvidence:
+    """Share the checked subject and group only for the lifetime of one inspection."""
+
+    def __init__(self, inspection, states, name, subject, baseline, metrics, group):
+        self.inspection, self.states = inspection, states
+        self.name, self.subject, self.baseline = name, subject, baseline
+        self.metrics, self.group = metrics, group
+        self.entry = states.get('benchmarks/' + name, {})
+        self.item = (self.entry.get('subjects') or {}).get(subject, {})
+        self.run_id = self.item.get('run_id')
+        self.history = run_lineage.Lineage(inspection)
+        self._summaries = self._lineage = self._comparison = None
+
+    def summary(self, metric):
+        if self._summaries is None:
+            rows = self.inspection.project._execute("""SELECT s.metric, s.count, s.unavailable, s.mean, s.median,
+                s.p10, s.p90, s.min, s.max FROM {schema}.products p
+                JOIN {schema}.result_summaries s ON s.run_id = p.run_id
+                WHERE p.current AND p.run_id = %s AND s.benchmark = %s AND s.subject = %s
+                  AND s.metric = ANY(%s) AND s.grp = %s""",
+                                                    (self.run_id, self.name, self.subject, self.metrics, self.group))
+            self._summaries = {key: values for key, *values in rows}
+        return self._summaries.get(metric)
+
+    def lineage(self):
+        if self._lineage is None:
+            self._lineage = self.history.describe(self.run_id, 'benchmarks/' + self.name, self.subject)
+            return self._lineage
+        return deepcopy(self._lineage)
+
+    def control(self):
+        if self._comparison is None:
+            self._comparison = _control(self.inspection, self.name, self.subject, self.baseline, self.states, self.history)
+        # _page adds counts and a trace to this dictionary for its own metric.
+        return deepcopy(self._comparison) if len(self.metrics) > 1 else self._comparison
+
+
 def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=None, case_group=None, baseline=None,
             run=None, baseline_run=None, rank='value', also_metrics=None, limit=None):
     name = documents.bare_name(benchmark, 'benchmarks')
@@ -233,9 +271,11 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     states = builds.status(project, reproduction_targets=[reference], recover=baseline is not None,
                            inspection=inspection, case_subjects=subjects)
 
+    evidence = _MetricEvidence(inspection, states, name, subject, baseline, metrics, group)
+
     def page(key):
-        result = _page(inspection, states, traces, doc, name, subject, specs[key],
-                       group=group, offset=offset, case=case, case_group=case_group, baseline=baseline,
+        result = _page(evidence, traces, doc, specs[key],
+                       offset=offset, case=case, case_group=case_group,
                        run=run, baseline_run=baseline_run, rank=rank)
         if limit is not None:
             result['rows'] = result['rows'][:limit]
@@ -247,18 +287,17 @@ def inspect(project, benchmark, subject, metric, *, group='', offset=0, case=Non
     return primary
 
 
-def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset, case, case_group,
-          baseline, run, baseline_run, rank):
+def _page(evidence, traces, doc, spec, *, offset, case, case_group, run, baseline_run, rank):
     """Keep selection, missing pairs and traces local to this outcome."""
+    inspection, group, baseline = evidence.inspection, evidence.group, evidence.baseline
+    name, subject = evidence.name, evidence.subject
     project, reference, metric = inspection.project, 'benchmarks/' + name, spec['id']
     rules = [r for r in doc.get('assessment', {}).get('objectives', [])
              if r['metric'] == metric and r['subject'] == subject]
     result = dict(group=group, summary=None, rows=[], total=0, offset=offset, rules=rules,
                   lineage=[], truncated=False,
                   selected=None, selected_group=None, trace=[], reason=None)
-    entry = states.get(reference, {})
-    item = (entry.get('subjects') or {}).get(subject, {})
-    run_id = item.get('run_id')
+    entry, item, run_id = evidence.entry, evidence.item, evidence.run_id
     if run is not None:
         for label, expected in [(subject, run)] + ([(baseline, baseline_run)] if baseline else []):
             current = (entry.get('subjects') or {}).get(label, {})
@@ -272,11 +311,7 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
             return dict(result, reason=failure)
         cause = next(iter(item.get('causes', [])), 'No current measurement from committed code.')
         return dict(result, reason=cause + ' Review the benchmark plan and build this subject.')
-    product = project._execute('''SELECT s.count, s.unavailable, s.mean, s.median,
-        s.p10, s.p90, s.min, s.max FROM {schema}.products p
-        JOIN {schema}.result_summaries s ON s.run_id = p.run_id
-        WHERE p.current AND p.run_id = %s AND s.benchmark = %s AND s.subject = %s
-          AND s.metric = %s AND s.grp = %s''', (run_id, name, subject, metric, group)).fetchone()
+    product = evidence.summary(metric)
     if not product:
         if run is not None:
             raise ProjectError('The checked measurements are no longer linked to this run.', 'stale')
@@ -284,9 +319,8 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
     result['summary'] = dict(zip(('count', 'unavailable', *results.STATISTICS), product, strict=True))
     # Nulls come last. In the absence of an optimisation direction, show the largest values first.
     order = 'ASC' if spec.get('better') == 'higher' else 'DESC'
-    history = run_lineage.Lineage(inspection)
     if rank == 'regression':
-        control = _control(inspection, name, subject, baseline, states, history)
+        control = evidence.control()
         if control.get('reason'):
             return dict(result, reason=control['reason'], comparison=control)
         rows = _changes(project, name, subject, baseline, metric, group, offset, order)
@@ -296,7 +330,7 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
         raise ProjectError('The checked case and group are unavailable. Check the comparison again.', 'stale')
     if not rows:
         return dict(result, reason='No measurements on this page. Return to the first page or rebuild the benchmark.')
-    result['lineage'], result['truncated'] = history.describe(run_id, reference, subject)
+    result['lineage'], result['truncated'] = evidence.lineage()
     if not result['lineage']:
         if run is not None:
             raise ProjectError('The checked producer has incomplete source history.', 'stale')
@@ -304,7 +338,7 @@ def _page(inspection, states, traces, doc, name, subject, spec, *, group, offset
     result.update(total=rows[0][4], rows=[dict(case=r[0], group=r[1], value=r[2], reason=r[3]) for r in rows])
     if baseline is not None:
         if rank == 'value':
-            control = _control(inspection, name, subject, baseline, states, history)
+            control = evidence.control()
         result['comparison'] = control
         if not control.get('reason'):
             control['counts'] = _compare(project, name, subject, baseline, metric, result, exact=run is not None)
