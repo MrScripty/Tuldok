@@ -77,12 +77,43 @@ class Checkpoints(unittest.TestCase):
         with patch.object(os, 'pread', return_value=b'bad copy'), self.assertRaisesRegex(
                 cp.CheckpointError, 'digest mismatch'):
             self.stage('bad-copy')
+        self.assertFalse(list((self.output / 'bad-copy').rglob('*.json')))
         self.assertEqual(self.load(self.previous), b'previous')
         (self.output / self.previous.path).write_bytes(b'bad data')
         with patch.object(os, 'pread', return_value=b'previous'), self.assertRaisesRegex(
                 cp.CheckpointError, 'digest mismatch'):
             self.stage('bad-source')
         self.assertFalse(list((self.output / 'bad-source').rglob('*.json')))
+
+    @patch('os.sched_getaffinity', return_value={4, 6})
+    def test_staging_starts_both_checks_before_writing_receipt(self, affinity):
+        barrier = threading.Barrier(2, timeout=4)
+        checked = []
+        original = cp._verify
+
+        def verify(stream, item, stamp):
+            barrier.wait()
+            original(stream, item, stamp)
+            self.assertFalse(list((self.output / 'copy').rglob('*.json')))
+            checked.append(os.fstat(stream.fileno()).st_ino)
+
+        with patch.object(cp, '_verify', verify):
+            path = self.stage()
+        self.assertCountEqual(checked, [path.stat().st_ino, (self.output / self.previous.path).stat().st_ino])
+
+    def test_staging_reopens_destination_after_writing_receipt(self):
+        original = cp._file
+        path = self.output / 'copy' / self.previous.path
+
+        def replace(directory, name, *, create=False):
+            if create and name.endswith('.json'):
+                path.unlink()
+                path.write_bytes(b'bad data')
+            return original(directory, name, create=create)
+
+        with patch.object(cp, '_file', replace), self.assertRaises(cp.CheckpointError):
+            self.stage()
+        self.assertEqual(self.load(self.previous), b'previous')
 
     @patch('os.sched_getaffinity', return_value={4, 6})
     def test_staging_does_not_follow_a_replaced_source(self, affinity):

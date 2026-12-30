@@ -1,0 +1,508 @@
+{
+  "baseline": "99241cfb",
+  "attempts": {
+    "c1321a89": {
+      "two": {
+        "script": "79fc41d1b55e11f30b942e14dc5d6c224035555763b9b873ad5b30ae6585ca64",
+        "python": "3.12.3",
+        "decoder": {
+          "identity": "a264160a64ad78dcbad93d6cf98422c40fdf03567ad1cf8ee158b385e34b1e6a",
+          "size": 606915037,
+          "sha256": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+          "affinity": [
+            6,
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "667ee92a7f1d6e5eeb3d77e601e792f176a3431634f824b5c4bf237fb1dbdab7"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.8720572099991841, "cpu": 0.8719780669999999, "rss_kib": 24144},
+            {"engine": "after", "pair": 1, "wall": 0.5587406220001867, "cpu": 0.7597640590000001, "rss_kib": 24080},
+            {"engine": "after", "pair": 2, "wall": 0.4834157139994204, "cpu": 0.762494791, "rss_kib": 24236},
+            {"engine": "before", "pair": 2, "wall": 0.5902613630023552, "cpu": 0.781182977, "rss_kib": 24036},
+            {"engine": "before", "pair": 3, "wall": 0.7380867829997442, "cpu": 0.8208535720000001, "rss_kib": 24272},
+            {"engine": "after", "pair": 3, "wall": 0.5112524020005367, "cpu": 0.8043711509999999, "rss_kib": 24256},
+            {"engine": "after", "pair": 4, "wall": 0.5108701780045521, "cpu": 0.809830874, "rss_kib": 23980},
+            {"engine": "before", "pair": 4, "wall": 0.5800948870019056, "cpu": 0.789195614, "rss_kib": 24028},
+            {"engine": "before", "pair": 5, "wall": 0.6183441629982553, "cpu": 0.831729518, "rss_kib": 24172},
+            {"engine": "after", "pair": 5, "wall": 0.686585447001562, "cpu": 0.81051153, "rss_kib": 24292},
+            {"engine": "after", "pair": 6, "wall": 0.4999662360060029, "cpu": 0.7779927870000001, "rss_kib": 24240},
+            {"engine": "before", "pair": 6, "wall": 0.7361518570032786, "cpu": 0.8778104149999999, "rss_kib": 23988}
+          ],
+          "summary": {
+            "wall": {"before": 0.677248010000767, "after": 0.5110612900025444, "ratio": 0.7546146794908495},
+            "cpu": {"before": 0.826291545, "after": 0.7911819689999999, "ratio": 0.9575094575123602},
+            "peak_rss_kib": 24292
+          }
+        },
+        "image": {
+          "identity": "5bdd5c0a4e9e37af7e1eced2c47bf7bebf33c327d9778d26c1766da16fa10b84",
+          "size": 22439947,
+          "sha256": "88746e3ca74463ac280408eec76718172a6872d4608808a1832de0c27639502e",
+          "affinity": [
+            6,
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "667ee92a7f1d6e5eeb3d77e601e792f176a3431634f824b5c4bf237fb1dbdab7"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.03994468100427184, "cpu": 0.03995043399999999, "rss_kib": 23784},
+            {"engine": "after", "pair": 1, "wall": 0.04224072400393197, "cpu": 0.039191637, "rss_kib": 23648},
+            {"engine": "after", "pair": 2, "wall": 0.03635465999832377, "cpu": 0.03634628299999999, "rss_kib": 23684},
+            {"engine": "before", "pair": 2, "wall": 0.03701338099926943, "cpu": 0.037014038, "rss_kib": 23792},
+            {"engine": "before", "pair": 3, "wall": 0.03250891700008651, "cpu": 0.032513797, "rss_kib": 23972},
+            {"engine": "after", "pair": 3, "wall": 0.04539596399990842, "cpu": 0.04538483799999998, "rss_kib": 23800},
+            {"engine": "after", "pair": 4, "wall": 0.036473025000304915, "cpu": 0.03647787000000001, "rss_kib": 23820},
+            {"engine": "before", "pair": 4, "wall": 0.03503014000307303, "cpu": 0.03503545400000001, "rss_kib": 23868},
+            {"engine": "before", "pair": 5, "wall": 0.04405000499536982, "cpu": 0.044056371, "rss_kib": 23756},
+            {"engine": "after", "pair": 5, "wall": 0.038368005996744614, "cpu": 0.038372765, "rss_kib": 23824},
+            {"engine": "after", "pair": 6, "wall": 0.03757865000079619, "cpu": 0.037583199, "rss_kib": 23820},
+            {"engine": "before", "pair": 6, "wall": 0.04353282800002489, "cpu": 0.04353839400000001, "rss_kib": 23716}
+          ],
+          "summary": {
+            "wall": {"before": 0.038479031001770636, "after": 0.0379733279987704, "ratio": 0.986857699119893},
+            "cpu": {"before": 0.038482235999999996, "after": 0.037977982, "ratio": 0.9868964474933318},
+            "peak_rss_kib": 23972
+          }
+        },
+        "plume": {
+          "identity": "bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61",
+          "size": 54037,
+          "sha256": "57e0d1517ea259be2d242d3c0993ce8edc2c73cda4573f8f8b8d3114924c3af5",
+          "affinity": [
+            6,
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "667ee92a7f1d6e5eeb3d77e601e792f176a3431634f824b5c4bf237fb1dbdab7"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.0012242829980095848, "cpu": 0.001228107000000006, "rss_kib": 21732},
+            {"engine": "after", "pair": 1, "wall": 0.0013154590051271953, "cpu": 0.0013185620000000092, "rss_kib": 22016},
+            {"engine": "after", "pair": 2, "wall": 0.0011522610002430156, "cpu": 0.0011551790000000062, "rss_kib": 21952},
+            {"engine": "before", "pair": 2, "wall": 0.001018211005430203, "cpu": 0.0010213170000000077, "rss_kib": 21956},
+            {"engine": "before", "pair": 3, "wall": 0.001085666001017671, "cpu": 0.0010889649999999973, "rss_kib": 21912},
+            {"engine": "after", "pair": 3, "wall": 0.0014160810023895465, "cpu": 0.0014200929999999973, "rss_kib": 21928},
+            {"engine": "after", "pair": 4, "wall": 0.0021230430065770634, "cpu": 0.002128395000000005, "rss_kib": 21988},
+            {"engine": "before", "pair": 4, "wall": 0.001253820999409072, "cpu": 0.0012574609999999944, "rss_kib": 22012},
+            {"engine": "before", "pair": 5, "wall": 0.0009059500007424504, "cpu": 0.0009087720000000021, "rss_kib": 21984},
+            {"engine": "after", "pair": 5, "wall": 0.0008706049993634224, "cpu": 0.0008734710000000007, "rss_kib": 21904},
+            {"engine": "after", "pair": 6, "wall": 0.0017308570022578351, "cpu": 0.0017368379999999975, "rss_kib": 21948},
+            {"engine": "before", "pair": 6, "wall": 0.0007522750020143576, "cpu": 0.0007542729999999997, "rss_kib": 21916}
+          ],
+          "summary": {
+            "wall": {"before": 0.001051938503223937, "after": 0.0013657700037583709, "ratio": 1.298336356709652},
+            "cpu": {"before": 0.0010551410000000025, "after": 0.0013693275000000033, "ratio": 1.2977673126150913},
+            "peak_rss_kib": 22016
+          }
+        }
+      },
+      "one": {
+        "script": "79fc41d1b55e11f30b942e14dc5d6c224035555763b9b873ad5b30ae6585ca64",
+        "python": "3.12.3",
+        "decoder": {
+          "identity": "a264160a64ad78dcbad93d6cf98422c40fdf03567ad1cf8ee158b385e34b1e6a",
+          "size": 606915037,
+          "sha256": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+          "affinity": [
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "667ee92a7f1d6e5eeb3d77e601e792f176a3431634f824b5c4bf237fb1dbdab7"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.8255158289975952, "cpu": 0.8254979979999999, "rss_kib": 23824},
+            {"engine": "after", "pair": 1, "wall": 0.7703751709996141, "cpu": 0.77028344, "rss_kib": 23760},
+            {"engine": "after", "pair": 2, "wall": 0.771304248002707, "cpu": 0.7712119319999999, "rss_kib": 23884},
+            {"engine": "before", "pair": 2, "wall": 0.769416278002609, "cpu": 0.769356834, "rss_kib": 23788},
+            {"engine": "before", "pair": 3, "wall": 0.7130214409990003, "cpu": 0.7128955720000001, "rss_kib": 24040},
+            {"engine": "after", "pair": 3, "wall": 0.7106726099955267, "cpu": 0.710624442, "rss_kib": 23840},
+            {"engine": "after", "pair": 4, "wall": 0.7904208030013251, "cpu": 0.7903152599999999, "rss_kib": 23824},
+            {"engine": "before", "pair": 4, "wall": 0.7813865590069327, "cpu": 0.781250391, "rss_kib": 23760},
+            {"engine": "before", "pair": 5, "wall": 0.7098989750011242, "cpu": 0.709849803, "rss_kib": 23772},
+            {"engine": "after", "pair": 5, "wall": 0.7197814239989384, "cpu": 0.7197034950000001, "rss_kib": 23844},
+            {"engine": "after", "pair": 6, "wall": 0.774195749007049, "cpu": 0.77416519, "rss_kib": 24088},
+            {"engine": "before", "pair": 6, "wall": 0.746342848004133, "cpu": 0.7449293079999999, "rss_kib": 23812}
+          ],
+          "summary": {
+            "wall": {"before": 0.757879563003371, "after": 0.7708397095011605, "ratio": 1.0171005356661555},
+            "cpu": {"before": 0.757143071, "after": 0.770747686, "ratio": 1.0179683543587497},
+            "peak_rss_kib": 24088
+          }
+        },
+        "image": {
+          "identity": "5bdd5c0a4e9e37af7e1eced2c47bf7bebf33c327d9778d26c1766da16fa10b84",
+          "size": 22439947,
+          "sha256": "88746e3ca74463ac280408eec76718172a6872d4608808a1832de0c27639502e",
+          "affinity": [
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "667ee92a7f1d6e5eeb3d77e601e792f176a3431634f824b5c4bf237fb1dbdab7"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.02471228499780409, "cpu": 0.02471652599999999, "rss_kib": 23760},
+            {"engine": "after", "pair": 1, "wall": 0.026722448004875332, "cpu": 0.026727426, "rss_kib": 23852},
+            {"engine": "after", "pair": 2, "wall": 0.04320040399761638, "cpu": 0.043043594000000004, "rss_kib": 23844},
+            {"engine": "before", "pair": 2, "wall": 0.025610086995584425, "cpu": 0.025573872999999997, "rss_kib": 23872},
+            {"engine": "before", "pair": 3, "wall": 0.02295259299717145, "cpu": 0.02295604100000001, "rss_kib": 23836},
+            {"engine": "after", "pair": 3, "wall": 0.04037310699641239, "cpu": 0.040378218, "rss_kib": 23772},
+            {"engine": "after", "pair": 4, "wall": 0.02406819000316318, "cpu": 0.024072904000000006, "rss_kib": 23848},
+            {"engine": "before", "pair": 4, "wall": 0.023564366994833108, "cpu": 0.023567424000000003, "rss_kib": 23804},
+            {"engine": "before", "pair": 5, "wall": 0.037278680996678304, "cpu": 0.037283472, "rss_kib": 23768},
+            {"engine": "after", "pair": 5, "wall": 0.0336005249992013, "cpu": 0.033606231, "rss_kib": 23792},
+            {"engine": "after", "pair": 6, "wall": 0.023404181003570557, "cpu": 0.023407894999999998, "rss_kib": 23784},
+            {"engine": "before", "pair": 6, "wall": 0.023194462999526877, "cpu": 0.023198206, "rss_kib": 23872}
+          ],
+          "summary": {
+            "wall": {"before": 0.0241383259963186, "after": 0.030161486502038315, "ratio": 1.2495268523027787},
+            "cpu": {"before": 0.024141974999999996, "after": 0.0301668285, "ratio": 1.2495592634819648},
+            "peak_rss_kib": 23872
+          }
+        },
+        "plume": {
+          "identity": "bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61",
+          "size": 54037,
+          "sha256": "57e0d1517ea259be2d242d3c0993ce8edc2c73cda4573f8f8b8d3114924c3af5",
+          "affinity": [
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "667ee92a7f1d6e5eeb3d77e601e792f176a3431634f824b5c4bf237fb1dbdab7"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.0008690899994689971, "cpu": 0.0008718370000000003, "rss_kib": 22180},
+            {"engine": "after", "pair": 1, "wall": 0.0009813279975787736, "cpu": 0.000983931999999993, "rss_kib": 21976},
+            {"engine": "after", "pair": 2, "wall": 0.0013238350002211519, "cpu": 0.0013273530000000033, "rss_kib": 21932},
+            {"engine": "before", "pair": 2, "wall": 0.0008954219956649467, "cpu": 0.0008979179999999976, "rss_kib": 21988},
+            {"engine": "before", "pair": 3, "wall": 0.0008123820007313043, "cpu": 0.000814556000000001, "rss_kib": 22000},
+            {"engine": "after", "pair": 3, "wall": 0.0011829520008177496, "cpu": 0.0011863359999999962, "rss_kib": 22020},
+            {"engine": "after", "pair": 4, "wall": 0.0010030350022134371, "cpu": 0.0010063929999999943, "rss_kib": 22180},
+            {"engine": "before", "pair": 4, "wall": 0.0007802030013408512, "cpu": 0.0007823419999999984, "rss_kib": 21976},
+            {"engine": "before", "pair": 5, "wall": 0.0008395650002057664, "cpu": 0.0008419370000000009, "rss_kib": 21976},
+            {"engine": "after", "pair": 5, "wall": 0.0019704749938682653, "cpu": 0.001976485, "rss_kib": 21912},
+            {"engine": "after", "pair": 6, "wall": 0.0007832880000933073, "cpu": 0.0007854070000000019, "rss_kib": 22012},
+            {"engine": "before", "pair": 6, "wall": 0.0007886550010880455, "cpu": 0.0007910379999999939, "rss_kib": 21916}
+          ],
+          "summary": {
+            "wall": {"before": 0.0008259735004685353, "after": 0.0010929935015155934, "ratio": 1.323279137763609},
+            "cpu": {"before": 0.000828246500000001, "after": 0.0010963644999999952, "ratio": 1.3237176372009951},
+            "peak_rss_kib": 22180
+          }
+        }
+      }
+    },
+    "d8d90098": {
+      "two": {
+        "script": "79fc41d1b55e11f30b942e14dc5d6c224035555763b9b873ad5b30ae6585ca64",
+        "python": "3.12.3",
+        "decoder": {
+          "identity": "a264160a64ad78dcbad93d6cf98422c40fdf03567ad1cf8ee158b385e34b1e6a",
+          "size": 606915037,
+          "sha256": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+          "affinity": [
+            6,
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "f1cbddeb84e73bce4946e8ff58b54bce91d3835c562d850771a78368b4c6a852"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.6733791079968796, "cpu": 0.9724655229999999, "rss_kib": 24032},
+            {"engine": "after", "pair": 1, "wall": 0.49235741699521895, "cpu": 0.796192301, "rss_kib": 24284},
+            {"engine": "after", "pair": 2, "wall": 0.47937257699959446, "cpu": 0.7465107089999999, "rss_kib": 24024},
+            {"engine": "before", "pair": 2, "wall": 0.5680149580002762, "cpu": 0.7635682380000002, "rss_kib": 24236},
+            {"engine": "before", "pair": 3, "wall": 0.5873176479944959, "cpu": 0.793722367, "rss_kib": 24172},
+            {"engine": "after", "pair": 3, "wall": 0.5029112819975126, "cpu": 0.810829388, "rss_kib": 24080},
+            {"engine": "after", "pair": 4, "wall": 0.4666791299969191, "cpu": 0.7506092050000001, "rss_kib": 24208},
+            {"engine": "before", "pair": 4, "wall": 0.5586767210043035, "cpu": 0.754600951, "rss_kib": 24220},
+            {"engine": "before", "pair": 5, "wall": 0.5934981850004988, "cpu": 0.8010457729999999, "rss_kib": 24200},
+            {"engine": "after", "pair": 5, "wall": 0.49648986299871467, "cpu": 0.8020532869999999, "rss_kib": 24296},
+            {"engine": "after", "pair": 6, "wall": 0.46875099800672615, "cpu": 0.7526413839999999, "rss_kib": 24244},
+            {"engine": "before", "pair": 6, "wall": 0.5801252410019515, "cpu": 0.762136362, "rss_kib": 24228}
+          ],
+          "summary": {
+            "wall": {"before": 0.5837214444982237, "after": 0.4858649969974067, "ratio": 0.8323576280721775},
+            "cpu": {"before": 0.7786453025000001, "after": 0.7744168425, "ratio": 0.9945694657292303},
+            "peak_rss_kib": 24296
+          }
+        },
+        "image": {
+          "identity": "5bdd5c0a4e9e37af7e1eced2c47bf7bebf33c327d9778d26c1766da16fa10b84",
+          "size": 22439947,
+          "sha256": "88746e3ca74463ac280408eec76718172a6872d4608808a1832de0c27639502e",
+          "affinity": [
+            6,
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "f1cbddeb84e73bce4946e8ff58b54bce91d3835c562d850771a78368b4c6a852"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.026392009000119288, "cpu": 0.026396531999999993, "rss_kib": 23752},
+            {"engine": "after", "pair": 1, "wall": 0.04372744699503528, "cpu": 0.043733082000000006, "rss_kib": 23780},
+            {"engine": "after", "pair": 2, "wall": 0.026155628998822067, "cpu": 0.02615929800000001, "rss_kib": 23848},
+            {"engine": "before", "pair": 2, "wall": 0.03430002400273224, "cpu": 0.031318188, "rss_kib": 23776},
+            {"engine": "before", "pair": 3, "wall": 0.03897126200172352, "cpu": 0.038976077, "rss_kib": 23792},
+            {"engine": "after", "pair": 3, "wall": 0.02394095300405752, "cpu": 0.023944817000000007, "rss_kib": 23880},
+            {"engine": "after", "pair": 4, "wall": 0.024134961000527255, "cpu": 0.02413894100000001, "rss_kib": 23804},
+            {"engine": "before", "pair": 4, "wall": 0.03318028100329684, "cpu": 0.030138509, "rss_kib": 23768},
+            {"engine": "before", "pair": 5, "wall": 0.04239030100143282, "cpu": 0.04239607, "rss_kib": 23884},
+            {"engine": "after", "pair": 5, "wall": 0.027591907004534733, "cpu": 0.02759598199999999, "rss_kib": 23800},
+            {"engine": "after", "pair": 6, "wall": 0.03658954799902858, "cpu": 0.036584724, "rss_kib": 23656},
+            {"engine": "before", "pair": 6, "wall": 0.031017723005788866, "cpu": 0.031022196000000002, "rss_kib": 23676}
+          ],
+          "summary": {
+            "wall": {"before": 0.03374015250301454, "after": 0.0268737680016784, "ratio": 0.7964921912927733},
+            "cpu": {"before": 0.031170192, "after": 0.02687764, "ratio": 0.86228663589881},
+            "peak_rss_kib": 23884
+          }
+        },
+        "plume": {
+          "identity": "bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61",
+          "size": 54037,
+          "sha256": "57e0d1517ea259be2d242d3c0993ce8edc2c73cda4573f8f8b8d3114924c3af5",
+          "affinity": [
+            6,
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "f1cbddeb84e73bce4946e8ff58b54bce91d3835c562d850771a78368b4c6a852"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.0007660400005988777, "cpu": 0.000768139000000001, "rss_kib": 22024},
+            {"engine": "after", "pair": 1, "wall": 0.001183667998702731, "cpu": 0.0011870739999999963, "rss_kib": 21956},
+            {"engine": "after", "pair": 2, "wall": 0.0007299880016944371, "cpu": 0.0007321900000000006, "rss_kib": 21920},
+            {"engine": "before", "pair": 2, "wall": 0.0007703230003244244, "cpu": 0.0007722339999999966, "rss_kib": 22000},
+            {"engine": "before", "pair": 3, "wall": 0.000896776000445243, "cpu": 0.0008995430000000026, "rss_kib": 21868},
+            {"engine": "after", "pair": 3, "wall": 0.0013992390013299882, "cpu": 0.0014032340000000032, "rss_kib": 21940},
+            {"engine": "after", "pair": 4, "wall": 0.0012389139956212603, "cpu": 0.0012426380000000042, "rss_kib": 22020},
+            {"engine": "before", "pair": 4, "wall": 0.0008661460014991462, "cpu": 0.0008683639999999965, "rss_kib": 21920},
+            {"engine": "before", "pair": 5, "wall": 0.0017408440035069361, "cpu": 0.0017475460000000026, "rss_kib": 21868},
+            {"engine": "after", "pair": 5, "wall": 0.0010947650007437915, "cpu": 0.001097253999999999, "rss_kib": 21976},
+            {"engine": "after", "pair": 6, "wall": 0.0009241289953934029, "cpu": 0.0009269539999999937, "rss_kib": 21968},
+            {"engine": "before", "pair": 6, "wall": 0.000879885999893304, "cpu": 0.0008827790000000002, "rss_kib": 21904}
+          ],
+          "summary": {
+            "wall": {"before": 0.0008730160006962251, "after": 0.0011392164997232612, "ratio": 1.304920527017538},
+            "cpu": {"before": 0.0008755714999999983, "after": 0.0011421639999999976, "ratio": 1.3044782750466406},
+            "peak_rss_kib": 22024
+          }
+        },
+        "within_process": {
+          "median_ns": {"before": 440483.5, "after": 392607.5},
+          "ratio": 0.8913103442013152,
+          "trials_ns": [
+            {"before": 924092, "after": 470332},
+            {"after": 433106, "before": 478123},
+            {"before": 466043, "after": 406437},
+            {"after": 406275, "before": 443833},
+            {"before": 437622, "after": 389687},
+            {"after": 367167, "before": 409143},
+            {"before": 417978, "after": 371559},
+            {"after": 368051, "before": 404902},
+            {"before": 410478, "after": 363081},
+            {"after": 366598, "before": 439964},
+            {"before": 405427, "after": 384971},
+            {"after": 357427, "before": 407693},
+            {"before": 419743, "after": 366036},
+            {"after": 363313, "before": 419257},
+            {"before": 424297, "after": 385083},
+            {"after": 376519, "before": 402034},
+            {"before": 399375, "after": 357076},
+            {"after": 355151, "before": 395519},
+            {"before": 401184, "after": 373033},
+            {"after": 389689, "before": 382879},
+            {"before": 392061, "after": 342321},
+            {"after": 343207, "before": 427875},
+            {"before": 406515, "after": 359865},
+            {"after": 358406, "before": 414010},
+            {"before": 421549, "after": 378778},
+            {"after": 368124, "before": 446059},
+            {"before": 473398, "after": 406614},
+            {"after": 395050, "before": 444207},
+            {"before": 458985, "after": 383383},
+            {"after": 371927, "before": 426179},
+            {"before": 408143, "after": 473874},
+            {"after": 564129, "before": 665767},
+            {"before": 736225, "after": 706486},
+            {"after": 656449, "before": 748812},
+            {"before": 776639, "after": 666322},
+            {"after": 653634, "before": 732274},
+            {"before": 773747, "after": 655215},
+            {"after": 664105, "before": 755680},
+            {"before": 722710, "after": 647428},
+            {"after": 644983, "before": 731797},
+            {"before": 752147, "after": 654150},
+            {"after": 651210, "before": 734966},
+            {"before": 759808, "after": 648589},
+            {"after": 671563, "before": 733773},
+            {"before": 724109, "after": 671508},
+            {"after": 744644, "before": 747657},
+            {"before": 740528, "after": 657400},
+            {"after": 644365, "before": 734541},
+            {"before": 684496, "after": 541084},
+            {"after": 476092, "before": 515689},
+            {"before": 504871, "after": 452248},
+            {"after": 414914, "before": 433470},
+            {"before": 454289, "after": 390768},
+            {"after": 394447, "before": 417310},
+            {"before": 415180, "after": 373794},
+            {"after": 383066, "before": 441003},
+            {"before": 412177, "after": 345180},
+            {"after": 367501, "before": 405415},
+            {"before": 405067, "after": 353382},
+            {"after": 394594, "before": 398356}
+          ],
+          "affinity": [
+            6,
+            8
+          ],
+          "identity": "bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61"
+        }
+      },
+      "one": {
+        "script": "79fc41d1b55e11f30b942e14dc5d6c224035555763b9b873ad5b30ae6585ca64",
+        "python": "3.12.3",
+        "decoder": {
+          "identity": "a264160a64ad78dcbad93d6cf98422c40fdf03567ad1cf8ee158b385e34b1e6a",
+          "size": 606915037,
+          "sha256": "29f249920167e5a41066e808f2d5a35941e24e3753cd1f38b56e5ef9bf4d1d36",
+          "affinity": [
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "f1cbddeb84e73bce4946e8ff58b54bce91d3835c562d850771a78368b4c6a852"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.8031164979984169, "cpu": 0.8024515699999999, "rss_kib": 23868},
+            {"engine": "after", "pair": 1, "wall": 0.6967575360031333, "cpu": 0.696535106, "rss_kib": 23848},
+            {"engine": "after", "pair": 2, "wall": 0.7044616269995458, "cpu": 0.7044112230000001, "rss_kib": 23804},
+            {"engine": "before", "pair": 2, "wall": 0.7767465800061473, "cpu": 0.776015762, "rss_kib": 24084},
+            {"engine": "before", "pair": 3, "wall": 0.7947341920007602, "cpu": 0.794551915, "rss_kib": 23844},
+            {"engine": "after", "pair": 3, "wall": 0.8072640910031623, "cpu": 0.8071023359999999, "rss_kib": 23804},
+            {"engine": "after", "pair": 4, "wall": 0.7470375529956073, "cpu": 0.746960832, "rss_kib": 23852},
+            {"engine": "before", "pair": 4, "wall": 0.8068953690017224, "cpu": 0.8061820940000001, "rss_kib": 24072},
+            {"engine": "before", "pair": 5, "wall": 0.7397824470026535, "cpu": 0.739158319, "rss_kib": 23812},
+            {"engine": "after", "pair": 5, "wall": 0.7248996889975388, "cpu": 0.7241262490000001, "rss_kib": 23796},
+            {"engine": "after", "pair": 6, "wall": 0.7562256080054794, "cpu": 0.755621737, "rss_kib": 23816},
+            {"engine": "before", "pair": 6, "wall": 0.7505108969999128, "cpu": 0.749982126, "rss_kib": 23808}
+          ],
+          "summary": {
+            "wall": {"before": 0.7857403860034538, "after": 0.735968620996573, "ratio": 0.9366562214524353},
+            "cpu": {"before": 0.7852838385, "after": 0.7355435405, "ratio": 0.93665946558252},
+            "peak_rss_kib": 24084
+          }
+        },
+        "image": {
+          "identity": "5bdd5c0a4e9e37af7e1eced2c47bf7bebf33c327d9778d26c1766da16fa10b84",
+          "size": 22439947,
+          "sha256": "88746e3ca74463ac280408eec76718172a6872d4608808a1832de0c27639502e",
+          "affinity": [
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "f1cbddeb84e73bce4946e8ff58b54bce91d3835c562d850771a78368b4c6a852"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.031308082994655706, "cpu": 0.03130021300000001, "rss_kib": 23880},
+            {"engine": "after", "pair": 1, "wall": 0.0335246129980078, "cpu": 0.03352856700000001, "rss_kib": 23784},
+            {"engine": "after", "pair": 2, "wall": 0.02597924899600912, "cpu": 0.025983936, "rss_kib": 23768},
+            {"engine": "before", "pair": 2, "wall": 0.030998053996881936, "cpu": 0.030955710999999997, "rss_kib": 23872},
+            {"engine": "before", "pair": 3, "wall": 0.03288736999820685, "cpu": 0.032841317999999994, "rss_kib": 23824},
+            {"engine": "after", "pair": 3, "wall": 0.027780876000178978, "cpu": 0.027732715000000005, "rss_kib": 23904},
+            {"engine": "after", "pair": 4, "wall": 0.026663527998607606, "cpu": 0.026667812, "rss_kib": 23784},
+            {"engine": "before", "pair": 4, "wall": 0.038706339000782464, "cpu": 0.03871180999999999, "rss_kib": 23800},
+            {"engine": "before", "pair": 5, "wall": 0.02712572100426769, "cpu": 0.027098384000000003, "rss_kib": 24036},
+            {"engine": "after", "pair": 5, "wall": 0.023466660000849515, "cpu": 0.023471025000000006, "rss_kib": 23784},
+            {"engine": "after", "pair": 6, "wall": 0.0351031559985131, "cpu": 0.03505363, "rss_kib": 23816},
+            {"engine": "before", "pair": 6, "wall": 0.032491573998413514, "cpu": 0.0324517, "rss_kib": 23836}
+          ],
+          "summary": {
+            "wall": {"before": 0.03189982849653461, "after": 0.027222201999393292, "ratio": 0.8533651521778726},
+            "cpu": {"before": 0.031875956500000004, "after": 0.027200263500000002, "ratio": 0.8533159938275107},
+            "peak_rss_kib": 24036
+          }
+        },
+        "plume": {
+          "identity": "bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61",
+          "size": 54037,
+          "sha256": "57e0d1517ea259be2d242d3c0993ce8edc2c73cda4573f8f8b8d3114924c3af5",
+          "affinity": [
+            8
+          ],
+          "readers": {"before": "c99fd85965a8c99a150309f588690d8fb21dccadddf4453256768f4d3700bb26", "after": "f1cbddeb84e73bce4946e8ff58b54bce91d3835c562d850771a78368b4c6a852"},
+          "trials": [
+            {"engine": "before", "pair": 1, "wall": 0.0008832000021357089, "cpu": 0.000885528999999996, "rss_kib": 22028},
+            {"engine": "after", "pair": 1, "wall": 0.0012915340048493817, "cpu": 0.0012950749999999997, "rss_kib": 22016},
+            {"engine": "after", "pair": 2, "wall": 0.0007784629997331649, "cpu": 0.0007807589999999989, "rss_kib": 22028},
+            {"engine": "before", "pair": 2, "wall": 0.0007870920017012395, "cpu": 0.000789386000000003, "rss_kib": 22028},
+            {"engine": "before", "pair": 3, "wall": 0.0012426290049916133, "cpu": 0.0012464059999999985, "rss_kib": 21904},
+            {"engine": "after", "pair": 3, "wall": 0.000867948001541663, "cpu": 0.0008707950000000006, "rss_kib": 21912},
+            {"engine": "after", "pair": 4, "wall": 0.000718166003935039, "cpu": 0.0007202480000000067, "rss_kib": 22016},
+            {"engine": "before", "pair": 4, "wall": 0.0011747619937523268, "cpu": 0.0011778169999999977, "rss_kib": 21920},
+            {"engine": "before", "pair": 5, "wall": 0.0011697570007527247, "cpu": 0.0011729740000000002, "rss_kib": 21936},
+            {"engine": "after", "pair": 5, "wall": 0.0007165150018408895, "cpu": 0.0007182650000000027, "rss_kib": 21916},
+            {"engine": "after", "pair": 6, "wall": 0.0011119269984192215, "cpu": 0.0011155530000000052, "rss_kib": 21984},
+            {"engine": "before", "pair": 6, "wall": 0.0013404760029516183, "cpu": 0.0013442700000000016, "rss_kib": 22000}
+          ],
+          "summary": {
+            "wall": {"before": 0.0011722594972525258, "after": 0.0008232055006374139, "ratio": 0.7022382864602893},
+            "cpu": {"before": 0.001175395499999999, "after": 0.0008257769999999998, "ratio": 0.7025524600017615},
+            "peak_rss_kib": 22028
+          }
+        },
+        "within_process": {
+          "median_ns": {"before": 615328.5, "after": 562882.0},
+          "ratio": 0.9147666652852907,
+          "trials_ns": [
+            {"before": 1753401, "after": 1134986},
+            {"after": 877547, "before": 819978},
+            {"before": 766238, "after": 703351},
+            {"after": 750642, "before": 749611},
+            {"before": 696607, "after": 591346},
+            {"after": 576674, "before": 616328},
+            {"before": 582559, "after": 501899},
+            {"after": 503940, "before": 603427},
+            {"before": 642163, "after": 618882},
+            {"after": 610147, "before": 732328},
+            {"before": 715964, "after": 684571},
+            {"after": 670277, "before": 865829},
+            {"before": 863405, "after": 766379},
+            {"after": 767610, "before": 892624},
+            {"before": 895407, "after": 766359},
+            {"after": 750016, "before": 868621},
+            {"before": 773670, "after": 711616},
+            {"after": 734323, "before": 823122},
+            {"before": 835484, "after": 740194},
+            {"after": 850560, "before": 857635},
+            {"before": 826394, "after": 755052},
+            {"after": 721256, "before": 830791},
+            {"before": 816801, "after": 701977},
+            {"after": 685129, "before": 785468},
+            {"before": 799037, "after": 700825},
+            {"after": 649696, "before": 730446},
+            {"before": 682700, "after": 576422},
+            {"after": 545276, "before": 614329},
+            {"before": 598269, "after": 547940},
+            {"after": 522735, "before": 570438},
+            {"before": 519289, "after": 446388},
+            {"after": 440112, "before": 504639},
+            {"before": 489934, "after": 420056},
+            {"after": 418800, "before": 455161},
+            {"before": 453759, "after": 406371},
+            {"after": 409973, "before": 464904},
+            {"before": 460230, "after": 409384},
+            {"after": 410090, "before": 468127},
+            {"before": 469871, "after": 404180},
+            {"after": 404958, "before": 451595},
+            {"before": 450497, "after": 404358},
+            {"after": 392767, "before": 447434},
+            {"before": 444806, "after": 399460},
+            {"after": 398047, "before": 446233},
+            {"before": 444587, "after": 394310},
+            {"after": 411987, "before": 456155},
+            {"before": 447399, "after": 402492},
+            {"after": 388391, "before": 444857},
+            {"before": 450501, "after": 390509},
+            {"after": 403196, "before": 457559},
+            {"before": 557680, "after": 511576},
+            {"after": 456892, "before": 503645},
+            {"before": 479557, "after": 402995},
+            {"after": 402610, "before": 459140},
+            {"before": 603148, "after": 549342},
+            {"after": 601014, "before": 644371},
+            {"before": 666689, "after": 600201},
+            {"after": 600982, "before": 670388},
+            {"before": 764468, "after": 640179},
+            {"after": 644386, "before": 731563}
+          ],
+          "affinity": [
+            8
+          ],
+          "identity": "bdbc8e8e164d8496bd781972e3560c2591729abbedd97ab66685229d1ac98e61"
+        }
+      }
+    }
+  }
+}
