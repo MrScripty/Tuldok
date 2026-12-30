@@ -888,6 +888,19 @@ class ProjectDocuments:
             raise SnapshotError('Choose normal repository-relative paths.', 'invalid')
         yield from _files_from_location(self.top, self.commit, limits, regular_only=True)
 
+    def required_regular(self, paths, limit):
+        """Read regular repository files in request order, including repeated paths."""
+        paths = tuple(paths)
+        limits = dict.fromkeys(paths, limit)
+        if any(documents.relative_path_problem(path) for path in limits):
+            raise SnapshotError('Choose normal repository-relative paths.', 'invalid')
+        entries = {}
+        for path, entry in zip(limits, _file_entries(self.top, self.commit, limits, regular_only=True), strict=True):
+            if entry is None:
+                raise SnapshotError(f'Restore {path} as a regular file at {self.commit}.', 'invalid')
+            entries[path] = entry
+        return _required_contents(self.top, [entries[path] for path in paths])
+
     def required(self, local, root):
         """Read in request order. No blob is needed if any required document is absent."""
         limits = {self._local(name): size for name, size in local.items()}

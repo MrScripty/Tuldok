@@ -24,34 +24,53 @@ def _recipes(project, commit, manifest, subjects):
     files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in paths}, {})
     if files is None:
         raise ValueError('Restore all recipe definitions at the evaluation commit.')
+    base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
     remaining = study_limits.MAX_BYTES
+    for batch, size in _recipe_groups(subjects, files, base):
+        remaining -= size
+        paths = [path for _, _, path in batch if path is not None]
+        settings = revision.required_regular(paths, folder.DEFINITION_LIMIT) if paths else iter(())
+        for subject, run, path in batch:
+            if path is not None:
+                raw = next(settings)
+                remaining -= len(raw)
+            if remaining < 0:
+                raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
+            if path is not None:
+                try:
+                    run['settings'] = documents.decode(raw)
+                except documents.DocumentError as exc:
+                    raise ValueError(f'Check {path} at {commit}. {exc}') from exc
+            yield subject, run
+
+
+def _recipe_groups(subjects, files, base):
+    """Collect settings requests without retaining an entire study of decoded recipes."""
+    batch, size = [], 0
     for subject, raw in zip(subjects, files, strict=True):
-        remaining -= len(raw)
+        if batch and (len(batch) == 64 or size + len(raw) > 1 << 20):
+            yield batch, size
+            batch, size = [], 0
+        size += len(raw)
         doc = documents.decode(raw)
         if documents.schema_problems('recipe', doc) or doc.get('kind') != 'recipe':
             raise ValueError(f"Invalid recipe for {subject['name']}.")
         check.check_execution(doc, 'recipe', subject['recipe']+'.json', saved_cases.reject_error)
         run = dict(doc.get('run', {}))
-        if 'settings_file' in run and 'settings' in run:
-            raise ValueError('Use one source of recipe settings.')
+        path = None
         if 'settings_file' in run:
+            if 'settings' in run:
+                raise ValueError('Use one source of recipe settings.')
             path = run.pop('settings_file')
-            base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
             if base is None or documents.relative_path_problem(path):
                 raise ValueError('Use a regular settings file inside the committed code root.')
-            key = posixpath.join(base, path)
-            settings = revision.required({}, {key: folder.DEFINITION_LIMIT})
-            if settings is None:
-                raise ValueError(f'Restore {key} at the evaluation commit.')
-            raw = next(settings)
-            remaining -= len(raw)
-            run['settings'] = documents.decode(raw)
-        if remaining < 0:
-            raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
+            path = posixpath.join(base, path)
         words = [*run.get('command', []), *run.get('env', {}).values()]
         if not any('settings' in documents.placeholders(word) for word in words):
             raise ValueError(f"Expected {subject['name']} to read {{settings}}.")
-        yield subject, run
+        batch.append((subject, run, path))
+    if batch:
+        yield batch, size
 
 
 def _arm_label(value, arm_type, field, subject):

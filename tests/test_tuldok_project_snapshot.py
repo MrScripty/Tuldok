@@ -132,6 +132,20 @@ class CommittedFiles(Repository):
             self.assertEqual(list(docs.required({'train.py': None}, {})), [None])
             self.assertFalse(any('cat-file' in c.args for c in git.call_args_list))
 
+    def test_regular_requests_preserve_repeats_and_refuse_an_incomplete_group(self):
+        docs = snapshot.ProjectDocuments(self.repo / 'lab')
+        paths = ['README.md', 'configs/k1.json', 'README.md']
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(list(docs.required_regular(iter(paths), 4)), [b'top\n', b'{}\n', b'top\n'])
+            reads = [c for c in git.call_args_list if 'cat-file' in c.args]
+            self.assertEqual(len(reads), 1)
+            self.assertEqual(len(reads[0].kwargs['input_data'].splitlines()), 2)
+            git.reset_mock()
+            for invalid in ('../README.md', 'configs', 'missing.json'):
+                with self.assertRaises(SnapshotError):
+                    list(docs.required_regular([*paths, invalid], 4))
+            self.assertFalse(any('cat-file' in c.args for c in git.call_args_list))
+
     def test_required_bounds_prefetch_by_count_and_bytes(self):
         paths = {f'n{i}': 10 for i in range(65)}
         for path in paths:
