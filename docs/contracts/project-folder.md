@@ -7720,6 +7720,15 @@ This is separate from the command's own outcome.
   `verification_seconds` measures the final check of the staged state.
   `restore_seconds` comes from the trainer. Omitted, invalid or unmeasured
   durations appear as null. These times exclude queueing and retraining.
+- A trainer can additionally report `construction_seconds` in
+  `continuation.json` for model, optimizer and scheduler setup. Measure
+  wall time and exclude that same interval from `restore_seconds` when
+  setup overlaps verification. For example, 0.8 seconds of construction
+  concurrent with 0.5 seconds of verification, followed by 0.2 seconds
+  of loading, gives 0.8 seconds of construction and 0.2 seconds of
+  additional restore time. If the field is absent it stays absent in
+  run details. Invalid values appear as unknown. Both fields are
+  trainer observations. Neither determines checkpoint acceptance.
 - `last_logged_step` comes from the last complete line in a bounded read
   of the parent's training metrics. `logged_step_gap` subtracts the
   selected step. The gap is null if the last step is unknown or earlier
