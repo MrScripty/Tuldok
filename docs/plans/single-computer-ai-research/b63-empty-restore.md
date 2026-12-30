@@ -142,6 +142,6 @@ Peak trainer RSS was 1,243,364 KiB.
 
 **Neither timing result replicated.** Empty allocation reduced median
 restore time by 0.66%. It reached step 27 in 1.77% less time than
-the faster direct control and 1.56% more time than ordinary managed
+the faster direct control and 1.55% more time than ordinary managed
 recovery. Keep ordinary initialization. The two series do not isolate
 which host conditions contributed to the different margins.
