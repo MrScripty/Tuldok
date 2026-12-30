@@ -55,6 +55,12 @@ class JEPA(nn.Module):
         self.target = deepcopy(self.context).requires_grad_(False)
         self.predictor = nn.Sequential(spatial(width + 2 * HORIZON, width), nn.GELU(), spatial(width, width))
 
+    def start_teacher(self, seed):
+        """Replace only the frozen CPU target with a fresh encoder draw before training."""
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(seed)
+            self.target.load_state_dict(JEPA(self.context[0].out_channels).context.state_dict())
+
     def forward(self, frame, actions, conditioned):
         code = normalize(self.context(frame[:, None]))
         commands = actions.movedim(-1, 2).flatten(1, 2) * 4
@@ -115,6 +121,8 @@ def train_backbone(data, cfg, out):
     torch.manual_seed(cfg['seed'])
     generator = torch.Generator().manual_seed(cfg['seed'] + 1)
     model = JEPA(cfg['width'])
+    if 'teacher_seed' in cfg:
+        model.start_teacher(cfg['teacher_seed'])
     initial = hashlib.sha256(nn.utils.parameters_to_vector(model.parameters()).detach().numpy().tobytes())
     direct = cfg.get('objective') == 'direct'
     if direct:
