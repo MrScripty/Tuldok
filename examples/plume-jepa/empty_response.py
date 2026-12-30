@@ -53,9 +53,9 @@ def score(ids, models):
         rho = np.repeat((normal*scale[:, None, None])[:, None], 2, axis=1)
         for t in range(8, 16):
             rho = step(rho, commands[:, :, t])
-        if not targets:
-            reference = rho
-        np.testing.assert_allclose(rho, reference*scale[:, None, None, None], atol=1e-12, rtol=0)
+        # The density-dependent diffusivity conserves mass but changes shape.
+        mass = np.repeat((normal.sum((1, 2))*scale)[:, None], 2, axis=1)
+        np.testing.assert_allclose(rho.sum((-2, -1)), mass, atol=1e-12, rtol=1e-12)
         y = rho.reshape(-1, 24, 24).astype('f4').astype('f8')
         g = gradient(y)
         targets.append(np.stack((g, g, y)))
