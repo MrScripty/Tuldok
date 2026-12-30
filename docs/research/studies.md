@@ -62,6 +62,14 @@ the controlled transport simulator. General fluid prediction remains
 untested. See the [GPU measurements](../plans/single-computer-ai-research/s2-results.json)
 and [interactive CPU scene](../plans/single-computer-ai-research/s1-scene-33.html).
 
+An [interrupted training run](../plans/single-computer-ai-research/m11-plume-recovery.md)
+let us test a different explanation. If the gather model simply got
+the total mass wrong, scaling the final forecast to the initial mass
+should recover the density field. This helped all twelve validation
+families at update 3,500, yet average error remained 56.57%. The
+model also put density in the wrong places. This is a diagnostic
+on one seed. The original test result above is unchanged.
+
 ## Smaller experiments and negative findings
 
 * [Does the JEPA ranking flip on the same plumes?](jepa-case-overlap.md)

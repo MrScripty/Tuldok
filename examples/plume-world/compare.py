@@ -62,6 +62,10 @@ def compare(root, destination, seed, scene=None):
               for k, i in enumerate(ids) if scene is None or int(i) == scene]
     require(scenes, 'Choose a scene ID from the test split.')
     payload = dict(seed=seed, scenes=scenes, runs=runs, matrix=report['matrix'])
+    write_viewer(destination, payload)
+
+
+def write_viewer(destination, payload):
     template = Path(__file__).with_name('viewer.html').read_text()
     with destination.open('x', encoding='utf-8') as f:
         f.write(template.replace('__PLUME_DATA__', json.dumps(payload, allow_nan=False).replace('<', r'\u003c')))
