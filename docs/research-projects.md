@@ -88,6 +88,22 @@ see the design and its branches. Follow **Parents and inputs** for the
 selected model. **Earlier studies** describes research history. Only
 an explicit import identifies a transfer between saved projects.
 
+Choose **Study family** in the middle column to trace a question across
+studies. An analysis without models opens in this view automatically.
+Read the **Study path** from the earliest linked study down to the
+selection. When a study draws on several sources, each appears under
+**Earlier sources** with its recorded role. Choose one to continue
+backwards. **Follow-ups** shows the next branches from the selection.
+**Compared studies** lets you move between controls in either direction.
+Choose **Models** to return to the model diagram when available.
+
+In the retained collection, search for `Does steering explain`. Choose
+**Twelve-pair replication** to see how the JEPA question developed from
+the original plume study. An inventory link identifies a data source.
+Use the exact model and run records to establish weight inheritance.
+An entry with no recorded links stays separate even if its name or
+seed matches another study.
+
 The library shows a read-only snapshot captured when you open the
 project. The project tree and its build commands still belong to
 the open project. Each saved diagram shows the whole study up to 256
@@ -618,6 +634,33 @@ files shown in the report. Increase the limit if paths were omitted.
 Check for shared runs and use the [full report](contracts/project-folder.md#compare-two-saved-builds)
 to inspect commits before treating this as an independent replay.
 
+### Get the files from this build
+
+After changing an evaluator, check the plan. If only the evaluator should
+run, keep `--targets-only` on the build. This refuses a new upstream fit.
+Save the result outside the checkout in a private folder.
+
+```bash
+tu plan "$PROJECT" benchmarks/chars-validation
+tu build "$PROJECT" benchmarks/chars-validation --targets-only --yes --json > "$result"
+```
+
+On success the `tuldok_build_result_v1` object lists the selected
+`products`, including reused inputs. Match `reference` and `subject`,
+then read `directory` and `outputs`. Each row identifies the exact
+`run_id` and commit, even if another build has already published a newer
+version. It also marks reuse, scratch work and adopted files. If nothing
+ran, `steps` is empty and the selected products are still present.
+An `exploratory` result needs review before use as evidence. The local
+paths are private and historical files can be removed later.
+
+The command requires explicit confirmation with `--yes`. You can use
+`--review FILE` with a saved selection. Check the exit status first.
+A refusal can leave stdout empty. A failed step returns `ok: false`,
+step states and run IDs with an empty product list. Inspect the run logs
+locally. A sweep returns `sweep_run` for `tu sweep --run`. Check individual
+trial outcomes there even when the schedule finished successfully.
+
 ### Return to an earlier evaluator
 
 After committing a return to earlier evaluation code, check whether
@@ -836,6 +879,42 @@ then run
 For a scripted end-to-end check with a second application checkout see
 [Rehearse collaboration](../examples/text-intents/README.md#rehearse-collaboration-from-scratch).
 
+## Recover a private project in one command
+
+Use the directory made by `tu backup-project` and the SHA-256 you
+kept separately at capture. **Only recover a backup you trust.**
+The database dump can execute SQL with your local role's privileges.
+The digest establishes which bytes you selected. It cannot establish
+trust in the author or in the training code.
+
+Choose a fresh local profile for a rehearsal. Configure
+`TULDOK_DATABASE_URL` and `TULDOK_PROJECT_HOME` for that profile.
+Install Git and compatible PostgreSQL clients (`pg_restore` and
+`psql`) on PATH. The database role must be able to create schemas.
+Allow space for a private copy of the backup, an expanded database
+dump in temporary storage, the checkout and the restored database.
+Choose a new checkout outside both the project home and the backup.
+
+```sh
+tu recover-project "$BACKUP" "$CHECKOUT" --expect "$SAVED_SHA256"
+```
+
+Open the printed folder in the same profile. The operation keeps
+local Git branches, tags, recorded runs, saved products and interrupted
+checkpoints. It refuses an existing project schema, project storage
+directory or checkout. It leaves other projects alone.
+
+Check local interpreter bindings, external training data and paths
+in your own code before building. Review `tu doctor PROJECT`, your
+study verifier and `tu plan PROJECT TARGET`. Choose any continuation
+explicitly. Recovery doesn't start training.
+
+Keep the backup until you have checked the result. A crash or disk
+error can leave a directory or a temporary database schema behind.
+Check the profile before retrying and use fresh destinations if in
+doubt. See the [Python interface](contracts/script-v1.md#recover-a-private-project)
+and [two recovery checks](plans/single-computer-ai-research/r19-recover-project.md).
+
 ## Upgrading a beta project
 
 Commit or back up saved research and protect the existing database and
@@ -940,6 +1019,13 @@ recipes. A checkpoint missing from the copy can go undetected unless a
 continuation selected it. An interrupted attempt can lack an independent
 digest for its output. A valid local manifest cannot authenticate the
 archive. Use an original file inventory or archive checksum too.
+
+If verification stops at a named checkpoint step, keep the original
+copy intact. Compare the Tuldok versions on the two machines first.
+An older reader can reject a valid save with newer measurement fields.
+Retry with the writer's version or a compatible release. If verification
+still fails, compare that step's files with a separately verified backup.
+See the [offline recovery check](plans/single-computer-ai-research/r22-offline-install.md).
 
 When the preview agrees, set REVIEW to the printed identifier and run
 

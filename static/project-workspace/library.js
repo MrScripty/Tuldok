@@ -86,7 +86,7 @@ window.LabLibrary = (() => {
       const byId = new Map();
       for (const item of items) {
         require(text(item.id) && text(item.title) && !byId.has(item.id));
-        byId.set(item.id, {...item, parents:[], children:[]});
+        byId.set(item.id, {...item, parents:[], children:[], peers:new Set()});
       }
       return byId;
     }
@@ -100,6 +100,14 @@ window.LabLibrary = (() => {
         for (const [id,kinds] of Object.entries(item.links)) {
           require(Array.isArray(kinds) && kinds.length && kinds.every(text));
           link(items.get(id), item, kinds.join(' + '));
+        }
+        if (item.comparedWith === undefined) continue;
+        require(Array.isArray(item.comparedWith) && item.comparedWith.length <= 50);
+        for (const id of item.comparedWith) {
+          const peer = items.get(id);
+          require(peer && peer !== item);
+          item.peers.add(peer);
+          peer.peers.add(item);
         }
       }
     }
@@ -132,20 +140,7 @@ window.LabLibrary = (() => {
       study.filename = filename;
       study.models = named(study.models);
       local(study.models);
-      for (const model of study.models.values()) {
-        model.study = study;
-        model.peers = new Set();
-      }
-      for (const model of study.models.values()) {
-        if (model.comparedWith === undefined) continue;
-        require(Array.isArray(model.comparedWith) && model.comparedWith.length <= 50);
-        for (const id of model.comparedWith) {
-          const peer = study.models.get(id);
-          require(peer && peer !== model);
-          model.peers.add(peer);
-          peer.peers.add(model);
-        }
-      }
+      for (const model of study.models.values()) model.study = study;
     }
     for (const study of studies.values()) for (const m of study.models.values()) {
       const src = m.origin;
@@ -272,30 +267,81 @@ window.LabLibrary = (() => {
     const tree = add(box,'div','library-tree');
     const grid = add(box,'div','library-grid');
     const studies = add(grid,'div','library-studies');
-    const models = add(grid,'div','library-models');
+    const explorer = add(grid,'div','library-explorer');
+    const switcher = add(explorer,'div','library-switch');
+    const models = add(explorer,'div','library-models');
+    const family = add(explorer,'div','library-family');
     const detail = add(grid,'div','library-detail'); detail.tabIndex = -1;
     let study = here, model = here.models.get(selected) || here.models.values().next().value;
+    let preferFamily = false;
+    function switchView(show) {
+      preferFamily = show;
+      paint();
+      switcher.querySelector('[aria-pressed=true]').focus();
+    }
+    const showModels = button(switcher,'Models',()=>switchView(false),'btn sm library-show-models');
+    const showFamily = button(switcher,'Study family',()=>switchView(true),'btn sm library-show-family');
 
-    function pick(s,m,focusModel = !!m) {
+    function pick(s,m,focusModel = !!m,follow = false) {
+      preferFamily = follow;
       study = s; model = m || s.models.values().next().value;
       search.value = ''; error.textContent = '';
       paint();
-      const panel = focusModel || !s.models.size ? detail : models;
+      const panel = family.childElementCount ? family : focusModel || !s.models.size ? detail : models;
       (panel.querySelector('[aria-current]') || panel).focus();
       if (window.innerWidth < 760) {
-        panel.scrollIntoView({block:'start'});
+        (panel === detail ? detail : explorer).scrollIntoView({block:'start'});
         const row = models.querySelector('[aria-current]');
         if (panel === detail && row) {
           // Leave the selected recipe immediately above its details on small screens.
-          models.scrollTop -= models.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom - 8;
+          explorer.scrollTop -= explorer.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom - 8;
           box.scrollTop -= Math.max(0, box.getBoundingClientRect().top + 8 - row.getBoundingClientRect().top);
         }
       }
     }
 
+    function studyFamily() {
+      const visit = other => pick(other,undefined,false,true);
+      const group = (title,cls,edges) => {
+        if (!edges.length) return;
+        const section = add(family,'section',cls);
+        add(section,'h3',null,title);
+        for (const {other,label} of edges) {
+          const row = button(section,other.title,()=>visit(other),'library-row');
+          add(row,'small',null,typeof other.revision === 'string' && other.revision ? other.revision.slice(0,10) : other.id);
+          if (label) add(row,'small','library-role',label);
+        }
+      };
+      // Work backwards until the path forks. Keep all alternatives visible
+      // instead of turning an arbitrary source into a primary ancestor.
+      const chain = [], seen = new Set([study]);
+      let head = study;
+      while (head.parents.length === 1 && !seen.has(head.parents[0].other)) {
+        const edge = head.parents[0];
+        chain.push(edge);
+        head = edge.other;
+        seen.add(head);
+      }
+      add(family,'h3',null,'Study family');
+      add(family,'p',null,'These links describe research history. Check model inputs for weight transfers.');
+      if (head.parents.some(e=>seen.has(e.other))) add(family,'p','failure','Cycle in the saved study links.');
+      group('Earlier sources','library-earlier library-fork',head.parents);
+      group('Study path','library-earlier library-chain',chain.reverse());
+      const current = add(family,'div','library-focus',study.title);
+      current.tabIndex = -1;
+      current.setAttribute('aria-current','true');
+      add(current,'small',null,'Selected study');
+      if (!study.parents.length && !study.children.length && !study.peers.size) {
+        add(family,'p',null,'No source, follow-up or comparison recorded for this study.');
+      }
+      group('Follow-ups · '+study.children.length,'library-later',study.children);
+      group('Compared studies','library-peers',Array.from(study.peers,other=>({other})));
+    }
+
     function paint() {
       forget.hidden = !saved.length;
       tree.replaceChildren(); studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
+      family.replaceChildren(); switcher.hidden = true;
       const q = search.value.trim().toLowerCase();
       const options = new Map();
       for (const s of [here,...saved,...desktop]) {
@@ -313,18 +359,27 @@ window.LabLibrary = (() => {
       }
       const list = options.get(study);
       if (!list.includes(model)) model = list[0];
-      if (study !== here) diagram(tree,study,model,pick);
-      add(models,'h3',null,'Models and checkpoints · '+list.length);
-      for (const [m,depth] of branches(list)) {
-        const b = button(models,m.title,()=>pick(study,m),'library-row');
-        if (depth) {
-          b.classList.add('library-branch');
-          b.style.setProperty('--depth', String(Math.min(depth, 5)));
+      const linked = study.parents.length || study.children.length || study.peers.size;
+      const history = !model || (preferFamily && linked > 0);
+      switcher.hidden = !model || !linked;
+      showModels.textContent = 'Models · '+list.length;
+      showFamily.setAttribute('aria-pressed',String(!!history));
+      showModels.setAttribute('aria-pressed',String(!history));
+      if (history) {
+        studyFamily();
+      } else {
+        if (study !== here) diagram(tree,study,model,pick);
+        add(models,'h3',null,'Models and checkpoints · '+list.length);
+        for (const [m,depth] of branches(list)) {
+          const b = button(models,m.title,()=>pick(study,m),'library-row');
+          if (depth) {
+            b.classList.add('library-branch');
+            b.style.setProperty('--depth', String(Math.min(depth, 5)));
+          }
+          add(b,'small',null,m.id);
+          if (m === model) b.setAttribute('aria-current','true');
         }
-        add(b,'small',null,m.id);
-        if (m === model) b.setAttribute('aria-current','true');
       }
-      if (!list.length) add(models,'p',null,'This study has no indexed models.');
       const fact = (label,value) => {
         if (typeof value === 'string' && value) {
           add(detail,'h4',null,label); add(detail,'code',null,value);
@@ -332,6 +387,8 @@ window.LabLibrary = (() => {
       };
       const relatives = (title,edges,cls) => {
         if (!edges.length) return;
+        // The family panel already shows both groups, including all source roles.
+        if (history && (edges === study.parents || edges === study.children)) return;
         const group = add(detail,'div',cls);
         add(group,'h4',null,title);
         for (const {other,label} of edges) {
@@ -341,9 +398,16 @@ window.LabLibrary = (() => {
           if (target !== study && other.study) add(b,'small',null,target.title);
         }
       };
-      add(detail,'small',null,study.title);
-      add(detail,'h3',null,model ? model.title : 'Study details');
-      if (model) {
+      add(detail,'small',null,history ? 'Study details' : study.title);
+      add(detail,'h3',null,history ? study.title : model ? model.title : 'Study details');
+      if (history) {
+        const counts = [[study.models.size,'indexed model or checkpoint','indexed models and checkpoints'],
+          [study.parents.length,'source'], [study.children.length,'follow-up'], [study.peers.size,'comparison']];
+        const summary = counts.filter(([n])=>n).map(([n,label,many=label+'s'])=>
+          n+' '+(n===1 ? label : many)).join(' · ');
+        if (summary) add(detail,'p',null,summary);
+        fact('Source relationships',[...new Set(study.parents.map(edge=>edge.label))].join(' · '));
+      } else if (model) {
         add(detail,'code',null,model.id);
         if (model.unsaved) add(detail,'p',null,'Unsaved changes at capture');
         relatives('Parents and inputs',model.parents,'library-parents');
@@ -394,11 +458,14 @@ window.LabLibrary = (() => {
         }
       }
       detail.scrollTop = 0;
-      for (const panel of [studies,models]) {
+      for (const panel of [studies,explorer]) {
         const row = panel.querySelector('[aria-current]');
         if (!row) continue;
         const top = row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-        if (top < 0 || top + row.offsetHeight > panel.clientHeight) panel.scrollTop += top - panel.clientHeight/3;
+        const inset = panel === explorer ? switcher.offsetHeight : 0;
+        if (top < inset || top + row.offsetHeight > panel.clientHeight) {
+          panel.scrollTop += top - inset - (panel.clientHeight - inset)/3;
+        }
       }
     }
 
@@ -421,7 +488,7 @@ window.LabLibrary = (() => {
     });
     box.addEventListener('close',()=>{ box.remove(); if (dialog === box) dialog = null; });
     box.addEventListener('keydown',e=>{ if (e.key === 'Escape') e.stopPropagation(); });
-    search.addEventListener('input',paint);
+    search.addEventListener('input',()=>{ preferFamily = false; paint(); });
     document.body.append(box);
     box.showModal(); paint(); search.focus();
   }

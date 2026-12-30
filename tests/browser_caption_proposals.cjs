@@ -117,8 +117,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   await until(async()=> (await request('caption-proposals/'+recoveryId)).status==='completed');
   // A full new document restores sessionStorage before its first held reconciliation.
   const reloadHook=await send('Page.addScriptToEvaluateOnNewDocument',{source:'window.captionNativeFetch=window.fetch;window.captionHoldReconcile=true;window.captionReconcileHeld=false;window.captionPostedIds=[];window.fetch=async(...args)=>{if(args[0]==="/api/workbench/caption-proposals" && args[1]?.method!=="POST" && captionHoldReconcile){captionHoldReconcile=false;captionReconcileHeld=true;await new Promise(resolve=>window.captionReconcileRelease=resolve);}if(args[0]==="/api/workbench/caption-proposals" && args[1]?.method==="POST")captionPostedIds.push(JSON.parse(args[1].body).request_id);return captionNativeFetch(...args);};'});
-  const previousFrame=(await send('Page.getFrameTree')).frameTree.frame;
-  await send('Page.reload');await until(()=>pageLoads.reloaded(previousFrame));
+  await pageLoads.reload(send, until);
   await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(rows[0].id);
   await until(()=>evaluate('captionReconcileHeld'));
   assert.equal(await evaluate('captionProposalPendingRequest?.request_id'),recoveryId,'A full reload must synchronously restore the unresolved ID');
@@ -189,7 +188,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   const history=await send('Page.getNavigationHistory');await send('Page.navigateToHistoryEntry',{entryId:history.entries[history.currentIndex-1].id});
   await until(()=>evaluate('location.pathname==="/workbench" && document.getElementById("notice")?.textContent==="Collection ready."'));
   await open(rows[0].id);await refresh();assert.equal((await request('caption-proposals')).jobs.length,count,'Browser navigation must not restart inference');
-  await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(rows[0].id);await refresh();
+  await pageLoads.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(rows[0].id);await refresh();
   assert.equal((await request('caption-proposals')).jobs.length,count);assert.equal(await evaluate('current.target_proposal.job_id'),job.id);
   await revealWorkbenchControl(evaluate, "#caption-proposal-panel");
   await evaluate('document.getElementById("caption-proposal-panel").open=true;document.getElementById("caption-proposal-panel").scrollIntoView();');
@@ -210,8 +209,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   assert.deepEqual(await evaluate('captionErrorResponses'),[400]);const lostErrorBody=await evaluate('JSON.parse(sessionStorage.getItem(captionProposalRecoveryKey))');
   assert.equal((await request('caption-proposals')).jobs.length,beforeLostErrorJobs);assert.equal(await requestCount(),beforeLostErrorInference);
   await refresh();assert.equal(await evaluate('captionProposalPendingRequest.request_id'),lostErrorBody.request_id);
-  const errorFrame=(await send('Page.getFrameTree')).frameTree.frame;
-  await send('Page.reload');await until(()=>pageLoads.reloaded(errorFrame));await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(rows[0].id);await refresh();
+  await pageLoads.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(rows[0].id);await refresh();
   assert.deepEqual(await evaluate('captionProposalPendingRequest'),lostErrorBody);
   await start('Changed intent after lost error reply');assert.deepEqual(await evaluate('captionProposalPendingRequest'),lostErrorBody);
   assert.equal((await request('caption-proposals')).jobs.length,beforeLostErrorJobs);assert.equal(await requestCount(),beforeLostErrorInference);

@@ -57,6 +57,12 @@ class ByteDecoder(unittest.TestCase):
         self.root = Path(tmp.name)
         self.cfg = self.prep.settings('quick')
 
+    def test_two_requested_stops_preserve_the_uninterrupted_fit(self):
+        from measured_stop_check import check_stops
+        data = self.root / 'train.bin'
+        self.np.random.default_rng(71).integers(0, 256, (8192, 2), dtype='<u2').tofile(data)
+        check_stops(self, self.cfg, data)
+
     def test_cuda_study_uses_the_build_and_pins_the_distribution_version(self):
         destination = self.root / 'gpu'
         version = metadata.version

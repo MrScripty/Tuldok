@@ -339,6 +339,14 @@ explains the calculation and what it can establish.
 
 ## Interrupt and reproduce
 
+For a planned stop, use `plume_project cancel RUN_ID --checkpoint`
+in another terminal after the managed trainer starts. Wait for the
+attempt to end and inspect the verified step. The trainer saves after
+a complete measured update. It can advance during the request or finish
+first. Resume from the actual saved step, which can fall between
+periodic saves. Keep the same trainer revision for continuation.
+See [measured stops](../../docs/contracts/project-folder.md#interrupted-training-in-a-matrix).
+
 The quick checkpoint is at step 8 and the pilot checkpoint at 600.
 Inspect the failed run and replace the recipe, run ID, step and checkpoint
 identity with those of your attempt. Review the continuation before

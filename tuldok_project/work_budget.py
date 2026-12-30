@@ -536,7 +536,7 @@ def _effective_work(project, subject, row, window):
         raise ProjectError(f'{subject} cannot establish effective training work. {reason} '
                            'Inspect the interrupted runs or use an uninterrupted fit.', 'invalid')
 
-    schedule = work.recovery_schedule(window, prefix=False)
+    schedule = work.recovery_schedule(window, prefix=False, start_step=row['continuation']['step'])
     training = window['training']
     per_step = window['units'] // window['steps']
     fields = ('reference', 'commit', 'environment', 'inputs', 'mask', *THREADS)
@@ -572,11 +572,10 @@ def _effective_work(project, subject, row, window):
         if parent['id'] != choice['run'] or parent['state'] not in (*builds.ENDED_BADLY, 'cancelled'):
             refuse('The selected parent is not an interrupted attempt.')
         segment = saved.get('window')
-        if work.recovery_schedule(segment, prefix=True) != schedule:
-            refuse('Checkpoint interval or retention changed between attempts.')
         start = parent['continuation']['step'] if parent['continuation'] else 0
-        if ((schedule and choice['step'] % schedule[0])
-                or start + segment['steps'] + segment['training']['warmup_steps'] != choice['step']
+        if work.recovery_schedule(segment, prefix=True, start_step=start) != schedule:
+            refuse('Checkpoint interval or retention changed between attempts.')
+        if (start + segment['steps'] + segment['training']['warmup_steps'] != choice['step']
                 or segment['units'] != segment['steps'] * per_step
                 or any(segment[k] != window[k] for k in ('workload', 'unit', 'precision', 'batch_size',
                                                          'context_length', 'timing'))

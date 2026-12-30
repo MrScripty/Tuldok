@@ -125,6 +125,18 @@ jobs:
       - run: build/workspace-agent/bin/python -m unittest discover -s tests -p test_experiment_lineage.py
       - run: node --check static/experiment-lineage.js
       - run: node tests/test_experiment_lineage_controller.cjs
+      - name: Restore private project archives with matching PostgreSQL clients
+        run: |
+          mkdir -p "$RUNNER_TEMP/recovery-tools"
+          for command in pg_restore psql; do
+            cat > "$RUNNER_TEMP/recovery-tools/$command" <<'SH'
+          #!/bin/sh
+          exec docker exec -i -e PGUSER -e PGDATABASE -e PGHOST -e PGPORT -e PGPASSWORD \
+            "${{ job.services.postgres.id }}" "${0##*/}" "$@"
+          SH
+            chmod 700 "$RUNNER_TEMP/recovery-tools/$command"
+          done
+          echo "$RUNNER_TEMP/recovery-tools" >> "$GITHUB_PATH"
       - run: build/workspace-agent/bin/python -m unittest discover -s tests -p test_artifact_segments.py
       - name: Use the PostgreSQL service's matching dump client for private backups
         run: |

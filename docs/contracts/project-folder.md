@@ -3039,6 +3039,27 @@ Continue using `meter.publish()` at command completion. Other scheduled
 phases cannot be combined across interrupted attempts. An ordinary
 budget forecast still describes a single command.
 
+For a [planned stop](#stopping-at-a-safe-training-boundary) check the
+request before the usual scheduled write. Wait for at least one measured
+update and leave the final update to normal completion. Here `step`
+counts completed updates including warmup and `first` is the count
+before this attempt's timed work.
+
+```python
+if first < step < total and stop.requested():
+    item = writer.save(step, write_state, window=meter.stop_window(step))
+    log.checkpoint(step, item.path, loss=loss)
+    stop.finish(item)
+```
+
+At a scheduled boundary this records the ordinary prefix. Between
+boundaries the prefix includes the global stop step. The pending
+write has no duration in either prefix. A stop at step 739 with saves
+every 600 updates gives the resumed meter an offset of 139, zero
+warmup and its next scheduled save at 1,200 if training continues
+beyond that step. The checkpoint and matrix readers check this offset
+against the actual selected step. Keep the same interval and retention.
+
 The runner checks the staged payload, identity and restoration receipt.
 It retains the selected measurement under `restoration.checkpoint_work`.
 The matrix checks up to 64 attempts per fit, exact update boundaries,
@@ -3530,6 +3551,16 @@ foreground CLI with a committed build. Scratch, sweep, checkpoint
 continuation and queued builds keep a single recipe job.
 
 ### Score CPU subjects together
+
+On systems with CPU affinity, check the plan notes before launching.
+If a single pending command requests more CPU threads than the planning
+process has logical CPUs, the note counts the affected launches and
+names the largest request. Each pending subject and sweep trial counts
+separately. Check the executor's affinity if it differs from the planner's.
+Match the declared `cpu_threads` to the actual thread settings in your
+command and numerical libraries. A script can override the environment.
+The note leaves command settings and the review ID unchanged. It cannot
+detect undeclared threads, CPU time quotas or contention from other jobs.
 
 For an independent per-subject evaluator, try
 `tu build project benchmarks/validation --evaluation-jobs 2`.
@@ -7272,7 +7303,11 @@ after a measured update to bind the work so far in **this attempt** to
 the payload. This opts into `tuldok_checkpoint_work_v1` in the same slot.
 It adds exactly one field, `window`, a counted `tuldok_work_v3` training
 measurement without scheduled phases or a `tuldok_work_v4` prefix
-from `meter.checkpoint_window()` under the
+from `meter.checkpoint_window()`. Between scheduled saves the explicit
+`meter.stop_window(step)` returns a `tuldok_stop_window_v1` prefix
+with the periodic fields and an additional integer `stop_step` equal
+to the slot. Only checkpoint readers accept this prefix. It cannot
+replace a final work report. See the
 [checkpoint schedule rules](#interrupted-training-in-a-matrix).
 The checkpoint identity covers it. Older readers that only support
 unscheduled prefixes reject the scheduled measurement.
@@ -7344,6 +7379,15 @@ the saved step, or null if the log ends earlier. Missing and null gaps
 mean unknown. Zero means the recorded steps coincide. Sparse logs can
 miss later work, and the trainer defines what a step measures. These
 observations never select a checkpoint or establish its integrity.
+
+For each save, `logged_interval_seconds` measures the trainer's elapsed
+time from the metric at the saved step to the last complete metric in
+that attempt. It includes pauses and saving between records. It cannot
+tell you the compute lost or how long restarting will take. Both rows
+must occur in the last 128 KiB plus two bytes. Steps must increase and
+time must never go backwards over the observed interval. A missing or
+null interval means unknown, even when the step gap is available.
+Tuldok never interpolates between sparse records.
 
 **Resource failures.** For a command that exits with a positive status,
 check `problem` in `tu run FOLDER RUN --json`. Tuldok looks at the last
@@ -7549,7 +7593,9 @@ This is separate from the command's own outcome.
   of the parent's training metrics. `logged_step_gap` subtracts the
   selected step. The gap is null if the last step is unknown or earlier
   than the checkpoint. With sparse logging or unfinished updates the
-  amount of work repeated can exceed the gap.
+  amount of work repeated can exceed the gap. Staging also records
+  `logged_interval_seconds` from the same read of the parent log.
+  This can differ from the preview if the log changed before staging.
 - A confirmed continuation can also include `first_after_checkpoint`
   and `first_after_parent`. Each records the first observation of a
   logged `step` strictly above that threshold and the elapsed `seconds`

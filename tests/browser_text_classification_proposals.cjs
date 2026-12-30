@@ -69,7 +69,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   const storedAdmission=await evaluate('JSON.parse(localStorage.getItem("tuldok.text-classification-proposals.admission.v1"))');assert.deepEqual(storedAdmission,{schema_version:1,body:persistentBody},'Durable recovery retains the exact versioned frozen request body');
   const beforeRecoveryInference=await count();
   const recoveryHook=await send('Page.addScriptToEvaluateOnNewDocument',{source:'window.recoveryOriginalFetch=window.fetch;window.recoveryGetReleases=[];window.recoveryPostedBodies=[];window.fetch=async(...args)=>{const path=String(args[0]);if(path.startsWith("/api/workbench/text-classification-proposals")&&(!args[1]?.method||args[1].method==="GET"))await new Promise(resolve=>recoveryGetReleases.push(resolve));if(path==="/api/workbench/text-classification-proposals"&&args[1]?.method==="POST")recoveryPostedBodies.push(JSON.parse(args[1].body));return recoveryOriginalFetch(...args);};'});
-  await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));
+  await pageLoads.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));
   assert.equal(await evaluate('current'),null,'Recovery controls must work before a record is opened');
   assert.equal(await evaluate('document.getElementById('+JSON.stringify(prefix+'panel')+').hidden'),false,'Pending recovery must be visible without an editor');
   await evaluate('document.getElementById('+JSON.stringify(prefix+'panel')+').querySelector("summary").click()');
@@ -92,7 +92,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   // 404, and visible recovery controls must still recover the unchanged body.
   await evaluate('window.earlyReloadNativeFetch=window.fetch;window.earlyReloadHeld=false;window.fetch=async(...args)=>{if(args[0]==="/api/workbench/text-classification-proposals"&&args[1]?.method==="POST"){earlyReloadHeld=true;await new Promise(()=>{});}return earlyReloadNativeFetch(...args);};');
   await fill(prefix+'guidance','Reload recovery after real early 404');await click(prefix+'submit');await until(()=>evaluate('earlyReloadHeld'));const earlyReloadBody=await evaluate(v+'PendingRequest'),beforeEarlyReloadInference=await count();
-  await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await until(()=>evaluate('document.getElementById("text-classification-proposal-status").textContent.includes("not visible yet")'));
+  await pageLoads.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await until(()=>evaluate('document.getElementById("text-classification-proposal-status").textContent.includes("not visible yet")'));
   assert.deepEqual(await evaluate(v+'PendingRequest'),earlyReloadBody,'Real early404 after reload retains the exact stored admission');assert.equal(await count(),beforeEarlyReloadInference);
   await evaluate('document.getElementById('+JSON.stringify(prefix+'panel')+').querySelector("summary").click()');await click(prefix+'open-pending');await until(()=>evaluate('current?.id==='+JSON.stringify(persistedSource.id)));await click(prefix+'restore');
   assert.equal(await evaluate('document.getElementById('+JSON.stringify(prefix+'guidance')+').value'),earlyReloadBody.instruction);assert.equal(await count(),beforeEarlyReloadInference,'Restoring after a real early404 cannot start inference');
@@ -148,11 +148,11 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
   await until(async()=>{await refresh();return evaluate(v+'Jobs.some(j=>j.source.id==='+JSON.stringify(third.id)+'&&j.status==="cancelled")');});
   const cancelled=(await request('text-classification-proposals')).jobs.find(j=>j.source.id===third.id&&j.status==='cancelled');await start('Fresh author intent');await until(()=>evaluate(v+'Jobs.some(j=>j.status==="completed"&&j.config.instruction==="Fresh author intent")'));
   const fresh=(await request('text-classification-proposals')).jobs.find(j=>j.config.instruction==='Fresh author intent');assert.notEqual(fresh.id,cancelled.id);assert.deepEqual(await request('records/'+third.id),third);
-  const beforeReload=await count();await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(third.id);await refresh();assert.equal(await count(),beforeReload);
+  const beforeReload=await count();await pageLoads.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(third.id);await refresh();assert.equal(await count(),beforeReload);
   // Storage failures must fail closed before a POST or before forgetting an admitted body.
   const storageKey='tuldok.text-classification-proposals.admission.v1',beforeStorageInference=await count();
   const getFailureHook=await send('Page.addScriptToEvaluateOnNewDocument',{source:'window.storageOriginalGet=Storage.prototype.getItem;window.storageOriginalFetch=window.fetch;window.storagePostedBodies=[];Storage.prototype.getItem=function(key){if(key==="tuldok.text-classification-proposals.admission.v1")throw Error("Synthetic getItem failure");return storageOriginalGet.call(this,key);};window.fetch=async(...args)=>{if(args[0]==="/api/workbench/text-classification-proposals"&&args[1]?.method==="POST")storagePostedBodies.push(JSON.parse(args[1].body));return storageOriginalFetch(...args);};'});
-  await send('Page.reload');await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(third.id);
+  await pageLoads.reload(send, until);await until(()=>evaluate('document.getElementById("notice")?.textContent==="Collection ready."'));await open(third.id);
   await fill(prefix+'url','http://127.0.0.1:'+modelPort+'/v1/');await click(prefix+'models');await until(()=>evaluate('document.getElementById('+JSON.stringify(prefix+'model')+').options.length===1'));await fill(prefix+'model','classification-fixture');await fill(prefix+'labels',JSON.stringify(labels));
   await start('Must block getItem failure');assert.equal((await evaluate('storagePostedBodies')).length,0);assert.equal(await count(),beforeStorageInference);
   assert.ok(await evaluate('Boolean(textClassificationProposalStorageBlocked)'));
@@ -244,7 +244,7 @@ function launch(command,args,options={}){const child=spawn(command,args,options)
       submit:()=>run('document.getElementById("text-classification-proposal-form").requestSubmit()'),
       idle:()=>until(()=>run('!textClassificationProposalBusy')),
       close:()=>send('Target.closeTarget',{targetId:target.id}),
-      reload:async()=>{const previous=(await command('Page.getFrameTree')).frameTree.frame;await command('Page.reload');await until(()=>loads.reloaded(previous));await until(()=>run('document.getElementById("notice")?.textContent==="Collection ready."'));}
+      reload:async()=>{await loads.reload(command, until);await until(()=>run('document.getElementById("notice")?.textContent==="Collection ready."'));}
     };
     tab.open=async source=>{await run('openRecord('+JSON.stringify(source.id)+')');await until(()=>run('current?.id==='+JSON.stringify(source.id)));};
     tab.configure=async(source,guidance)=>{await tab.open(source);await tab.fill(prefix+'url','http://127.0.0.1:'+modelPort+'/v1/');await tab.click(prefix+'models');await until(()=>run('document.getElementById("text-classification-proposal-model").options.length===1'));await tab.fill(prefix+'model','classification-fixture');await tab.fill(prefix+'labels',JSON.stringify(labels));await tab.fill(prefix+'guidance',guidance);};

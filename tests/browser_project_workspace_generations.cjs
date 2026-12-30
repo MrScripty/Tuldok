@@ -339,6 +339,50 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   await until(() => evaluate("decodeURIComponent(location.hash).endsWith('recipes/early-fit')"), 'jump to current recipe');
   check('Local library follows both directions, keeps markup inert and does not confuse matching names in different projects');
   assert.ok(await press('#open-library'));
+  const study = (id,title,links,extra={}) => ({id,title,links,models:[],...extra});
+  const studyMap = [
+    study('baseline','Initial run',{}),
+    study('panel','Twelve pairs',{baseline:['Follow-up']},{models:[recipe]}),
+    study('left','Density',{panel:['Inventory revision']}),
+    study('right','Magnitude',{panel:['Forecasts']},{comparedWith:['left']}),
+    study('join','Readout exchange',{left:['Background'],right:['Response']})
+  ];
+  const loadStudies = studies => load(JSON.stringify({format:'tuldok_research_map_v1',studies}));
+  await loadStudies(studyMap);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Readout exchange')"), 'study family');
+  await press('.library-studies button:last-child');
+  const names = selector => evaluate("Array.from(document.querySelectorAll('.library-family "+selector+" button'),b=>b.firstChild.textContent)");
+  assert.deepEqual(await names('.library-earlier'),['Density','Magnitude']);
+  assert.ok(await press('.library-earlier button'));
+  assert.deepEqual(await names('.library-earlier'),['Initial run','Twelve pairs']);
+  assert.deepEqual(await names('.library-peers'),['Magnitude']);
+  assert.deepEqual(await names('.library-later'),['Readout exchange']);
+  assert.ok(await evaluate("document.querySelector('.library-earlier').innerText.includes('Inventory revision')"));
+  assert.ok(await press('.library-peers button'));
+  assert.deepEqual(await names('.library-peers'),['Density']);
+  await press('.library-earlier button:last-of-type');
+  assert.deepEqual(await names('.library-later'),['Density','Magnitude']);
+  assert.ok(await press('.library-show-models'));
+  assert.equal(await selected(),recipe.id);
+  await evaluate("document.querySelector('.library-show-family').focus()");
+  await send('Input.dispatchKeyEvent', { type:'keyDown', text:'\r', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
+  await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
+  await until(() => evaluate("!!document.querySelector('.library-show-family[aria-pressed=true]')"), 'study family by keyboard');
+  assert.ok(await evaluate("document.activeElement.matches('.library-show-family')"));
+  await loadStudies([study('a','Same name',{}, {comparedWith:['b']}),study('b','Same name',{})]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Same name')"), 'comparison only');
+  assert.equal(await evaluate("document.querySelector('.library-peers small').textContent"),'b');
+  await press('.library-peers button');
+  assert.equal(await evaluate("document.querySelector('.library-peers small').textContent"),'a');
+  assert.deepEqual(await names('.library-earlier'),[]);
+  assert.deepEqual(await names('.library-later'),[]);
+  await loadStudies([study('x','Cycle A',{y:['Link']}),study('y','Cycle B',{x:['Link']})]);
+  await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Cycle A')"), 'cycle loaded');
+  assert.ok(await evaluate("document.querySelector('.library-family').textContent.includes('Cycle in the saved study links')"));
+  await loadStudies([study('bad','Broken',{}, {comparedWith:['missing']})]);
+  await until(() => evaluate("document.querySelector('#research-library [role=alert]').textContent"), 'invalid study comparison');
+  assert.ok(await evaluate("document.querySelector('.library-studies').textContent.includes('Cycle A')"));
+  check('Study paths preserve both sides of a fork, multiple sources and symmetric comparisons');
   const analysis = {id:'analysis',title:'Forecast analysis',models:[],links:{source:['Inventory revision']},
     inventorySources:[{project:project.id,revisions:['4'.repeat(40)],sha256:'9'.repeat(64)}]};
   await load(JSON.stringify({format:'tuldok_research_map_v1',studies:[snapshot[0],analysis]}));
