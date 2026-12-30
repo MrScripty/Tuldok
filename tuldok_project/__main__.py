@@ -530,6 +530,8 @@ def _parser(only=None):
                        help='show another metric on these same cases for one subject (repeat up to seven times)')
     cases.add_argument('--also-metric', action='append', dest='also_metrics', metavar='ID',
                        help='rank another metric separately on the same run or comparison (repeat up to seven times)')
+    cases.add_argument('--follow', action='store_true',
+                       help='include positions and prediction traces for up to ten rows and their --show-metric columns')
     cases.add_argument('--case', help='locate this case in each ranking and show its trace')
     cases.add_argument('--case-group', help='full group string for --case (default ungrouped)')
     cases.add_argument('--group', default='', metavar='KEY=VALUE', help='only rows containing this group')
@@ -1477,6 +1479,12 @@ def _case_table(page):
             cells += (row['difference'] if row['difference'] is not None else '-', row['outcome'])
         table.append(cells)
     _columns(table)
+    if 'position' in page['rows'][0]:
+        print('Positions by metric. Use --json for each prediction trace and its availability.')
+        _columns([('case', 'group', page['metric'], *page.get('shown_metrics', ())),
+                  *((json.dumps(row['case']), json.dumps(row['group']) if row['group'] else '-',
+                     *(f"#{r['position']}/{r['total']}" if r['position'] else '-'
+                       for r in [row, *row.get('readings', {}).values()])) for row in page['rows'])])
     _case_producers(page['subject'], page, page['reason'])
     if 'counts' in comparison:
         print('Candidate vs baseline across all matching groups, ' +
@@ -1527,12 +1535,16 @@ def _cases(project, arguments):
     if arguments.show_metrics and (arguments.pair_seeds or arguments.baseline or arguments.rank == 'regression'
                                    or arguments.also_metrics):
         raise UsageError('Use --show-metric with one --subject and no comparison or --also-metric.')
-    if arguments.subject and arguments.rank != 'regression' and (arguments.show_metrics or arguments.also_metrics):
+    if arguments.follow and (arguments.pair_seeds or arguments.baseline or arguments.rank == 'regression'
+                             or arguments.also_metrics or arguments.limit > 10):
+        raise UsageError('Use --follow with one --subject, --limit up to 10 and optional --show-metric columns.')
+    if arguments.subject and arguments.rank != 'regression' and (
+            arguments.show_metrics or arguments.also_metrics or arguments.follow):
         if arguments.baseline:
             raise UsageError('Use --rank regression with --baseline and --also-metric.')
         page = case_inspection.readings(project, arguments.benchmark, arguments.subject, arguments.metric,
                                         show_metrics=arguments.show_metrics, also_metrics=arguments.also_metrics,
-                                        case=arguments.case, case_group=arguments.case_group,
+                                        case=arguments.case, case_group=arguments.case_group, follow=arguments.follow,
                                         group=arguments.group, offset=arguments.offset, limit=arguments.limit)
         pages = [page, *page.get('additional', {}).values()]
         if arguments.json:

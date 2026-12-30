@@ -190,6 +190,25 @@ values.extend([
             self.assertEqual(read(), page)
             self.assertEqual(revision.call_count, 1)
         self.assertEqual(read(offset=1, limit=2)['rows'], page['rows'][1:3])
+        with patch.object(snapshot, 'located', wraps=snapshot.located) as revision:
+            followed = read(follow=True, offset=1, limit=3)
+            self.assertEqual(revision.call_count, 1)
+        self.assertEqual(followed, self.ranked(*args, '--follow', '--offset', '1', '--limit', '3', '--json'))
+        self.assertIn('#3/3', self.ranked(*args, '--follow'))
+        self.assertEqual([r['position'] for r in followed['rows']], [2, 3, 4])
+        times = [r['readings']['seconds'] for r in followed['rows']]
+        self.assertEqual([t['position'] for t in times], [3, None, 1])
+        self.assertEqual([t['reason'] for t in times], ['No timer', 'No matching row', None])
+        self.assertEqual(times[0]['total'], 3)
+        self.assertEqual(read(offset=2, limit=1, follow=True)['rows'][0]['readings']['seconds']['reason'],
+                         'No matching row')
+        self.assertEqual(read(group='region=d', follow=True)['rows'][0]['total'], 1)
+        self.assertEqual(read(case='repeat', case_group='region=d', follow=True)['rows'], followed['rows'][2:])
+        for options in [dict(limit=11), dict(follow=1)]:
+            with self.assertRaises(v1.Error):
+                read(**{'follow': True, **options})
+        for flags in [('--limit', '11'), ('--also-metric', 'seconds'), ('--baseline', 'zero')]:
+            self.ranked('--follow', *flags, status=2)
         original = self.ranked('--json')
         page.pop('shown_metrics')
         for row in page['rows']:
@@ -198,6 +217,9 @@ values.extend([
         self.assertEqual(before, self.runs())
         with self.opened() as project:
             project._execute("UPDATE {schema}.result_summaries SET run_id = NULL WHERE metric = 'seconds'")
+        for row in read(follow=True)['rows']:
+            self.assertIsNone(row['readings']['seconds']['position'])
+            self.assertIn('run', row['readings']['seconds']['reason'])
         for row in read()['rows']:
             self.assertIsNone(row['readings']['seconds']['value'])
             self.assertIn('run', row['readings']['seconds']['reason'])
@@ -223,11 +245,13 @@ values.extend([
         original = weights.read_bytes()
         weights.write_bytes(b'?' + original[1:])
         self.assertFalse(read(show_metrics=['seconds'])['rows'])
+        self.assertFalse(read(follow=True)['rows'])
         self.assertFalse(read(case=chosen)['rows'])
         weights.write_bytes(original)
         self.assertTrue(read(show_metrics=['seconds'])['rows'])
         self.write_code('score.py', '# pending evaluator edit')
         self.assertFalse(read(show_metrics=['seconds'])['rows'])
+        self.assertFalse(read(follow=True)['rows'])
         self.assertFalse(read(case=chosen)['rows'])
 
     def test_single_run_rankings_share_verification_and_match_full_group_on_visible_pages(self):
@@ -254,6 +278,9 @@ values.extend([
             self.assertEqual(revision.call_count, 1)
         self.assertEqual(both, self.ranked(*args, '--json'))
         self.assertIn('Cases on multiple pages', self.ranked(*args))
+        panel = read(show_metrics=['seconds'], follow=True)
+        self.assertEqual([(r['group'], r['readings']['seconds']['position']) for r in panel['rows']],
+                         [('region=a', 1), ('region=b', 3), ('region=c', None), ('region=d', 2)])
         selection = ('--case', 'repeat', '--case-group', 'region=d')
         located = self.ranked(*args, *selection, '--json')
         self.assertEqual(located, read(case='repeat', case_group='region=d', also_metrics=['seconds']))
@@ -382,6 +409,14 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as stream:
                 self.assertIn('disagrees', extra['reason'])
                 self.assertIn('disagrees', extra['comparison']['trace_reason'])
                 self.assertEqual(len(decoded), 2*n)
+        decoded.clear()
+        with patch.object(json, 'loads', side_effect=decode):
+            followed = v1.case_readings(self.folder, 'score', 'fit-a', 'error', follow=True, show_metrics=['seconds'])
+        self.assertEqual(len(decoded), 1)
+        self.assertGreater(len(followed['rows']), 1)
+        for row in followed['rows']:
+            self.assertEqual(row['trace'][0]['value'], row['value'])
+            self.assertIn('disagrees', row['readings']['seconds']['trace_reason'])
 
     def test_each_comparison_reads_its_own_checkout_once(self):
         self.build_all()
@@ -572,6 +607,9 @@ document = """))
         self.assertEqual((found['total'], found['offset'], found['rows']), (65, 64, combined[-1:]))
         self.assertEqual(found['comparison']['counts'], first['comparison']['counts'])
         self.assertEqual(self.ranked('--case', 'item-64', '--json')['offset'], 64)
+        tail = self.ranked('--follow', '--offset', '63', '--json')
+        self.assertEqual([r['position'] for r in tail['rows']], [64, 65])
+        self.assertEqual(self.ranked('--case', 'item-64', '--follow', '--json')['rows'], tail['rows'][-1:])
         self.assertEqual([r['difference'] for r in combined], list(range(64, 1, -1)) + [-10, None])
         self.assertEqual([r['outcome'] for r in combined], ['worse'] * 63 + ['better', 'missing'])
         self.assertEqual(first['selected'], 'item-64')
@@ -645,6 +683,9 @@ with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
         target = self.ranked('--case', 'case-2', '--case-group', 'region=lower', '--json')
         self.assertEqual(target['offset'], 1)
         self.assertEqual(target['trace'][0]['prediction'], 5)
+        panel = self.ranked('--follow', '--json')
+        self.assertEqual([(r['group'], r['trace'][0]['prediction']) for r in panel['rows']],
+                         [('region=upper', 6), ('region=lower', 5)])
         with self.opened() as project:
             def inspect(**selection):
                 return cases.inspect(project, 'score', 'fit-a', 'error', case='case-2', **selection)

@@ -750,13 +750,13 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
 
 
 def case_readings(directory, benchmark, subject, metric, *, show_metrics=None, also_metrics=None, group='', offset=0, limit=10,
-                  case=None, case_group=None, dsn=None, rebind=False, on_conflict=None):
+                  case=None, case_group=None, follow=False, dsn=None, rebind=False, on_conflict=None):
     """Rank one subject or locate an exact case and full group within each requested ranking."""
     from . import builds, case_inspection
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
         return case_inspection.readings(project, benchmark, subject, metric, show_metrics=show_metrics,
                                         also_metrics=also_metrics, group=group, offset=offset, limit=limit,
-                                        case=case, case_group=case_group)
+                                        case=case, case_group=case_group, follow=follow)
 
 
 def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, metric, *, offset=0, limit=10,

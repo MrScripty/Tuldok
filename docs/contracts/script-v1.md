@@ -382,6 +382,45 @@ If any page has no rows, overlap is null and the CLI exits 1.
 Changing the page size, offset or group may change the list.
 This describes selected examples and gives no test of association.
 
+### Follow a page of cases across metrics
+
+To investigate the five worst endpoint errors, find their positions
+by mass drift and inspect each forecast from the same producing run.
+
+```sh
+tu cases project validation --subject baseline --metric endpoint \
+  --limit 5 --show-metric mass --follow --json
+```
+
+```python
+from tuldok_project import v1
+
+page = v1.case_readings("project", "validation", "baseline", "endpoint",
+                        show_metrics=["mass"], limit=5, follow=True)
+if not page["rows"]:
+    print(page["reason"])
+for row in page["rows"]:
+    mass = row["readings"]["mass"]
+    print(row["case"], row["group"], row["position"], mass["position"])
+    print(mass["trace"] or mass["trace_reason"])
+```
+
+Without `--json` the terminal shows positions such as `#2/12`. The
+[plume pilot](../plans/single-computer-ai-research/b56-follow-cases.md)
+put scene 54 third on endpoint error and first on mass drift.
+
+Use one subject, up to ten rows and up to seven `--show-metric`
+columns. The first metric selects and orders the rows. Each row and
+each extra reading gains a one-based `position`, `total`, `trace`
+and `trace_reason`. Positions use the entire ranking within the
+requested group filter, before pagination. Ties use case ID then
+full group. Unavailable measurements sort last and retain their
+reason. A missing match or missing link has null position and total.
+A trace may be absent even when a measurement exists. Check the
+measurement and trace reasons separately. The page's own trace still
+describes its first row. For independent pages use `--also-metric`
+without `--follow`.
+
 ### Follow a named case across rankings
 
 To see how the same scene fared at different ranks, supply its ID.

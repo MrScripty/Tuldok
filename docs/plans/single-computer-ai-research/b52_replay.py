@@ -53,7 +53,7 @@ def worker(method, path, project):
         print(json.dumps((ms, result), allow_nan=False), flush=True)
 
 
-def measure(old, new, project, out):
+def measure(old, new, project, out, *, driver=__file__):
     out.mkdir()
     ready = out/'ready.index'
     b.index(project, ready)
@@ -65,7 +65,7 @@ def measure(old, new, project, out):
             root = old if method == 'old' else new
             index = out/'live.index' if method == 'refresh' else ready
             workers[method] = stack.enter_context(subprocess.Popen(
-                [sys.executable, Path(__file__).resolve(), method, index, project], cwd=root,
+                [sys.executable, Path(driver).resolve(), method, index, project], cwd=root,
                 env=dict(os.environ, PYTHONPATH=str(root)), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
         expected = None
         for i, order in enumerate([tuple(workers), *permutations(workers)]):
