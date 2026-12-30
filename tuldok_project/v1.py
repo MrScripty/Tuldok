@@ -552,10 +552,14 @@ def vary(directory, parent=None, name=None, *, confirm: Callable[[VariantReview]
                           dsn=dsn, on_event=on_event, variant=proposal)
 
 
-def gpu_status():
-    """Check this host's monitored GPU policy without opening a project or launching CUDA."""
+def gpu_status(*, observe_seconds=None):
+    """Check GPU admission without CUDA. Optionally observe for 1–300 seconds after the first pass.
+
+    Observation stops at the first refusal and releases the slot between checks.
+    See the observation totals and the last check's samples before scheduling work.
+    """
     from . import gpu_guard
-    return gpu_guard.status()
+    return gpu_guard.status(observe_seconds=observe_seconds)
 
 
 def trial_from_preview(directory, preview: SaveableScriptPreview, *, confirm: Callable[[TrialReview], bool],

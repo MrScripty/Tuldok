@@ -1,4 +1,5 @@
 """Optional, host-owned GPU admission and sampled limits for local builds."""
+from contextlib import ExitStack
 from dataclasses import replace
 import json
 import os
@@ -23,6 +24,7 @@ CANCEL_EXIT_WAIT_SECONDS = 0.5
 PROBE = Path(__file__).with_name('gpu_probe.py')
 TIMEOUT = 2.0
 MAX_REPLY = 32768
+MAX_OBSERVE_SECONDS = 300
 ERRORS = {
     'missing': 'The optional nvidia-ml-py binding is missing from the Tuldok interpreter.',
     'inventory': 'Monitoring requires one physical NVIDIA GPU without MIG and a readable process list.',
@@ -165,10 +167,49 @@ class _StatusProbe(Probe):
         return total, free, utilization, compute
 
 
-def status():
-    """Try the launch policy once under the usual slot. Never run CUDA."""
+def _observe(report, seconds):
+    """Keep the first client identities and release the project slot between checks."""
+    from . import builds
+
+    monitor = Monitor(report['policy'], None)
+    samples = report['samples']
+    window = report['observation'] = dict(requested_seconds=seconds, elapsed_seconds=0.0,
+                                          checks_passed=0, readings=0, min_free_bytes=None, peak_client_bytes=None)
+    started = None
+    probe = None
+    with ExitStack() as stack:
+        while True:
+            samples.clear()
+            try:
+                with builds.gpu_slot(True):
+                    if probe is None:
+                        probe = stack.enter_context(_StatusProbe(samples))
+                    monitor.sample(probe, running=False)
+            finally:
+                for sample in samples:
+                    window['readings'] += 1
+                    free, used = sample['free_bytes'], sample['client_bytes']
+                    if window['min_free_bytes'] is None or free < window['min_free_bytes']:
+                        window['min_free_bytes'] = free
+                    window['peak_client_bytes'] = max(window['peak_client_bytes'] or 0, used)
+                if started is not None:
+                    window['elapsed_seconds'] = time.monotonic() - started
+            window['checks_passed'] += 1
+            if started is None:
+                started = time.monotonic()
+            remaining = seconds - window['elapsed_seconds']
+            if remaining <= 0:
+                return
+            time.sleep(min(0.5, remaining))
+
+
+def status(*, observe_seconds=None):
+    """Check host admission now, optionally repeating after a pass. Never run CUDA."""
     from . import builds, local
 
+    if observe_seconds is not None and (type(observe_seconds) is not int or
+                                        not 1 <= observe_seconds <= MAX_OBSERVE_SECONDS):
+        raise ProjectError(f'Choose a whole observation period from 1 to {MAX_OBSERVE_SECONDS} seconds.', 'invalid')
     report = dict(format='tuldok_gpu_status_v1', policy=None, samples=[])
     try:
         budget = policy()
@@ -178,8 +219,11 @@ def status():
         return dict(report, status='disabled', message=advice(None))
     report['policy'] = budget
     try:
-        with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
-            Monitor(budget, None).sample(probe, running=False)
+        if observe_seconds is not None:
+            _observe(report, observe_seconds)
+        else:
+            with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
+                Monitor(budget, None).sample(probe, running=False)
     except Stop as error:
         return dict(report, status=error.code, message=ERRORS[error.code])
     except ProjectError as error:

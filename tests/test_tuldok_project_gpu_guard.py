@@ -145,6 +145,82 @@ class Status(unittest.TestCase):
         self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'disabled')
         self.assertFalse((self.home / 'count').exists())
 
+    def test_observation_stops_on_a_new_client_even_below_the_desktop_allowance(self):
+        quiet = reading(utilization=2)
+        self.readings(quiet, reading(compute=self.client, utilization=2), quiet)
+        self.assertEqual(v1.gpu_status()['status'], 'passed')
+        report = json.loads(self.cli(3, '--observe', '30', '--json'))
+        self.assertEqual(report['status'], 'external')
+        self.assertEqual(len(report['samples']), 1)
+        observed = report['observation']
+        self.assertEqual((observed['checks_passed'], observed['readings']), (1, 2))
+        self.assertEqual(observed['peak_client_bytes'], 53 * gpu_guard.MIB)
+        self.assertEqual(set(report['samples'][0]), {'free_bytes', 'total_bytes', 'client_bytes', 'utilization_pct'})
+        self.assertEqual((self.home / 'count').read_text().splitlines(), ['1', '1', '2'])
+
+    def test_observation_releases_the_slot_and_never_retries_a_failed_probe(self):
+        self.readings(reading(utilization=4), dict(error='driver'), reading(utilization=4))
+        failed = v1.gpu_status(observe_seconds=30)
+        self.assertEqual(failed['status'], 'driver')
+        self.assertEqual(failed['observation']['readings'], 1)
+        self.assertEqual(failed['samples'], [])
+        with ExitStack() as stack:
+            def seize_slot(seconds):
+                stack.enter_context(builds.gpu_slot(True))
+            with mock.patch.object(gpu_guard, 'time', wraps=time) as clock:
+                clock.sleep.side_effect = seize_slot
+                busy = v1.gpu_status(observe_seconds=30)
+                clock.sleep.assert_called_once_with(0.5)
+        self.assertEqual(busy['status'], 'busy')
+        self.assertEqual(busy['observation']['checks_passed'], 1)
+        self.assertEqual(busy['samples'], [])
+
+    def test_interrupting_observation_reaps_the_probe_and_leaves_the_slot_free(self):
+        self.readings(reading(utilization=2))
+        with mock.patch.object(gpu_guard, 'time', wraps=time) as clock, \
+                mock.patch('sys.stderr', new_callable=io.StringIO) as errors, \
+                mock.patch.object(gpu_guard._StatusProbe, '__enter__', autospec=True) as start:
+            started = []
+
+            def enter(probe):
+                started.append(probe)
+                return gpu_guard.Probe.__enter__(probe)
+
+            start.side_effect = enter
+            clock.sleep.side_effect = KeyboardInterrupt
+            self.assertEqual(self.cli(130, '--observe', '20', '--json'), '')
+            self.assertIn('cancelled', errors.getvalue())
+            self.assertIsNotNone(started[0].child.poll())
+        with builds.gpu_slot(True):
+            pass
+
+    def test_observation_detects_replaced_clients_and_summarizes_the_refused_reading(self):
+        self.readings(reading(12000, compute=self.client, utilization=4),
+                      reading(11000, compute=self.client, utilization=4))
+        with mock.patch.object(launcher, 'process_status', side_effect=[(123, False), (124, False)]):
+            text = self.cli(3, '--observe', '2')
+        self.assertIn('11,000 MiB', text)
+        self.assertIn('peak compute clients 53 MiB', text)
+        self.assertIn('2 readings', text)
+        with builds.gpu_slot(True):
+            self.assertEqual(v1.gpu_status(observe_seconds=1)['status'], 'busy')
+
+    def test_observation_is_bounded_and_keeps_only_the_last_check_in_samples(self):
+        for bad in [True, 0, -1, 301, 1.5, '30']:
+            with self.subTest(seconds=bad), self.assertRaises(v1.Error):
+                v1.gpu_status(observe_seconds=bad)
+        self.assertFalse((self.home / 'count').exists())
+        self.readings(reading(11000, compute=self.client, utilization=4), reading(utilization=3))
+        report = json.loads(self.cli(0, '--observe', '1', '--json'))
+        window = report['observation']
+        self.assertEqual(window['requested_seconds'], 1)
+        self.assertGreaterEqual(window['elapsed_seconds'], 1)
+        self.assertGreaterEqual(window['checks_passed'], 2)
+        self.assertEqual(window['min_free_bytes'], 11000 * gpu_guard.MIB)
+        self.assertEqual(window['peak_client_bytes'], 53 * gpu_guard.MIB)
+        self.assertEqual(len(report['samples']), 1)
+        self.assertEqual(report['samples'][0]['client_bytes'], 0)
+
     def test_unavailable_lock_does_not_fall_back_to_a_different_home(self):
         os.environ['TULDOK_PROJECT_HOME'] = str(gpu_guard.PROBE)
         self.assertEqual(json.loads(self.cli(3, '--json'))['status'], 'unavailable')
