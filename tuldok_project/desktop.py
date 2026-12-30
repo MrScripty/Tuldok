@@ -29,7 +29,7 @@ def validate(project):
 
 
 def _library_snapshot(path):
-    """Capture only a launcher's explicit map, never a path from a request or a project."""
+    """Capture a locally selected map and its study count in one read."""
     from . import research_collection
 
     path = Path(path).absolute()
@@ -44,9 +44,10 @@ def _library_snapshot(path):
             for model in study['models']:
                 model.pop('source', None)
                 model.pop('fields', None)
-        return json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+        snapshot = json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+        return snapshot, len(data['studies'])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, folder.Unsafe):
-        return b''  # An unavailable library must not block opening the live project.
+        return b'', 0  # An unavailable library must not block opening the live project.
 
 
 class Workspace:
@@ -64,7 +65,7 @@ class Workspace:
         identity = hashlib.sha256(os.fsencode(self.directory)).hexdigest()
         catalog = home / 'desktop' / identity
         catalog.mkdir(parents=True, exist_ok=True, mode=0o700)
-        library = None if research_library is None else _library_snapshot(research_library)
+        library, self.library_count = (None, 0) if research_library is None else _library_snapshot(research_library)
         self.host = ProjectHost(catalog, self.directory)
         try:
             self.server = ThreadingHTTPServer(('127.0.0.1', 0),
@@ -107,6 +108,7 @@ class Picker:
         panel.pack(fill='both', expand=True)
         self.title = StringVar(value='Research projects')
         self.location = StringVar(value='Create a Git project in an empty folder or open the folder containing tuldok.json.')
+        self.library = StringVar()
         self.code = StringVar()
         self.status = StringVar(value='Start the local database before opening a project.')
         ttk.Label(panel, textvariable=self.title, font=('TkDefaultFont', 18, 'bold'), wraplength=530).pack(anchor='w')
@@ -123,9 +125,12 @@ class Picker:
 
         actions(('new', 'New project…', self.new), ('open', 'Open project…', self.open),
                 ('close', 'Close project', self.close))
+        actions(('library', 'Choose research library…', self.choose_library),
+                ('detach', 'Clear selection', self.clear_library))
+        ttk.Label(panel, textvariable=self.library, wraplength=530).pack(anchor='w')
         if self.research_map is not None:
             actions(('map', 'Open research map', self.open_map))
-            ttk.Label(panel, text=f'Saved collection · {self.research_map}', wraplength=530).pack(anchor='w')
+            ttk.Label(panel, text=f'Saved HTML · {self.research_map}', wraplength=530).pack(anchor='w')
         actions(('browser', 'Open workspace', self.browser), ('login', 'Get sign-in code', self.login))
         self.entry = ttk.Entry(panel, textvariable=self.code, state='readonly', width=53)
         self.entry.pack(anchor='w', fill='x', pady=4)
@@ -139,9 +144,35 @@ class Picker:
         self.refresh()
 
     def refresh(self):
+        selected = self.research_library is not None
+        if self.workspace:
+            count = self.workspace.library_count
+            label = '1 study' if count == 1 else f'{count} studies'
+            if not count:
+                label = 'Library unavailable' if selected else 'No library selected'
+            hint = f'{label} · Close the project to change libraries.'
+        else:
+            hint = 'Opens in Map with your next project.' if selected else 'Optional · Browse other studies in Map.'
+        self.library.set(f'{hint}\n{self.research_library}' if selected else hint)
         for name, button in self.buttons.items():
-            enabled = name == 'map' or bool(self.workspace) == (name not in ('new', 'open'))
+            if name in ('new', 'open', 'library', 'detach'):
+                enabled = self.workspace is None and (name != 'detach' or selected)
+            else:
+                enabled = name == 'map' or self.workspace is not None
             button.configure(state='normal' if enabled else 'disabled')
+
+    def choose_library(self):
+        path = self.files.askopenfilename(parent=self.window, title='Choose a research library',
+                                          filetypes=[('Tuldok research map', '*.json')])
+        if path:
+            candidate = Path(path).absolute()
+            _, count = _library_snapshot(candidate)
+            if not count:
+                raise ValueError('Choose a regular Tuldok research map JSON file up to 8 MiB with at least one study.')
+            self.research_library = candidate
+
+    def clear_library(self):
+        self.research_library = None
 
     def perform(self, action):
         try:

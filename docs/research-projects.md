@@ -74,7 +74,13 @@ with storage from another.
 The main tree shows just the open project's recipes. For example, Small
 research experiments contains vision, two adapter families, control and
 sound. JEPA belongs to other projects. You can browse them in the same
-workspace. Supply the private collection when starting the desktop.
+workspace. Run `tu profile desktop`. Before opening a project, click
+**Choose research library…** and select your private
+`Research comparisons.map.json`. Open a project and check the study
+count in the picker. The picker keeps that path until you quit or use
+**Clear selection** between projects. Clearing leaves the file intact.
+
+You can also supply the collection at launch.
 
 ```sh
 tu profile desktop --research-library "$HOME/Documents/Tuldok Research/Research comparisons.map.json"
@@ -115,7 +121,7 @@ project. The project tree and its build commands still belong to
 the open project. Each saved diagram shows the whole study up to 256
 nodes. Use the list and relationship links for larger studies.
 Sign-out clears the browser's collection. Reopen the project to capture a
-refreshed file. Without this option you can use **Map → Research library
+refreshed file. For a one-off view use **Map → Research library
 → Open maps** and select the JSON manually.
 
 Keep this JSON private. The desktop serves its map data to the local
@@ -846,9 +852,12 @@ refresh without `--check`. Keep copies of the linked reports separately.
 Use a Tuldok version supporting this option for verification and recovery.
 
 After verifying the backup, copy `payload/research.map.json` to a new
-private location. In **Map → Research library → Open maps**, select
-that copy. Leave the sealed original untouched. Refresh the working
-copy when you add new experiments.
+private location. Select that copy with **Choose research library…**
+before opening the recovered project. If you see the same title twice
+in **Research library**, choose **Desktop collection** for saved study
+links. **Open project** shows the current working copy. Leave the sealed
+original untouched. Refresh the working copy of the library when you add
+new experiments.
 
 ### Rehearse recovery
 
