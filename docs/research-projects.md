@@ -97,6 +97,12 @@ backwards. **Follow-ups** shows the next branches from the selection.
 **Compared studies** lets you move between controls in either direction.
 Choose **Models** to return to the model diagram when available.
 
+If the only recorded connections are Git revisions, choose **Git
+history** beside **Models**. Follow a source revision in either
+direction. A shared source commit alone tells you nothing about
+which trained weights a model used. When study links are also
+available, use **Study family** and look in the details for Git links.
+
 In the retained collection, search for `Does steering explain`. Choose
 **Twelve-pair replication** to see how the JEPA question developed from
 the original plume study. An inventory link identifies a data source.

@@ -300,8 +300,15 @@ window.LabLibrary = (() => {
       }
     }
 
-    function studyFamily() {
-      const visit = other => pick(other,undefined,false,true);
+    function currentStudy() {
+      const current = add(family,'div','library-focus',study.title);
+      current.tabIndex = -1;
+      current.setAttribute('aria-current','true');
+      add(current,'small',null,'Selected study');
+    }
+
+    function studyFamily(gitOnly) {
+      const visit = other => pick(other,undefined,false,!gitOnly || preferFamily);
       const group = (title,cls,edges) => {
         if (!edges.length) return;
         const section = add(family,'section',cls);
@@ -312,6 +319,14 @@ window.LabLibrary = (() => {
           if (label) add(row,'small','library-role',label);
         }
       };
+      if (gitOnly) {
+        add(family,'h3',null,'Git history');
+        add(family,'p',null,'These revisions share source history. Check model inputs for weight transfers.');
+        group('Earlier Git revisions','library-git-earlier',study.gitEarlier);
+        currentStudy();
+        group('Later Git revisions','library-git-later',study.gitLater);
+        return;
+      }
       // Work backwards until the path forks. Keep all alternatives visible
       // instead of turning an arbitrary source into a primary ancestor.
       const chain = [], seen = new Set([study]);
@@ -327,10 +342,7 @@ window.LabLibrary = (() => {
       if (head.parents.some(e=>seen.has(e.other))) add(family,'p','failure','Cycle in the saved study links.');
       group('Earlier sources','library-earlier library-fork',head.parents);
       group('Study path','library-earlier library-chain',chain.reverse());
-      const current = add(family,'div','library-focus',study.title);
-      current.tabIndex = -1;
-      current.setAttribute('aria-current','true');
-      add(current,'small',null,'Selected study');
+      currentStudy();
       if (!study.parents.length && !study.children.length && !study.peers.size) {
         add(family,'p',null,'No source, follow-up or comparison recorded for this study.');
       }
@@ -359,14 +371,16 @@ window.LabLibrary = (() => {
       }
       const list = options.get(study);
       if (!list.includes(model)) model = list[0];
-      const linked = study.parents.length || study.children.length || study.peers.size;
-      const history = !model || (preferFamily && linked > 0);
-      switcher.hidden = !model || !linked;
+      const linked = !!(study.parents.length || study.children.length || study.peers.size);
+      const gitOnly = !linked && !!(study.gitEarlier?.length || study.gitLater?.length);
+      const history = !model || (preferFamily && (linked || gitOnly));
+      switcher.hidden = !model || (!linked && !gitOnly);
+      showFamily.textContent = gitOnly ? 'Git history' : 'Study family';
       showModels.textContent = 'Models · '+list.length;
       showFamily.setAttribute('aria-pressed',String(!!history));
       showModels.setAttribute('aria-pressed',String(!history));
       if (history) {
-        studyFamily();
+        studyFamily(gitOnly);
       } else {
         if (study !== here) diagram(tree,study,model,pick);
         add(models,'h3',null,'Models and checkpoints · '+list.length);
@@ -438,7 +452,7 @@ window.LabLibrary = (() => {
       relatives('Earlier studies',study.parents);
       relatives('Follow-up studies',study.children);
       if (study.branchLabel) fact('Observed Git branches',study.branchLabel);
-      if (study.gitEarlier?.length || study.gitLater?.length) {
+      if (!(history && gitOnly) && (study.gitEarlier?.length || study.gitLater?.length)) {
         add(detail,'p',null,'Git history tracks source changes. It does not establish which weights were used.');
         relatives('Earlier Git revisions',study.gitEarlier,'library-git-earlier');
         relatives('Later Git revisions',study.gitLater,'library-git-later');
