@@ -3,24 +3,50 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import uuid
 
 from prepare_readouts import record_design
-from prepare_teacher import COHORTS, save
+from prepare_teacher import COHORTS, prepare as prepare_teacher, save
 
-PARENTS = {'5ad664fb7eed8194bdc58184cfb649c7de5ccfcf': (307, 311),
+PILOT = (307, 311)
+PARENTS = {'5ad664fb7eed8194bdc58184cfb649c7de5ccfcf': PILOT,
            'd61d7947758157e0aaf7c2e3f8afebfb8fa8f540': COHORTS['six']}
 
 
-def prepare(bundle, root):
+def generated_seeds(root, profile):
+    """Accept a local reproduction only when the generated study matches except for its ID."""
+    with TemporaryDirectory() as tmp:
+        expected = Path(tmp)/'workspace'
+        prepare_teacher(expected, 'six', profile == 'quick')
+
+        def inputs(folder):
+            files = {}
+            for part in ('project', 'code'):
+                for path in (folder/part).rglob('*'):
+                    if path.is_file():
+                        files[path.relative_to(folder)] = path.read_bytes()
+            doc = json.loads(files.pop(Path('project/tuldok.json')))
+            del doc['id']
+            return doc, files
+
+        if inputs(root) != inputs(expected):
+            raise ValueError('Expected the unmodified generated teacher project.')
+    return PILOT if profile == 'quick' else COHORTS['six']
+
+
+def prepare(bundle, root, generated=None):
     if root.exists():
         raise ValueError('Choose a new directory outside the source study.')
     subprocess.run(['git', 'clone', '-q', '-b', 'teacher', bundle, root], check=True)
     parent = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-    if parent not in PARENTS:
+    if generated:
+        seeds = generated_seeds(root, generated)
+    elif parent in PARENTS:
+        seeds = PARENTS[parent]
+    else:
         raise ValueError('Expected a trusted W60 pilot or six-pair Git bundle.')
     subprocess.run(['git', 'switch', '-qc', 'seed-grid'], cwd=root, check=True)
-    seeds = PARENTS[parent]
     project = root / 'project'
     manifest = project / 'tuldok.json'
     doc = json.loads(manifest.read_bytes())
@@ -47,4 +73,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle', type=Path)
     parser.add_argument('root', type=Path)
+    parser.add_argument('--generated', choices=('quick', 'six'),
+                        help='Use a locally generated teacher bundle in place of the archived revision.')
     prepare(**vars(parser.parse_args()))

@@ -1,8 +1,12 @@
 """Check the seed intervention decision on constructed complete grids."""
 import importlib.util
+from importlib import metadata
 from itertools import product
 from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1]/'examples/plume-jepa/seed_grid.py'
 spec = importlib.util.spec_from_file_location('seed_grid', path)
@@ -53,3 +57,30 @@ class SeedGrid(unittest.TestCase):
                 module.contrasts(invalid, 0)
         with self.assertRaises(ValueError):
             module.contrasts(cells, 2)
+
+
+class LocalTeacher(unittest.TestCase):
+    def test_generated_control_matches_profile_and_rejects_changed_trainer(self):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                self.skipTest('Requires CPU PyTorch.')
+            for name in ('numpy', 'safetensors'):
+                metadata.version(name)
+        except metadata.PackageNotFoundError:
+            self.skipTest('Requires study dependencies.')
+        # Load native modules before restoring the example import namespace.
+        import torch  # noqa: F401
+        import safetensors.torch  # noqa: F401
+        with patch.object(sys, 'path', [str(path.parent), *sys.path]), patch.dict(sys.modules):
+            for name in ('prepare', 'prepare_teacher', 'prepare_readouts', 'prepare_seed_grid', 'jepa', 'simulate'):
+                sys.modules.pop(name, None)
+            import prepare_seed_grid as study
+            with TemporaryDirectory() as tmp:
+                root = Path(tmp)/'source'
+                study.prepare_teacher(root, 'six', True)
+                self.assertEqual(study.generated_seeds(root, 'quick'), (307, 311))
+                with self.assertRaisesRegex(ValueError, 'unmodified'):
+                    study.generated_seeds(root, 'six')
+                (root/'code/jepa.py').write_text('# changed')
+                with self.assertRaisesRegex(ValueError, 'unmodified'):
+                    study.generated_seeds(root, 'quick')
