@@ -779,11 +779,11 @@ def relocate_runs(directory, *, apply=None, dsn=None):
     return relocate.relocate(*_checkout(directory), dsn, apply)
 
 
-def restore_study(collection, study, bundle, destination):
-    """Recover a mapped Git revision in a new directory without opening its run store."""
+def restore_study(collection, study, bundle, destination, *, keep_branches=False):
+    """Recover a mapped revision, optionally keeping the bundle's other local branches and tags."""
     from . import snapshot, study_sources
     try:
-        return study_sources.restore(collection, study, bundle, destination)
+        return study_sources.restore(collection, study, bundle, destination, keep_branches=keep_branches)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
@@ -1022,6 +1022,7 @@ def capabilities():
                                'requires_database': True, 'private': True},
             'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
+                              'keep_branches': True,
                               'requires_database': False, 'executes_project_code': False,
                               'requires_new_directory': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),

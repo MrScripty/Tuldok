@@ -874,6 +874,33 @@ alone. Use `--json` for the manifest path, project ID, revision and
 study ID. [The recovery check](plans/single-computer-ai-research/a50-study-sources.md)
 covers historical branches, analyses and a fresh validation run.
 
+### Keep other experiments for the next backup
+
+When several experiments share one repository, save their local
+branches and tags in a private bundle. Keep a copy of the whole map
+so links to studies outside this bundle still resolve. Choose a new
+bundle path outside the repository and protect it like the source.
+
+```sh
+git -C "$REPOSITORY" bundle create "$ARCHIVE" HEAD --branches --tags
+tu restore-study studies.map.json jepa-replication "$ARCHIVE" ./recovered --keep-branches
+```
+
+In Python, pass `keep_branches=True` to `v1.restore_study`. The result
+includes `branch`. The command keeps the bundle's local branches and
+tags, then opens a branch pointing at the mapped commit. If several
+match, it prefers `study`, then the first matching name in byte order.
+If none match, it creates `study`. An otherwise unnamed bundle HEAD
+gets `bundle-head`. New names get a numeric suffix when already taken.
+Remote refs stay out of the checkout. The checks cover the selected
+study. Review other branches separately before using their code.
+
+A plain clone can leave other experiments under `origin/`. A second
+bundle made with `--branches` would omit those names. Check
+`git branch -v` before backing up again. [See the recovery test](plans/single-computer-ai-research/a52-study-branches.md).
+
+### What remains separate
+
 This operation reads local files without connecting to a database
 or running project code. Use only trusted files. The checks establish
 agreement with the supplied map and do not authenticate its author.

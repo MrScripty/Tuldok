@@ -699,6 +699,8 @@ def _parser(only=None):
     source.add_argument('study', help='entry ID in the saved map')
     source.add_argument('bundle', help='trusted local Git bundle containing the recorded commit and its history')
     source.add_argument('destination', help='new local checkout directory')
+    source.add_argument('--keep-branches', action='store_true',
+                        help='keep all local branches and tags from the trusted bundle for future backups')
     source.add_argument('--json', action='store_true', help='print the manifest path, revision and project ID')
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
@@ -5520,7 +5522,8 @@ def main(argv=None):
     if arguments.command == 'restore-study':
         from . import v1
         try:
-            result = v1.restore_study(arguments.map, arguments.study, arguments.bundle, arguments.destination)
+            result = v1.restore_study(arguments.map, arguments.study, arguments.bundle, arguments.destination,
+                                      keep_branches=arguments.keep_branches)
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -5528,6 +5531,8 @@ def main(argv=None):
             _json(result)
         else:
             print(f"Restored source at {result['revision']}. Open {result['manifest']} in the project picker.")
+            if arguments.keep_branches:
+                print(f"Kept local branches and tags. Current branch is {result['branch']}.")
             print('Runs, weights, data outside Git and environment connections remain separate.')
         return 0
     if arguments.command == 'refresh-map':

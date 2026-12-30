@@ -37,6 +37,63 @@ class Restore(unittest.TestCase):
     def update(self):
         self.library.write_text(json.dumps(dict(format=research_collection.FORMAT, studies=[self.entry])))
 
+    def git(self, *args, repo=None):
+        return subprocess.check_output(['git', '-C', repo or self.source, *args], text=True).strip()
+
+    def test_keep_branches_after_a_second_bundle(self):
+        self.git('branch', '-M', 'measured')
+        self.git('checkout', '-qb', 'study')
+        (self.source/'annotated').touch()
+        commit(self.source, 'design')
+        self.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 'tag', '-am', 'annotated', 'design')
+        self.git('checkout', '-qb', 'other/fit', 'measured')
+        (self.source/'alternative').touch()
+        commit(self.source, 'unmerged')
+        self.git('update-ref', 'refs/remotes/private/fit', 'HEAD')
+        self.git('checkout', '-q', 'study')
+        self.bundle.unlink()
+        self.git('bundle', 'create', self.bundle, 'HEAD', '--all')
+        answer = run('restore-study', self.library, self.entry['id'], self.bundle, self.target,
+                     '--keep-branches', '--json', database=False)
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout)['branch'], 'measured')
+        self.assertEqual(self.git('branch', '--show-current', repo=self.target), 'measured')
+        self.assertEqual(self.git('rev-parse', 'HEAD', repo=self.target), self.entry['revision'])
+        self.assertEqual(self.git('remote', repo=self.target), '')
+        self.assertEqual(self.git('for-each-ref', 'refs/remotes', repo=self.target), '')
+        second = self.root/'second.bundle'
+        self.git('bundle', 'create', second, 'HEAD', '--branches', '--tags', repo=self.target)
+        names = self.git('for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/tags')
+        self.assertEqual(set(self.git('bundle', 'list-heads', second).splitlines()),
+                         {*names.splitlines(), self.entry['revision'] + ' HEAD'})
+
+    def test_pinned_ancestor_with_detached_tip_and_conflicting_branch_names(self):
+        self.git('branch', '-M', 'study')
+        (self.source/'new').touch()
+        commit(self.source, 'design')
+        self.git('branch', 'study-2/variant')
+        self.git('branch', 'bundle-head')
+        self.git('checkout', '-q', '--detach')
+        (self.source/'detached').touch()
+        commit(self.source, 'unnamed')
+        self.bundle.unlink()
+        self.git('bundle', 'create', self.bundle, 'HEAD', '--branches')
+        report = v1.restore_study(self.library, self.entry['id'], self.bundle, self.target, keep_branches=True)
+        self.assertEqual(report['branch'], 'study-3')
+        for new, old in [('study', 'study'), ('bundle-head', 'bundle-head'), ('bundle-head-2', 'HEAD')]:
+            self.assertEqual(self.git('rev-parse', new, repo=self.target), self.git('rev-parse', old))
+        self.assertEqual(self.git('rev-parse', 'HEAD', repo=self.target), self.entry['revision'])
+
+    def test_malformed_branch_keeps_target_absent(self):
+        self.bundle.unlink()
+        self.git('branch', '-M', 'valid')
+        self.git('bundle', 'create', self.bundle, 'HEAD', '--branches')
+        self.bundle.write_bytes(self.bundle.read_bytes().replace(b'refs/heads/valid', b'refs/heads/a..b'))
+        with self.assertRaises(v1.Error):
+            v1.restore_study(self.library, self.entry['id'], self.bundle, self.target, keep_branches=True)
+        self.assertFalse(self.target.exists())
+
     def test_historical_source_in_later_bundle(self):
         old = self.manifest.read_bytes()
         self.manifest.write_bytes(old+b'\n')
