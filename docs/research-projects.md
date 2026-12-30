@@ -1217,6 +1217,34 @@ Several branches at one commit share an entry. Saved names record
 where a commit was seen and remain after a branch moves or disappears.
 Keep the map private since it contains branch names and history.
 
+### Find an earlier training revision
+
+A saved run can point to a commit between branch tips. Take its full
+commit ID from a verified products.json, then choose the root of the
+local Git checkout that holds it. Preview the selected commit before
+adding it to the Map.
+
+```sh
+tu refresh-map "$LIBRARY" "$CHECKOUT" --revision "$COMMIT" --check --json
+tu refresh-map "$LIBRARY" "$CHECKOUT" --revision "$COMMIT"
+```
+
+The preview exits with 3 when the Map would change. Repeat
+`--revision` for up to 64 commit IDs in one repository. The scan reads
+committed definitions without switching branches or touching local edits.
+It includes every eligible project at those commits. Compare the recorded
+project ID to the run, especially in a repository containing multiple
+projects. One missing commit or a selection with no study definitions
+stops the update. To record current branch names, run a separate
+`--branches` scan. The historical scan records parent commits and
+preserves previously observed names.
+
+A newly indexed revision can resolve an analysis source previously
+known only by project. An **Inventory revision** link identifies a
+commit recorded in an input inventory. Confirm the particular runs
+and any weight transfer separately. See the
+[JEPA producer check](plans/single-computer-ai-research/r37-producer-history.md).
+
 ### Analyses without training recipes
 
 A project containing only custom steps can appear in the library too.
