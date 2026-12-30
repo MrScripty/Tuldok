@@ -42,7 +42,7 @@ def solve(x, density):
                            np.vstack([targets, np.zeros((16, 4))]), rcond=None)[0]
 
 
-def check_subject(recipe, output, subject, calibration, panel):
+def check_subject(recipe, output, subject, calibration, panel, *, score_field=False):
     state = load_file(recipe/'probe.safetensors')
     np.testing.assert_array_equal(state['calibration'].numpy(), calibration['ids'])
     model = JEPA(16).eval()
@@ -60,21 +60,27 @@ def check_subject(recipe, output, subject, calibration, panel):
             truth = np.hypot(*gradient(density))
             close(saved[width+'_truth'], truth)
             rho, raw, dx, dy = np.moveaxis(x @ coefficients[:-1] + coefficients[-1], -1, 0)
-            for method, forecast in [('raw', raw), ('clipped', np.maximum(raw, 0)),
+            extra = ('field', rho) if score_field else ('clipped', np.maximum(raw, 0))
+            for method, forecast in [('raw', raw), extra,
                                      ('components', np.hypot(dx, dy)), ('density', np.hypot(*gradient(rho)))]:
                 metric = width+'_'+method
                 close(saved[metric], forecast)
-                errors = np.sqrt(((forecast-truth)**2).sum((1, 2))/(truth**2).sum((1, 2)))
+                target = density if method == 'field' else truth
+                errors = np.sqrt(((forecast-target)**2).sum((1, 2))/(target**2).sum((1, 2)))
                 scores[metric] = float(errors.reshape(-1, 2).mean(1).mean())
                 for scene, values in zip(panel['ids'], errors.reshape(-1, 2), strict=True):
                     for future, value in zip(('continue', 'turn'), values, strict=True):
                         expected[f'scene-{scene}', metric, future] = value
     result = read(output/'results.json')
-    require(result['subject'] == subject and result['benchmark'] == 'fronts', 'Unexpected result identity.')
+    benchmark = 'test' if score_field else 'fronts'
+    require(result['subject'] == subject and result['benchmark'] == benchmark, 'Unexpected result identity.')
     for row in result['values']:
         key = row['case'], row['metric'], row['group']['future']
         require(key in expected and set(row['group']) == {'future'}, 'Unexpected or repeated observation.')
-        close(row['value'], expected.pop(key))
+        reference = expected.pop(key)
+        close(row['value'], reference)
+        if score_field:
+            require(abs(row['value']-reference) <= 1e-8, 'Teacher study absolute error exceeds tolerance.')
     require(not expected, 'Missing observations.')
     return scores
 

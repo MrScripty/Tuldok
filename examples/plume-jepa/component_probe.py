@@ -44,7 +44,7 @@ def differences(x):
 
 
 @torch.no_grad()
-def evaluate(data, calibration, weights, subject, benchmark, out):
+def evaluate(data, calibration, weights, subject, benchmark, out, *, score_field=False):
     out.mkdir(exist_ok=True)
     state = load_file(weights)
     model = JEPA(16).eval()
@@ -72,10 +72,14 @@ def evaluate(data, calibration, weights, subject, benchmark, out):
             predictions = dict(raw=outputs['magnitude'], clipped=outputs['magnitude'].clamp_min(0),
                                components=torch.hypot(outputs['dx'], outputs['dy']),
                                density=torch.hypot(*differences(outputs['density'])))
+            if score_field:
+                predictions['field'] = outputs['density']
+                del predictions['clipped']
             for method, prediction in predictions.items():
                 metric = width+'_'+method
                 arrays[metric] = prediction.numpy()
-                errors = (truth-prediction).norm(dim=(-2, -1)) / truth.norm(dim=(-2, -1))
+                reference = density if method == 'field' else truth
+                errors = (reference-prediction).norm(dim=(-2, -1)) / reference.norm(dim=(-2, -1))
                 for scene, pair in zip(ids, errors.reshape(-1, 2), strict=True):
                     for future, value in zip(('continue', 'turn'), pair, strict=True):
                         values.append(dict(case=f'scene-{scene}', group=dict(future=future),
@@ -91,7 +95,7 @@ if __name__ == '__main__':
     torch.use_deterministic_algorithms(True)
     if sys.argv[1] == 'panel':
         new_panel(Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
-    elif sys.argv[1] == 'score':
-        evaluate(*sys.argv[2:7], Path(sys.argv[7]))
+    elif sys.argv[1] in ('score', 'teacher'):
+        evaluate(*sys.argv[2:7], Path(sys.argv[7]), score_field=sys.argv[1] == 'teacher')
     else:
         raise SystemExit('Choose panel or score.')
