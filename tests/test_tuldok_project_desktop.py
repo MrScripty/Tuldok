@@ -617,13 +617,66 @@ class Projects(unittest.TestCase):
         with self.assertRaises(ValueError):
             desktop_git.project_changes(project)
 
+    def test_desktop_library_rejects_other_files_and_links(self):
+        path = self.root/'saved.json'
+        self.assertEqual(desktop._library_snapshot(path), b'')
+        for raw in [b'<html>', b'{}', b'x' * (8 * 1024 * 1024 + 1)]:
+            path.write_bytes(raw)
+            self.assertEqual(desktop._library_snapshot(path), b'')
+        path.write_text(json.dumps(dict(format='tuldok_research_map_v1', studies=[
+            dict(id='jepa', title='JEPA', links={}, models=[])])))
+        link = self.root/'link.json'
+        link.symlink_to(path)
+        self.assertTrue(desktop._library_snapshot(path))
+        self.assertEqual(desktop._library_snapshot(link), b'')
+
+    @unittest.skipUnless(os.environ.get('TULDOK_DATABASE_URL'), 'Needs a disposable PostgreSQL cluster.')
+    def test_desktop_library_uses_only_the_signed_in_owners_snapshot(self):
+        project = desktop.create_project(self.repo, 'Pilots')
+        path = self.root/'library.json'
+        model = dict(id='recipes/base', title='Base', links={}, seed=17, source='/private/model.json')
+        entry = dict(id='jepa', title='JEPA', links={}, models=[model], report='/private/report.html')
+        path.write_text(json.dumps(dict(format='tuldok_research_map_v1', studies=[entry])))
+        workspace = desktop.Workspace(project, research_library=path)
+        self.addCleanup(store.drop_project, workspace.document['id'])
+        self.addCleanup(workspace.close)
+        self.assertEqual(workspace.start_page, workspace.url + '?library=1#map')
+        path.write_text('changed after opening')
+        url = workspace.url + 'api/desktop/research-library'
+
+        def refused(request, status):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request, timeout=5)
+            self.assertEqual(error.exception.code, status)
+
+        refused(url, 401)
+        request = urllib.request.Request(workspace.url + 'api/access/session',
+                                         json.dumps({'token': workspace.login_code()}).encode(),
+                                         {'Origin': workspace.url.rstrip('/'), 'Content-Type': 'application/json'})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            cookie = response.headers['Set-Cookie'].split(';')[0]
+        headers = {'Cookie': cookie}
+        refused(urllib.request.Request(url, headers={'Authorization': 'Bearer ' + cookie.split('=', 1)[1]}), 403)
+        refused(urllib.request.Request(url, headers=dict(headers, Origin='http://example.invalid')), 403)
+        refused(urllib.request.Request(url + '?file=other.json', headers=headers), 409)
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5) as response:
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            payload = response.read()
+            self.assertNotIn(b'/private', payload)
+            model.pop('source')
+            entry.pop('report')
+            self.assertEqual(json.loads(payload)['studies'], [entry])
+
     def test_profile_accepts_a_research_map_only_for_desktop(self):
         from scripts import research_profile
 
         page = 'Research collection #1.html'
         with mock.patch.dict(sys.modules, tkinter=mock.Mock()), mock.patch.object(desktop, 'main') as show:
             self.assertEqual(research_profile.control(self.root, ['desktop', '--research-map', page]), 0)
-            show.assert_called_once_with(research_map=Path(page))
+            show.assert_called_once_with(research_map=Path(page), research_library=None)
+            show.reset_mock()
+            self.assertEqual(research_profile.control(self.root, ['desktop', '--research-library', 'saved.json']), 0)
+            show.assert_called_once_with(research_map=None, research_library=Path('saved.json'))
         with mock.patch.object(research_profile, 'service') as service, mock.patch('sys.stderr'):
             with self.assertRaises(SystemExit) as error:
                 research_profile.control(self.root, ['stop', '--research-map', page])

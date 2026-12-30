@@ -586,7 +586,8 @@ class Routes(Served):
         self.assertNotIn('name', value)
 
     def test_other_routes_in_folder_mode(self):
-        for path, body in (('/api/samples', None), ('/api/workspace/runs', None), ('/api/workspace/projects', None),
+        for path, body in (('/api/desktop/research-library', None), ('/api/samples', None),
+                           ('/api/workspace/runs', None), ('/api/workspace/projects', None),
                            ('/api/workbench/import', {'text': 'x', 'groups': ['a']}), ('/api/export', None)):
             with self.subTest(path):
                 status, value = self.http(path, body)

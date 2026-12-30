@@ -173,7 +173,7 @@ class Dataset(ImageSources):
             raise
 
 
-def make_handler(dataset, observer=None):
+def make_handler(dataset, observer=None, *, desktop_library=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -498,6 +498,13 @@ def make_handler(dataset, observer=None):
                     selected = self._select_contract()
                     agent_api.validate_selected(selected, self.command, self.path, None)
                     self._observe_dispatch()
+                    if desktop_library is not None and self.path == '/api/desktop/research-library':
+                        dataset.access.require('inspect', 'desktop.library', owner_only=True)
+                        if _bearer:
+                            raise access.AccessError('Open the library from the signed-in desktop.')
+                        if not desktop_library:
+                            return self.reply({'error': 'Cannot read the configured research library.'}, 409)
+                        return self.reply(desktop_library)
                     if urlsplit(self.path).path == '/api/access/session':
                         return self.reply(dataset.access.identity())
                     return self._get()

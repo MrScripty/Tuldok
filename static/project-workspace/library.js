@@ -3,12 +3,63 @@
 // A recipe reference is meaningful only inside one study.
 window.LabLibrary = (() => {
   const format = 'tuldok_research_map_v1', marker = '<script id="data" type="application/json">';
-  let saved = [], dialog;
-  function clear() {
-    saved = [];
-    dialog?.close();
+  let saved = [], desktop = [], dialog, loading = false, failed = false, generation = 0;
+  const configured = new URLSearchParams(location.search).get('library') === '1';
+
+  function matches(m,q) {
+    const src = m.origin || m.savedOrigin;
+    return !q || [m.id,m.title,m.project,m.seed == null ? '' : 'seed '+m.seed,
+      src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
   }
-  window.addEventListener('tuldok-session', clear);
+
+  function label(button, query) {
+    if (!button) return;
+    button.disabled = loading;
+    const input = button.closest('.filters')?.querySelector('input[type=search]');
+    if (input) input.placeholder = desktop.length ? 'Find a model or study' : 'Find a model';
+    if (loading) button.textContent = 'Loading research library…';
+    else if (failed) button.textContent = 'Research library · check saved map';
+    else if (desktop.length) {
+      const q = query.trim().toLowerCase();
+      const count = desktop.filter(s => matches(s,q) || [...s.models.values()].some(m => matches(m,q))).length;
+      button.textContent = q ? 'Search library · ' + count + ' matching ' + (count === 1 ? 'study' : 'studies')
+                             : 'Research library · ' + count + ' studies';
+      button.classList.toggle('primary', !q || count > 0);
+    } else button.textContent = 'Research library';
+  }
+
+  function refreshButton() {
+    const button = document.getElementById('open-library');
+    if (button) {
+      button.classList.remove('primary');
+      label(button,button.closest('.filters')?.querySelector('input[type=search]')?.value || '');
+    }
+  }
+
+  function clear() {
+    generation++;
+    saved = []; desktop = []; loading = failed = false;
+    dialog?.close();
+    refreshButton();
+  }
+  window.addEventListener('tuldok-session', async event => {
+    clear();
+    if (!configured || event.detail?.kind !== 'owner') return;
+    const current = generation;
+    loading = true; refreshButton();
+    try {
+      const response = await window.TuldokAuth.fetch('/api/desktop/research-library', {cache:'no-store'});
+      if (!response.ok) throw Error('Unavailable');
+      const data = await response.json();
+      if (current !== generation) return;
+      if (data.format !== format) throw Error('Unknown map');
+      desktop = index(data.studies,'Desktop collection');
+    } catch {
+      if (current === generation) failed = true;
+    } finally {
+      if (current === generation) { loading = false; refreshButton(); }
+    }
+  });
   window.addEventListener('tuldok-session-ended', clear);
 
   function snapshot({summary, map}) {
@@ -127,7 +178,41 @@ window.LabLibrary = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
 
-  function open(data, selected, go) {
+  // The diagram is local to one saved study. Imports stay explicit links to other studies.
+  function diagram(host, study, model, pick) {
+    host.replaceChildren();
+    if (!model) return;
+    if (study.models.size > 256) {
+      host.textContent = 'Large study · Select a model in the list to trace its family.';
+      return;
+    }
+    const models = [], inputs = [], comparisons = [];
+    const names = [...study.models.keys()].map(id=>id.replace(/^recipes\//,''));
+    const short = name => {
+      if (name.length <= 16) return name;
+      const suffix = name.split('-').slice(-2).join('-');
+      if (suffix.length <= 16 && names.filter(n=>n.endsWith(suffix)).length === 1) return suffix;
+      return name.slice(0,7)+'…'+name.slice(-8);
+    };
+    for (const [m] of branches([...study.models.values()])) {
+      const links = Object.entries(m.links);
+      const parent = links.find(([,roles])=>roles.includes('Design') || roles.includes('Checkpoint'))?.[0];
+      for (const [from] of links) if (from !== parent) inputs.push({from,to:m.id});
+      for (const peer of m.peers) if (m.id < peer.id) comparisons.push({from:m.id,to:peer.id});
+      const name = m.id.replace(/^recipes\//,'');
+      models.push({id:m.id,title:m.title,parent,kind:window.TuldokProject.UNSET,
+        short:short(name)});
+    }
+    const graph = window.LabTree.build({models,sections:[{title:study.title,models,up:[]}],inputs,comparisons});
+    const canvas = document.createElement('div');
+    canvas.className = 'tree-map';
+    host.append(canvas);
+    const view = window.LabTree.renderMap(canvas,graph,{selected:model.id,onSelect:id=>pick(study,study.models.get(id))});
+    canvas.querySelector('svg').setAttribute('aria-label','Saved branches and inputs for '+study.title);
+    view.scrollTo(model.id,false);
+  }
+
+  function open(data, selected, go, query = '') {
     const box = dialog = document.createElement('dialog');
     box.id = 'research-library';
     box.setAttribute('aria-labelledby','library-title');
@@ -154,11 +239,15 @@ window.LabLibrary = (() => {
     button(header,'Save project map',()=>download(current));
     const forget = button(header,'Clear files',()=>{ saved = []; pick(here); });
     button(header,'Close',()=>box.close());
-    add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.');
+    if (desktop.length) add(box,'p',null,'Read-only collection · Choose a study to see its family tree. Solid branches show designs or checkpoints. Select a model for its inputs, comparisons and imports.');
+    else add(box,'p',null,'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.');
     const error = add(box,'p','failure'); error.setAttribute('role','alert');
+    if (failed) error.textContent = 'Cannot read the desktop collection. Open a saved map here or check the launcher’s JSON file.';
     const search = add(box,'input');
+    if (desktop.length) search.value = query;
     search.type = 'search'; search.placeholder = 'Find a study, model, seed or run ID';
     search.setAttribute('aria-label',search.placeholder);
+    const tree = add(box,'div','library-tree');
     const grid = add(box,'div','library-grid');
     const studies = add(grid,'div','library-studies');
     const models = add(grid,'div','library-models');
@@ -184,16 +273,11 @@ window.LabLibrary = (() => {
 
     function paint() {
       forget.hidden = !saved.length;
-      studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
+      tree.replaceChildren(); studies.replaceChildren(); models.replaceChildren(); detail.replaceChildren();
       const q = search.value.trim().toLowerCase();
-      const matches = m => {
-        const src = m.origin || m.savedOrigin;
-        return !q || [m.id,m.title,m.project,m.seed == null ? '' : 'seed '+m.seed,
-          src?.reference,src?.run_id,src?.import_run_id].join(' ').toLowerCase().includes(q);
-      };
       const options = new Map();
-      for (const s of [here,...saved]) {
-        const all = matches(s), list = [...s.models.values()].filter(m => all || matches(m));
+      for (const s of [here,...saved,...desktop]) {
+        const all = matches(s,q), list = [...s.models.values()].filter(m => all || matches(m,q));
         if (all || list.length) options.set(s,list);
       }
       add(studies,'h3',null,'Study entries · '+options.size);
@@ -206,6 +290,7 @@ window.LabLibrary = (() => {
       }
       const list = options.get(study);
       if (!list.includes(model)) model = list[0];
+      if (study !== here) diagram(tree,study,model,pick);
       add(models,'h3',null,'Models and checkpoints · '+list.length);
       for (const [m,depth] of branches(list)) {
         const b = button(models,m.title,()=>pick(study,m),'library-row');
@@ -310,5 +395,5 @@ window.LabLibrary = (() => {
     document.body.append(box);
     box.showModal(); paint(); search.focus();
   }
-  return {open};
+  return {open,label,configured};
 })();
