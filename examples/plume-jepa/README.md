@@ -135,3 +135,6 @@ to see when the direct comparator changes the apparent JEPA ranking.
 [Exchange spatial components in saved forecasts](../../docs/research/jepa-spatial-bands.md)
 to see how broad structure, fine detail and the spatial mean affect
 the ranking on the same plumes. The analysis reuses both readout studies.
+
+[Which plumes change the answer?](../../docs/research/jepa-panel-exchange.md)
+crosses the frozen teacher models with both calibration and test panels.

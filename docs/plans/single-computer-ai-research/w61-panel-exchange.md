@@ -45,3 +45,57 @@ exchanged score using an independent fit and periodic stencil within
 1e-8. Require identical numerical exports in a fresh project replay,
 verified product inventories and backups, zero work on a repeat plan
 and both source projects visible in the research Map.
+
+## Results and verification on 30 December 2026
+
+The [eight combinations](../../research/jepa-panel-exchange.md)
+gave a 2.53267-point increase in the center-only density benefit.
+The three contributions were 1.19260, 1.06421 and 0.27586 points.
+None met the dominance criterion. The protocol was committed at
+8995b77d. The analysis at 605b48b4 prepared projects 7a02b05 and
+9a885ec from the W60 study and its separate replay respectively.
+Each had a new project ID. The checkout used the six-pair project
+d61d794 as the Git parent and included both original inventories.
+Tuldok linked both teacher studies on Map refresh.
+
+In each project the independent NumPy solve and periodic stencil
+checked all 294,912 per-future errors. The 73,728 original errors
+also matched the teacher exports within 1e-8. The weighted four
+conditional differences matched the six-order attribution. The
+errors, 64 summary cells, 48 factor rows and 864 seed omission rows
+were byte-identical across projects. Both product exports and
+backup receipts verified and both repeat plans scheduled zero
+launches. The exchange step took 35.1 and 38.6 seconds on CPU.
+These are observations on a shared desktop.
+
+## Reproduction
+
+Use trusted W60 full product exports for SIX and TWELVE, including
+the original manifests. Use CPython 3.12, CPU PyTorch, NumPy and
+SafeTensors with a local Tuldok profile. Start at the repository root.
+The preparation step copies verified probes and panels into the new
+Git project. Keep these files private.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+example=examples/plume-jepa
+dest=$(mktemp -d)
+root="$dest/workspace"
+python "$example/prepare_panels.py" "$root" "$SIX" "$TWELVE"
+git -C "$root" init -b exchange
+git -C "$root" add code project
+git -C "$root" commit -m 'Exchange calibration and test families'
+tu() { python -m tuldok_project "$@"; }
+tu connect "$root/project" cpu "$(command -v python)"
+tu plan "$root/project" steps/effects --impact
+tu build "$root/project" steps/effects --yes
+tu products "$root/project" --save-to "$dest/outputs" --with-lineage
+python "$example/verify_panels.py" "$dest/outputs" "$SIX" "$TWELVE"
+tu plan "$root/project" steps/effects --impact
+```
+
+This creates a new source history. The two inventory links work
+independently of Git parentage. The local jepa-exchange-2026-12-30
+archive retains the exact preparation and branch commands, both
+bundles, numerical products, omission tables and browser evidence.
