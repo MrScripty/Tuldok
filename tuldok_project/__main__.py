@@ -721,7 +721,10 @@ def _parser(only=None):
     refresh = commands.add_parser('refresh-map', help='add committed projects to a local research library')
     refresh.add_argument('map', help='private .json map to create or extend')
     refresh.add_argument('roots', nargs='+', help='trusted Git checkouts or directories containing them')
-    refresh.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
+    selection = refresh.add_mutually_exclusive_group()
+    selection.add_argument('--revision', action='append', default=[], metavar='COMMIT',
+                           help='index a full commit ID in one local checkout without switching branches (repeatable)')
+    selection.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
     refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
     refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
     histories = commands.add_parser('map-backups', help='record verified project backup counts in a private Map')
@@ -5873,7 +5876,7 @@ def main(argv=None):
         from . import folder as project_folder, research_collection, snapshot
         try:
             result = research_collection.refresh(arguments.map, arguments.roots, check=arguments.check,
-                                                 branches=arguments.branches)
+                                                 branches=arguments.branches, revisions=arguments.revision)
         except (ValueError, OSError, RecursionError, project_folder.Unsafe, snapshot.SnapshotError) as exc:
             print(f'Cannot refresh research map. {exc}', file=sys.stderr)
             return 1
