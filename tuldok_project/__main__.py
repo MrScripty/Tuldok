@@ -754,6 +754,8 @@ def _parser(only=None):
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
     showing_run.add_argument('--verify-checkpoints', action='store_true',
                              help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
+    showing_run.add_argument('--logs', action='store_true',
+                             help='include up to the last 8192 bytes of each local log, which may contain private data')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow original input runs and recorded checkpoint selections for successful fits')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
@@ -2469,6 +2471,10 @@ def _log_section(name, text, size):
 def _show_progress(found):
     _columns([('run', found['id']), ('reference', _run_name(found)), ('state', found['state']),
               ('progress', 'Waiting for the GPU' if found.get('waiting_for_gpu') else _event_words(found['event']))])
+    _show_log_tails(found)
+
+
+def _show_log_tails(found):
     for name in ('stdout', 'stderr'):
         _log_section(name, found[name], found[f'{name}_bytes'])
 
@@ -2546,6 +2552,8 @@ def _single_run(arguments, dsn):
             output = os.path.join(row['directory'], builds.OUTPUT) if row['directory'] else None
             row['recovery'] = training.recovery(training.Run(row['id'], row['state'], output))
         if arguments.json:
+            if arguments.logs:
+                row['logs'] = {key: found[key] for key in ('stdout', 'stderr', 'stdout_bytes', 'stderr_bytes')}
             _json({**row, 'event': found['event']})
         else:
             _show_run(row, found['event'], arguments.folder)
@@ -2562,6 +2570,8 @@ def _single_run(arguments, dsn):
                         table.append((run['run'], run['reference'], run['commit'], uses or '-'))
                     _columns(table)
                     _checkpoint_sources(lineage['runs'])
+            if arguments.logs:
+                _show_log_tails(found)
         if arguments.verify_checkpoints and row['checkpoint_check']['status'] != 'verified':
             return 1
         return 0
@@ -5080,14 +5090,20 @@ def _trial(arguments, options):
         print(shlex.join(['tu', 'plan', _positional_path(arguments.folder), answer['target'], '--scratch']),
               file=sys.stderr)
         return 1
-    if answer['state'] in ('timed-out', 'cancelled'):
-        run_id = answer.get('run')
-        if isinstance(run_id, str) and re.fullmatch(r'[0-9a-f]{32}', run_id):
-            print(f'Saved {answer["target"]}. Inspect the stopped run (does not start work):', file=sys.stderr)
-            print(shlex.join(['tu', 'run', _positional_path(arguments.folder), run_id]), file=sys.stderr)
-            return 1
-    print(f'Saved {answer["target"]}. Review runs before retrying the saved step with build --scratch.',
-          file=sys.stderr)
+    advice = {
+        'timed-out': 'Inspect the stopped run (does not start work):',
+        'cancelled': 'Inspect the stopped run (does not start work):',
+        'over-disk': 'Inspect the run that exceeded its disk limit.',
+        'failed': 'Inspect the failed run.',
+        'unknown': 'The outcome is unknown. Inspect the run before starting more work.',
+    }.get(answer['state'])
+    run_id = answer.get('run')
+    if (advice and isinstance(run_id, str) and re.fullmatch(r'[0-9a-f]{32}', run_id)
+            and arguments.folder.isprintable()):
+        print(f'Saved {answer["target"]}. {advice}', file=sys.stderr)
+        print(shlex.join(['tu', 'run', _positional_path(arguments.folder), run_id, '--logs']), file=sys.stderr)
+    else:
+        print(f'Saved {answer["target"]}. Review the project runs before starting more work.', file=sys.stderr)
     return 1
 
 
