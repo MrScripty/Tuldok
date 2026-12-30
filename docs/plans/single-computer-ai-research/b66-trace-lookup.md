@@ -43,3 +43,62 @@ at least 10% less median time than the faster direct control in both
 passes for that task. Keep that decision separate from an internal
 gain. Exercise a changed upstream byte and metadata on copies. Check
 both reported errors and recovery with the original bytes restored.
+
+## Results with supplied run IDs collected in Python
+
+At d38ada74 the prior and current reports agreed in order. All
+1,600 timed and warmup answers matched after sorting. The 72-fit
+teacher-start graph included 145 distinct runs. Each other graph had
+nine. Median milliseconds are shown in forward / reverse order.
+[Raw nanoseconds and pressure](b66-times.jsonl) include the warmup
+at index zero. Each first read resets the process digest cache.
+The second inspection reuses stable file digests, never an earlier
+metadata verdict.
+
+| Study | Read | Prior | Indexed | Direct serial | Direct parallel |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Decoder | First | 9.788 / 9.232 | 9.732 / 8.960 | 18.206 / 17.201 | 9.115 / 8.772 |
+| Images | First | 19.419 / 18.908 | 19.311 / 18.711 | 30.693 / 30.289 | 18.965 / 18.293 |
+| Plume | First | 31.615 / 29.278 | 30.532 / 28.763 | 46.356 / 43.075 | 29.972 / 28.933 |
+| JEPA | First | 100.614 / 100.030 | 97.064 / 99.286 | 223.531 / 202.933 | 103.325 / 98.956 |
+| Decoder | Repeat | 0.917 / 0.867 | 0.756 / 0.788 | 0.607 / 0.503 | 0.499 / 0.529 |
+| Images | Repeat | 0.945 / 0.870 | 0.867 / 0.848 | 0.653 / 0.586 | 0.532 / 0.574 |
+| Plume | Repeat | 1.361 / 1.469 | 1.515 / 1.319 | 1.396 / 1.203 | 1.206 / 1.120 |
+| JEPA | Repeat | 12.096 / 11.048 | 9.751 / 9.176 | 6.523 / 6.680 | 6.571 / 6.212 |
+
+The repeat JEPA saving of 19.4% and 16.9% cleared the internal
+target. No competitive threshold passed. Repeat plume time rose
+11.3% on the first pass but fell 10.2% on the second. CPU load
+varied during the trial. Other tests ran on separate cores.
+Direct Python trusts the graph and skips checking inventory
+structure, cycles and directory membership. Both Tuldok versions
+ran those checks. The indexed version validated unchanged graphs
+once and read the manifest and directory membership twice.
+It retained the original manifest bytes during the request, up
+to the 16 MiB inventory limit.
+
+Changing the first byte of a dataset or the inventory in each
+copy with size and modification time preserved produced eight
+refusals. Restoring the bytes reproduced each original report.
+
+Use Python 3.12 with the [B57 inputs](b57-shared-inputs.md),
+OLD at cf0916c6, the application at d38ada74 and a new output path.
+
+```sh
+export PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=''
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0
+plan=docs/plans/single-computer-ai-research
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 taskset -c 4,6,8,10 \
+  python "$plan/b66_replay.py" "$OLD" "$SOURCE" "$OUT"
+```
+
+## Follow-up decision
+
+The timed clients still parsed the inventory themselves to enumerate
+IDs before calling Tuldok. Let the CLI and Python clients request
+one entire saved benchmark directly, with an optional inventory digest
+from Map. Verify equivalence to explicitly selected roots including
+order, reject changed bytes before publication, preserve the 256-run
+limit and never mix unrelated benchmarks. Verify the four copies
+offline with the application interpreter. Keep this separate from
+the timed comparison above.
