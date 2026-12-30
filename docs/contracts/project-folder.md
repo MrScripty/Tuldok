@@ -3039,6 +3039,27 @@ Continue using `meter.publish()` at command completion. Other scheduled
 phases cannot be combined across interrupted attempts. An ordinary
 budget forecast still describes a single command.
 
+For a [planned stop](#stopping-at-a-safe-training-boundary) check the
+request before the usual scheduled write. Wait for at least one measured
+update and leave the final update to normal completion. Here `step`
+counts completed updates including warmup and `first` is the count
+before this attempt's timed work.
+
+```python
+if first < step < total and stop.requested():
+    item = writer.save(step, write_state, window=meter.stop_window(step))
+    log.checkpoint(step, item.path, loss=loss)
+    stop.finish(item)
+```
+
+At a scheduled boundary this records the ordinary prefix. Between
+boundaries the prefix includes the global stop step. The pending
+write has no duration in either prefix. A stop at step 739 with saves
+every 600 updates gives the resumed meter an offset of 139, zero
+warmup and its next scheduled save at 1,200 if training continues
+beyond that step. The checkpoint and matrix readers check this offset
+against the actual selected step. Keep the same interval and retention.
+
 The runner checks the staged payload, identity and restoration receipt.
 It retains the selected measurement under `restoration.checkpoint_work`.
 The matrix checks up to 64 attempts per fit, exact update boundaries,
@@ -7267,7 +7288,11 @@ after a measured update to bind the work so far in **this attempt** to
 the payload. This opts into `tuldok_checkpoint_work_v1` in the same slot.
 It adds exactly one field, `window`, a counted `tuldok_work_v3` training
 measurement without scheduled phases or a `tuldok_work_v4` prefix
-from `meter.checkpoint_window()` under the
+from `meter.checkpoint_window()`. Between scheduled saves the explicit
+`meter.stop_window(step)` returns a `tuldok_stop_window_v1` prefix
+with the periodic fields and an additional integer `stop_step` equal
+to the slot. Only checkpoint readers accept this prefix. It cannot
+replace a final work report. See the
 [checkpoint schedule rules](#interrupted-training-in-a-matrix).
 The checkpoint identity covers it. Older readers that only support
 unscheduled prefixes reject the scheduled measurement.

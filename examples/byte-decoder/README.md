@@ -427,6 +427,14 @@ python examples/byte-decoder/sample.py "$weights" 'def average(values):' --token
 
 ### Inspect failures, resume and replay
 
+For a planned stop, use `decoder_project cancel RUN_ID --checkpoint`
+in another terminal after the managed trainer starts. Wait for the
+attempt to end and inspect the verified step. The trainer saves after
+a complete measured update. It can advance during the request or finish
+first. Resume from the actual saved step, which can fall between
+periodic saves. Keep the same trainer revision for continuation.
+See [measured stops](../../docs/contracts/project-folder.md#interrupted-training-in-a-matrix).
+
 - Use `decoder_project cases span-validation --subject span-local-s17
   --metric nll --baseline span-full-s17 --limit 4` to inspect the four
   largest local losses beside their controls. Add `--rank regression`
