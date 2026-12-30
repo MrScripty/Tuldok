@@ -5452,7 +5452,8 @@ def _recover_project(arguments, dsn):
 
         print(f"Recovered {count('runs', 'run')}, {count('products', 'product')} and "
               f"{count('checkpoints', 'interrupted checkpoint')}.")
-        print(f"Open {report['folder']} on branch {report['branch']} with this profile.")
+        position = f"on branch {report['branch']}" if report['branch'] is not None else 'with detached HEAD'
+        print(f"Open {report['folder']} {position} with this profile.")
         print("Review environments and external data before starting work.")
         for warning in report['warnings']:
             print(warning)

@@ -41,6 +41,88 @@ class Recover(BuildCase):
                 'SELECT 1 FROM pg_namespace WHERE nspname LIKE %s',
                 ('recover_' + self.project_id + '%',)).fetchone())
 
+    def test_next_edit_advances_only_the_original_active_branch(self):
+        self.git('branch', '-M', 'study')
+        self.git('checkout', '-qb', 'trial/評価')
+        self.save()
+        report = self.restore()
+        self.assertEqual(report['branch'], 'trial/評価')
+        git = ['git', '-C', self.destination]
+        subprocess.run([*git, '-c', 'user.name=New work', '-c', 'user.email=research@example.invalid',
+                        'commit', '-qm', 'Next experiment', '--allow-empty'], check=True)
+        for ref, expected in [('study', report['revision']), ('trial/評価', 'HEAD')]:
+            tips = subprocess.check_output([*git, 'rev-parse', ref, expected]).splitlines()
+            self.assertEqual(tips[0], tips[1])
+
+    def test_detached_checkout_does_not_move_a_matching_branch(self):
+        self.git('branch', '-M', 'study')
+        self.git('checkout', '--detach', 'HEAD')
+        self.save()
+        self.assertIsNone(self.restore()['branch'])
+        self.assertEqual(subprocess.check_output(['git', '-C', self.destination, 'branch', '--show-current']), b'')
+
+    def test_detached_commit_without_any_matching_branch_is_recoverable(self):
+        self.git('branch', '-M', 'study')
+        self.git('checkout', '--detach', 'HEAD')
+        self.commit_after_edit()
+        self.save()
+        receipt = self.restore()
+        self.assertIsNone(receipt['branch'])
+        git = ['git', '-C', self.destination]
+        self.assertEqual(subprocess.check_output([*git, 'rev-parse', 'HEAD']).decode().strip(), receipt['revision'])
+        self.assertEqual(subprocess.check_output([*git, 'for-each-ref', '--format=%(refname)', 'refs/heads/']),
+                         b'refs/heads/study\n')
+
+    def change_receipt(self, branch):
+        from tuldok_project import project_backup
+        path = self.archive / 'backup.json'
+        report = json.loads(path.read_bytes())
+        report.pop('sha256')
+        if branch == '':
+            report.pop('branch', None)
+        else:
+            report['branch'] = branch
+        sealed = project_backup._seal(report)
+        self.digest = sealed['sha256']
+        path.write_text(json.dumps(sealed))
+
+    def test_older_backup_retains_revision_selection(self):
+        self.git('branch', '-M', 'study')
+        self.save()
+        self.change_receipt('')
+        report = self.restore()
+        self.assertEqual(report['branch'], 'study')
+        self.assertIn('branch', report['warnings'][-1])
+
+    def test_wrong_branch_tip_refused_before_database_import(self):
+        self.git('branch', 'older')
+        self.commit_after_edit()
+        self.save()
+        self.change_receipt('older')
+        with patch('tuldok_project.recover_project._import_history') as load:
+            with self.assertRaisesRegex(v1.Error, 'branch'):
+                self.restore()
+            load.assert_not_called()
+        self.absent()
+
+    def commit_after_edit(self):
+        (self.code / 'note.txt').write_text('Experiment')
+        self.commit('Change the experiment.')
+
+    def test_no_receipt_after_same_tip_switch_during_backup(self):
+        from tuldok_project import project_backup
+        self.git('branch', 'alternate')
+        original = project_backup._bundle
+
+        def switch(*args, **kwargs):
+            original(*args, **kwargs)
+            self.git('checkout', '-q', 'alternate')
+
+        with patch.object(project_backup, '_bundle', side_effect=switch):
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                self.save(detach=False)
+        self.assertFalse((self.archive / 'backup.json').exists())
+
     def test_cli_branch_checkpoint_and_new_work(self):
         self.git('branch', '-M', 'main')
         self.git('checkout', '-qb', 'fit')
