@@ -327,6 +327,25 @@ values.extend([
             self.commit('Change a selected evaluator')
             self.assertFalse(compare()['rows'])
 
+    def test_hidden_evaluator_edit_invalidates_the_current_case_rankings(self):
+        self.build_all()
+        script = self.code / 'score.py'
+        original = script.read_bytes()
+        with self.opened() as project:
+            def read():
+                return cases.inspect(project, 'score', 'fit-a', 'error', also_metrics=['seconds'])
+
+            first = read()
+            self.assertTrue(first['rows'])
+            self.git('update-index', '--skip-worktree', 'code/score.py')
+            script.write_bytes(original + b'\n# hidden evaluator change\n')
+            dirty = read()
+            for page in [dirty, dirty['additional']['seconds']]:
+                self.assertFalse(page['rows'])
+                self.assertIn('score.py', page['reason'])
+            script.write_bytes(original)
+            self.assertEqual(read(), first)
+
     def test_edit_during_product_verification_is_seen_by_the_case_reader(self):
         self.build_all()
         original = cases.builds.Inspection.product_problem

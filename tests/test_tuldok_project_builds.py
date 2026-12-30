@@ -616,6 +616,23 @@ print('revision=' + os.environ.get('TULDOK_SNAPSHOT_COMMIT', 'scratch'))
             self.assertIn('revision=' + ('scratch' if scratch else run['commit']), log.splitlines())
 
 
+    def test_hidden_edit_refuses_a_new_fit_and_invalidates_the_old_one(self):
+        ref = 'recipes/fit-a'
+        self.git('update-index', '--assume-unchanged', 'code/train.py')
+        original = (self.code / 'train.py').read_text()
+        self.write_code('train.py', original + '# hidden training change\n')
+        with self.assertRaises(ProjectError) as raised:
+            self.build(ref)
+        self.assertEqual((raised.exception.code, raised.exception.files), ('dirty', ['train.py']))
+        self.assertFalse(self.runs())
+        self.write_code('train.py', original)
+        self.assertTrue(self.build(ref)['ok'])
+        self.write_code('train.py', original + '# a second edit\n')
+        self.assertEqual(self.states()[ref], 'out-of-date')
+        self.write_code('train.py', original)
+        self.assertEqual(self.states()[ref], 'built')
+        self.assertEqual(len(self.runs(ref)), 1)
+
     def test_a_dirty_tree_is_refused_without_scratch(self):
         self.write_code('train.py', (self.code / 'train.py').read_text() + '# not committed\n')
         with self.assertRaises(ProjectError) as raised:

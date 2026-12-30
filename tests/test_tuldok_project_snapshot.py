@@ -352,6 +352,51 @@ class Prepare(Repository):
         self.assertIn('lab/train.py', str(caught.exception))
         self.assertFalse((self.home / 'code').exists(), 'nothing is made for a refused run')
 
+    def test_index_flags_cannot_hide_tracked_edits_or_change_the_real_index(self):
+        code = self.repo / 'lab'
+        index = self.repo / '.git/index'
+        self.assertFalse(snapshot.changed_since(code, self.head()))  # Warm the ordinary index.
+        for flag in ('assume-unchanged', 'skip-worktree'):
+            with self.subTest(flag=flag):
+                name = 'lab/data dir/table one.csv'
+                self.git('update-index', '--' + flag, name)
+                original = index.read_bytes()
+                self.assertFalse(snapshot.changed_since(code, self.head()))
+                self.write(name, 'a,b\n3,4\n')
+                self.assertEqual(snapshot.changed_since(code, self.head()), {'data dir/table one.csv'})
+                self.prepare(code, ['train.py'])
+                with self.assertRaises(SnapshotError) as caught:
+                    self.prepare(code)
+                self.assertEqual(caught.exception.files, ['data dir/table one.csv'])
+                self.assertEqual(index.read_bytes(), original)
+                self.write(name, 'a,b\n1,2\n')
+                self.assertFalse(snapshot.changed_since(code, self.head()))
+                self.git('update-index', '--no-' + flag, name)
+
+    def test_missing_sparse_path_and_hidden_link_edit_are_distinct(self):
+        self.git('update-index', '--skip-worktree', 'lab/train.py')
+        (self.repo / 'lab/train.py').unlink()
+        self.assertFalse(snapshot.changed_since(self.repo, self.head()))
+        self.git('update-index', '--assume-unchanged', 'lab/link.py')
+        (self.repo / 'lab/link.py').unlink()
+        os.symlink('../README.md', self.repo / 'lab/link.py')
+        self.assertEqual(snapshot.changed_since(self.repo, self.head()), {'lab/link.py'})
+
+    def test_hidden_change_in_a_linked_worktree_stays_local(self):
+        linked = self.base / 'parallel'
+        self.git('worktree', 'add', '--detach', str(linked))
+        self.git('update-index', '--assume-unchanged', 'lab/train.py', cwd=linked)
+        (linked / 'lab/train.py').unlink()
+        self.assertEqual(snapshot.changed_since(linked, self.head()), {'lab/train.py'})
+        self.assertFalse(snapshot.changed_since(self.repo, self.head()))
+
+    def test_private_index_failure_cannot_certify_an_unchanged_checkout(self):
+        self.git('update-index', '--assume-unchanged', 'lab/train.py')
+        with mock.patch.object(snapshot.tempfile, 'TemporaryDirectory', side_effect=OSError('full')):
+            with self.assertRaisesRegex(SnapshotError, 'temporary storage') as caught:
+                snapshot.changed_since(self.repo, self.head())
+        self.assertEqual(caught.exception.code, 'git-failed')
+
     def test_staged_and_deleted_files_are_dirty_and_named_relative_to_the_code_root(self):
         self.write('lab/data dir/table one.csv', 'changed\n')
         self.git('add', 'lab/data dir/table one.csv')

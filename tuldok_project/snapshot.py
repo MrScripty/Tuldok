@@ -112,7 +112,7 @@ def _environment():
 
 
 def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds=GIT_SECONDS, isolated=False,
-         clock=None, input_data=None):
+         clock=None, input_data=None, private_index=None):
     """Run `git -C directory arguments...` and return its standard output (bytes, or None when stdout is a file).
 
     purpose completes the sentence "Git could not ..." in the error raised on failure.
@@ -124,6 +124,10 @@ def _git(directory, purpose, *arguments, stdout=None, code='git-failed', seconds
             environment['GIT_TEST_DATE_NOW'] = str(clock)
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_ATTR_NOSYSTEM='1',
                            TZ='UTC')
+    if private_index is not None:
+        environment['GIT_INDEX_FILE'] = private_index
+        arguments = ('-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', '-c', 'core.ignoreStat=false',
+                     '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull, *arguments)
     command = ['git', '-C', os.fspath(directory), *arguments]
     try:
         with usage.stage('git'):
@@ -190,7 +194,47 @@ def located(code_root):
     return *_repository(code_root), head(code_root)
 
 
-def _changed_tracked(code_root, pathspecs):
+@lru_cache(maxsize=32)
+def _may_hide_edits(code_root, paths, index_stamp):
+    """Cache only the need for extra checks, never a working file or a verdict about it."""
+    listing = _git(code_root, 'check tracked file flags', 'ls-files', '-v', '-z', '--', *paths)
+    return bool(re.search(rb'(?:^|\0)[a-zS] ', listing))
+
+
+def _hidden_changes(code_root, pathspecs, top):
+    """Check files Git status may skip, without changing the user's flags or refreshing their index."""
+    # Only ordinary checkouts have this index location. For linked worktrees and
+    # missing indexes ask Git directly. Git replaces the index when flags change.
+    if top is not None:
+        try:
+            info = os.lstat(os.path.join(top, '.git', 'index'))
+        except OSError:
+            pass
+        else:
+            stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            if stat.S_ISREG(info.st_mode) and not _may_hide_edits(code_root, tuple(pathspecs), stamp):
+                return []
+    records = _git(code_root, 'read flagged paths', 'ls-files', '-v', '--stage', '--full-name', '-z', '--', *pathspecs)
+    # With -v, lowercase means assume-unchanged and S/s means skip-worktree.
+    flagged = [row for row in records.split(b'\0') if row and (row[:1].islower() or row[:1] == b'S')]
+    if not flagged:
+        return []
+    sparse = {row.split(b'\t', 1)[1] for row in flagged if row[:1] in (b'S', b's')}
+    # A new index has no cached timestamps. Let Git handle modes, links and line endings.
+    with tempfile.TemporaryDirectory() as directory:
+        index = os.path.join(directory, 'index')
+        _git(code_root, 'prepare a private index', 'update-index', '-z', '--index-info', private_index=index,
+             input_data=b''.join(row[2:] + b'\0' for row in flagged))
+        changes = _git(code_root, 'compare tracked files with hidden edits', 'diff', '--no-relative', '--name-status',
+                       '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=none', '-z',
+                       '--', *pathspecs, private_index=index)
+    # An absent skip-worktree file is normal in a sparse checkout.
+    entries = iter(changes.split(b'\0')[:-1])
+    return [os.fsdecode(path) for status, path in zip(entries, entries, strict=True)
+            if not (status == b'D' and path in sparse)]
+
+
+def _changed_tracked(code_root, pathspecs, *, top=None):
     """Return the repository-relative paths of tracked files under pathspecs that differ from HEAD (staged or not)."""
     output = _git(code_root, 'list changed tracked files', 'status', '--porcelain=v1', '-z', '--untracked-files=no',
                   '--no-renames', '--ignore-submodules=none', '--', *pathspecs)
@@ -205,7 +249,12 @@ def _changed_tracked(code_root, pathspecs):
         if entry[0] in 'RC':  # only without --no-renames; the original path follows
             paths.append(entries[index])
             index += 1
-    return paths
+    try:
+        hidden = _hidden_changes(code_root, pathspecs, top)
+    except OSError as exc:
+        raise SnapshotError(f'Cannot check hidden tracked edits. Check temporary storage and retry. {exc}',
+                            'git-failed') from exc
+    return list(dict.fromkeys([*paths, *hidden])) if hidden else paths
 
 
 def _under(prefix, path):
@@ -255,7 +304,7 @@ def prepare(code_root, code_paths=None, *, home, scratch=False, inspection=False
 
 def _selection(code_root, paths):
     top, prefix, commit = located(code_root)
-    require_clean(code_root, prefix, paths)
+    require_clean(code_root, prefix, paths, top=top)
     return top, prefix, commit, paths
 
 
@@ -283,9 +332,9 @@ def reserve(code_root, code_paths, *, home, scratch=False, parent_commit=None):
     return partial(_materialize, *selected, home)
 
 
-def require_clean(code_root, prefix, paths):
+def require_clean(code_root, prefix, paths, *, top=None):
     """Check mutable checkout state independently of reading a pinned archive."""
-    changed = _changed_tracked(code_root, paths or ['.'])
+    changed = _changed_tracked(code_root, paths or ['.'], top=top)
     if changed:
         shown = [_under(prefix, path) or path for path in changed]
         listed = ', '.join(shown[:NAMED_CHANGES]) + (f' and {len(shown) - NAMED_CHANGES} more' if len(shown) > NAMED_CHANGES else '')
@@ -312,7 +361,7 @@ def proposed(code_root, code_paths, home, *, inspection=False, executed=None, pa
         code = _materialize(top, prefix, commit, paths, home, inspection=inspection)
     if parent_commit is not None:
         return code, None
-    edits = _changed_tracked(code_root, paths or ['.'])
+    edits = _changed_tracked(code_root, paths or ['.'], top=top)
     if not edits:
         return code, None
     tree = CommitFiles(code_root, commit, paths)
@@ -748,25 +797,25 @@ class WorkTree:
     @cached_property
     def _place(self):
         try:
-            _, prefix, commit = located(self.code_root)
+            return located(self.code_root)
         except SnapshotError as exc:
             if exc.code != 'no-commit':
                 raise
-            return _repository(self.code_root)[1], None
-        return prefix, commit
+            return *_repository(self.code_root), None
 
     @property
     def prefix(self):
-        return self._place[0]
+        return self._place[1]
 
     @property
     def head(self):
         """The commit HEAD named, or None in a repository without one."""
-        return self._place[1]
+        return self._place[2]
 
     @cached_property
     def changed(self):
-        inside = (_under(self.prefix, path) for path in _changed_tracked(self.code_root, ['.']))
+        edits = _changed_tracked(self.code_root, ['.'], top=self._place[0])
+        inside = (_under(self.prefix, path) for path in edits)
         return frozenset(path for path in inside if path)
 
 
