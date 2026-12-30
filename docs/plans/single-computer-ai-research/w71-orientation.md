@@ -40,3 +40,19 @@ bundle. Require new run identities and matching scores to 1e-9 points.
 Verify a fresh database restore with no rebuilds, editable sources and
 navigation to both input studies. Use isolated PostgreSQL, CPU only,
 one math thread, two logical CPUs and 4 GiB per analysis client.
+
+## Correction before completing the first transformed panel
+
+The first attempt stopped on the horizontal reflection during the
+first transport step. I assumed velocity was attached to the face
+because flux crosses a face. In the [actual update](../../../examples/plume-world/code/simulate.py)
+both the positive and negative velocities multiply density at their
+own cell. Only then is reverse flux shifted. Thus velocity is
+cell-centered. The one-cell shift above was wrong. On the first
+ordinary step the largest discrepancies for reflecting x, y or both
+were 0.04698, 0.05543 and 0.06363. Removing the shift gave zero for
+those reflections and at most 2.23e-16 with axes swapped.
+
+Use cell-centered vectors throughout. Reflect their component signs
+and swap their axes with the scalar grid. Keep every threshold and
+comparison fixed. Keep the failed commit and run for diagnosis.
