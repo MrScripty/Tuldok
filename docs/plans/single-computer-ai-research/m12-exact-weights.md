@@ -56,3 +56,14 @@ dtype, counts and per-tensor agreement with the original byte oracle.
 Keep the original live method and order design, including 24 balanced
 rounds, 10% target, same paths, CPU, memory and warmup. Compare
 against the fastest median in the second study. Record losses too.
+
+## Additional scale check before measurement
+
+Use the M5 writer with 77 synthetic BF16 tensors and a billion
+elements on each side. Change the partition from eight to seven
+shards. Require identical bytes across every tensor, then flip only
+the final byte in the last shard and require exactly block.76.weight
+to differ. Require full coverage, no unread values and peak process
+RSS below 128 MiB. Run on CPU 4 with hidden CUDA in the same 4 GiB
+scope. This checks memory and correctness on known input. It adds
+no training or comparative speed evidence.
