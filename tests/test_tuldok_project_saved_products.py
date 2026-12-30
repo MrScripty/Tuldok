@@ -195,6 +195,59 @@ class SaveFromProject(AdoptionCase):
         self.assertNotIn(f'href="#run-{fit}"', page)
         self.assertNotIn(str(self.temporary), page)
 
+    def test_trace_checks_each_reachable_tree_once_and_rejects_a_changed_inventory(self):
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        target = self.temporary / 'outputs'
+        result = run('products', self.folder, '--with-lineage', '--save-to', target, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inventory = json.loads(result.stdout)
+        by_ref = {(r['reference'], r['subject']): r for r in inventory['products']}
+        score = by_ref['benchmarks/score', 'fit-a']
+        fit = by_ref['recipes/fit-a', '']
+        data = by_ref['datasets/numbers', '']
+        other = by_ref['benchmarks/score', 'zero']
+        (target/other['run_id']/'extra').touch()
+        root = score['run_id']
+        with patch.object(integrity, 'tree_digest', wraps=integrity.tree_digest) as walk:
+            report = v1.verify_saved_inputs(target, root[:12])
+        self.assertEqual(walk.call_count, 3)
+        spec = v1.capabilities()['offline_evidence']['verify_saved_inputs']
+        self.assertEqual(set(report), set(spec['result_keys']))
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(report['root'], root)
+        self.assertEqual(report['project_id'], inventory['project_id'])
+        self.assertEqual(report['products'][0]['run_id'], root)
+        self.assertCountEqual(report['products'], [
+            dict(item, inputs=inventory['inputs'][item['run_id']]) for item in (score, fit, data)])
+        args = ('verify-products', target, '--trace', root)
+        self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), report)
+        text = run(*args, database=False).stdout
+        for value in ('{recipe}', fit['run_id'], data['run_id'], 'recipes/fit-a', score['commit']):
+            self.assertIn(value, text)
+        self.assertNotIn(other['run_id'], text)
+        self.assertEqual(run(*args, '--index', database=False).returncode, 2)
+        with self.assertRaisesRegex(v1.Error, 'Ambiguous'):
+            v1.verify_saved_inputs(target, 'benchmarks/score')
+        with self.assertRaisesRegex(v1.Error, other['run_id']):
+            v1.verify_saved_inputs(target, other['run_id'])
+        missing = self.temporary / 'partial'
+        saved_products.select(target, missing, runs=[root, fit['run_id']])
+        with self.assertRaisesRegex(v1.Error, data['run_id']):
+            v1.verify_saved_inputs(missing, root)
+        unexpected = dict(inventory, project_id='f'*32)
+        with patch.object(saved_products, '_inventory', side_effect=[inventory, unexpected]):
+            with self.assertRaisesRegex(v1.Error, 'changed'):
+                v1.verify_saved_inputs(target, root)
+        invalid = inventory['inputs'][data['run_id']]
+        invalid['loop'] = dict(run_id=fit['run_id'], reference=fit['reference'], output=None)
+        (target/'products.json').write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, 'cycle'):
+            v1.verify_saved_inputs(target, root)
+        invalid['loop']['reference'] = 'recipes/other'
+        (target/'products.json').write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, 'identity'):
+            v1.verify_saved_inputs(target, root)
+
     def test_scratch_run_and_adopted_input_remain_labelled(self):
         self.adopt(self.numbers_entry())
         self.assertTrue(self.build('recipes/fit-a', scratch=True)['ok'])
@@ -211,6 +264,11 @@ class SaveFromProject(AdoptionCase):
         result = run('products', self.folder, '--save-to', extra, '--with-lineage')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(saved_products.verify(extra)['inputs'], {dataset['run_id']: None, fit['run_id']: None})
+        with self.assertRaisesRegex(v1.Error, '--with-lineage'):
+            v1.verify_saved_inputs(target, fit['run_id'])
+        for item in (dataset, fit):
+            with self.assertRaisesRegex(v1.Error, 'unavailable'):
+                v1.verify_saved_inputs(extra, item['run_id'])
 
     def test_all_products_selected_once_and_verified_without_originals(self):
         self.assertTrue(self.build('benchmarks/score')['ok'])

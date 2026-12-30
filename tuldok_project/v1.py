@@ -809,6 +809,15 @@ def verify_backup(directory, *, expect=None):
     return project_backup.verify(directory, expect)
 
 
+def verify_saved_inputs(directory, run):
+    """Verify a saved run and all recorded upstream products without a database."""
+    from . import saved_products
+    try:
+        return saved_products.verify_inputs(directory, run)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify saved inputs: {exc}', 'invalid') from exc
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -975,6 +984,8 @@ def _offline_evidence_capabilities(actions):
         'items': {'type': 'array', 'minItems': 2, 'maxItems': 2, 'items': {'type': 'string'}}}
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
             'verify_saved_files': files,
+            'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
+                ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
