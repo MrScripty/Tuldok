@@ -2393,6 +2393,9 @@ def _show_run(row, event, folder):
     check = row.get('checkpoint_check')
     if check:
         rows.append(('checkpoint check', f"{check['status']}, {check['count']} published, {check['omitted']} omitted"))
+        if pending := check.get('unpublished_writes'):
+            noun = 'entry' if pending == 1 else 'entries'
+            rows.append(('ignored', f'{pending} unpublished write {noun}. Cannot resume from these files.'))
         if 'last_logged_step' in check:
             rows.append(('last logged step', check['last_logged_step']))
         for item in check['checkpoints']:

@@ -7530,6 +7530,11 @@ unchecked `recovery` listing. [Python returns the same check](script-v1.md#check
 Its `format` is `tuldok_checkpoint_check_v1`. It includes the full
 `run` ID, published `count`, `omitted` older slot count, `byte_limit`,
 `status` and a `checkpoints` list. Each entry records a step and status.
+The optional `unpublished_writes` count covers names reserved for
+in-progress saves. The check never opens them. Cancellation during
+a save may leave such an entry. It has no verified step or identity
+and cannot be selected. Only published slots affect `count`, `omitted`
+and the verification status.
 
 | Status | Meaning |
 | --- | --- |
