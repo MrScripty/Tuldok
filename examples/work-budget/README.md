@@ -59,6 +59,11 @@ The fixed output scenario is appropriate here because each run retains
 only one set of weights. The linear scenario shows what the same rate
 of output growth per token would imply. Neither includes temporary files.
 
+For a counted trainer such as the byte decoder, you can also
+[compare checkpoint intervals](../../docs/contracts/project-folder.md#compare-checkpoint-intervals-before-training).
+The simple pilot here has no measured checkpoint and cannot estimate
+the cost of a save.
+
 For scripts that replace checkpoints, set `keep_last` and record total
 retained bytes in the [phase schedule](../../docs/contracts/project-folder.md#checkpoints-that-rotate-or-skip-the-last-update).
 Check **Rotation reserve** before extending a pilot. One more state may
