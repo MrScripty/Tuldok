@@ -114,6 +114,47 @@ async function checkBudget(run) {
   })()`);
 }
 
+async function checkEndpoint(run) {
+  return run(`(()=>{
+    if(!data.scenes[0].contributions) {
+      if(!el('endpoint').hidden) throw Error('Unexpected endpoint display');
+      return null;
+    }
+    const original=[el('scene').selectedIndex,el('branch').selectedIndex,el('step').value];
+    let count=0;
+    for(const [i,scene] of data.scenes.entries()) {
+      el('scene').selectedIndex=i;
+      for(const branch of [0,1]) {
+        el('branch').selectedIndex=branch;
+        el('branch').dispatchEvent(new Event('change'));
+        for(const [n,key] of ['g','s'].entries()) {
+          const terms=scene.contributions[n][branch];
+          if(!terms) {
+            if(el(key+'Peak') || errors[n][48]) throw Error('Unexpected perfect endpoint');
+            continue;
+          }
+          const net=terms.local.map((v,j)=>v+terms.routing[j]+terms.residual[j]);
+          const peak=net.map(Math.abs).indexOf(Math.max(...net.map(Math.abs)))+1;
+          if(el('endpoint').hidden || Math.abs(sum(net)-errors[n][48])>1e-6 ||
+             !el(key+'Endpoint').textContent.includes(labels[n])) throw Error('Wrong final error or label');
+          el('step').value=0;
+          el('step').dispatchEvent(new Event('input'));
+          if(el(key+'Focus').getAttribute('visibility')!=='hidden' ||
+             !el(key+'Term').textContent.includes('Initial')) throw Error('Stale endpoint selection');
+          el('play').click();
+          el(key+'Peak').click();
+          if(timer || +el('step').value!==peak || +el(key+'Focus').getAttribute('x')!==peak*6 ||
+             !el(key+'Term').textContent.includes('Net '+points(net[peak-1]))) throw Error('Wrong peak');
+          count++;
+        }
+      }
+    }
+    el('scene').selectedIndex=original[0];el('branch').selectedIndex=original[1];
+    el('step').value=original[2];el('branch').dispatchEvent(new Event('change'));
+    return count;
+  })()`);
+}
+
 async function main() {
   const [file, screenshot, reference] = process.argv.slice(2);
   assert(file && process.env.BROWSER, 'Set BROWSER to a Chromium executable and supply an exported viewer.');
@@ -202,6 +243,7 @@ async function main() {
       delete summary.gather;
       delete summary.scatter;
     }
+    summary.endpoints=await checkEndpoint(run);
     summary.balances=await checkBudget(run);
     if(reference) summary.drift=await checkDrift(run,send,JSON.parse(fs.readFileSync(reference,'utf8')));
     if(screenshot) {
