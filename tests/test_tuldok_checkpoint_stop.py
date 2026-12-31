@@ -1,9 +1,11 @@
 """A real training command, CLI requests and an independently checked stop."""
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -59,6 +61,41 @@ class Deadline(unittest.TestCase):
             self.assertEqual(requested, [2.75])
             self.assertEqual((reason, clock), ('timed-out', 4.25))
 
+    def interrupt(self, *, wall=25, second=None, registered=True, disk=1000):
+        limits = dict(wall_seconds=wall, disk_bytes=disk, checkpoint_before_timeout_seconds=1)
+        clock = 0
+        requests = [signal.SIGINT]
+        sweeper = mock.Mock(run_id='a' * 32)
+        with tempfile.TemporaryDirectory() as path:
+            if registered:
+                (Path(path) / 'checkpoint-ready').write_text(sweeper.run_id)
+            request = Path(path) / 'checkpoint-request'
+
+            def advance(seconds):
+                nonlocal clock
+                self.assertTrue(request.exists())
+                clock += seconds
+                if second == 'file':
+                    (Path(path) / launcher.CANCEL_FILE).touch()
+                elif second:
+                    requests.append(second)
+
+            with mock.patch.object(launcher, '_leader_exited', return_value=False), \
+                    mock.patch.object(launcher.time, 'monotonic', side_effect=lambda: clock):
+                reason = launcher._watch(None, sweeper, 0, path, limits, requests, wake=advance,
+                                         checkpoint_on_interrupt=True)
+            return reason, clock, request.exists()
+
+    def test_interrupt_wait_is_bounded_by_grace_and_existing_limits(self):
+        self.assertEqual(self.interrupt(), ('cancelled', 10, True))
+        self.assertEqual(self.interrupt(wall=3.25), ('timed-out', 3.25, True))
+        self.assertEqual(self.interrupt(disk=1), ('over-disk', launcher.DISK_INTERVAL, True))
+
+    def test_other_stops_preempt_the_checkpoint_wait(self):
+        self.assertEqual(self.interrupt(registered=False), ('cancelled', 0, False))
+        for second in [signal.SIGINT, signal.SIGTERM, 'file']:
+            self.assertEqual(self.interrupt(second=second), ('cancelled', launcher.WATCH_INTERVAL, True))
+
     def test_only_recipes_support_checkpoint_stops(self):
         run = dict(resources=dict(wall_hours=1, checkpoint_before_timeout_seconds=30))
         for kind in ['dataset', 'step', 'benchmark']:
@@ -110,6 +147,62 @@ class CheckpointStop(RequestCase):
         self.assertEqual(requests[0]['id'], row['id'])
         self.assertFalse((Path(row['directory']) / launcher.CANCEL_FILE).exists())
         return row
+
+    def foreground(self, ending, *, opt_in=True, interrupt_twice=False):
+        trainer = TRAINER.replace("not (out / 'release').exists()", "not stop.requested()")
+        self.write_code('train.py', trainer + '    ' + ending)
+        self.commit('Register the foreground trainer')
+        cmd = [sys.executable, '-m', 'tuldok_project', 'build', self.folder, FIT, '--yes', '--json']
+        if opt_in:
+            cmd.append('--checkpoint-on-interrupt')
+        with subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as child:
+            try:
+                deadline = time.monotonic() + 12
+                while child.poll() is None and time.monotonic() < deadline:
+                    rows = self.runs(FIT)
+                    if rows and (Path(rows[0]['directory']) / 'checkpoint-ready').exists():
+                        child.send_signal(signal.SIGINT)
+                        break
+                    time.sleep(.05)
+                else:
+                    self.fail('The foreground trainer did not register.')
+                if interrupt_twice:
+                    pending = Path(rows[0]['directory']) / 'checkpoint-request'
+                    deadline = time.monotonic() + 5
+                    while not pending.exists() and time.monotonic() < deadline:
+                        time.sleep(.02)
+                    self.assertTrue(pending.exists())
+                    child.send_signal(signal.SIGINT)
+                output, error = child.communicate(timeout=4 if interrupt_twice else 15)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+        self.assertEqual(child.returncode, 1, error)
+        self.assertEqual(json.loads(output)['steps'][-1]['state'], 'cancelled')
+        self.assertFalse(self.products(FIT))
+        return self.runs(FIT)[0]
+
+    def test_foreground_interrupt_confirms_a_safe_save(self):
+        row = self.foreground('stop.finish(item)')
+        self.assertIn('Verified the requested checkpoint at step 7', row['problem'])
+
+    def test_foreground_interrupt_cannot_publish_unconfirmed_success(self):
+        row = self.foreground('pass')
+        self.assertIn('without confirming', row['problem'])
+
+    def test_second_interrupt_ends_a_live_checkpoint_wait(self):
+        row = self.foreground('time.sleep(30)', interrupt_twice=True)
+        self.assertNotIn('Verified', row['problem'])
+
+    def test_default_interrupt_is_immediate_even_when_registered(self):
+        row = self.foreground('stop.finish(item)', opt_in=False)
+        self.assertFalse((Path(row['directory']) / 'checkpoint-request').exists())
+
+    def test_interrupt_option_requires_one_committed_recipe_at_a_time(self):
+        for kwargs in [dict(recipe_jobs=2), dict(scratch=True)]:
+            with self.assertRaisesRegex(ProjectError, 'checkpoint on interrupt'):
+                builds.execute(self.folder, self.plan(FIT), confirm=self.fail, checkpoint_on_interrupt=True, **kwargs)
 
     def scheduled(self, ending, *, hours=0.002, seconds=5):
         trainer = TRAINER.replace("not (out / 'release').exists()", "not stop.requested()")
