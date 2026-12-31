@@ -130,6 +130,28 @@ limit or the `minimum` for a lower limit in its `kind` field. Use its
 `selection` exactly as for a missed example. Older versions omit this
 field. A relative target varies by case and has no single fixed limit.
 
+## Review an archived study
+
+```python
+from tuldok_project import v1
+
+review = v1.review_study(collection, project_id, full_revision)
+if review["status"] != "no-exclusion":
+    raise ValueError(review["exclusion"]["reason"])
+```
+
+The offline check returns `project`, `revision`, `updated`, `status`,
+`distance` and `exclusion`. A direct decision has status `excluded`
+and distance zero. A recorded inventory path gives `review-source`
+and the number of links to a nearest exclusion. The exclusion contains
+its own project ID, revision and reason. When none is found, distance
+and exclusion are both `None`. This does not validate the science.
+Missing entries and invalid records raise `v1.Error`.
+
+Only `exclude="reason"` requests a write. Supply 1–500 printable
+characters on one line with some non-whitespace text. Check `updated`
+to see whether the library changed. See [review scope and handoff](../research-projects.md#exclude-an-invalid-analysis-from-conclusions).
+
 ## Preserve empty directories through Git
 
 Call `v1.save_product_layout("saved")` on the complete export before
