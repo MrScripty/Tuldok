@@ -643,6 +643,15 @@ def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=No
     return continuation.verify_checkpoints(row)
 
 
+def latest_checkpoint(directory, run, *, dsn=None, rebind=False, on_conflict=None):
+    """Check the highest published step of one interrupted run for a subsequent Project.plan."""
+    from . import builds, continuation
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        row = builds.run_details(project, run)
+    return continuation.latest_checkpoint(row)
+
+
 def sweep(directory, name, *, run=None, dsn=None):
     """Inspect trials under their recorded rules. Supply a full sweep run ID or omit for latest."""
     with Project(directory, dsn=dsn) as project:
@@ -1130,6 +1139,8 @@ def capabilities():
             'relocate_runs': {'format': 'tuldok_relocate_runs_v1', 'python': 'relocate_runs',
                               'cli': 'tu relocate-runs PROJECT', 'requires_database': True,
                               'executes_project_code': False, 'apply_requires_review': True},
+            'latest_checkpoint': {'python': 'latest_checkpoint', 'cli': 'tu plan PROJECT --check-latest RUN',
+                                  'requires_database': True, 'executes_project_code': False},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},
