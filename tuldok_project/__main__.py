@@ -741,10 +741,12 @@ def _parser(only=None):
                            help='trusted backup and separately recorded digest, repeat for each copy')
     histories.add_argument('--check', action='store_true', help='preview only, exit 3 if records are missing')
     histories.add_argument('--json', action='store_true', help='print updated study IDs and unmatched digests')
-    verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
+    verify_products = commands.add_parser('verify-products', help='check saved outputs offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
     verify_products.add_argument('--json', action='store_true', help='print the inventory or selected hashes as JSON')
     verification = verify_products.add_mutually_exclusive_group()
+    verification.add_argument('--diagnose', action='store_true',
+                              help='check every output and input chain, exit 3 for damage or gaps')
     verification.add_argument('--index', action='store_true',
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
@@ -763,11 +765,11 @@ def _parser(only=None):
                          help='saved products and separately recorded products.json digest (repeatable)')
     results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
     results.add_argument('--json', action='store_true')
-    restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
+    restore = commands.add_parser('restore-products', help='restore outputs and layout after cloning')
     restore.add_argument('directory', help='saved directory beside its DIRECTORY.layout.json')
     restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     restore.add_argument('--json', action='store_true', help='print the verified original inventory')
-    subset = commands.add_parser('select-products', help='copy selected saved runs offline, including private files')
+    subset = commands.add_parser('select-products', help='copy saved runs including private files')
     subset.add_argument('directory', help='directory made by products --save-to')
     subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     subset.add_argument('--json', action='store_true', help='print the new verified inventory')
@@ -776,7 +778,7 @@ def _parser(only=None):
     selection = subset.add_mutually_exclusive_group(required=True)
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
-    diff = commands.add_parser('compare-products', help='verify and compare two saved output directories offline')
+    diff = commands.add_parser('compare-products', help='verify and compare saved outputs')
     diff.add_argument('before')
     diff.add_argument('after')
     diff.add_argument('--limit', type=int, default=50, help='show up to 1–10000 path differences (default 50)')
@@ -2302,6 +2304,22 @@ def _saved_products(arguments, selection=None):
                         for name, digest in row['files'].items():
                             print(f'  {digest}  {name}')
                 return 0
+            if arguments.diagnose:
+                report = saved_products.diagnose(path)
+                if arguments.json:
+                    _json(report)
+                else:
+                    print(report['scope'])
+                    print('Project', report['project_id'])
+                    for row in report['products']:
+                        print(_run_name(row), row['run_id'], '· output', row['tree'], '· inputs', row['inputs'])
+                        if row['blocked_by']:
+                            print('  Check input runs', *row['blocked_by'])
+                    if report['unexpected_entries']:
+                        print('Unexpected entries', report['unexpected_entries'])
+                    if not report['complete']:
+                        print('Check against the original export with --with-lineage before relying on these results.')
+                return 0 if report['complete'] else 3
             if arguments.index:
                 from . import product_index
                 inventory, index = product_index.create(path)
