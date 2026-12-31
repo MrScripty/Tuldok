@@ -4913,6 +4913,7 @@ run's build is alive; use `cancel` for that.
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
+| `select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW [--json]` | Recover recorded inputs in a private copy of a complete v1 export. |
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-switches PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --factors FIRST SECOND --anchor VALUE` | [Separate paired changes and their interaction offline](#compare-saved-switches-offline). |
@@ -5140,6 +5141,44 @@ and the selected output bytes. Protect the inventory separately. These
 links cannot authenticate a modified inventory, establish independent
 fits or recover unrecorded dependencies, design parents or checkpoint
 restores. Older exports alone cannot supply this history.
+
+#### Recover recorded links for an older export
+
+Use this when you have a complete v1 copy, the Git project including
+the producing revisions, and a trusted list from `tu runs PROJECT --json`.
+Keep the original list private. It can contain local paths, command
+lines and environment details. For new studies use
+[`products --with-lineage`](#follow-inputs-in-a-saved-copy) directly.
+
+```bash
+tu select-products saved --link-runs project runs.json --save-to linked --json
+tu verify-products linked --index
+```
+
+The first command works offline. It checks every saved producer against
+its own committed project ID, definition and declared inputs, verifies
+the copied output trees and publishes a v2 inventory. For each product
+it needs one successful, committed run with the exact ID, reference,
+subject and revision. The run list may include other attempts. Run IDs
+must be unique. Keep the original and destination separate. Choose a
+fresh destination outside the Git checkout and local product storage
+with enough space for **all** trees including private datasets.
+
+Use a regular JSON file of at most 16 MiB. Reports that omit `scratch`
+or `inputs`, scratch runs, adopted files and links to runs outside the
+copy cannot establish the complete history required here. Supply the
+original full history and export if available. Never invent missing
+links from names. This mode takes no `--run`, `--recipes` or
+`--with-inputs`. Select a subset from the new copy afterwards.
+
+The JSON receipt has format `tuldok_linked_runs_v1`. It includes
+`inventory` and three SHA-256 digests. Keep `source_sha256` for the
+original products.json, `history_sha256` for the supplied list and
+`inventory_sha256` for the new products.json. The command copies
+only the links from the run list. It cannot authenticate the records,
+recover unrecorded inputs or restore a training database. A failed
+check exits 1 without a receipt. If copying has started, inspect the
+incomplete directory and retry with a new destination.
 
 #### Trace a saved result offline
 
