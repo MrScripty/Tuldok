@@ -7,6 +7,7 @@ cache. The walk alone decides what a tree's digest is and what is refused.
 """
 import atexit
 import hashlib
+from itertools import islice
 import os
 import sqlite3
 import stat
@@ -169,7 +170,8 @@ class ReadAhead:
     a generator: it is consumed only if something has to be read.
     """
 
-    def __init__(self, roots, *, skip=()):
+    def __init__(self, roots, *, skip=(), max_pending=None):
+        self._max_pending = max_pending
         self._roots, self._skip = roots, skip
         self._lock = threading.Lock()
 
@@ -178,7 +180,10 @@ class ReadAhead:
             roots, self._roots = self._roots, ()
         if not _files.writable:
             return
-        pending = [item for root in roots for item in self._unread(os.fspath(root))]
+        # Only cap speculative work. The caller still walks every tree in full.
+        unread = (item for root in roots for item in self._unread(os.fspath(root)))
+        pending = list(islice(unread, self._max_pending))
+        unread.close()  # Release a partially consumed directory scan before launching workers.
         if len(pending) < 2 or sum(identity[2] for _, identity in pending) < PARALLEL_BYTES:
             return
         # Largest first, so no long file is left to run alone at the end.

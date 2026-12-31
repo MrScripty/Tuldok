@@ -10,6 +10,24 @@ from tuldok_project import integrity
 
 
 class LocalProducts(unittest.TestCase):
+    def test_prefetch_limit_never_limits_verification(self):
+        with tempfile.TemporaryDirectory() as temp:
+            roots = [Path(temp)/name for name in ('first', 'second', 'last')]
+            for root in roots:
+                root.mkdir()
+                (root/'file').write_bytes(b'original')
+            expected = integrity.tree_digest(roots[0])
+            integrity._files.close()
+            (roots[2]/'file').write_bytes(b'changed')
+            ahead = integrity.ReadAhead(roots, max_pending=2)
+            with mock.patch.object(integrity, 'PARALLEL_BYTES', 1), \
+                    mock.patch.object(ahead, '_read', wraps=ahead._read) as reads:
+                self.assertEqual(integrity.tree_digest(roots[0], ahead=ahead), expected)
+                self.assertEqual(reads.call_count, 2)
+                self.assertEqual(integrity.tree_digest(roots[1], ahead=ahead), expected)
+                self.assertNotEqual(integrity.tree_digest(roots[2], ahead=ahead), expected)
+                self.assertEqual(reads.call_count, 2)
+
     def test_verification_still_reads_each_file_when_workers_cannot_start(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

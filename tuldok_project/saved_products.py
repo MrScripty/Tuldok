@@ -383,8 +383,9 @@ def _benchmark_roots(inventory, benchmark):
 
 
 def _verify_chain_trees(root, products, *, record_entry=None):
-    for start in range(0, len(products), 16):
-        batch = products[start:start + 16]
+    # Allow large shared datasets to overlap more small evaluations.
+    for start in range(0, len(products), 64):
+        batch = products[start:start + 64]
         paths = []
         try:
             for row in batch:
@@ -392,7 +393,7 @@ def _verify_chain_trees(root, products, *, record_entry=None):
                 if not stat.S_ISDIR(os.lstat(path).st_mode):
                     raise ValueError(f'Expected a directory without links for saved run {row["run_id"]}.')
                 paths.append(path)
-            ahead = integrity.ReadAhead(paths)
+            ahead = integrity.ReadAhead(paths, max_pending=1024)
             for row in batch:
                 note = partial(record_entry, row['run_id']) if record_entry else None
                 _verify_run(root, row, ahead=ahead, on_entry=note)
