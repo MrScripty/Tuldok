@@ -1,8 +1,7 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-the original comparison through `a5f68985` and later checks identified
-below. The three studies cleared the training
+work merged through `a5f68985` and the library recovery check below. The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
