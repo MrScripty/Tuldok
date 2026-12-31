@@ -46,3 +46,53 @@ Verify both metrics against saved actions within 1e-5 absolute per
 case, check effects independently within 1e-10, then reproduce
 weights, actions and all measurements exactly from a fresh bundle
 clone. Publish the branch and real run links in the retained Map.
+
+## Results on December 30
+
+See the [study and commands](../../../examples/model-families/sources/)
+and [full cost differences by cell](f5-results.json). The axes are
+`init` (weights), `starts` (training starts) and `seed` (action
+sampling), each ordered 101, 106, 111, 116. Protocol `f576a306`
+preceded training. Tuldok `bb875a8c` built the retained project at
+`afb5edc3` on branch `study/steering-sources`.
+
+No individual source met the dominance rule. Combined interactions
+met it for both outcomes. Their share ranged from 68.6% to 90.1%
+across the twelve omissions for late cost and from 64.1% to 88.5%
+for total cost. The observed full-grid shares were 85.5% and 81.8%.
+
+**Post hoc check.** A large share can arise from the number of
+interaction terms alone. For either nonconstant outcome, uniform
+permutation of the fixed gaps gives expected share 54/63. As a
+check, for each outcome start a fresh NumPy default generator with
+seed 52817. Use `permuted` on 10,000 copies of the 64 gaps in row
+order along axis 1. Subtract the sum of the three marginal mean
+variances divided by the total variance from one. The central 95%
+of these shuffled shares spanned 71.4–95.5% for late cost and
+72.0–95.4% for total cost. Neither observation is unusual against
+that reference. These are descriptive rearrangements of shared
+cells. They do not give uncertainty across new training seeds.
+The predeclared rule alone is insufficient to infer a mechanism.
+
+### Verification
+
+* Both builds passed 256 runs with three CPU jobs at a time per
+  build. The second used a bundle clone and separate storage and
+  database. Both later plans requested zero builds. The 128 sets
+  of model tensors, all update traces and episode arrays and
+  131,072 measurements matched exactly. Both verified backups
+  contained 128 published step-180 output checkpoints.
+* All eight same-level fits matched the earlier tensor fingerprints,
+  traces and decisions. All 128 generator traces matched their
+  corresponding earlier action streams. On the clock fit with
+  settings 101, 106, 111 the trainer restored step 180 and matched
+  steps 181–360 and final weights. Changing the training-start seed
+  invalidated the checkpoint. This was a trainer-level restore.
+* Ten steering and model-family tests passed. An independent
+  conditional-sum calculation agreed with the component shares
+  within 1e-10 on both exports, both outcomes and every omission.
+* The retained Map links this revision to its immediate Git parent.
+  In an isolated copy of the installed workspace all 128 evaluations
+  opened their fits and recipes at widths 390 and 1440. Reload and
+  sign-out passed. The run graph exporter was `536a4477`. All 328
+  earlier entries survived publication unchanged.
