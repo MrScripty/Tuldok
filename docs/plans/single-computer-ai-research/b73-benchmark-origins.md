@@ -51,3 +51,22 @@ Report the comparison against grouping existing traces separately.
 Exclude interpreter startup, preparing controls, writing code and
 training. This measures software time for one diagnostic task.
 Independent researcher outcomes remain open.
+
+## Additional question before timing
+
+The first audit found zero matching fit trees in the W19 replay,
+although all 24 evaluation trees matched their original subjects.
+In one inspected fit the probe file matched but training logs differed.
+Add an optional relative file selector for the subject recipes. Collect
+its SHA-256 during full verification and group distinct run IDs with
+the same file bytes. Also group distinct matching evaluation trees.
+Require the file to exist in every subject fit, reject invalid names,
+and keep missing files separate from a finding of no matches.
+
+Include this question for all methods in the timing above. Use
+model.safetensors for decoder and plume, ema.safetensors for character
+flow and probe.safetensors for JEPA. Let direct readers collect file
+hashes during the same walk. For existing traces use the public
+file verification call with the process cache still warm within each
+request. Verify each digest independently from raw file bytes outside
+timing. This tests one exact file per fit, including its header.
