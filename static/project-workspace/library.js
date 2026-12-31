@@ -156,6 +156,76 @@ window.LabLibrary = (() => {
     return terms.join(' ');
   }
 
+  const recorded = new WeakMap();
+  function indexRuns(study, receipts, identities, require) {
+    const object = o => o && typeof o === 'object' && !Array.isArray(o);
+    const hex = (s,n) => typeof s === 'string' && s.length===n && /^[0-9a-f]+$/.test(s);
+    const name = s => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}$/.test(s);
+    const role = s => typeof s === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(s);
+    const terms = [], all = new Map();
+    require(object(study.runGraphs));
+    for (const [digest,graph] of Object.entries(study.runGraphs)) {
+      const receipt = receipts.find(r=>r.sha256===digest);
+      require(receipt && object(graph) && Object.keys(graph).length===4 && graph.format==='tuldok_saved_products_v2'
+        && graph.project_id===study.project && Array.isArray(graph.products) && object(graph.inputs)
+        && Object.keys(graph.inputs).length===graph.products.length);
+      const runs = new Map(), subjects = new Set(), counts = {recipes:0,benchmarks:0,other:0};
+      for (const r of graph.products) {
+        require(object(r) && Object.keys(r).length===7 && hex(r.run_id,32) && !runs.has(r.run_id)
+          && r.scratch===false && r.adopted===false && hex(r.content_sha256,64)
+          && (hex(r.commit,40) || hex(r.commit,64)) && typeof r.reference==='string'
+          && /^(recipes|benchmarks|datasets|steps)\//.test(r.reference) && name(r.reference.slice(r.reference.indexOf('/')+1))
+          && (r.subject==='' || name(r.subject)) && object(graph.inputs[r.run_id]));
+        const key = r.reference+' '+r.subject;
+        require(!subjects.has(key));
+        subjects.add(key);
+        runs.set(r.run_id,r);
+        if (r.commit===study.revision) {
+          const kind = r.reference.split('/')[0];
+          counts[kind==='recipes'||kind==='benchmarks' ? kind : 'other']++;
+          terms.push(r.run_id,r.reference,r.subject,r.content_sha256);
+        }
+      }
+      require(Object.keys(counts).every(k=>counts[k]===receipt[k]));
+      for (const [id,row] of runs) {
+        const inputs = Object.entries(graph.inputs[id]).sort(([a],[b])=>
+          Number(b==='{recipe}')-Number(a==='{recipe}') || (a<b ? -1 : a>b ? 1 : 0));
+        require(inputs.length<=32+Number(Object.hasOwn(graph.inputs[id],'{recipe}')));
+        for (const [key,e] of inputs) {
+          require(object(e) && Object.keys(e).length===3 && runs.has(e.run_id) && runs.get(e.run_id).reference===e.reference
+            && /^(recipes|datasets|steps)\//.test(e.reference) && (e.output===null || role(e.output)));
+          require(key==='{recipe}' ? row.subject && row.reference.startsWith('benchmarks/')
+            && e.reference.startsWith('recipes/') && e.output===null : role(key));
+        }
+        const identity = study.project+' '+id;
+        const signature = JSON.stringify([row.reference,row.subject,row.commit,row.content_sha256,
+          inputs.map(([key,e])=>[key,e.run_id,e.output])]);
+        require(!identities.has(identity) || identities.get(identity)===signature);
+        identities.set(identity,signature);
+        if (!all.has(id)) all.set(id,{row,inputs,consumers:[],copies:[]});
+        all.get(id).copies.push(digest);
+      }
+    }
+    // Traverse from sources without recursing through user-supplied paths.
+    const pending = [], remaining = new Map();
+    for (const run of all.values()) {
+      remaining.set(run,run.inputs.length);
+      if (!run.inputs.length) pending.push(run);
+      for (const [key,e] of run.inputs) all.get(e.run_id).consumers.push({key,run,output:e.output});
+    }
+    for (const item of pending) for (const {run} of item.consumers) {
+      remaining.set(run,remaining.get(run)-1);
+      if (!remaining.get(run)) pending.push(run);
+    }
+    require(pending.length===all.size);
+    const local = [...all.values()].filter(item=>item.row.commit===study.revision);
+    if (local.length) {
+      terms.push('recorded runs');
+      recorded.set(study,{all,local});
+    }
+    return terms.join(' ');
+  }
+
   function index(rows, filename) {
     function require(value) { if (!value) throw Error('Incomplete map'); }
     function text(s) { return typeof s === 'string' && s.length > 0; }
@@ -193,7 +263,7 @@ window.LabLibrary = (() => {
     require(studies.size);
     indexReviews(studies,require);
     local(studies);
-    const revisions = new Map();
+    const revisions = new Map(), identities = new Map();
     for (const s of studies.values()) {
       const results = s.savedResults === undefined ? [] : s.savedResults;
       require(Array.isArray(results));
@@ -208,6 +278,7 @@ window.LabLibrary = (() => {
       }
       const terms = [];
       if (inventories.size) terms.push('saved results', [...inventories].join(' '));
+      if (s.runGraphs !== undefined) terms.push(indexRuns(s,results,identities,require));
       if (s.inputMatches !== undefined) terms.push(inputSearch(s,require));
       if (terms.length) resultSearch.set(s,terms.join(' '));
       s.gitEarlier = []; s.gitLater = [];
@@ -250,6 +321,18 @@ window.LabLibrary = (() => {
       study.models = named(study.models);
       local(study.models);
       for (const model of study.models.values()) model.study = study;
+    }
+    // Resolve a recipe only within this file, project and producing revision.
+    const producers = new Map();
+    for (const s of studies.values()) for (const m of s.models.values()) {
+      const key = [s.project,s.revision,m.id].join(' ');
+      producers.set(key,producers.has(key) ? null : m);
+    }
+    for (const s of studies.values()) {
+      const graph = recorded.get(s);
+      if (graph) for (const run of graph.all.values()) {
+        run.owner = producers.get([s.project,run.row.commit,run.row.reference].join(' '));
+      }
     }
     for (const study of studies.values()) for (const m of study.models.values()) {
       const src = m.origin;
@@ -419,7 +502,7 @@ window.LabLibrary = (() => {
     const intro = add(box,'p');
     intro.textContent = desktop.length ? 'Read-only collection · Choose a study to see its family tree. Solid branches show designs or checkpoints. Select a model for its inputs, comparisons and imports.'
       : 'Open Research map.html or select saved project maps together. Files stay in this tab. Save the open project’s names, IDs, relationships and import records as seen here. Includes unsaved edits. Excludes drafts and comparison notes.';
-    if (desktop.some(s=>s.savedResults?.length)) intro.textContent += ' Search for “Saved results” or a products.json digest to find archived outputs.';
+    if (desktop.some(s=>s.savedResults?.length)) intro.textContent += ' Search “Saved results” for archived outputs or “Recorded runs” for input links.';
     const error = add(box,'p','failure'); error.setAttribute('role','alert');
     if (failed) error.textContent = 'Cannot read the desktop collection. Open a saved map here or check the launcher’s JSON file.';
     const tools = add(box,'div','library-tools');
@@ -457,11 +540,11 @@ window.LabLibrary = (() => {
     const showModels = button(switcher,'Models',()=>switchView(false),'btn sm library-show-models');
     const showFamily = button(switcher,'Study family',()=>switchView(true),'btn sm library-show-family');
 
-    function pick(s,m,focusModel = !!m,follow = false) {
+    function pick(s,m,focusModel = !!m,follow = false,runQuery = '') {
       preferFamily = follow;
       if (s !== study) branchSource = undefined;
       study = s; model = m || s.models.values().next().value;
-      search.value = ''; error.textContent = '';
+      search.value = runQuery; error.textContent = '';
       if (!included(s) || s === here) coverage.value = '';
       paint();
       const panel = versions.childElementCount || family.childElementCount ? explorer : focusModel ? detail : models;
@@ -671,6 +754,61 @@ window.LabLibrary = (() => {
       return true;
     }
 
+    function runPanel(index, query, selectedModel) {
+      const {all,local} = index;
+      const label = r => [r.reference,r.subject].filter(Boolean).join(' · ');
+      const target = local.find(r=>r.row.run_id===query || r.row.content_sha256===query)
+        || local.find(r=>r.row.reference===selectedModel?.id) || local[0];
+      const block = add(detail,'section','library-runs');
+      add(block,'h4',null,'Recorded runs · '+local.length+' at this revision');
+      const choose = add(block,'select','library-row');
+      choose.setAttribute('aria-label','Inspect a recorded run');
+      const info = add(block,'div','library-run-details');
+      for (const item of [...local,...[...all.values()].filter(r=>r.row.commit!==study.revision)]) {
+        const r = item.row;
+        const option = add(choose,'option',null,label(r)+' · '+r.run_id.slice(0,10)
+          +(r.commit===study.revision ? '' : ' · revision '+r.commit.slice(0,8)));
+        option.value = r.run_id;
+      }
+      choose.addEventListener('change',()=>show(all.get(choose.value)));
+      function show(item, focus=false) {
+        const {row,inputs,consumers,copies} = item;
+        info.replaceChildren();
+        choose.value = row.run_id;
+        add(info,'strong','library-run-label',label(row));
+        add(info,'code','library-run-id',row.run_id);
+        add(info,'small',null,row.commit===study.revision ? 'This revision' : 'Another revision');
+        add(info,'code','library-run-commit',row.commit);
+        const owner = item.owner;
+        if (owner && (owner.study!==study || owner!==selectedModel)) {
+          button(info,'Open recipe · '+owner.title,()=>pick(owner.study,owner),'library-row library-run-model');
+        }
+        function edge(other,key,output,direction) {
+          const role = key==='{recipe}' ? 'Subject model' : key+(output ? ' · '+output : '');
+          const b = button(info,role+' → '+label(other.row),()=>show(other,true),'library-row library-run-'+direction);
+          add(b,'small',null,other.row.run_id);
+        }
+        add(info,'h4',null,inputs.length ? 'Inputs · '+inputs.length : 'No recorded inputs');
+        for (const [key,e] of inputs) edge(all.get(e.run_id),key,e.output,'input');
+        if (consumers.length) {
+          add(info,'h4',null,'Used by · '+consumers.length);
+          for (const {key,run,output} of consumers) edge(run,key,output,'consumer');
+        }
+        const evidence = add(info,'details');
+        add(evidence,'summary',null,'Output and inventory digests');
+        add(evidence,'small',null,'Output tree SHA-256');
+        add(evidence,'code',null,row.content_sha256);
+        add(evidence,'small',null,'products.json SHA-256');
+        for (const digest of copies) add(evidence,'code',null,digest);
+        add(evidence,'p',null,'These links record product use at export. Verify the files again before use. Checkpoint continuation requires separate evidence.');
+        if (focus) {
+          choose.focus();
+          block.scrollIntoView({block:'nearest'});
+        }
+      }
+      show(target);
+    }
+
     function paint() {
       branchButton.hidden = !(saved.length || desktop.length);
       gitButton.hidden = ![...saved,...desktop].some(s=>s.gitEarlier.length || s.gitFork || s.branchLabel);
@@ -691,16 +829,24 @@ window.LabLibrary = (() => {
         add(studies,'p',null,'No matches. Clear the search or change the filter.');
         return;
       }
+      const producers = [...options.keys()].filter(s=>recorded.get(s)?.all.get(q)?.row.commit === s.revision && s.revision);
+      if (producers.length && !producers.includes(study)) {
+        study = producers[0];
+        branchSource = undefined;
+      }
       if (!options.has(study)) {
         study = options.keys().next().value;
         branchSource = undefined;
       }
       back.hidden = study === here;
       for (const [s,visible] of options) {
-        const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
+        const producer = producers.includes(s);
+        const b = button(studies,s.title,()=>pick(s,visible[0],producer,false,producer ? q : ''),'library-row');
+        if (producer) add(b,'small','library-run-source','Produced this run');
         if (reviews.has(s)) add(b,'small','library-review',reviews.get(s).label);
         add(b,'small',null,s.filename);
-        if (s.savedResults?.length) add(b,'small',null,'Saved results');
+        if (recorded.has(s)) add(b,'small',null,'Recorded runs · '+recorded.get(s).local.length);
+        else if (s.savedResults?.length) add(b,'small',null,'Saved results');
         if (s.inputMatches) add(b,'small',null,'Matched inputs · '+s.inputMatches.matched+' of '+s.inputMatches.files);
         if (s.branchLabel) add(b,'small',null,'Seen on '+s.branchLabel);
         if (s.projectBackups.length) add(b,'small',null,s.hasCheckpoint ? 'Backup with checkpoints' : 'Backup recorded');
@@ -708,6 +854,13 @@ window.LabLibrary = (() => {
       }
       const list = options.get(study);
       if (!list.includes(model)) model = list[0];
+      const index = recorded.get(study);
+      const hit = index?.local.find(r=>r.row.run_id===q || r.row.content_sha256===q);
+      if (hit) {
+        const subject = hit.inputs.find(([key])=>key==='{recipe}');
+        const fit = subject ? index.all.get(subject[1].run_id) : hit;
+        model = fit.owner?.study===study ? fit.owner : undefined;
+      }
       const linked = !!(study.parents.length || study.children.length || study.peers.size);
       const gitOnly = !linked && !!(study.gitEarlier?.length || study.gitLater?.length);
       // Shared project identity is a way to find records, never a source or weight edge.
@@ -715,7 +868,7 @@ window.LabLibrary = (() => {
       const entries = study === here && here.project
         ? [...saved,...desktop].filter(s=>s.project === here.project) : [];
       const hasHistory = linked || gitOnly || entries.length > 0;
-      const history = !model || (preferFamily && hasHistory);
+      const history = !model || (!hit && preferFamily && hasHistory);
       switcher.hidden = !model || !hasHistory;
       showFamily.textContent = entries.length ? 'Saved studies · '+entries.length
         : gitOnly ? 'Git history' : 'Study family';
@@ -805,6 +958,7 @@ window.LabLibrary = (() => {
         fact('Local source',model.source);
         fact(model.id.startsWith('recipes/') ? 'Recipe SHA-256' : 'Checkpoint SHA-256',model.sha256);
       }
+      if (recorded.has(study)) runPanel(recorded.get(study),q,history ? null : model);
       if (!history && study.peers.size) {
         const group = add(detail,'div','library-study-comparisons');
         add(group,'h4',null,'Compared studies');
