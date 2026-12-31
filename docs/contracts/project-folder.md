@@ -5196,6 +5196,40 @@ Treat the inventory as a trusted record. Checking the bytes against
 it cannot prove that links were recorded honestly or reveal dependencies
 the script never declared. See the [Python result](script-v1.md#trace-a-saved-result).
 
+#### Did the scores use different fits?
+
+Use a trusted stationary export with lineage. Supply a second copy
+from the same project to compare a replay. Either export may contain
+a subset of subjects. Each must have 1–256 scores for the named
+benchmark and the complete recorded inputs of those scores.
+
+```sh
+tu audit-benchmark study test
+tu audit-benchmark study test --against replay --fit-file probe.safetensors \
+  --expect-inventory "$FIRST" --expect-against "$SECOND" --json
+```
+
+The optional pins are the independently recorded SHA-256 values of
+the two products.json files. Check both before trusting the inventory
+links. Each subject label starts with the export number. The audit
+verifies all selected outputs and their dependencies. It checks both
+inventories again after reading the products. Unrelated output bytes
+are outside its scope. Missing inputs, conflicting records for the
+same selected run and verification failures yield no report.
+
+A repeated evaluation ID counts as one evaluation. A shared fit has
+several distinct evaluations. Identical trees across distinct run IDs
+are reported separately. For example, different training logs can
+produce different trees even if a selected weights file matches.
+The optional fit file must be a regular file at the same relative
+path in every subject fit. File equality includes headers and metadata.
+
+Evaluation and fit input roles are grouped separately by input name,
+producer tree digest and output key. A missing role is explicit.
+Check the original run links in JSON before inferring provenance.
+These checks cannot determine sample independence, matching Git
+declarations or the validity of a scientific claim.
+
 #### Check individual file origins
 
 Use this when copying a few weights into a new script. Keep the export

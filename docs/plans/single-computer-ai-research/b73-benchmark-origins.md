@@ -88,3 +88,74 @@ JEPA audit median in both repeats relative to the new original-schedule
 measurement and report any slowdown above 10% on the three other
 tasks. This secondary check is about scheduling, separate from the
 competitive threshold. The host is shared.
+
+## Results on December 30, 2026
+
+The [audit](../../contracts/project-folder.md#did-the-scores-use-different-fits)
+verified 4 scores and 9 products on each CPU pilot. Each used four
+distinct fits and the same recorded dataset with separate train and
+validation selections. The two JEPA copies had 48 scores, 48 distinct
+fits and 2 dataset runs. All 24 corresponding evaluation trees and
+all 24 corresponding probe files matched. No pair of complete fit
+trees matched. The direct-s203 example had differing training logs.
+The recorded fit inputs selected train and validation for calibration.
+The evaluations selected test. We cannot infer sample independence
+from those names.
+
+All 1,600 encoded responses including warmups matched the independent
+reference for their task. Raw file digests matched separately.
+[Timings](b73-times.jsonl) are nanoseconds in execution order for
+each method, warmup first. These are median milliseconds.
+
+| Series | Study | API | Traces | Direct serial | Direct parallel |
+| --- | --- | ---: | ---: | ---: | ---: |
+| timing | span-validation | 11.473 | 13.733 | 23.636 | 10.514 |
+| timing | chars-validation | 23.348 | 24.379 | 40.982 | 29.236 |
+| timing | plume-validation | 39.343 | 41.434 | 57.574 | 42.105 |
+| timing | test | 97.713 | 102.774 | 148.793 | 77.714 |
+| repeat-base | span-validation | 11.304 | 11.125 | 20.058 | 11.627 |
+| repeat-base | chars-validation | 22.765 | 23.499 | 42.267 | 22.425 |
+| repeat-base | plume-validation | 37.158 | 34.215 | 56.285 | 36.307 |
+| repeat-base | test | 93.973 | 98.013 | 139.278 | 71.837 |
+| repeat-1 | span-validation | 11.768 | 10.903 | 21.602 | 9.337 |
+| repeat-1 | chars-validation | 22.001 | 25.727 | 37.727 | 19.940 |
+| repeat-1 | plume-validation | 34.361 | 38.156 | 51.920 | 38.895 |
+| repeat-1 | test | 74.586 | 77.816 | 139.350 | 74.805 |
+| repeat-2 | span-validation | 12.242 | 13.276 | 21.308 | 11.055 |
+| repeat-2 | chars-validation | 22.482 | 24.637 | 35.809 | 21.477 |
+| repeat-2 | plume-validation | 35.288 | 36.585 | 49.812 | 37.774 |
+| repeat-2 | test | 73.218 | 79.434 | 137.298 | 71.479 |
+
+The first series at 03157ddb overlapped regression tests on other
+cores. The repeat-base ran with the same code at c8e5717e. At 3f3e1ad3
+the larger groups reduced JEPA median time 20.6% and 22.1% relative to
+repeat-base. No pilot slowed more than 10% relative to repeat-base.
+The new API beat grouping existing traces by at least 10% only on
+decoder in the first series and images in repeat-1. Against the faster
+direct reader, images cleared 10% only in the first series. Plume
+cleared it in repeat-1 with 11.7% but saved only 6.6% in repeat-2.
+The decoder took 26.0% and 10.7% longer in the last two series.
+No task demonstrated a repeatable competitive advantage.
+
+### Replay
+
+Use the [driver](b73_replay.py) with the original private B42 fixtures
+and W19 linked copies under w19-study and w19-replay. Check the original
+checksum lists before and after. The driver computes pins once outside
+timing. They must match the recorded inventory hashes.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/tests" PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=''
+export PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 nice -n 10 taskset -c 4,6,8,10 \
+  python docs/plans/single-computer-ai-research/b73_replay.py "$B42" "$W19" "$NEW"
+python -m unittest test_tuldok_benchmark_origins test_tuldok_project_integrity test_tuldok_select_products
+```
+
+All 34 focused tests passed after the scheduling change. The earlier
+116-test regression run used PostgreSQL 16. The combined tree
+9fa1d76f4052e100a90d377d4c66b0bff82cc2e2 passed 173 tests, including
+saved seed conditions, older exports and restart traces. This included
+a local resolution of the common input traversal also extracted by
+PR 643. Both callers used the same reader. See the private
+benchmark-origins-2026-12-30 archive for test and integration logs.
