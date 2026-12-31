@@ -33,3 +33,13 @@ disposable copies only. Cross-check with a separate direct reader.
 Bound each client to 4 GiB on two CPUs with CUDA hidden and no swap.
 Treat these as correctness checks. Timing a known trace would exclude
 finding the control and cannot establish a researcher speed advantage.
+
+## Additional scale check before measurement
+
+Stream a synthetic log for 100,000 updates with a restore at 50,000,
+a parent ending at 60,000 and a single changed offset at 99,999.
+Use a separate CPU process and prebuilt traces totaling over 24 MiB.
+Require 10,000 repeated updates, the exact changed field, step and
+attempt, and less than 16 MiB additional Linux peak RSS over the
+process high water mark immediately before comparison. Record the
+absolute peak as well. This exercises the streaming reader in isolation.

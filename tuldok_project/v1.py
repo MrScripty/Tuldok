@@ -643,6 +643,20 @@ def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=No
     return continuation.verify_checkpoints(row)
 
 
+def check_restart_trace(directory, run, control, *, through, tolerances=None, dsn=None, rebind=False, on_conflict=None):
+    """Compare logged updates in a confirmed continuation chain with an uninterrupted JSONL control."""
+    from . import builds, restart_trace
+
+    try:
+        with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+            reference, chain = restart_trace.attempts(project, run)
+            project_id = project.project_id
+        return dict(restart_trace.compare(control, chain, through, tolerances),
+                    project_id=project_id, reference=reference)
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot compare restart traces. {exc}', 'invalid') from exc
+
+
 def latest_checkpoint(directory, run, *, dsn=None, rebind=False, on_conflict=None):
     """Check the highest published step of one interrupted run for a subsequent Project.plan."""
     from . import builds, continuation
@@ -1162,6 +1176,9 @@ def capabilities():
                               'executes_project_code': False, 'apply_requires_review': True},
             'latest_checkpoint': {'python': 'latest_checkpoint', 'cli': 'tu plan PROJECT --check-latest RUN',
                                   'requires_database': True, 'executes_project_code': False},
+            'check_restart_trace': {'format': 'tuldok_restart_trace_v1', 'python': 'check_restart_trace',
+                                    'cli': 'tu run PROJECT RUN --check-trace CONTROL THROUGH',
+                                    'requires_database': True, 'executes_project_code': False},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},

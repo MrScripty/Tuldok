@@ -8296,6 +8296,71 @@ usual freshness checks. Replay of an experiment can reuse a current product
 or build the declared recipe from the beginning. A portable evidence
 receipt does not grant access to the author's private training state.
 
+### Find the first difference after a restart
+
+Use a successful resumed recipe run and a separate uninterrupted log
+from the same experiment. Choose the final step in advance. For a
+48-update decoder run, for example, keep the original control log
+outside every attempt's output directory.
+
+```sh
+tu run FOLDER RUN --check-trace control.jsonl 48
+tu run FOLDER RUN --check-trace control.jsonl 48 --trace-tolerance loss 1e-7 1e-6 --json
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.check_restart_trace(folder, run_id, "control.jsonl", through=48,
+                                tolerances={"loss": (1e-7, 1e-6)})
+print(report["first_retained_mismatch"])
+```
+
+Each trainer writes `trace.jsonl` under its own output. Log one JSON
+object per update starting at 1, or at the restored step plus one.
+Include the integer `step` and the same 1–64 fields throughout.
+Log the sample sequence or a digest alongside loss and optimizer
+measurements so that a changed batch can be distinguished from a
+numerical difference. For example, a run restoring step 26 could start
+with this line.
+
+```json
+{"step":27,"offsets":[342,754],"lr":0.0002,"loss":2.314}
+```
+
+Use strings, booleans, integers, finite floats or flat arrays of
+these values. Each UTF-8 line including its final newline must fit
+in 64 KiB. All traces together must fit in 512 MiB. Use distinct
+regular files. Keep each attempt and its restoration confirmation.
+The check requires a complete confirmed history with increasing
+positive checkpoint steps before the final update. Missing or extra
+control steps, incomplete retained steps and malformed logs fail
+the check. Sparse progress logs cannot substitute for these traces.
+
+The `tuldok_restart_trace_v1` result lists attempts from oldest to
+newest with run IDs, commits, selected checkpoints, file digests,
+retained ranges and counts. Each row past the selected checkpoint
+counts as repeated work. If a parent logged through 30 and the child
+restored step 26, both attempts are checked against control steps
+27–30. Only the child's rows for those steps were retained.
+
+- `first_difference` includes differences allowed by a tolerance.
+  Comparison uses decoded values and types. Set absolute and relative
+  tolerances only for scalar float fields. The larger of the absolute
+  limit and the relative limit times the larger magnitude applies.
+  All other fields, including arrays and integer offsets, must match.
+- `first_mismatch` identifies the earliest step outside tolerance,
+  breaking ties by oldest attempt. The CLI exits 3 for `different`,
+  even when only discarded work changed. Exit 0 means `exact` or
+  `within-tolerance`. Invalid evidence or usage gives no verdict.
+- `first_retained_mismatch` isolates changes on the final training
+  path. It is null when `retained_match` is true. Inspect the named
+  fields and run before attributing cause.
+
+The check reads trainer records without loading weights or executing
+the trainer. Agreement covers only recorded values. Verify checkpoint
+integrity and compare final models separately.
+
 ### Inspect one optimizer update
 
 The optional `tuldok_log.probes` module runs inside a trusted eager

@@ -451,6 +451,60 @@ if step == 2:
         self.build_all()
         return middle['run_id'], later, last['run_id']
 
+    def test_restart_trace_follows_both_selections_and_finds_superseded_work(self):
+        middle, later, finished = self.score_after_two_stops()
+        first = self.selection['run']
+        traces = {row['id']: Path(row['directory'])/'output/trace.jsonl' for row in self.runs(FIT)}
+        rows = [json.dumps(dict(step=i, offsets=[i, i+1], loss=1.0/i))+'\n' for i in range(1, 11)]
+        control = self.temporary/'control.jsonl'
+        control.write_text(''.join(rows))
+        traces[first].write_text(''.join(rows[:3]))
+        traces[middle].write_text(''.join(rows[2:8]))
+        traces[finished].write_text(''.join(rows[6:]))
+        args = ('run', self.folder, finished, '--check-trace', control, '10')
+        report = v1.check_restart_trace(self.folder, finished[:12], control, through=10)
+        self.assertEqual([item['run'] for item in report['attempts']], [first, middle, finished])
+        self.assertEqual([item['selected'] for item in report['attempts']], [self.selection, later, None])
+        self.assertEqual(report['repeated'], 3)
+        self.assertEqual(report['status'], 'exact')
+        good = self.cli(*args, '--json')
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertEqual(json.loads(good.stdout), report)
+        traces[middle].write_text(''.join(rows[2:7])+json.dumps(dict(step=8, offsets=[8, 9], loss=1.0))+'\n')
+        bad = self.cli(*args, '--json')
+        self.assertEqual(bad.returncode, 3, bad.stderr)
+        mismatch = json.loads(bad.stdout)
+        self.assertTrue(mismatch['retained_match'])
+        self.assertEqual(mismatch['first_mismatch'], dict(run=middle, step=8, fields=['loss'], retained=False))
+        self.assertIsNone(mismatch['first_retained_mismatch'])
+        console = self.cli(*args).stdout
+        self.assertIn(middle, console)
+        self.assertIn('Retained steps agree', console)
+        original = traces[finished].read_bytes()
+        traces[finished].write_text(''.join(rows[6:9])+json.dumps(dict(step=10, offsets=[2], loss=0.1))+'\n')
+        both = self.cli(*args, '--json')
+        self.assertEqual(both.returncode, 3)
+        self.assertEqual(json.loads(both.stdout)['first_retained_mismatch'],
+                         dict(run=finished, step=10, fields=['offsets'], retained=True))
+        self.assertIn('First retained mismatch at step 10', self.cli(*args).stdout)
+        traces[finished].write_bytes(original)
+        allowed = self.cli(*args, '--trace-tolerance', 'loss', '1', '0', '--json')
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        self.assertEqual(json.loads(allowed.stdout)['status'], 'within-tolerance')
+        tolerance = ('--trace-tolerance', 'loss', '1', '0')
+        for invalid in ((*args[:-1], '0'), (*args[:-1], '-1'), (*args[:-1], '1.5'), (*args, *tolerance, *tolerance),
+                        (*args[:3], *tolerance), (*args, '--check-trace', control, '10')):
+            result = self.cli(*invalid, '--json')
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, '')
+        for more in (('--trace-tolerance', 'offsets', '1', '0'), ('--logs',), ('--lineage',)):
+            error = self.cli(*args, *more, '--json')
+            self.assertNotEqual(error.returncode, 0)
+            self.assertEqual(error.stdout, '')
+        (traces[middle].parent/'continuation.json').write_text('{}')
+        with self.assertRaises(ProjectError):
+            v1.check_restart_trace(self.folder, finished, control, through=10)
+
     def test_scored_cases_follow_both_checkpoint_selections(self):
         middle, later, finished = self.score_after_two_stops()
         # Keep the real selection and status. Fix observations independently of polling speed.
