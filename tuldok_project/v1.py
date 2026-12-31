@@ -981,6 +981,16 @@ def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, 
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
 
 
+def compare_saved_grid(project, directory, benchmark, metric, *, arms, factors, average_over=None, arm_type='string'):
+    """Partition variation in paired gaps over a complete grid of two to four integer factors."""
+    from . import saved_grid, snapshot
+    try:
+        return saved_grid.compare(project, Path(directory), benchmark, metric, arms=arms, factors=factors,
+                                  average_over=average_over, arm_type=arm_type)
+    except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare saved grid: {exc}', 'invalid') from exc
+
+
 def compare_saved_switches(project, directory, benchmark, metric, *, arms, factors, anchor,
                            average_over=None, majority=None, arm_type='string'):
     """Measure paired changes in an arm gap after switching either or both integer settings."""
@@ -1108,6 +1118,19 @@ def _offline_evidence_capabilities(actions):
     conditions['arguments']['not'] = dict(required=['case_ids', 'all_cases'], properties={'all_cases': {'const': True}})
     conditions['optional_result_keys'] = ['arm_type', 'case_details']
     conditions['atomic'] = True
+    grid = operation('compare_saved_grid', 'tu compare-saved-switches --grid',
+                     ['project', 'directory', 'benchmark', 'metric', 'arms', 'factors'],
+                     'tuldok_saved_grid_v1',
+                     ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path', 'arms', 'cases',
+                      'status', 'fit_lineage_verified', 'metric', 'better', 'factors', 'levels', 'average_over',
+                      'cells', 'summary', 'omissions'])
+    grid['arguments']['properties'].update(
+        arms=dict(type='array', minItems=3, maxItems=3, items=dict(type='string')),
+        factors=dict(type='array', minItems=2, maxItems=4, uniqueItems=True, items=dict(type='string')),
+        average_over=dict(type='array', minItems=3, maxItems=65, items=dict(type='string')),
+        arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
+    grid['optional_result_keys'] = ['arm_type']
+    grid['atomic'] = True
     files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
                       'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])
     files['arguments']['properties']['files'] = {
@@ -1135,6 +1158,7 @@ def _offline_evidence_capabilities(actions):
                 ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
             'compare_saved_seed_metrics': seeds,
             'compare_saved_conditions': conditions,
+            'compare_saved_grid': grid,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
                 selectors, 'tuldok_saved_comparison_v1', comparison_keys),

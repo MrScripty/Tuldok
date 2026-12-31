@@ -7306,6 +7306,67 @@ the anchor, so this sensitivity check establishes neither statistical
 significance nor independent replication. Inspect the training code
 for coupled changes before attributing a result to one component.
 
+##### Separate variation across a complete grid
+
+Use `--grid` when each setting was varied independently across all
+levels. For example, in a steering experiment the policy sees either
+a constant or a clock. Each pair uses the same initial weights,
+training starts and action sampling stream. To find out which
+setting most often changes the winner, run
+
+```sh
+tu compare-saved-switches project saved sources late \
+  --arms signal constant clock --grid init starts seed
+```
+
+Give two to four integer settings in the desired order. Each must
+have at least two distinct levels. Different factors can have
+different levels. Include both arms at every combination, up to 64
+pairs. A missing cell stops the report. The other execution settings
+and subject argument must match across arms and cells. Use the same
+`--average-over` rule as for anchored switches on grouped readings.
+The anchored form still takes `--factors` and `--anchor`. Its
+`--majority` rule applies only to those switches.
+
+For each cell Tuldok subtracts matched readings, then averages them
+to get the candidate minus baseline gap. A reversal means two gaps
+have strictly opposite signs when only one setting changes. Each
+unordered pair counts once, including ties in the denominator.
+Every cell has equal weight. The reader splits squared deviations
+from the overall mean gap into main effects and interactions. For
+a subset of settings it groups cells by those coordinates, sums the
+squared deviations of the group means weighted by group size and
+subtracts all lower-order components. Dividing by total variation
+gives the share. An interaction means a setting's effect depends
+on another setting. Constant gaps have undefined shares.
+
+A large interaction share alone can mislead. For example, on a
+4 × 4 × 4 grid interactions occupy 54 of 63 degrees of freedom.
+Even if the same gaps were randomly reassigned to cells, the
+expected interaction share would be 54/63, or 85.7%. For a
+nonconstant grid the expected share of each component is its
+number of independent contrasts divided by the cell count minus
+one. Each factor contributes its level count minus one contrasts.
+Multiply those counts for an interaction. This is the exact mean
+over uniform permutations, a reference for the scale of each term.
+It gives neither a significance test nor a null model for training.
+
+Python and `--json` return `tuldok_saved_grid_v1`. Read `levels` and
+each cell's `coordinates` in `factors` order. Each component records
+`degrees`, `share` and `shuffled_mean`. The corresponding totals for
+all interactions are `interaction_share` and `interaction_shuffled_mean`. The `cells` retain
+both evaluation identities, arm means and the gap. The `summary`
+contains the mean gap, component shares, total interaction share
+and reversal counts. Each entry in `omissions` removes one level of
+one factor and recomputes the summary on the remaining grid. A
+factor reduced to one level has no contrasts left. Shares are
+`null` if all remaining gaps are equal.
+
+These summaries describe the chosen levels and observed cases.
+They cannot establish that settings were applied as declared.
+Cells can share random streams, data and weights. Omission ranges
+measure sensitivity. They are not confidence intervals.
+
 #### Compare saved conditions offline
 
 For a complete two-by-two panel use a trusted, stationary

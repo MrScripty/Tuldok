@@ -26,10 +26,17 @@ def _mean(values):
     return value
 
 
-def _cells(roster, arms, read, count, spec):
+def average_spec(doc, average_over):
+    fields = doc.get('summary', {}).get('group_by', [])
+    spec = saved_cases.average_spec(average_over, doc) if average_over is not None else None
+    if fields and (len(fields) != 1 or not spec):
+        raise ValueError('For grouped readings give --average-over with the sole group field and all levels.')
+    return spec
+
+
+def paired_cells(roster, arms, read, count, spec):
     _, baseline, candidate = arms
     labels = None
-    gaps, cells = {}, []
     for coordinates, pair in roster.items():
         left = saved_conditions.readings(pair[baseline], read, labels)
         if labels is None:
@@ -41,11 +48,9 @@ def _cells(roster, arms, read, count, spec):
         right = saved_conditions.readings(pair[candidate], read, labels)
         # Match before subtracting. Each case has the same number of readings.
         values = [right[key] - left[key] for key in sorted(left)]
-        gaps[coordinates] = values
-        cells.append(dict(first=coordinates[0], second=coordinates[1], baseline=pair[baseline],
-                          candidate=pair[candidate], baseline_mean=_mean(left.values()),
-                          candidate_mean=_mean(right.values()), gap=_mean(values)))
-    return gaps, cells
+        info = dict(baseline=pair[baseline], candidate=pair[candidate],
+                    baseline_mean=_mean(left.values()), candidate_mean=_mean(right.values()), gap=_mean(values))
+        yield coordinates, values, info
 
 
 def _effects(gaps, anchor, others):
@@ -97,11 +102,11 @@ def compare(project, root, benchmark, metric, *, arms, factors, anchor, average_
     with saved_conditions.study(project, root, benchmark, metric, arms, factors, arm_type) as study:
         context, roster, read, doc = study
         others = _alternatives(roster, anchor)
-        fields = doc.get('summary', {}).get('group_by', [])
-        spec = saved_cases.average_spec(average_over, doc) if average_over is not None else None
-        if fields and (len(fields) != 1 or not spec):
-            raise ValueError('For grouped readings give --average-over with the sole group field and all levels.')
-        gaps, cells = _cells(roster, arms, read, context['cases'], spec)
+        spec = average_spec(doc, average_over)
+        gaps, cells = {}, []
+        for coordinates, values, info in paired_cells(roster, arms, read, context['cases'], spec):
+            gaps[coordinates] = values
+            cells.append(dict(first=coordinates[0], second=coordinates[1], **info))
     changes, mean, omissions = _effects(gaps, anchor, others)
     return dict(format='tuldok_saved_switches_v1', **context, factors=list(factors), anchor=anchor,
                 anchor_gap=_mean(gaps[anchor, anchor]), average_over=spec, cells=cells,
