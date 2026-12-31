@@ -1,7 +1,8 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `a5f68985` and the library recovery check below. The three studies cleared the training
+the original comparison through `a5f68985` and later checks identified
+below. The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
@@ -69,6 +70,14 @@ together saved 36–80% over separate calls and matched all 400
 answers. Neither task reached the target of a 10% reduction against
 the faster direct Python control. Both supplied the starting inputs
 and excluded the time to prepare the direct readers.
+
+[Reviewing two decoder checkpoints](r43-multiple-saves.md) took
+403 ms by median on two logical CPUs, down from 772 ms. Direct Python
+with both paths supplied took 389 ms. The review now detects a state
+or receipt changed during another hash and a replaced inventory
+directory. These timings cover verification alone. The recovery
+comparison still needs to include selecting a safe parent and
+resuming through the first new update.
 
 ## Evidence and remaining checks
 
