@@ -340,6 +340,40 @@ class Sharded(ReaderCase):
         with mock.patch.object(inside_weights, '_compare_tensors', replace):
             self.refused('stale', self.scan, engine='numpy')
 
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_numpy_scan_reuses_only_identical_finite_pieces(self):
+        import numpy as np
+
+        def compare(dtype, left, right, other_type=None):
+            for filename, kind, values in [('a', dtype, left), ('b', other_type or dtype, right)]:
+                self.write(filename + '.safetensors',
+                           safetensors([('w', kind, [len(values)], packed(kind, values))]))
+            with mock.patch.object(inside_weights, '_PIECE', 3):
+                return inside_weights.scan_weights(self.product, path='a.safetensors', other=self.product,
+                                                   other_path='b.safetensors', engine='numpy')['total']
+
+        with mock.patch.object(np, 'sum', wraps=np.sum) as reduce:
+            same = compare('F32', [1, 2, 3], [1, 2, 3])
+            self.assertEqual(reduce.call_count, 1)
+        self.assertEqual(same['norm'], math.sqrt(14))
+        self.assertEqual(same['cosine'], 1)
+        self.assertEqual(same['difference_norm'], 0)
+        moved = compare('F16', [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 6, 6, 9])
+        self.assertEqual(moved['difference_norm'], math.sqrt(5))
+        self.assertEqual(moved['largest_change'], 2)
+        # Equal bytes across different types need independent decoding.
+        mixed = compare('I32', [1065353216], [1], 'F32')
+        self.assertEqual(mixed['difference_norm'], 1065353215)
+        for value in (math.inf, -math.inf, math.nan):
+            bad = compare('F32', [value], [value])
+            self.assertEqual(bad['nonfinite'], 2)
+            self.assertIsNone(bad['difference_norm'])
+            self.assertIsNone(bad['largest_change'])
+        huge = compare('F64', [1e200], [1e200])
+        self.assertIsNone(huge['norm'])
+        self.assertEqual(huge['nonfinite'], 0)
+        self.assertEqual(huge['difference_norm'], 0)
+
     def test_change_only_in_last_shard_across_different_partitions(self):
         result = self.compare()
         self.assertTrue(result['coverage']['complete'])

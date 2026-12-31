@@ -243,8 +243,7 @@ def _all_tensors(product, place, path, inputs):
 
 
 def _reader(tensor, label, logical, stream, np=None):
-    """A function (first, count) -> doubles of the tensor's values from first, in storage order, or in C order
-    when logical (a Fortran-ordered array is then read whole once)."""
+    """Read doubles in comparison order, or the original bytes for direct NumPy scans."""
     header = tensor.header
     if stream is None:
         blob = tensor.place.blob()
@@ -260,19 +259,19 @@ def _reader(tensor, label, logical, stream, np=None):
             raw = stream.read(count * size)
             if len(raw) != count * size:
                 raise ProjectError(f'{label} is shorter than its shape says.', 'unsupported')
-        if np is not None:
-            # Direct files only. The header reader has mapped each supported
-            # SafeTensors type to a fixed scalar descriptor.
-            if header.descr == 'BF16':
-                words = np.frombuffer(raw, dtype='<u2').astype(np.uint32)
-                words <<= 16
-                return words.view(np.float32).astype(np.float64)
-            return np.frombuffer(raw, dtype=header.descr).astype(np.float64)
-        return array('d', inside_arrays.decode(raw, header))
+        return raw if np is not None else array('d', inside_arrays.decode(raw, header))
     if not logical or not header.fortran or len(header.shape) < 2:
         return piece
     reordered = inside_arrays.to_c_order(piece(0, header.count), header.shape)
     return lambda first, count: reordered[first:first + count]
+
+
+def _numpy_piece(raw, descr, np):
+    if descr == 'BF16':
+        words = np.frombuffer(raw, dtype='<u2').astype(np.uint32)
+        words <<= 16
+        return words.view(np.float32)
+    return np.frombuffer(raw, dtype=descr)
 
 
 def _total(parts):
@@ -306,7 +305,17 @@ class _Sums:
         peak = max(max(difference), -min(difference)) if difference and not bad else 0.0
         self._record(len(here), squares, math.sumprod(here, there), bad, peak)
 
-    def add_numpy(self, here, there, np):
+    def add_numpy(self, left, right, descr, other_descr, np):
+        values = _numpy_piece(left, descr, np)
+        # Still read both sides. Only identical encodings can share a reduction.
+        # Infinities and NaNs need the ordinary two-sided accounting below.
+        if descr == other_descr and left == right:
+            square = float(np.sum(np.square(values, dtype=np.float64)))
+            if math.isfinite(square):
+                self._record(len(values), (square, square, 0.0), square, 0, 0.0)
+                return
+        here = values.astype(np.float64)
+        there = _numpy_piece(right, other_descr, np).astype(np.float64)
         # No BLAS thread pool. Keep all accumulation and the subtraction
         # in float64, including when both files use half precision.
         difference = here - there
@@ -489,7 +498,7 @@ def _compare_tensors(compared, path, other_path, inputs, cap, np):
                     if np is None:
                         sums.add(left, right)
                     else:
-                        sums.add_numpy(left, right, np)
+                        sums.add_numpy(left, right, tensor.header.descr, match.header.descr, np)
         row = {'array': tensor.name, **sums.result()}
         if sums.parameters < count:
             row.update(ranges=ranges, full_parameters=count)
