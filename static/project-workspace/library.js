@@ -113,6 +113,47 @@ window.LabLibrary = (() => {
     }
   }
 
+  function inputSearch(study, require) {
+    const report = study.inputMatches;
+    const id = x => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x);
+    const digest = x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
+    const commit = x => typeof x === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(x);
+    const integer = x => Number.isSafeInteger(x) && x>=0 && x<=4096;
+    require(report && Object.keys(report).length===7 && id(report.project) && report.project===study.project
+      && commit(report.revision) && report.revision===study.revision
+      && digest(report.analysisDigest) && report.analysisDigest===study.analysisDigest
+      && [report.files,report.matched,report.ambiguous].every(integer) && report.matched<=report.files
+      && Array.isArray(report.matches) && Array.isArray(study.inventorySources) && study.inventorySources.length);
+    const sources = new Map(), files = new Set(), terms = ['matched inputs'];
+    for (const source of study.inventorySources) {
+      require(id(source.project) && digest(source.sha256) && Array.isArray(source.revisions) && source.revisions.every(commit));
+      if (!sources.has(source.project)) sources.set(source.project,new Set());
+      for (const revision of source.revisions) sources.get(source.project).add(revision);
+    }
+    let matched = 0, ambiguous = 0, count = 0;
+    for (const file of report.matches) {
+      require(file && Object.keys(file).length===3 && digest(file.sha256) && !files.has(file.sha256)
+        && integer(file.copies) && file.copies && Array.isArray(file.runs) && file.runs.length);
+      files.add(file.sha256);
+      terms.push(file.sha256);
+      matched += file.copies;
+      if (file.runs.length>1) ambiguous += file.copies;
+      const seen = new Set();
+      for (const row of file.runs) {
+        require(row && Object.keys(row).length===5 && id(row.run) && sources.has(row.project)
+          && (row.revision==='' || sources.get(row.project).has(row.revision))
+          && typeof row.reference==='string' && /^(datasets|models|recipes|benchmarks|steps|environments|charts|annotations|sweeps)\/[a-z0-9][a-z0-9._-]{0,119}$/.test(row.reference)
+          && typeof row.subject==='string' && (!row.subject || /^[a-z0-9][a-z0-9._-]{0,119}$/.test(row.subject)));
+        const key = row.project+'/'+row.run;
+        require(!seen.has(key) && ++count<=4096);
+        seen.add(key);
+        terms.push(row.run,row.reference,row.subject);
+      }
+    }
+    require(matched===report.matched && ambiguous===report.ambiguous);
+    return terms.join(' ');
+  }
+
   function index(rows, filename) {
     function require(value) { if (!value) throw Error('Incomplete map'); }
     function text(s) { return typeof s === 'string' && s.length > 0; }
@@ -162,7 +203,10 @@ window.LabLibrary = (() => {
           && [r.recipes,r.benchmarks,r.other].every(n=>Number.isSafeInteger(n) && n>=0 && n<=16777216));
         inventories.add(r.sha256);
       }
-      if (inventories.size) resultSearch.set(s, 'saved results '+[...inventories].join(' '));
+      const terms = [];
+      if (inventories.size) terms.push('saved results', [...inventories].join(' '));
+      if (s.inputMatches !== undefined) terms.push(inputSearch(s,require));
+      if (terms.length) resultSearch.set(s,terms.join(' '));
       s.gitEarlier = []; s.gitLater = [];
       for (const key of ['gitBranches','gitParents','gitFirstParentPath']) {
         if (s[key] !== undefined) require(Array.isArray(s[key]) && s[key].every(text));
@@ -388,6 +432,10 @@ window.LabLibrary = (() => {
       add(current,'small',null,'Selected study');
     }
 
+    function studyReference(other) {
+      return typeof other.revision === 'string' && other.revision ? other.revision.slice(0,10) : other.id;
+    }
+
     function studyFamily(gitOnly) {
       const visit = other => pick(other,undefined,false,!gitOnly || preferFamily);
       const group = (title,cls,edges) => {
@@ -396,7 +444,7 @@ window.LabLibrary = (() => {
         add(section,'h3',null,title);
         for (const {other,label} of edges) {
           const row = button(section,other.title,()=>visit(other),'library-row');
-          add(row,'small',null,typeof other.revision === 'string' && other.revision ? other.revision.slice(0,10) : other.id);
+          add(row,'small',null,studyReference(other));
           if (label) add(row,'small','library-role',label);
         }
       };
@@ -600,6 +648,7 @@ window.LabLibrary = (() => {
         const b = button(studies,s.title,()=>pick(s,visible[0],false),'library-row');
         add(b,'small',null,s.filename);
         if (s.savedResults?.length) add(b,'small',null,'Saved results');
+        if (s.inputMatches) add(b,'small',null,'Matched inputs · '+s.inputMatches.matched+' of '+s.inputMatches.files);
         if (s.branchLabel) add(b,'small',null,'Seen on '+s.branchLabel);
         if (s.projectBackups.length) add(b,'small',null,s.hasCheckpoint ? 'Backup with checkpoints' : 'Backup recorded');
         if (s === study) b.setAttribute('aria-current','true');
@@ -693,6 +742,14 @@ window.LabLibrary = (() => {
         fact('Local source',model.source);
         fact(model.id.startsWith('recipes/') ? 'Recipe SHA-256' : 'Checkpoint SHA-256',model.sha256);
       }
+      if (!history && study.peers.size) {
+        const group = add(detail,'div','library-study-comparisons');
+        add(group,'h4',null,'Compared studies');
+        for (const other of study.peers) {
+          const row = button(group,other.title,()=>pick(other),'library-row');
+          add(row,'small',null,studyReference(other));
+        }
+      }
       relatives('Earlier studies',study.parents);
       relatives('Follow-up studies',study.children);
       if (study.branchLabel) fact('Observed Git branches',study.branchLabel);
@@ -728,6 +785,34 @@ window.LabLibrary = (() => {
         }
       } else if (!coverage.hidden && study !== here) {
         add(detail,'p',null,'No backup listed for this entry. Other copies may exist.');
+      }
+      if (study.inputMatches) {
+        const report = study.inputMatches;
+        add(detail,'h4',null,'Matched inputs');
+        add(detail,'p',null,report.matched+' of '+report.files+' committed files match saved outputs. '+
+          report.ambiguous+' match multiple runs. Counts include scripts and exclude inventories.');
+        add(detail,'p',null,'Equal bytes cannot establish which files the analysis read or whether it ran.');
+        for (const file of report.matches) {
+          const block = add(detail,'details','library-input-match');
+          block.open = q.length>=8 && (file.sha256.includes(q) || file.runs.some(r=>r.run.includes(q) || r.reference===q));
+          const label = file.runs.length===1 ? file.runs[0].reference : file.runs.length+' possible runs';
+          add(block,'summary',null,label+' · '+file.sha256.slice(0,12)+(file.copies>1 ? ' · '+file.copies+' copies' : ''));
+          add(block,'small',null,'File SHA-256');
+          add(block,'code',null,file.sha256);
+          for (const row of file.runs) {
+            add(block,'p',null,[row.reference,row.subject].filter(Boolean).join(' · '));
+            add(block,'code',null,'Run '+row.run);
+            add(block,'code',null,'Project '+row.project);
+            add(block,'code',null,row.revision ? 'Revision '+row.revision : 'Scratch or adopted run');
+            if (!row.revision) continue;
+            const sources = study.parents.filter(({other})=>other.project===row.project && other.revision===row.revision);
+            if (sources.length===1) {
+              const source = sources[0].other, recipe = source.models.get(row.reference);
+              button(block,(recipe ? 'Open recipe in ' : 'Open source study · ')+source.title,
+                ()=>pick(source,recipe,!!recipe,!recipe),'library-row');
+            }
+          }
+        }
       }
       if (Array.isArray(study.inventorySources) && study.inventorySources.length) {
         add(detail,'p',null,'A listed inventory identifies a source project. It cannot establish which runs were used.');

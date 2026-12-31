@@ -72,6 +72,10 @@ on one seed. The original test result above is unchanged.
 
 ## Smaller experiments and negative findings
 
+* [Why does lowering mass increase JEPA’s lead?](jepa-empty-response.md)
+  The prediction on an empty field accounted for 18.17 of the 18.35
+  extra points on learned magnitude. Density still favored direct training.
+
 * [Does steering explain the JEPA reversal?](jepa-steering.md)
   Both groups kept the same winners when we removed uniform steering.
 * [Does the JEPA ranking flip on the same plumes?](jepa-case-overlap.md)

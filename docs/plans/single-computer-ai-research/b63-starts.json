@@ -1,0 +1,445 @@
+{
+  "cores": [
+    4,
+    6
+  ],
+  "python": "3.12.3",
+  "harness": "11f2757ead563d46d99d393cd5126383963c095995464d1b27bf927b73f234fd",
+  "sources": "aadbf00770959bf645fed1aa1229f578312ef7cc4e12eaf5995877bd62115ba2",
+  "control": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "be478d54294d3e711023ccb9e6cf81c6b4244eec320a6731d395cf967843ef50"
+  },
+  "trace": [
+    {
+      "step": 25,
+      "offsets": [
+        1240192,
+        993536
+      ],
+      "loss": 3.6886372566223145,
+      "grad": 3.798513889312744,
+      "lr": 0.00021999999999999998
+    },
+    {
+      "step": 26,
+      "offsets": [
+        746880,
+        500224
+      ],
+      "loss": 3.233804702758789,
+      "grad": 3.4565606117248535,
+      "lr": 0.00020822743673857422
+    },
+    {
+      "step": 27,
+      "offsets": [
+        253568,
+        6912
+      ],
+      "loss": 3.1215322017669678,
+      "grad": 2.3470563888549805,
+      "lr": 0.0001965052854003907
+    }
+  ],
+  "trials": [
+    {
+      "mode": "managed",
+      "restored": 7.352674242996727,
+      "first": 9.756823479998275,
+      "past": 13.438565271004336,
+      "peak_kib": 1236968,
+      "block": 0,
+      "pressure": {
+        "cpu": {
+          "avg10": 1.62,
+          "total": 13448647560
+        },
+        "io": {
+          "avg10": 0.01,
+          "total": 1023772832
+        }
+      }
+    },
+    {
+      "mode": "managed_empty",
+      "restored": 4.111454703001073,
+      "first": 5.723770019991207,
+      "past": 9.430445292993682,
+      "peak_kib": 1232064,
+      "block": 0,
+      "pressure": {
+        "cpu": {
+          "avg10": 10.56,
+          "total": 13450458877
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023824727
+        }
+      }
+    },
+    {
+      "mode": "direct",
+      "restored": 3.7597550639911788,
+      "first": 5.401322185993195,
+      "past": 8.34299003999331,
+      "peak_kib": 1225056,
+      "block": 0,
+      "pressure": {
+        "cpu": {
+          "avg10": 8.12,
+          "total": 13451215752
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023832975
+        }
+      }
+    },
+    {
+      "mode": "direct_empty",
+      "restored": 2.2638797650142806,
+      "first": 3.9788773310137913,
+      "past": 7.72948785200424,
+      "peak_kib": 1238932,
+      "block": 0,
+      "pressure": {
+        "cpu": {
+          "avg10": 5.5,
+          "total": 13451655941
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023843817
+        }
+      }
+    },
+    {
+      "mode": "managed",
+      "restored": 3.4139275240013376,
+      "first": 4.8954665199999,
+      "past": 7.59622548999323,
+      "peak_kib": 1220060,
+      "block": 1,
+      "pressure": {
+        "cpu": {
+          "avg10": 2.57,
+          "total": 13451707908
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023847269
+        }
+      }
+    },
+    {
+      "mode": "managed_empty",
+      "restored": 2.359725692003849,
+      "first": 3.6843614370009163,
+      "past": 6.343131311004981,
+      "peak_kib": 1234972,
+      "block": 1,
+      "pressure": {
+        "cpu": {
+          "avg10": 4.43,
+          "total": 13452489196
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023856457
+        }
+      }
+    },
+    {
+      "mode": "direct_empty",
+      "restored": 3.354054374998668,
+      "first": 5.3143253329908475,
+      "past": 7.943403456985834,
+      "peak_kib": 1231468,
+      "block": 1,
+      "pressure": {
+        "cpu": {
+          "avg10": 11.17,
+          "total": 13453709959
+        },
+        "io": {
+          "avg10": 0.18,
+          "total": 1023890918
+        }
+      }
+    },
+    {
+      "mode": "direct",
+      "restored": 2.974676917991019,
+      "first": 4.62190908199409,
+      "past": 8.081585733001702,
+      "peak_kib": 1248600,
+      "block": 1,
+      "pressure": {
+        "cpu": {
+          "avg10": 12.36,
+          "total": 13454930460
+        },
+        "io": {
+          "avg10": 0.08,
+          "total": 1023897204
+        }
+      }
+    },
+    {
+      "mode": "managed_empty",
+      "restored": 3.38635024499672,
+      "first": 5.368621361994883,
+      "past": 9.102947796985973,
+      "peak_kib": 1228812,
+      "block": 2,
+      "pressure": {
+        "cpu": {
+          "avg10": 10.74,
+          "total": 13455882417
+        },
+        "io": {
+          "avg10": 0.02,
+          "total": 1023910168
+        }
+      }
+    },
+    {
+      "mode": "direct",
+      "restored": 3.940957349987002,
+      "first": 6.034896746990853,
+      "past": 9.877888532995712,
+      "peak_kib": 1244336,
+      "block": 2,
+      "pressure": {
+        "cpu": {
+          "avg10": 12.2,
+          "total": 13457275200
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023920023
+        }
+      }
+    },
+    {
+      "mode": "managed",
+      "restored": 4.919986651002546,
+      "first": 7.801332403003471,
+      "past": 12.987186216996633,
+      "peak_kib": 1227360,
+      "block": 2,
+      "pressure": {
+        "cpu": {
+          "avg10": 13.01,
+          "total": 13458954293
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023929284
+        }
+      }
+    },
+    {
+      "mode": "direct_empty",
+      "restored": 3.417153506001341,
+      "first": 5.151495875004912,
+      "past": 8.110325473011471,
+      "peak_kib": 1229808,
+      "block": 2,
+      "pressure": {
+        "cpu": {
+          "avg10": 38.39,
+          "total": 13465600817
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023940719
+        }
+      }
+    },
+    {
+      "mode": "direct",
+      "restored": 3.736166068003513,
+      "first": 5.293644962992403,
+      "past": 9.20948643599695,
+      "peak_kib": 1230332,
+      "block": 3,
+      "pressure": {
+        "cpu": {
+          "avg10": 21.64,
+          "total": 13466460679
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023954977
+        }
+      }
+    },
+    {
+      "mode": "direct_empty",
+      "restored": 3.4226499880023766,
+      "first": 4.935767028000555,
+      "past": 7.796694111995748,
+      "peak_kib": 1235944,
+      "block": 3,
+      "pressure": {
+        "cpu": {
+          "avg10": 13.05,
+          "total": 13467335246
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023980534
+        }
+      }
+    },
+    {
+      "mode": "managed_empty",
+      "restored": 2.9358470470033353,
+      "first": 4.265056976990309,
+      "past": 6.6688577930035535,
+      "peak_kib": 1257596,
+      "block": 3,
+      "pressure": {
+        "cpu": {
+          "avg10": 6.53,
+          "total": 13467616595
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023985023
+        }
+      }
+    },
+    {
+      "mode": "managed",
+      "restored": 2.598851665010443,
+      "first": 3.9457319479988655,
+      "past": 6.468920001003426,
+      "peak_kib": 1237672,
+      "block": 3,
+      "pressure": {
+        "cpu": {
+          "avg10": 5.26,
+          "total": 13467941825
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023993048
+        }
+      }
+    },
+    {
+      "mode": "direct_empty",
+      "restored": 2.2911211180035025,
+      "first": 3.6492028799984837,
+      "past": 6.150752775996807,
+      "peak_kib": 1223640,
+      "block": 4,
+      "pressure": {
+        "cpu": {
+          "avg10": 8.64,
+          "total": 13469001413
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023996399
+        }
+      }
+    },
+    {
+      "mode": "managed",
+      "restored": 2.3277296669984935,
+      "first": 3.6285385800001677,
+      "past": 6.181175817007897,
+      "peak_kib": 1234452,
+      "block": 4,
+      "pressure": {
+        "cpu": {
+          "avg10": 14.03,
+          "total": 13470300433
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1023997791
+        }
+      }
+    },
+    {
+      "mode": "direct",
+      "restored": 2.613119318993995,
+      "first": 3.981029471993679,
+      "past": 6.5131932649965165,
+      "peak_kib": 1228264,
+      "block": 4,
+      "pressure": {
+        "cpu": {
+          "avg10": 14.92,
+          "total": 13471368671
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1024001695
+        }
+      }
+    },
+    {
+      "mode": "managed_empty",
+      "restored": 2.2811659169965424,
+      "first": 3.608483025993337,
+      "past": 6.115430962992832,
+      "peak_kib": 1230964,
+      "block": 4,
+      "pressure": {
+        "cpu": {
+          "avg10": 16.02,
+          "total": 13472689612
+        },
+        "io": {
+          "avg10": 0.0,
+          "total": 1024003008
+        }
+      }
+    }
+  ],
+  "state": {
+    "model": "784d7ca6ddde1fac1d1ad8ff2ede5ce9dda2d1d2a520376c0f5fcb2cb686db0b",
+    "optimizer": "050b6c3595648a37c672b307af252bdce2fed1684e7859c14b411a1ddd75ca3f",
+    "scheduler": "aa65933ea7d5d7300356f4512dae14d9ed42020581fa3fb1527ef2e0470f6239",
+    "rng": "73eff5e6f034735499136c1f442cb3014c2bf4ee5fbb994ab75faa4ef29ce986",
+    "step": "670671cd97404156226e507973f2ab8330d3022ca96e0c93bdbdb320c41adcaf",
+    "key": "c40c58ef5f6db6196fd5ccd4052c7b1724fd181173bd26c811590e16a29c7078"
+  },
+  "summary": {
+    "seconds": {
+      "managed": {
+        "restored": 3.0063895945058903,
+        "first": 4.420599233999383,
+        "past": 7.032572745498328
+      },
+      "managed_empty": {
+        "restored": 2.647786369503592,
+        "first": 3.9747092069956125,
+        "past": 6.5059945520042675
+      },
+      "direct": {
+        "restored": 3.355421492997266,
+        "first": 4.9577770224932465,
+        "past": 8.645536084499327
+      },
+      "direct_empty": {
+        "restored": 3.3856039405000047,
+        "first": 5.043631451502733,
+        "past": 7.870048784490791
+      }
+    },
+    "restore_ratio": 0.880719642704446,
+    "progress_ratio": 0.8266777919884545
+  }
+}

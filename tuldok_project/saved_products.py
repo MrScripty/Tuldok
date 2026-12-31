@@ -1,7 +1,9 @@
 """Private, independent copies of selected run outputs. No run-store access here."""
+from bisect import bisect_left
 from collections import deque
 from contextlib import contextmanager
 from functools import partial
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -188,9 +190,19 @@ def _destination(destination, protected, raw):
         raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
 
 
-def _inventory(root):
-    inventory = documents.decode(folder.read_relative(root, MANIFEST, LIMIT))
-    if set(os.listdir(root)) != _check(inventory) | {MANIFEST}:
+def _inventory(root, *, checked=None, expect=None):
+    """A trace may reuse validation only for identical bytes within that request."""
+    raw = folder.read_relative(root, MANIFEST, LIMIT)
+    if expect is not None and (not _hex(expect, 64) or hashlib.sha256(raw).hexdigest() != expect):
+        raise ValueError('Saved inventory digest differs from the expected SHA-256 of products.json.')
+    if checked is not None and raw in checked:
+        inventory, names = checked[raw]
+    else:
+        inventory = documents.decode(raw)
+        names = _check(inventory) | {MANIFEST}
+        if checked is not None:
+            checked[raw] = inventory, names
+    if set(os.listdir(root)) != names:
         raise ValueError('Saved run directories do not match the inventory.')
     return inventory
 
@@ -226,11 +238,23 @@ def _resolve(root, selectors):
 
 
 def _matches(inventory, selectors):
+    by_id, by_reference = {}, {}
+    for row in inventory['products']:
+        by_id[row['run_id']] = row
+        by_reference.setdefault(row['reference'], []).append(row)
+    ordered = None
     for selector in selectors:
         if documents.parse_reference(selector):
-            matches = [row for row in inventory['products'] if row['reference'] == selector]
+            matches = by_reference.get(selector, ())
         elif isinstance(selector, str) and re.fullmatch('[a-f0-9]{6,32}', selector):
-            matches = [row for row in inventory['products'] if row['run_id'].startswith(selector)]
+            if len(selector) == 32:
+                matches = [by_id[selector]] if selector in by_id else []
+            else:
+                # All matching IDs are adjacent. Two suffice to reject ambiguity.
+                if ordered is None:
+                    ordered = sorted(by_id)
+                start = bisect_left(ordered, selector)
+                matches = [by_id[key] for key in ordered[start:start + 2] if key.startswith(selector)]
         else:
             raise ValueError('Choose a full reference or at least six leading characters of a saved run ID.')
         if not matches:
@@ -330,10 +354,18 @@ def _input_chain(inventory, roots):
     return products
 
 
-def _verified_inputs(directory, runs):
+def _verified_inputs(directory, runs, *, benchmark=None, expect=None):
     root = Path(directory)
-    inventory = _inventory(root)
-    roots = [row['run_id'] for row in _matches(inventory, runs)]
+    checked = {}
+    inventory = _inventory(root, checked=checked, expect=expect)
+    if benchmark is None:
+        roots = [row['run_id'] for row in _matches(inventory, runs)]
+    else:
+        roots = [row['run_id'] for row in inventory['products'] if row['reference'] == f'benchmarks/{benchmark}']
+        if not roots:
+            raise ValueError(f'No saved evaluations for benchmarks/{benchmark}.')
+        if len(roots) > 256:
+            raise ValueError('Choose at most 256 evaluation runs per trace. Select a subset by run ID.')
     products = _input_chain(inventory, roots)
     for start in range(0, len(products), 16):
         batch = products[start:start + 16]
@@ -349,7 +381,7 @@ def _verified_inputs(directory, runs):
                 _verify_run(root, row, ahead=ahead)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
-    if _inventory(root) != inventory:
+    if _inventory(root, checked=checked, expect=expect) != inventory:
         raise ValueError('Saved run metadata changed during verification.')
     return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
 
@@ -366,7 +398,17 @@ def verify_inputs_many(directory, runs):
     """Verify the union of the recorded inputs for distinct saved results."""
     if not isinstance(runs, (list, tuple)) or not 1 <= len(runs) <= 256:
         raise ValueError('Choose a list of 1 to 256 saved references or run IDs.')
-    project, roots, products = _verified_inputs(directory, runs)
+    return _input_report(*_verified_inputs(directory, runs))
+
+
+def verify_benchmark_inputs(directory, benchmark, *, expect=None):
+    """Trace every saved subject of one named benchmark under the same inventory check."""
+    if not documents.is_name(benchmark):
+        raise ValueError('Choose a benchmark name, for example test.')
+    return _input_report(*_verified_inputs(directory, None, benchmark=benchmark, expect=expect))
+
+
+def _input_report(project, roots, products):
     return dict(format='tuldok_saved_input_set_v1', project_id=project, roots=roots,
                 scope='Verified output trees of these runs and their recorded inputs only. '
                       'The inventory and its links are unauthenticated.', products=products)
@@ -399,12 +441,13 @@ def verify_files(directory, files):
                 products=list(products.values()))
 
 
-def verify(directory, *, record=None):
+def verify(directory, *, record=None, on_entry=None):
     """Check a relocated copy offline. Discard any recorded file metadata on failure."""
     root = Path(directory)
     inventory = _inventory(root)
     for item in inventory['products']:
-        _verify_run(root, item, record=record)
+        observe = partial(on_entry, inventory['project_id'], item) if on_entry is not None else None
+        _verify_run(root, item, record=record, on_entry=observe)
     return inventory
 
 
@@ -446,3 +489,71 @@ def paired_trees(left, right):
             yield first['project_id'], tree(left, a.get(key), ahead), tree(right, b.get(key), ahead)
     if first != _inventory(left) or second != _inventory(right):
         raise ValueError('Saved run metadata changed during the comparison.')
+
+
+def _tree_conditions(root, products, names):
+    """Missing or unreadable trees must not suppress the other observations."""
+    states = {}
+    for start in range(0, len(products), 16):
+        paths = {}
+        for row in products[start:start + 16]:
+            run = row['run_id']
+            if run not in names:
+                states[run] = 'missing'
+                continue
+            path = root / run
+            try:
+                if stat.S_ISDIR(os.lstat(path).st_mode):
+                    paths[path] = row
+                else:
+                    states[run] = 'unreadable'
+            except OSError:
+                states[run] = 'unreadable'
+        ahead = integrity.ReadAhead(paths)
+        for path, row in paths.items():
+            try:
+                digest = integrity.tree_digest(path, ahead=ahead)
+            except OSError:
+                states[row['run_id']] = 'unreadable'
+            else:
+                states[row['run_id']] = 'verified' if digest == row['content_sha256'] else 'changed'
+    return states
+
+
+def diagnose(directory):
+    """Assess every declared tree and its recorded chain without authorizing use or repair."""
+    from graphlib import TopologicalSorter
+
+    root = Path(directory)
+    raw = folder.read_relative(root, MANIFEST, LIMIT)
+    inventory = documents.decode(raw)
+    expected = _check(inventory)
+    names = set(os.listdir(root))
+    products = inventory['products']
+    states = _tree_conditions(root, products, names)
+    if folder.read_relative(root, MANIFEST, LIMIT) != raw or set(os.listdir(root)) != names:
+        raise ValueError('Saved inventory or directory membership changed during diagnosis.')
+
+    # Propagate one bit per run. Recording just the direct impediments keeps
+    # shared inputs and long chains linear in the size of the recorded graph.
+    inputs = inventory.get('inputs', {})
+    sources = {run: {e['run_id'] for e in (inputs.get(run) or {}).values()} for run in expected}
+    complete = set()
+    results = {r['run_id']: dict(run_id=r['run_id'], reference=r['reference'], subject=r['subject'],
+                                 tree=states[r['run_id']]) for r in products}
+    for run in TopologicalSorter(sources).static_order():
+        if run not in expected:
+            continue  # External source. Its exact ID remains in the consumer's blocked_by.
+        blocked = sorted(sources[run] - complete)
+        history = 'verified' if not blocked else 'incomplete'
+        if inputs.get(run) is None:
+            history = 'unavailable'
+        if states[run] == 'verified' and history == 'verified':
+            complete.add(run)
+        results[run].update(inputs=history, blocked_by=blocked)
+    extra = len(names - expected - {MANIFEST})
+    return dict(format='tuldok_saved_diagnosis_v1', project_id=inventory['project_id'],
+                scope='Checks declared outputs and recorded inputs against an unauthenticated inventory. '
+                      'A verified output can still have incomplete input history.',
+                complete=not extra and complete == expected, unexpected_entries=extra,
+                products=list(results.values()))

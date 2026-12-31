@@ -173,6 +173,9 @@ def train(data, cfg, out, *, bare=False, resume=None):
                         previous = snapshots[-1] if snapshots else None
                         if phase and (not previous or previous['update'] > first):
                             phase.retain_total(size + (previous['bytes'] if previous else 0))
+                    # A request can arrive while the scheduled save is being written.
+                    if fit.step > first and stop.requested():
+                        stop.finish(item)
                 else:
                     with (out / 'state.pt').open('wb') as f:
                         fit.write(f)

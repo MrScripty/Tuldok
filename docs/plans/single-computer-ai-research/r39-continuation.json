@@ -1,0 +1,120 @@
+{
+  "previous": {
+    "study": "byte-decoder",
+    "revision": "5a08483a8fde69c97488ab179a47e417a9c312d8",
+    "times": {
+      "observed": 24,
+      "saved": 25,
+      "bytes_before": 3993216,
+      "bytes_after": 122569536,
+      "checkpoint_bytes": 606915037,
+      "request_to_exit": 8.641103029003716,
+      "launch_to_first_trace": 15.347357856997405,
+      "rows_when_observed": 1
+    },
+    "effective": {
+      "attempts": [
+        {
+          "run": "a482cbf579b24454a6d62b6629c61816",
+          "seconds": 73.104,
+          "steps": 23,
+          "warmup_steps": 2
+        },
+        {
+          "run": "a295724a62924d1688d4d1158a03a32e",
+          "seconds": 50.247,
+          "steps": 23,
+          "warmup_steps": 0,
+          "restored_step": 25,
+          "checkpoint": "9378691fbabffa19f080e12cc8bcfa275225d0a762fcdfe5c9206929dcd2847c",
+          "logged_step_gap": 0
+        }
+      ],
+      "attempt_seconds": 123.351,
+      "logged_step_gap": 0,
+      "training": {
+        "convention": "dense-decoder-v1",
+        "variant": "full",
+        "flops_per_step": "80733536256",
+        "warmup_steps": 2,
+        "total_flops": "3875209740288"
+      },
+      "steps": 46,
+      "units": 11776
+    },
+    "parameters": 50563072,
+    "validation": {
+      "observations": 32,
+      "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+      "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+    },
+    "direct": {
+      "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+      "weights": {
+        "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+      },
+      "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+      "checkpoint": "be478d54294d3e711023ccb9e6cf81c6b4244eec320a6731d395cf967843ef50"
+    }
+  },
+  "corrected": {
+    "study": "byte-decoder",
+    "revision": "55ffa887631ce3df6e775a42046497d1bafd3a22",
+    "times": {
+      "observed": 24,
+      "saved": 24,
+      "bytes_before": 3145728,
+      "bytes_after": 119537664,
+      "checkpoint_bytes": 606915037,
+      "request_to_exit": 5.166535205004038,
+      "launch_to_first_trace": 21.499662277987227,
+      "rows_when_observed": 1
+    },
+    "effective": {
+      "attempts": [
+        {
+          "run": "3d005e26d0574a5a9e70f7b0ac8675f6",
+          "seconds": 46.256,
+          "steps": 22,
+          "warmup_steps": 2
+        },
+        {
+          "run": "c00f5d2853cc46deac0ed05da6b3e97b",
+          "seconds": 71.21,
+          "steps": 24,
+          "warmup_steps": 0,
+          "restored_step": 24,
+          "checkpoint": "eeadf7e7792eddfc96c70f12f3a6c43864fe208a1998c615fecae972b0205e35",
+          "logged_step_gap": 0
+        }
+      ],
+      "attempt_seconds": 117.466,
+      "logged_step_gap": 0,
+      "training": {
+        "convention": "dense-decoder-v1",
+        "variant": "full",
+        "flops_per_step": "80733536256",
+        "warmup_steps": 2,
+        "total_flops": "3875209740288"
+      },
+      "steps": 46,
+      "units": 11776
+    },
+    "parameters": 50563072,
+    "validation": {
+      "observations": 32,
+      "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+      "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+      "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+    },
+    "direct": {
+      "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+      "weights": {
+        "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+      },
+      "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+      "checkpoint": "8c7fb511a58beeac3b345d6af013206695aa83106dd207dbba88b6be1831b090"
+    }
+  }
+}

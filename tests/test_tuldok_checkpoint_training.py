@@ -10,8 +10,8 @@ import time
 import unittest
 import uuid
 
-from tuldok_log import checkpoints
-from tuldok_project import launcher
+from tuldok_log import checkpoint_stop as protocol, checkpoints
+from tuldok_project import checkpoint_stop, launcher
 
 ROOT = Path(__file__).resolve().parents[1]
 TRAIN = ROOT / 'examples/continuation/train.py'
@@ -147,6 +147,37 @@ class Continuation(unittest.TestCase):
                 self.assertGreater(report['restore_seconds'], 0)
                 print(f"{fault} lost {len(trace(first)) - selected.step} microbatches, "
                       f"restored in {report['restore_seconds']:.6f} s", flush=True)
+
+    def test_request_at_publication_stops_before_the_next_microbatch(self):
+        directory = self.root / 'registered'
+        output = directory / 'output'
+        output.mkdir(parents=True)
+        run = uuid.uuid4().hex
+        inject = """
+import os, runpy, sys
+from pathlib import Path
+from tuldok_log import Logger, checkpoint_stop
+publish = Logger.checkpoint
+def request(self, *args, **kwargs):
+    publish(self, *args, **kwargs)
+    (Path(os.environ[checkpoint_stop.VARIABLE]) / checkpoint_stop.REQUEST).touch()
+Logger.checkpoint = request
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        limits = dict(wall_seconds=60, disk_bytes=32 * 1024 ** 2)
+        outcome = launcher.run([sys.executable, '-c', inject, str(TRAIN), '--output', str(output)],
+                               cwd=str(ROOT), env={**self.env, protocol.VARIABLE: str(directory)},
+                               directory=str(directory), run_id=run, limits=limits)
+        verified = checkpoint_stop.check_exit(outcome, directory, output, run, disk_bytes=limits['disk_bytes'])
+        self.assertEqual(verified.state, 'cancelled', verified.problem)
+        self.assertEqual(len(trace(output)), 8)
+        saved, = checkpoints.discover(output)
+        self.assertEqual(saved.step, 8)
+        child = self.launch('continued', '--resume-from', output, '--step', saved.step, '--identity', saved.identity)
+        direct = self.launch('direct')
+        self.assertEqual(trace(output) + trace(child), trace(direct))
+        self.compare_states(child, direct)
 
     def test_rejected_selection_never_starts_new_training(self):
         source = self.launch('source', '--stop-after', 8)
