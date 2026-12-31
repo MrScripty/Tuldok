@@ -274,28 +274,28 @@ class _NumpyPieces:
         self.work = np.empty(size, dtype=np.float64)
         self.buffers = np.empty((3, size), dtype=np.float64)
 
-    def _decode(self, raw, descr, dst):
+    def _values(self, raw, descr, scratch):
         np = self.np
-        if descr == 'BF16':
-            words = self.work.view(np.uint32)[:len(dst)]
-            np.left_shift(np.frombuffer(raw, dtype='<u2'), 16, out=words, dtype=np.uint32)
-            dst[:] = words.view(np.float32)
-        else:
-            dst[:] = np.frombuffer(raw, dtype=descr)
+        if descr != 'BF16':
+            return np.frombuffer(raw, dtype=descr)
+        words = scratch.view(np.uint32)[:len(scratch)]
+        np.left_shift(np.frombuffer(raw, dtype='<u2'), 16, out=words, dtype=np.uint32)
+        return words.view(np.float32)
 
     def add(self, sums, left, right, descr, other_descr, count):
         np = self.np
         here, there, difference = self.buffers[:, :count]
         work = self.work[:count]
-        self._decode(left, descr, here)
         # Both files have been read. Identical encodings can share a finite
         # reduction. Nonfinite inputs still need two-sided accounting.
         if descr == other_descr and left == right:
-            square = float(np.sum(np.square(here, out=work)))
+            values = self._values(left, descr, here)
+            square = float(np.sum(np.square(values, out=work, dtype=np.float64)))
             if math.isfinite(square):
                 sums.record(count, (square, square, 0.0), square, 0, 0.0)
                 return
-        self._decode(right, other_descr, there)
+        here[:] = self._values(left, descr, work)
+        there[:] = self._values(right, other_descr, work)
         np.subtract(here, there, out=difference)
         squares = tuple(float(np.sum(np.square(x, out=work))) for x in (here, there, difference))
         bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)

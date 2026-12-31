@@ -374,6 +374,22 @@ class Sharded(ReaderCase):
         self.assertEqual(huge['nonfinite'], 0)
         self.assertEqual(huge['difference_norm'], 0)
 
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_equal_piece_norms_use_float64_across_storage_types(self):
+        items = []
+        for kind in TYPES:
+            # Squaring 100 in a byte or 1024 in half precision would overflow.
+            values = [0, 1] if kind == 'BOOL' else [100, 1024 if kind.startswith('F') else 100]
+            items.append((kind, kind, [2], packed(kind, values)))
+        items.append(('brain', 'BF16', [2], struct.pack('<2H', 0x4000, 0xc000)))
+        items.append(('tail', 'BF16', [1], struct.pack('<H', 0x4080)))
+        self.write('all.safetensors', safetensors(items))
+        args = dict(path='all.safetensors', other=self.product, other_path='all.safetensors')
+        expected = inside_weights.scan_weights(self.product, **args)
+        got = inside_weights.scan_weights(self.product, engine='numpy', **args)
+        self.assertEqual(got, dict(expected, engine='numpy'))
+        self.assertTrue(got['coverage']['complete'])
+
     def test_change_only_in_last_shard_across_different_partitions(self):
         result = self.compare()
         self.assertTrue(result['coverage']['complete'])
