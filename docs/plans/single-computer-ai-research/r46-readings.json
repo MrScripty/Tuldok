@@ -1,0 +1,156 @@
+[
+  {
+    "study": "byte-decoder",
+    "child": "300fbea633cd4b6296b829b956088c3d",
+    "saved": 27,
+    "last": 27,
+    "first_logged_after_checkpoint": {
+      "step": 28,
+      "log_seconds": 2.57055
+    },
+    "first_logged_after_parent": {
+      "step": 28,
+      "log_seconds": 2.57055
+    },
+    "first_after_checkpoint": {
+      "step": 28,
+      "seconds": 8.098589196997636
+    },
+    "first_after_parent": {
+      "step": 28,
+      "seconds": 8.098589196997636
+    }
+  },
+  {
+    "study": "character-flow",
+    "child": "d532df5fe5c543b6b7f9b46897b789c4",
+    "saved": 932,
+    "last": 932,
+    "first_logged_after_checkpoint": {
+      "step": 933,
+      "log_seconds": 0.02213
+    },
+    "first_logged_after_parent": {
+      "step": 933,
+      "log_seconds": 0.02213
+    },
+    "first_after_checkpoint": {
+      "step": 948,
+      "seconds": 2.5664929270060384
+    },
+    "first_after_parent": {
+      "step": 948,
+      "seconds": 2.5664929270060384
+    }
+  },
+  {
+    "study": "plume-world",
+    "child": "74e39902d3114a0bb39852f813698125",
+    "saved": 739,
+    "last": 739,
+    "first_logged_after_checkpoint": {
+      "step": 740,
+      "log_seconds": 0.023154
+    },
+    "first_logged_after_parent": {
+      "step": 740,
+      "log_seconds": 0.023154
+    },
+    "first_after_checkpoint": {
+      "step": 776,
+      "seconds": 2.5387254310044227
+    },
+    "first_after_parent": {
+      "step": 776,
+      "seconds": 2.5387254310044227
+    }
+  },
+  {
+    "study": "ordinary",
+    "child": "6ea2c90424f94a43873dd619b4bcc4af",
+    "saved": 600,
+    "last": 750,
+    "first_logged_after_checkpoint": {
+      "step": 601,
+      "log_seconds": 0.029416
+    },
+    "first_logged_after_parent": {
+      "step": 751,
+      "log_seconds": 3.25551
+    },
+    "first_after_checkpoint": {
+      "step": 609,
+      "seconds": 6.122660023000208
+    },
+    "first_after_parent": {
+      "step": 762,
+      "seconds": 9.631021442997735
+    }
+  },
+  {
+    "study": "late",
+    "child": "b19667f0a82443cdaf68b7e67833f2fb",
+    "saved": 752,
+    "last": 752,
+    "first_logged_after_checkpoint": {
+      "step": 753,
+      "log_seconds": 0.032511
+    },
+    "first_logged_after_parent": {
+      "step": 753,
+      "log_seconds": 0.032511
+    },
+    "first_after_checkpoint": {
+      "step": 758,
+      "seconds": 2.5405400860036025
+    },
+    "first_after_parent": {
+      "step": 758,
+      "seconds": 2.5405400860036025
+    }
+  },
+  {
+    "study": "early",
+    "child": "47064d5a22cc4c6da6890b4f71c62363",
+    "saved": 254,
+    "last": 254,
+    "first_logged_after_checkpoint": {
+      "step": 255,
+      "log_seconds": 0.014395
+    },
+    "first_logged_after_parent": {
+      "step": 255,
+      "log_seconds": 0.014395
+    },
+    "first_after_checkpoint": {
+      "step": 265,
+      "seconds": 1.5310176579951076
+    },
+    "first_after_parent": {
+      "step": 265,
+      "seconds": 1.5310176579951076
+    }
+  },
+  {
+    "study": "fresh plume",
+    "child": "c5c5480d7a074ed18d921f41df34ecda",
+    "saved": 738,
+    "last": 738,
+    "first_logged_after_checkpoint": {
+      "step": 739,
+      "log_seconds": 0.017219
+    },
+    "first_logged_after_parent": {
+      "step": 739,
+      "log_seconds": 0.017219
+    },
+    "first_after_checkpoint": {
+      "step": 746,
+      "seconds": 2.0326910089934245
+    },
+    "first_after_parent": {
+      "step": 746,
+      "seconds": 2.0326910089934245
+    }
+  }
+]
