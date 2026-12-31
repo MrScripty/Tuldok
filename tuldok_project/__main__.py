@@ -753,6 +753,7 @@ def _parser(only=None):
     origins.add_argument('--against', action='append', metavar='DIRECTORY', help='include a second export')
     origins.add_argument('--expect-inventory', action='append', metavar='SHA256', help='pin the first products.json')
     origins.add_argument('--expect-against', action='append', metavar='SHA256', help='pin the second products.json')
+    origins.add_argument('--fit-file', action='append', metavar='PATH', help='compare one file in every subject fit')
     origins.add_argument('--json', action='store_true', help='include all selected producer identities and edges')
     verify_products = commands.add_parser('verify-products', help='check saved outputs offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
@@ -3356,11 +3357,12 @@ def _audit_benchmark(arguments):
     from . import v1
 
     options = {}
-    for key, values in [('against', arguments.against), ('expect', arguments.expect_inventory),
+    for key, values in [('against', arguments.against), ('fit_file', arguments.fit_file),
+                        ('expect', arguments.expect_inventory),
                         ('expect_against', arguments.expect_against)]:
         if values:
             if len(values) != 1:
-                raise UsageError('Supply each export and its inventory digest only once.')
+                raise UsageError('Supply each audit option only once.')
             options[key] = values[0]
     try:
         report = v1.audit_saved_benchmark(arguments.directory, arguments.benchmark, **options)
@@ -3377,6 +3379,12 @@ def _audit_benchmark(arguments):
         print('Repeated evaluation', run)
     for run in report['shared_fits']:
         print('Shared fit', run)
+    for group in report['matching_evaluation_trees']:
+        print('Matching evaluation trees', *group)
+    if report['fit_file'] is not None:
+        print(f"Checked {ascii(report['fit_file'])} in {len(report['fit_digests'])} distinct fits")
+        for group in report['matching_fit_files']:
+            print('Matching fit files', *group)
     for group in report['matching_fit_trees']:
         print('Matching fit trees', *group)
     for role in report['roles']:

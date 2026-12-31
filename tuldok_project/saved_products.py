@@ -382,7 +382,7 @@ def _benchmark_roots(inventory, benchmark):
     return roots
 
 
-def _verify_chain_trees(root, products):
+def _verify_chain_trees(root, products, *, record_entry=None):
     for start in range(0, len(products), 16):
         batch = products[start:start + 16]
         paths = []
@@ -394,12 +394,13 @@ def _verify_chain_trees(root, products):
                 paths.append(path)
             ahead = integrity.ReadAhead(paths)
             for row in batch:
-                _verify_run(root, row, ahead=ahead)
+                note = partial(record_entry, row['run_id']) if record_entry else None
+                _verify_run(root, row, ahead=ahead, on_entry=note)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
 
 
-def benchmark_origins(benchmark, copies):
+def benchmark_origins(benchmark, copies, *, record_entry=None):
     """Check each selected tree, then recheck all inventory bytes and directory memberships."""
     if not documents.is_name(benchmark):
         raise ValueError('Choose a benchmark name, for example test.')
@@ -420,7 +421,7 @@ def benchmark_origins(benchmark, copies):
             if products.setdefault(run, linked) != linked:
                 raise ValueError(f'Conflicting records for run {run}.')
         evaluations.append(roots)
-        _verify_chain_trees(root, rows)
+        _verify_chain_trees(root, rows, record_entry=record_entry)
     for (directory, _), pin in zip(copies, pins):
         _inventory(Path(directory), checked=checked, expect=pin)
     return project, pins, evaluations, products

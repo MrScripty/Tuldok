@@ -73,18 +73,50 @@ class Origins(unittest.TestCase):
         self.assertEqual(len(report['repeated_evaluations']), 3)
         self.assertEqual(len(report['matching_fit_trees'][0]), 2)
 
+    def test_selected_file_is_hashed_in_the_same_walk(self):
+        with patch.object(integrity, 'tree_digest', wraps=integrity.tree_digest) as walk:
+            report = self.audit(fit_file='result')
+        self.assertEqual(walk.call_count, 14)
+        self.assertEqual(report['matching_fit_files'], report['matching_fit_trees'])
+        self.assertEqual(len(report['fit_digests']), 3)
+        self.assertEqual(set(report['fit_digests'].values()), {hashlib.sha256(b'weights').hexdigest()})
+        self.assertEqual(len(report['matching_evaluation_trees'][0]), 5)
+        for name in ('none', '', '../result', '/file', 8, 'x'*4097, 'bad\nname'):
+            with self.subTest(name=name), self.assertRaises(v1.Error):
+                self.audit(fit_file=name)
+        self.assertIsNone(self.audit()['matching_fit_files'])
+
+    def test_different_training_logs_do_not_hide_matching_weights(self):
+        run_id = f'{14:032x}'
+        tree = self.right/run_id
+        path = self.right/'products.json'
+        inv = json.loads(path.read_bytes())
+        item = next(row for row in inv['products'] if row['run_id'] == run_id)
+        (tree/'log').write_bytes(b'elapsed')
+        item['content_sha256'] = integrity.tree_digest(tree)
+        path.write_text(json.dumps(inv))
+        report = self.audit(fit_file='result')
+        self.assertNotIn(run_id, report['matching_fit_trees'][0])
+        self.assertIn(run_id, report['matching_fit_files'][0])
+        (tree/'result').unlink()
+        (tree/'result').mkdir()
+        item['content_sha256'] = integrity.tree_digest(tree)
+        path.write_text(json.dumps(inv))
+        with self.assertRaisesRegex(v1.Error, run_id):
+            self.audit(fit_file='result')
+
     def test_cli_and_capability(self):
         args = ('audit-benchmark', self.left, 'test', '--against', self.right,
-                '--expect-inventory', self.pin, '--expect-against', self.other)
+                '--expect-inventory', self.pin, '--expect-against', self.other, '--fit-file', 'result')
         result = run(*args, '--json', database=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report, self.audit())
+        self.assertEqual(report, self.audit(fit_file='result'))
         spec = v1.capabilities()['offline_evidence']['audit_saved_benchmark']
         self.assertEqual(spec['result_format'], report['format'])
         self.assertEqual(set(spec['result_keys']), set(report))
         text = run(*args, database=False)
-        for word in ('1/c', '2/b', 'validation', 'train', 'Shared fit', 'Matching fit trees', 'Repeated evaluation'):
+        for word in ('1/c', '2/b', 'validation', 'train', 'Shared fit', 'Matching fit trees', 'Matching fit files', 'Repeated evaluation'):
             self.assertIn(word, text.stdout)
         for extra in [('--against', self.left), ('--expect-inventory', self.pin)]:
             bad = run(*args, *extra, '--json', database=False)
