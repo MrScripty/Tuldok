@@ -35,7 +35,7 @@ class PlumeWorld(unittest.TestCase):
         torch.set_num_threads(1)
         with patch.object(sys, 'path', [str(EXAMPLE), str(EXAMPLE / 'code'), *sys.path]), patch.dict(sys.modules):
             for name in ['prepare', 'simulate', 'transport', 'forecast_trace', 'forecast', 'verify', 'train', 'evaluate', 'stress',
-                         'compare', 'diagnose']:
+                         'compare', 'diagnose', 'endpoint_error']:
                 sys.modules.pop(name, None)
             import prepare
             import simulate
@@ -83,6 +83,50 @@ class PlumeWorld(unittest.TestCase):
         for bad in (velocities[::-1], velocities[:, 1:], velocities[..., ::-1]):
             with self.assertRaisesRegex(ValueError, 'commands'):
                 self.compare.scene_data(33, reference, [predicted], bad)
+
+    def test_endpoint_budget_preserves_cancellation_and_explicitly_marks_perfect_forecasts(self):
+        torch, np = self.torch, self.np
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        model = self.transport.Transport(8, False).eval()
+        with torch.no_grad():
+            model.net[-1].weight.zero_()
+            model.net[-1].bias.copy_(torch.tensor([0., -1000., -1000., -1000., -1000.]))
+        forecast = np.ones((1, 2, 49, 24, 24), dtype='f4')
+        actions = np.zeros((1, 2, 48, 24, 24, 2), dtype='f4')
+        truth = forecast.copy()
+        truth[:, :, 1] = 2
+        truth[:, 0, -1] = 0.5
+        first, perfect = self.compare.endpoint_trace(model, truth, forecast, actions)[0]
+        np.testing.assert_allclose(first['local'], [-2, 2] + [0]*45 + [1], atol=1e-10)
+        self.assertEqual(first['routing'], [0]*48)
+        self.assertEqual(first['residual'], [0]*48)
+        self.assertIsNone(perfect)
+        truth[:, 1, -1] = 0
+        with self.assertRaisesRegex(ValueError, 'zero'):
+            self.compare.endpoint_trace(model, truth, forecast, actions)
+
+    def test_endpoint_budget_closes_both_rules_and_rejects_a_broken_history(self):
+        torch, np = self.torch, self.np
+        frames, actions = self.sim.simulate([33])
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        torch.manual_seed(21)
+        for scatter in (False, True):
+            model = self.transport.Transport(8, scatter).eval()
+            with torch.inference_mode():
+                follow = model.rollout(torch.from_numpy(frames[0, :, 0]), torch.from_numpy(actions[0]))
+            forecast = np.concatenate([frames[:, :, :1], follow.numpy()[None]], axis=2)
+            rows = self.compare.endpoint_trace(model, frames, forecast, actions)
+            for i, row in enumerate(rows[0]):
+                target = frames[0, i, -1].astype('f8')
+                expected = np.linalg.norm(forecast[0, i, -1] - target) / np.linalg.norm(target)
+                self.assertAlmostEqual(sum(map(sum, row.values())), expected, places=9)
+                self.assertEqual(row['routing'][0], 0)
+            for k in (0, 21):
+                broken = forecast.copy()
+                broken[0, 1, k, 5, 6] += 0.1
+                with self.assertRaisesRegex(ValueError, 'initial|replay'):
+                    self.compare.endpoint_trace(model, frames, broken, actions)
+            self.assertFalse(model.net._forward_hooks)
 
     def test_mass_budget_tracks_all_periodic_sources_in_both_rules(self):
         torch, np = self.torch, self.np
@@ -506,11 +550,18 @@ class PlumeWorld(unittest.TestCase):
         scenes = {scene['id']: scene for scene in payload['scenes']}
         self.assertTrue(all('balances' not in scene for scene in scenes.values()))
         traced = self.root / 'traced.html'
-        command(sys.executable, EXAMPLE / 'compare.py', root, traced, '--mass-budget', '--scene', '33')
+        command(sys.executable, EXAMPLE / 'compare.py', root, traced, '--mass-budget', '--error-budget', '--scene', '33')
         updated, _ = json.JSONDecoder().raw_decode(traced.read_text().split('const data = ', 1)[1])
         self.assertEqual(updated['runs'], payload['runs'])
         only, = updated['scenes']
         balances = only.pop('balances')
+        contributions = only.pop('contributions')
+        self.assertEqual(len(contributions), 2)
+        for pair in contributions:
+            self.assertEqual(len(pair), 2)
+            for row in pair:
+                self.assertEqual(set(row), {'local', 'routing', 'residual'})
+                self.assertEqual(len(row['local']), 48)
         self.assertEqual(only, scenes[33])
         self.assertEqual(len(balances), 2)
         expected = json.loads(command(sys.executable, EXAMPLE / 'check_drift.py', root, '--seed', '17'))

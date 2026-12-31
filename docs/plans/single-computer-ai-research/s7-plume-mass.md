@@ -112,7 +112,7 @@ git archive 99241cfb examples/plume-world | tar -x -C "$EMPTY"
 old="$EMPTY/examples/plume-world"
 cmp "$old/code/train.py" "$STUDY/code/train.py"
 cmp "$old/code/transport.py" "$STUDY/code/transport.py"
-cp examples/plume-world/{diagnose.py,compare.py,viewer.html} "$old/"
+cp examples/plume-world/{diagnose.py,compare.py,endpoint_error.py,viewer.html} "$old/"
 CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD" "$PINNED" "$old/diagnose.py" \
   "$STUDY" 9dbf8d65 "$OUT" --mass-budget
 ```

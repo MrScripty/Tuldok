@@ -10,6 +10,7 @@ import torch
 from tuldok_project import v1
 from verify import fields, load, products, read, require, setup
 from transport import DIRECTIONS
+from endpoint_error import endpoint_trace
 
 
 def pack(array):
@@ -70,7 +71,7 @@ def peak_commands(delta, actions):
     return np.stack((x, y, u, v), axis=-1).tolist()
 
 
-def scene_data(scene, reference, forecasts, actions, balances=None):
+def scene_data(scene, reference, forecasts, actions, balances=None, contributions=None):
     # Commands enter at step 1. A swapped branch or shifted time axis would
     # associate the correct error with the wrong control.
     _, expected = setup(scene)
@@ -82,10 +83,12 @@ def scene_data(scene, reference, forecasts, actions, balances=None):
     if balances is not None:
         require(len(forecasts) == len(balances), 'Expected a source balance for each model.')
         data['balances'] = [dict(field=pack(b), peaks=peak_commands(b, actions)) for b in balances]
+    if contributions is not None:
+        data['contributions'] = contributions
     return data
 
 
-def compare(root, destination, seed, scene=None, *, mass_budget=False):
+def compare(root, destination, seed, scene=None, *, mass_budget=False, error_budget=False):
     project = root / 'project'
     report = v1.matrix(project, read(root / 'design.json'), finalist='scatter', report=True)
     require(report['complete'] and seed in report['seeds'], 'Choose a completed test pair and a training seed.')
@@ -93,7 +96,7 @@ def compare(root, destination, seed, scene=None, *, mass_budget=False):
         paths, dataset = products(client)
     with np.load(dataset / 'test.npz') as data:
         ids, real, actions = data['ids'], data['frames'], data['actions']
-    runs, outputs, budgets = {}, [], []
+    runs, outputs, budgets, contributions = {}, [], [], []
     for rule in ('gather', 'scatter'):
         name = f'plume-{rule}-s{seed}'
         run = report['runs'][name]
@@ -105,13 +108,17 @@ def compare(root, destination, seed, scene=None, *, mass_budget=False):
         predicted = fields(path, 'predicted', len(ids))
         np.testing.assert_array_equal(predicted[:, 0, :8], predicted[:, 1, :8])
         outputs.append(np.concatenate([real[:, :, :1], predicted], axis=2))
-        if mass_budget:
+        if mass_budget or error_budget:
             model = load(paths[runs[rule]['fit']] / 'model.safetensors')
             require(model.scatter == (rule == 'scatter'), 'The model rule differs from the selected fit.')
-            budgets.append(mass_trace(model, outputs[-1], actions))
+            if mass_budget:
+                budgets.append(mass_trace(model, outputs[-1], actions))
+            if error_budget:
+                contributions.append(endpoint_trace(model, real, outputs[-1], actions))
     require(len(actions) == len(ids), 'Missing test commands.')
     scenes = [scene_data(int(i), real[k], [a[k] for a in outputs], actions[k],
-                         [b[k] for b in budgets] if mass_budget else None)
+                         [b[k] for b in budgets] if mass_budget else None,
+                         [c[k] for c in contributions] if error_budget else None)
               for k, i in enumerate(ids) if scene is None or int(i) == scene]
     require(scenes, 'Choose a scene ID from the test split.')
     payload = dict(seed=seed, scenes=scenes, runs=runs, matrix=report['matrix'])
@@ -131,5 +138,6 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--scene', type=int)
     parser.add_argument('--mass-budget', action='store_true', help='trace source contributions on CPU')
+    parser.add_argument('--error-budget', action='store_true', help='explain final error by forecast step on CPU')
     args = parser.parse_args()
-    compare(args.root, args.destination, args.seed, args.scene, mass_budget=args.mass_budget)
+    compare(args.root, args.destination, args.seed, args.scene, mass_budget=args.mass_budget, error_budget=args.error_budget)
