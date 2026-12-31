@@ -12,15 +12,26 @@ def reject_error(level, file, pointer, message):
         raise ValueError(f'{file} {pointer}: {message}')
 
 
-def benchmark_definition(project, project_id, reference, rows):
+def _recipe_hints(rows):
+    """Only predict regular recipe names. The committed benchmark still decides the roster."""
+    hints = {}
+    for row in rows:
+        edge = (row.get('inputs') or {}).get(documents.RECIPE_INPUT)
+        ref = edge and edge.get('reference')
+        if not documents.parse_reference(ref) or not ref.startswith('recipes/'):
+            return {}
+        hints[ref+'.json'] = folder.DEFINITION_LIMIT
+    return hints
+
+
+def benchmark_definition(project, project_id, reference, rows, *, with_recipes=False):
     path = reference + '.json'
     limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT, path: folder.DEFINITION_LIMIT}
     original = None
     projects = {}
     for commit in dict.fromkeys(row['commit'] for row in rows):
-        revision = snapshot.ProjectDocuments(project, commit=commit)
-        snapshot.require_commit(revision.top, commit, exact=True)
-        files = revision.required(limits, {})
+        revision = snapshot.ProjectDocuments(project, commit=commit, exact=True)
+        files = revision.required(limits, {}, following=_recipe_hints(rows) if with_recipes else None)
         if files is None:
             raise ValueError(f'Restore {folder.PROJECT_FILE} and {path} at {commit} in this Git project.')
         manifest, raw = files

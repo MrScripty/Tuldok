@@ -289,7 +289,7 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
     project_id, rows = saved_products.evaluation_metadata(root, reference)
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
-    doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
+    doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows, with_recipes=True)
     # Use the historical project from here on, including its code root.
     project, manifest = projects[rows[0]['commit']]
     count = doc.get('cases', {}).get('count')

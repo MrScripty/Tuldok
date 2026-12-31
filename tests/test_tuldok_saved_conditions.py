@@ -397,7 +397,12 @@ class Conditions(unittest.TestCase):
                 '{recipe}': dict(reference='recipes/'+row['subject'], output=None, run_id=str(index+5)*32)}
         inventory.update(format=saved_products.WITH_INPUTS, inputs=edges)
         path.write_text(json.dumps(inventory))
-        self.assertEqual((self.seeds(), self.read()), expected)
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(self.seeds(), expected[0])
+        # The extra pair is the external settings file in this fixture.
+        self.assertEqual([call.args[2] for call in git.call_args_list],
+                         ['rev-parse', 'ls-tree', 'cat-file', 'ls-tree', 'cat-file'])
+        self.assertEqual(self.read(), expected[1])
         x, y = [edges[self.rows[i]['run_id']] for i in (0, 2)]
         x['{recipe}'], y['{recipe}'] = y['{recipe}'], x['{recipe}']
         path.write_text(json.dumps(inventory))
