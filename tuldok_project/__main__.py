@@ -557,7 +557,7 @@ def _parser(only=None):
     reporting = add('report', [opening], 'write one self-contained HTML page of the project and its charts')
     reporting.add_argument('--output', required=True, metavar='FILE', help='the HTML file to write')
     reporting.add_argument('--theme', choices=THEMES, default='light', help='colours of the page (default light)')
-    planning = add('plan', [reading], 'list what has to be built, in order, to have these definitions; runs nothing')
+    planning = add('plan', [reading], 'preview build order or check a saved training step')
     planning.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     planning.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help='with --scratch, preview working-file overrides. For committed work supply --env at build time')
@@ -565,6 +565,9 @@ def _parser(only=None):
     planning.add_argument('--save-review', metavar='FILE', help='save the selection privately for build --review')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
     planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
+    planning.add_argument('--check-latest', metavar='RUN',
+                          help='verify the highest published checkpoint of this interrupted run and preview it. '
+                               'No fallback. Use --save-review to pin the checked identity')
     planning.add_argument('--continue-at', nargs=2, metavar=('RUN', 'STEP'),
                           help='look up the recipe and checkpoint for review only. Use --save-review to pin this choice')
     add('environments', [reading], 'list the environments: which interpreter fulfils each here and its last check')
@@ -582,7 +585,7 @@ def _parser(only=None):
     setting_up.add_argument('--replace', action='store_true', help='remove an existing target first')
     disconnecting = add('disconnect', [opening], "forget an environment's interpreter; an installed one is not deleted")
     disconnecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
-    building = add('build', [opening], 'print the plan for these definitions, ask, then build them')
+    building = add('build', [opening], 'review, confirm and build')
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     building.add_argument('--review', metavar='FILE', help='recheck the selection from plan --save-review')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
@@ -631,7 +634,7 @@ def _parser(only=None):
                              help='cite a matching working-file run ID or unique steps/NAME for validation. Repeat per step')
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
-    resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
+    resume = add('resume', [database], 'preview validation from a replay receipt')
     resume.description += ('.\nFor interrupted training, inspect checkpoints with tu run FOLDER RUN.\n'
                            'Preview a checkpoint with tu plan FOLDER --continue-at RUN STEP.\n' + discover)
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
@@ -781,7 +784,7 @@ def _parser(only=None):
                       help='scan displayed SafeTensors files changed on both sides')
     diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
     diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
-    showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
+    showing_run = add('run', [reading], 'show run details, outputs and last progress')
     audit = showing_run.add_mutually_exclusive_group()
     audit.add_argument('--verify-checkpoints', action='store_true',
                        help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
@@ -2094,7 +2097,10 @@ def _checkpoint_step(text):
 def _plan_options(project, arguments):
     targets = arguments.targets
     continuation = None
-    if arguments.command == 'plan' and arguments.continue_at:
+    if arguments.command == 'plan' and arguments.check_latest is not None:
+        targets = [arguments.checked['target']]
+        continuation = arguments.checked['continuation']
+    elif arguments.command == 'plan' and arguments.continue_at:
         from .continuation import select_step
         if targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch or arguments.continue_from:
             raise UsageError('Use --continue-at RUN STEP alone to select an interrupted committed recipe.')
@@ -2149,6 +2155,9 @@ def _plan(project, arguments):
     else:
         for line in _plan_lines(made, local_preview=True):
             print(line.rstrip())
+        if arguments.check_latest and arguments.save_review is None:
+            print('Use the displayed run, step and identity with --continue-from and --save-review FILE '
+                  'to pin this exact checkpoint.')
         if arguments.continue_at and arguments.save_review is None:
             print('To keep this selection, repeat the plan with --save-review FILE outside the project and Git.')
         if arguments.save_review is not None:
@@ -5282,9 +5291,17 @@ def _run_store(arguments, dsn):
         except AdoptionError as exc:
             print(str(exc), file=sys.stderr)
             return 1
+    if arguments.command == 'plan' and arguments.check_latest is not None:
+        from . import v1
+
+        if (arguments.targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch
+                or arguments.continue_at or arguments.continue_from or arguments.env or arguments.impact):
+            raise UsageError('Use --check-latest RUN alone to review the newest published checkpoint.')
+        arguments.checked = v1.latest_checkpoint(arguments.folder, arguments.check_latest, dsn=dsn,
+                                                 rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     if (arguments.command == 'plan' and not arguments.targets and not arguments.all and not arguments.eligible
-            and not arguments.continue_at):
-        raise UsageError('Name at least one definition to plan, or pass --all, --eligible or --continue-at RUN STEP.')
+            and not arguments.continue_at and arguments.check_latest is None):
+        raise UsageError('Name a definition to plan or pass --all, --eligible, --continue-at RUN STEP or --check-latest RUN.')
     # The app that serves a folder, and a build, open the project for a moment at a time: wait for them.
     started = time.monotonic()
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict,

@@ -172,7 +172,7 @@ def _inspect(output, step):
         raise ProjectError(f'Cannot inspect the selected checkpoint. {exc}', 'stale') from None
 
 
-def verify_checkpoints(row):
+def _stopped_output(row):
     """Read only a stopped recipe's files, after closing the project."""
     from . import builds
 
@@ -180,13 +180,40 @@ def verify_checkpoints(row):
             or row['state'] not in (*builds.ENDED_BADLY, 'cancelled') or not row['directory']
             or launcher.strays(row['id'])):
         raise ProjectError('Choose an interrupted committed recipe run with no processes left.', 'invalid')
+    return os.path.join(row['directory'], builds.OUTPUT)
+
+
+def verify_checkpoints(row):
+    output = _stopped_output(row)
     try:
-        output = os.path.join(row['directory'], builds.OUTPUT)
         report = checkpoints.verify_recent(output, row['id'])
         preview_gaps(report, output)
         return report
     except (OSError, checkpoints.CheckpointError) as exc:
         raise ProjectError('Cannot list the checkpoint slots. Check the run output and try again.', 'stale') from exc
+
+
+def latest_checkpoint(row):
+    """Check one payload under the same inventory lock used by the full audit."""
+    output = _stopped_output(row)
+    try:
+        with checkpoints._inventory(output) as (root, steps, _):
+            if not steps:
+                raise ProjectError('This run has no published checkpoint. Check the interrupted run output.', 'stale')
+            step = steps[-1]
+            try:
+                item = checkpoints._inspect(root, step)
+                if item.run_id != row['id']:
+                    raise checkpoints.CheckpointError('wrong run')
+                if item.size > checkpoints._AUDIT_BYTES:
+                    raise checkpoints.CheckpointError('exceeds the verification byte limit')
+                checkpoints._audit_state(root, item)
+            except (OSError, checkpoints.CheckpointError) as exc:
+                raise ProjectError(f'Cannot verify the latest checkpoint at step {step}. {exc} '
+                                   'Inspect other saves with tu run FOLDER RUN --verify-checkpoints.', 'stale') from exc
+    except (OSError, checkpoints.CheckpointError) as exc:
+        raise ProjectError('Cannot list the checkpoint slots. Check the run output and try again.', 'stale') from exc
+    return dict(target=row['reference'], continuation=dict(run=row['id'], step=step, identity=item.identity))
 
 
 def select_step(project, text, step):
