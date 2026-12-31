@@ -1,5 +1,6 @@
 """Descriptive comparisons on complete paired panels in trusted exports."""
 from contextlib import contextmanager
+import hashlib
 import json
 import math
 import posixpath
@@ -15,25 +16,26 @@ def factor(option, values):
     return list(values)
 
 
-def _recipes(revision, manifest, subjects):
+def _recipes(revision, manifest, subjects, *, budget=None):
     paths = [s.get('recipe') for s in subjects]
     if (any(not documents.parse_reference(ref) or not ref.startswith('recipes/') for ref in paths)
             or len(set(paths)) != len(paths)):
         raise ValueError('Choose a distinct recipe for each benchmark subject.')
     files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in paths}, {})
     if files is None:
-        raise ValueError('Restore all recipe definitions at the evaluation commit.')
+        raise ValueError(f'Restore all recipe definitions at {revision.commit}.')
     base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
-    remaining = study_limits.MAX_BYTES
+    if budget is None:
+        budget = [study_limits.MAX_BYTES]
     for batch, size in _recipe_groups(subjects, files, base):
-        remaining -= size
+        budget[0] -= size
         paths = [path for _, _, path in batch if path is not None]
         settings = revision.required_regular(paths, folder.DEFINITION_LIMIT) if paths else iter(())
         for subject, run, path in batch:
             if path is not None:
                 raw = next(settings)
-                remaining -= len(raw)
-            if remaining < 0:
+                budget[0] -= len(raw)
+            if budget[0] < 0:
                 raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
             if path is not None:
                 try:
@@ -83,7 +85,7 @@ def _arm_label(value, arm_type, field, subject):
     return value if recorded == 'string' else json.dumps(value)
 
 
-def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
+def _roster(revision, doc, manifest, rows, arms, keys, arm_type, runs=None):
     """Use the benchmark roster, never infer pairings from subject names or run order."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
@@ -92,6 +94,8 @@ def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
     field, *labels = arms
     pairs, signatures = {}, {}
     for subject, run in _recipes(revision, manifest, subjects):
+        if runs is not None:
+            runs[subject['name']] = _run_digest(run), run.get('inputs', {})
         settings = run.get('settings', {})
         if not isinstance(settings, dict):
             raise ValueError('Use an object for recipe settings.')
@@ -274,9 +278,65 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
         yield dict(context, metric=metric, better=directions[metric]), roster, lambda row: read(row)[metric], doc
 
 
+def _run_digest(run):
+    return hashlib.sha256(json.dumps(run, sort_keys=True).encode()).digest()
+
+
+def _fit_inputs(directory, root, reference, project_id, rows, subjects, runs, pin):
+    """Bind the scored rows to a pinned graph, allowing older fits with matching settings."""
+    name = documents.bare_name(reference, 'benchmarks')
+    trace = saved_products.verify_benchmark_inputs(root, name, expect=pin)
+    products = {p['run_id']: p for p in trace['products']}
+    if (trace['project_id'] != project_id or set(trace['roots']) != {r['run_id'] for r in rows}
+            or any(products[r['run_id']] != r for r in rows)):
+        raise ValueError('Saved evaluations changed between scoring and input verification.')
+
+    by_name = {s['name']: s for s in subjects}
+    fits, older, trees = {}, {}, {}
+    for row in rows:
+        run = row['run_id']
+        source = products[row['inputs'][documents.RECIPE_INPUT]['run_id']]
+        subject = by_name[row['subject']]
+        if source['reference'] != subject['recipe'] or source['subject']:
+            raise ValueError(f"Expected a saved fit for {subject['name']}.")
+        _, expected = runs[subject['name']]
+        if not documents.recorded_inputs({'run': {'inputs': expected}}, '', source['inputs']):
+            raise ValueError(f"Check recorded inputs of fit {source['run_id']} for {subject['name']}.")
+        if source['commit'] != row['commit']:
+            older.setdefault(source['commit'], []).append(subject)
+        fits[run] = saved_products.product_identity(source)
+        trees.setdefault(source['content_sha256'], []).append(source['run_id'])
+
+    _check_fit_settings(directory, project_id, older, runs)
+    return dict(inventory_sha256=pin, by_evaluation=fits,
+                identical_fit_trees=sorted(sorted(ids) for ids in trees.values() if len(ids) > 1),
+                scope='Saved trees and recorded inputs under the supplied inventory digest. '
+                      'Matching recipe settings do not prove how code ran or that fits are independent.')
+
+
+def _check_fit_settings(directory, project_id, older, runs):
+    # A later evaluator can reuse a fit. Check its actual committed recipe,
+    # including settings files, before labelling the pair with a seed and arm.
+    budget = [study_limits.MAX_BYTES]
+    for commit, group in older.items():
+        revision = snapshot.ProjectDocuments(directory, commit=commit)
+        snapshot.require_commit(revision.top, commit, exact=True)
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
+        if files is None:
+            raise ValueError(f'Restore the project manifest at fit commit {commit}.')
+        raw, = files
+        budget[0] -= len(raw)
+        manifest = documents.decode(raw)
+        if documents.schema_problems('project', manifest) or manifest['id'] != project_id:
+            raise ValueError(f'Check project identity at fit commit {commit}.')
+        for subject, run in _recipes(revision, manifest, group, budget=budget):
+            if _run_digest(run) != runs[subject['name']][0]:
+                raise ValueError(f"Fit {subject['name']} has different execution or settings at {commit}.")
+
+
 @contextmanager
-def _study(project, root, benchmark, metrics, arms, keys, arm_type):
-    """Capture each tree once and bound selected readings across the whole request."""
+def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_fits=None):
+    """Capture all requested metrics together. The optional input audit also verifies the full graph."""
     if (not isinstance(metrics, (tuple, list)) or not 1 <= len(metrics) <= 8
             or not all(isinstance(m, str) and m for m in metrics) or len(set(metrics)) != len(metrics)):
         raise ValueError('Choose a list of 1 to 8 distinct metrics.')
@@ -290,6 +350,7 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
     doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
+    directory = project
     # Use the historical project from here on, including its code root.
     project, manifest = projects[rows[0]['commit']]
     count = doc.get('cases', {}).get('count')
@@ -299,7 +360,8 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
         if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
             raise ValueError(f'Declare cases.count and a better direction for metric {metric!r}.')
         directions[metric] = specs[0]['better']
-    roster = _roster(project, doc, manifest, rows, arms, keys, arm_type)
+    runs = {} if verify_fits is not None else None
+    roster = _roster(project, doc, manifest, rows, arms, keys, arm_type, runs)
     remaining, budget = study_limits.MAX_BYTES, study_limits.MAX_ROWS
 
     def read(row):
@@ -319,6 +381,10 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
     if arm_type != 'string':
         context['arm_type'] = arm_type
     yield context, roster, read, doc, directions
+    if verify_fits is not None:
+        context['fit_inputs'] = _fit_inputs(directory, root, reference, project_id, rows, doc['subjects'],
+                                            runs, verify_fits)
+        context['fit_lineage_verified'] = True
     if saved_products.evaluation_metadata(root, reference) != (project_id, rows):
         raise ValueError('Saved evaluation identities changed during comparison.')
 
@@ -354,16 +420,18 @@ def _regressions(cases, gaps, better, limit, primary):
     return result, (worse, unanimous)
 
 
-def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string'):
+def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string',
+                  verify_fits=None):
     report = compare_seed_metrics(project, root, benchmark, [metric], arms=arms, seed_key=seed_key,
-                                  limit=limit, arm_type=arm_type)
+                                  limit=limit, arm_type=arm_type, verify_fits=verify_fits)
     single, = report.pop('metrics')
     for row in single['comparisons']:
         del row['unanimous_regressions']
     return dict(report, format='tuldok_saved_seeds_v1', **single)
 
 
-def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string'):
+def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
+                         verify_fits=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
     if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
@@ -374,7 +442,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
     _, baseline, *candidates = arms
-    with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type) as result:
+    with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type, verify_fits=verify_fits) as result:
         context, roster, read, _, directions = result
         labels, cases = {}, None
         levels = {key: {label: [] for label in arms[1:]} for key in metrics}

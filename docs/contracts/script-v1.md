@@ -268,7 +268,14 @@ counts `worse`, `better` and `tied` by mean among the same candidate's
 primary mean losses. Its `unanimous_both` counts strict losses on
 every seed on both outcomes. These counts precede `limit`. See the
 [matching rules](project-folder.md#compare-mean-losses-with-losses-on-every-seed).
-The results are descriptive and fit lineage is unverified.
+Both `compare_saved_seeds` and `compare_saved_seed_metrics` accept
+`verify_fits=inventory_sha256` for a trusted `products.json` digest.
+The [fit check](project-folder.md#verify-the-fits-behind-a-seed-comparison)
+verifies saved trees and historical recipe settings. A successful
+check sets `fit_lineage_verified` and adds `fit_inputs`, including
+`inventory_sha256`, `scope`, `by_evaluation` and `identical_fit_trees`.
+Without this option, fit lineage stays unverified. Both reports are
+descriptive even when the input check passes.
 A failed check raises `v1.Error` without a partial report.
 
 ## Diagnose a saved export

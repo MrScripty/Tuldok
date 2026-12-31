@@ -908,6 +908,8 @@ def _parser(only=None):
     outcomes.add_argument('--metrics', nargs='+', action='append', metavar='METRIC',
                           help='compare 1 to 8 outcomes and count losses on every seed')
     seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
+    seeds.add_argument('--verify-fits', metavar='SHA256',
+                       help='verify fit trees and settings against the trusted SHA-256 of products.json')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
@@ -3477,7 +3479,7 @@ def _compare_saved_seeds(arguments):
         report = compare(arguments.project, arguments.directory, arguments.benchmark,
                          arguments.metrics[0] if arguments.metrics else arguments.metric,
                          arms=arguments.arms, seed_key=arguments.seed_key,
-                         limit=arguments.limit, arm_type=arguments.arm_type)
+                         limit=arguments.limit, arm_type=arguments.arm_type, verify_fits=arguments.verify_fits)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3494,7 +3496,11 @@ def _compare_saved_seeds(arguments):
 
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, fit lineage unverified")
+    lineage = 'fit lineage unverified'
+    if report['fit_lineage_verified']:
+        groups = len(report['fit_inputs']['identical_fit_trees'])
+        lineage = f"verified saved fit inputs · {groups} groups of identical fit trees · independence unproven"
+    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {lineage}")
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:

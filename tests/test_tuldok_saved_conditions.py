@@ -386,6 +386,106 @@ class Conditions(unittest.TestCase):
         with self.assertRaises(v1.Error):
             self.read()
 
+    def linked_fits(self, fit_commit=None):
+        inventory = json.loads(self.manifest.read_bytes())
+        edges = {}
+        inventory.update(format=saved_products.WITH_INPUTS, inputs=edges)
+
+        def producer(run, ref, body, inputs):
+            path = self.outputs/run
+            path.mkdir()
+            (path/'artifact').write_text(body)
+            inventory['products'].append(dict(reference=ref, subject='', run_id=run, scratch=False, adopted=False,
+                                               commit=fit_commit or self.rows[0]['commit'],
+                                               content_sha256=integrity.tree_digest(path)))
+            edges[run] = inputs
+            return dict(reference=ref, output=None, run_id=run)
+
+        data = producer('a'*32, 'datasets/numbers', 'shared examples', {})
+        for i, row in enumerate(self.rows):
+            fit = producer(str(i+5)*32, 'recipes/'+row['subject'], str(i//2), dict(data=data))
+            edges[row['run_id']] = {'data': dict(data, output='data'), '{recipe}': fit}
+        self.manifest.write_text(json.dumps(inventory))
+        return inventory
+
+    def pin(self):
+        import hashlib
+        return hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+
+    def test_pinned_seeds_match_earlier_fits_and_flag_repeated_trees(self):
+        prior = self.rows[0]['commit']
+        (self.root/'code/note').write_text('Evaluator revision')
+        self.commit()
+        self.save()
+        before = self.seeds()
+        self.linked_fits(prior)
+        report = self.seeds(verify_fits=self.pin())
+        self.assertTrue(report['fit_lineage_verified'])
+        self.assertEqual(report['comparisons'], before['comparisons'])
+        info = report['fit_inputs']
+        self.assertEqual(info['inventory_sha256'], self.pin())
+        self.assertEqual(info['by_evaluation']['1'*32]['run_id'], '5'*32)
+        self.assertEqual(info['by_evaluation']['1'*32]['commit'], prior)
+        self.assertEqual(info['identical_fit_trees'], [['5'*32, '6'*32], ['7'*32, '8'*32]])
+        multi = self.paired_metrics(['error'], verify_fits=self.pin())
+        self.assertEqual(info, multi['fit_inputs'])
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
+        self.assertIn('fit_inputs', spec['optional_result_keys'])
+        self.assertIn('verify_fits', spec['arguments']['properties'])
+        args = ('compare-saved-seeds', str(self.project), str(self.outputs), 'score', '--metrics', 'error',
+                '--arms', 'arm', 'x', 'y', '--verify-fits', self.pin())
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), multi)
+        text = run(*args, database=False)
+        self.assertIn('2 groups of identical fit trees', text.stdout)
+        self.assertNotIn('lineage unverified', text.stdout)
+        (self.outputs/('a'*32)/'artifact').write_text('changed')
+        result = run(*args, '--json', database=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('a'*32, result.stderr)
+
+    def test_pinned_seeds_reject_different_evaluation_between_reads(self):
+        self.linked_fits()
+        verify = saved_products.verify_benchmark_inputs
+
+        def changed(*args, **kwargs):
+            trace = verify(*args, **kwargs)
+            trace['products'][0]['content_sha256'] = 'a'*64
+            return trace
+
+        with patch.object(saved_products, 'verify_benchmark_inputs', side_effect=changed):
+            with self.assertRaisesRegex(v1.Error, 'changed between scoring'):
+                self.seeds(verify_fits=self.pin())
+
+    def test_pinned_seeds_check_fit_revision_settings(self):
+        correct = self.settings.read_bytes()
+        self.settings.write_text('{"seed": 101, "arm": "y"}')
+        self.commit()
+        wrong = self.rows[0]['commit']
+        self.settings.write_bytes(correct)
+        self.commit()
+        self.save()
+        self.linked_fits(wrong)
+        with self.assertRaisesRegex(v1.Error, 'arm-0.*settings'):
+            self.seeds(verify_fits=self.pin())
+
+    def test_pinned_seeds_refuse_missing_changed_or_incomplete_inputs(self):
+        with self.assertRaisesRegex(v1.Error, 'with-lineage'):
+            self.seeds(verify_fits=self.pin())
+        inventory = self.linked_fits()
+        for bad in ('', False, 'f'*64):
+            with self.assertRaises(v1.Error):
+                self.seeds(verify_fits=bad)
+        inventory['inputs']['5'*32] = {}
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, 'inputs'):
+            self.seeds(verify_fits=self.pin())
+        inventory['inputs']['5'*32] = dict(data=dict(reference='datasets/numbers', output=None, run_id='b'*32))
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, 'outside this copy'):
+            self.seeds(verify_fits=self.pin())
+
     def test_swapped_model_links_cannot_silently_pair_scores(self):
         expected = self.seeds(), self.read()
         path = self.outputs/'products.json'

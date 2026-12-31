@@ -7205,9 +7205,40 @@ examples never change the calculations.
 
 Use up to 128 evaluation products, 200,000 readings for this metric
 and 64 MiB of results files combined. The saved comparison is
-descriptive. A recorded seed does not prove independence. The export
-cannot verify training lineage or prove that the arm setting was
-the only difference. Use live `uncertainty` for fit-level inference.
+descriptive. A recorded seed does not prove independence. Use live
+`uncertainty` for fit-level inference.
+
+##### Verify the fits behind a seed comparison
+
+By default the report checks evaluation results and pairs seeds from
+the historical recipes. To also verify the saved inputs, export with
+`tu products --with-lineage` and keep a trusted SHA-256 of
+`products.json` when you make the copy. Pass that digest with either
+the single metric or multiple metrics form.
+
+```sh
+tu compare-saved-seeds project saved clock --metrics late total masked \
+  --arms signal constant clock --verify-fits "$INVENTORY_SHA256" --json
+```
+
+This reads the full output trees for the benchmark and all recorded
+inputs. Allow time to read large weights. The additional pass also
+checks the scored evaluations against the pinned inventory. Each
+subject must point to its declared recipe. Its recorded direct inputs
+must agree with that recipe. A fit from another commit can still
+qualify if the historical project ID and recipe execution match,
+including the contents of any settings file. Keep those commits
+available. Historical fit manifests, recipe definitions and settings
+share an additional 64 MiB allowance. A missing producer, changed
+score, damaged input or mismatched setting stops the entire report.
+
+On success `fit_lineage_verified` is true. Look up each evaluation's
+run ID in `fit_inputs.by_evaluation` for the fit ID, reference, commit
+and output digest. `identical_fit_trees` lists groups of fit run IDs
+with exactly the same output tree. Different logs alone can hide a
+repeated model. The check relies on the supplied inventory digest.
+It cannot authenticate the author, prove which code ran or establish
+independent training. The recorded seed is still the unit of comparison.
 
 ##### Compare mean losses with losses on every seed
 
