@@ -146,13 +146,17 @@ def save(destination, project, project_id, code_root, rows, inputs=None):
     return _publish(destination, project_id, rows, [_checkout(project), _checkout(code_root)], inputs=inputs)
 
 
+def _inventory_bytes(inventory):
+    return (json.dumps(inventory, indent=2) + '\n').encode()
+
+
 def _publish(destination, project_id, rows, protected, *, inputs=None, before_publish=None):
     inventory = dict(format=FORMAT, project_id=project_id,
                      products=[product_identity(row) for row in rows])
     if inputs is not None:
         inventory.update(format=WITH_INPUTS, inputs=inputs)
     _check(inventory)
-    raw = (json.dumps(inventory, indent=2) + '\n').encode()
+    raw = _inventory_bytes(inventory)
     if len(raw) > LIMIT:
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
     protected.extend(Path(row['directory']).resolve() for row in rows)

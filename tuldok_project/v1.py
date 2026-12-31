@@ -922,6 +922,15 @@ def restore_products(directory, destination):
         raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
 
 
+def link_saved_runs(project, directory, history, destination):
+    """Check Git definitions and a private runs list, then publish a new linked export offline."""
+    from . import saved_history, snapshot
+    try:
+        return saved_history.link(project, directory, history, destination)
+    except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot link saved runs: {exc}', 'invalid') from exc
+
+
 def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
@@ -1157,6 +1166,10 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'link_saved_runs': {'format': 'tuldok_linked_runs_v1', 'python': 'link_saved_runs',
+                                'cli': 'tu select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW',
+                                'requires_database': False, 'executes_project_code': False,
+                                'writes_private_copy': True},
             'relocate_runs': {'format': 'tuldok_relocate_runs_v1', 'python': 'relocate_runs',
                               'cli': 'tu relocate-runs PROJECT', 'requires_database': True,
                               'executes_project_code': False, 'apply_requires_review': True},

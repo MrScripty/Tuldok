@@ -784,6 +784,8 @@ def _parser(only=None):
     subset.add_argument('--with-inputs', action='store_true',
                         help='include all recorded inputs, including complete private datasets')
     selection = subset.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--link-runs', nargs=2, action='append', metavar=('PROJECT', 'HISTORY'),
+                           help='recover all v1 input links using Git and a trusted runs --json file')
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
     diff = commands.add_parser('compare-products', help='verify and compare saved outputs')
@@ -2263,6 +2265,28 @@ def _products(project, arguments):
     return 0
 
 
+def _link_saved_runs(arguments):
+    from . import v1
+
+    if arguments.with_inputs or len(arguments.link_runs) != 1:
+        print('Give --link-runs once, without --with-inputs. This copies all runs.', file=sys.stderr)
+        return 1
+    project, history = arguments.link_runs[0]
+    try:
+        report = v1.link_saved_runs(project, arguments.directory, history, arguments.save_to)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _json(report)
+    else:
+        print(f"Linked {len(report['inventory']['products'])} products in {arguments.save_to}.")
+        print(f"Source products.json SHA-256 {report['source_sha256']}")
+        print(f"Run history SHA-256 {report['history_sha256']}")
+        print(f"New products.json SHA-256 {report['inventory_sha256']}")
+    return 0
+
+
 def _saved_products(arguments, selection=None):
     from . import saved_products
 
@@ -2273,6 +2297,8 @@ def _saved_products(arguments, selection=None):
             path = arguments.save_to
             inventory = product_layout.restore(arguments.directory, path)
         elif arguments.command == 'select-products':
+            if arguments.link_runs:
+                return _link_saved_runs(arguments)
             path = arguments.save_to
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes,
                                               with_inputs=arguments.with_inputs)
