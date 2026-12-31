@@ -28,7 +28,9 @@ button{width:84px;border-color:#115348;background:#115348;color:white;font-weigh
 .map canvas{margin:0}
 .cell{position:absolute;width:calc(100% / 24);height:calc(100% / 24);outline:2px solid #152537;box-shadow:inset 0 0 0 2px white}
 .local{white-space:pre-line}
-#budget{margin-top:14px}
+#endpoint,#budget{margin-top:14px}
+#endpoint p{margin-top:8px}
+#endpoint p[id]{font-weight:600;color:#142e39}
 #budget canvas[hidden]{display:none}
 #budget p{margin:6px 0}
 #budget .balance{font-weight:650;color:#142e39}
@@ -122,6 +124,19 @@ It does not apply to step 48.</p>
 <div class="map"><canvas id="sDiff" aria-label="Scatter signed error"></canvas><span class="cell" id="sCell" hidden></span></div>
 <p class="local" id="sLocal"></p></article>
 </div>
+<section id="endpoint" hidden aria-labelledby="endpointTitle">
+<div class="grid">
+<article>
+<small>Relative L2 · Percentage points</small>
+<h2 id="endpointTitle">Which steps shaped the final error?</h2>
+<p>Each bar shows one step’s contribution to the error at step 48. Positive values reinforce it. Negative values offset it.</p>
+<p><strong>One step</strong> starts from the true field. <strong>Routing</strong> measures how earlier errors changed where the model moved material.</p>
+<p>The calculation follows both effects through the later forecast. It cannot predict the benefit of fixing a particular step.</p>
+</article>
+<article id="gEndpoint"></article>
+<article id="sEndpoint"></article>
+</div>
+</section>
 <section id="budget" hidden aria-labelledby="balanceTitle">
 <div class="grid">
 <article>
@@ -244,6 +259,66 @@ function showPeak(key, index, k, prediction, reference) {
   label.textContent='Peak at ('+x+', '+y+') · '+(error>0?'+':'')+error.toFixed(5)+
     '\nVelocity ('+u.toFixed(5)+', '+v.toFixed(5)+')';
 }
+const points=value=>(value>0?'+':'')+(100*value).toFixed(3);
+function loadEndpoint(scene) {
+  el('endpoint').hidden=!scene.contributions;
+  if(!scene.contributions) return;
+  const branch=el('branch').selectedIndex;
+  const pair=scene.contributions.map(both=>both[branch]);
+  const totals=pair.map(row=>row && row.local.map((x,k)=>x+row.routing[k]+row.residual[k]));
+  const limit=Math.max(1e-12,...totals.filter(Boolean).flat().map(Math.abs));
+  for(const [i,key] of ['g','s'].entries()) {
+    const root=el(key+'Endpoint'), row=pair[i], values=totals[i];
+    const title=document.createElement('h3');
+    title.textContent=labels[i]+' · Final error '+percent(errors[i][last]);
+    root.replaceChildren(title);
+    if(!row) {
+      root.append('Exact endpoint. There is no error direction to trace.');
+      continue;
+    }
+    const peak=values.map(Math.abs).indexOf(Math.max(...values.map(Math.abs)))+1;
+    const chart=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    chart.setAttribute('viewBox','0 0 300 112');
+    chart.setAttribute('role','img');
+    chart.setAttribute('aria-label',labels[i]+' contributions by step. Largest absolute effect at step '+peak);
+    const shape=(tag,attrs)=>{
+      const node=document.createElementNS(chart.namespaceURI,tag);
+      for(const [name,value] of Object.entries(attrs)) node.setAttribute(name,value);
+      chart.append(node);
+      return node;
+    };
+    shape('path',{d:'M6 46H294',stroke:'#8da0aa'});
+    for(const [k,value] of values.entries()) {
+      const h=42*value/limit;
+      shape('rect',{x:7+k*6,y:46-Math.max(0,h),width:4,height:Math.abs(h),fill:h>=0?'#a14d19':'#2353a2'});
+    }
+    for(const t of [1,8,24,48]) {
+      shape('text',{x:9+(t-1)*6,y:107,'font-size':12,'text-anchor':'middle',fill:'#475f69'}).textContent=t;
+    }
+    shape('rect',{id:key+'Focus',width:6,height:90,y:1,stroke:'#142e39',fill:'none'});
+    const detail=document.createElement('p'), total=document.createElement('p');
+    detail.id=key+'Term';
+    total.textContent='All steps · One step '+points(sum(row.local))+' · Routing '+points(sum(row.routing))+
+      ' · Residual '+(100*sum(row.residual)).toExponential(1);
+    const jump=document.createElement('button');
+    jump.id=key+'Peak';
+    jump.className='jump';
+    jump.textContent='Largest contribution · Step '+peak;
+    jump.setAttribute('aria-label',labels[i]+' · '+jump.textContent);
+    jump.onclick=()=>{ pause(); el('step').value=peak; render(); };
+    root.append(chart,detail,total,jump);
+  }
+}
+function showEndpoint(key,i,k) {
+  const detail=el(key+'Term');
+  if(!detail || el('endpoint').hidden) return;
+  const row=data.scenes[el('scene').selectedIndex].contributions[i][el('branch').selectedIndex];
+  const focus=el(key+'Focus');
+  focus.setAttribute('visibility',k?'visible':'hidden');
+  focus.setAttribute('x',6*k);
+  detail.textContent=k ? 'Step '+k+' · Net '+points(row.local[k-1]+row.routing[k-1]+row.residual[k-1])+
+    ' · One step '+points(row.local[k-1])+' · Routing '+points(row.routing[k-1]) : 'Initial state · No step yet';
+}
 function render() {
   const k=Number(el('step').value), [r,g,s]=frame(k);
   el('position').value='Step '+k+' / '+last;
@@ -258,6 +333,7 @@ function render() {
     el(key+'Mass').textContent='Mass change  '+changes(sum(p)/initial-1);
     showPeak(key,i,k,p,r);
     showBalance(key,i,k);
+    showEndpoint(key,i,k);
   }
 }
 function pause() {
@@ -289,6 +365,7 @@ function select() {
     return values;
   });
   errors=series[el('branch').selectedIndex];
+  loadEndpoint(scene);
   for(const [index,key,rule] of [[1,'g',labels[0]],[2,'s',labels[1]]]) {
     const masses=Array.from({length:last+1},(_,k)=>sum(frame(k)[index]));
     const step=firstDrift(masses,initial), button=el(key+'Jump');

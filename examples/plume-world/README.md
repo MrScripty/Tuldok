@@ -210,6 +210,32 @@ python "$example/check_drift.py" "$root" --seed 17 > "$base/expected.json"
 node "$example/check_viewer.cjs" "$base/forecasts.html" "$base/checked.png" "$base/expected.json"
 ```
 
+### Trace the final error back to earlier steps
+
+For a completed pair, add `--error-budget` to replay the transitions
+on CPU and show which steps contributed most to the step 48 error.
+
+```bash
+CUDA_VISIBLE_DEVICES="" python "$example/compare.py" "$root" "$base/endpoint.html" --seed 17 --error-budget
+```
+
+Choose a scene and a command. In **Which steps shaped the final error?**,
+use **Largest contribution** to jump to the step with the largest absolute
+net contribution. Both charts share a scale. Every bar is in percentage
+points of final relative L2 error. A negative bar offsets other errors.
+The sum over 48 steps gives the final error, up to display rounding.
+
+- **One step** measures error starting from the simulator's previous field.
+- **Routing** measures the change in transport weights when the previous
+  forecast replaces that field. Both terms follow the later forecast weights.
+- **Residual** accounts for the small difference between stored predictions
+  and replaying those weights at higher arithmetic precision.
+
+These values describe the recorded trajectory. Correcting a step could
+change subsequent weights. To inspect a different question, add
+`--mass-budget` to see where the total amount of material changed.
+See the [pilot results and independent calculation](../../docs/plans/single-computer-ai-research/s8-endpoint-error.md).
+
 ## GPU sizing
 
 Use a separate directory for each profile. Follow the
@@ -370,7 +396,9 @@ dataset digest without scoring the test panel. It cannot continue the
 fit, change selection or publish a completed model.
 
 Pass `--mass-budget` to the same command to show both checkpoints'
-source balances. The trainer source and PyTorch version are part of
+source balances. Add `--error-budget` to compare contributions to final
+error on the same validation scenes. Both options can be combined.
+The trainer source and PyTorch version are part of
 checkpoint compatibility. If these changed, use the original trusted
 version of the example and its runtime. The [S7 instructions](../../docs/plans/single-computer-ai-research/s7-plume-mass.md)
 describe using the newer diagnostic with the earlier trainer.
