@@ -314,6 +314,66 @@ apply. Errors raise `v1.Error` without partial results. The inventory
 supplies the metadata and expected tree hashes. Protect it separately.
 Compare each destination with its reported file hash after copying.
 
+## Reproduce a prepared analysis input
+
+A packed array can combine many saved runs. To test one proposed
+transformation, put a trusted function in a local Python file. Give
+the function the requested runs by export name, reference and optional
+benchmark subject. Write one file at the supplied path. For example,
+a step might have used the following normalized JSON as an input.
+
+```python
+import json
+from tuldok_project import v1
+
+def normalize(select, target):
+    run = select("fits", "benchmarks/test", "probe")
+    values = json.loads((run / "results.json").read_bytes())
+    target.write_bytes(json.dumps(values, sort_keys=True).encode())
+
+preview = v1.replay_preparation(
+    library, project, full_revision, "steps/compare",
+    {"fits": (saved_directory, expected_inventory_sha256)},
+    {"inputs/normalized.json": normalize},
+    check=True,
+)
+print(preview["updated"], preview["preparations"])
+```
+
+**Preview runs your Python.** Only call trusted functions with trusted
+data. They have normal process access, including to local files.
+Tuldok chooses no code from the Map. It verifies the exports before
+and after preparation. Each selection returns a private copy of a
+committed run for this output. Repeated requests for that run in the
+same inventory count once. Allow temporary space for the complete
+selected run directories. Scratch and adopted runs are ineligible.
+
+Supply every inventory declared by the analysis. Choose a step on a
+mapped analysis revision without recipes. Keys in the output mapping
+are regular committed files under the code root declared as sources
+by that step. Uncommitted edits are ignored. Use 1–64 inventories,
+1–64 targets up to 256 MiB each and Python source files up to 16 MiB.
+The Map permits 4,096 preparation run records per study. The
+[JEPA example](../../examples/plume-jepa/README.md#replay-the-preparation-of-a-committed-input)
+uses two inventories and two different transformations.
+
+Omit `check=True` to repeat the computation and publish new records.
+The result gives `study`, `check`, `updated` and `preparations`. A
+verification failure raises `v1.Error` without publishing a partial
+update. An exception in the function can also interrupt the call.
+A changed Map requires a fresh check.
+
+Search for **Replayed inputs** in the native research library. Each
+record in the study's optional `preparations` list contains `project`,
+`revision`, `analysisDigest`, `step`, the rebuilt file's `sha256`,
+`scriptSha256` and `runs`. Each run gives its `inventory` digest,
+`revision`, `run` ID, `reference` and `subject`. Identical records
+are stored once. Paths are omitted. The script digest describes the
+callback's source file on disk. Imported helpers, parameters, other
+inputs and the environment require separate records. The list shows
+requests in a successful replay. It cannot establish which files
+were read by the original execution.
+
 ## Recover a private project
 
 Use a trusted private project backup and an independently saved digest.

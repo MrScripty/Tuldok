@@ -184,3 +184,29 @@ check removes motion and prediction separately.
 to test a frozen model on physically equivalent inputs. The
 [reproduction guide](../../docs/plans/single-computer-ai-research/w71-orientation.md#reproduce)
 includes the independent check and axis order.
+
+## Replay the preparation of a committed input
+
+Use the analysis project's directory containing `tuldok.json`, its
+full commit in the research Map and both original saved exports.
+Supply the separately recorded digests of their `products.json`
+files. From the repository root, run the following with the CPU
+study environment. The preview executes trusted Python and makes
+temporary copies of the requested runs.
+
+```sh
+export PYTHONPATH="$PWD" CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python examples/plume-jepa/replay_inputs.py "$LIBRARY" "$PROJECT" "$REVISION" subsets \
+  --six "$SIX" "$SIX_SHA256" --twelve "$TWELVE" "$TWELVE_SHA256" --check
+```
+
+For a spatial study, select its own project and revision and use
+`bands` in place of `subsets`. Omit `--check` to repeat and save
+the verified preparation. Search for **Replayed inputs** in Map.
+
+The subset preparation packs the paired differences into one file.
+The spatial preparation recomputes predictions from frozen weights
+and checks them against recorded fields. Each output has to match
+its committed bytes. See the [Python contract](../../docs/contracts/script-v1.md#reproduce-a-prepared-analysis-input)
+for what a successful replay establishes.
