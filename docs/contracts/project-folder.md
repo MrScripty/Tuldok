@@ -8296,6 +8296,52 @@ usual freshness checks. Replay of an experiment can reuse a current product
 or build the declared recipe from the beginning. A portable evidence
 receipt does not grant access to the author's private training state.
 
+### Inspect one optimizer update
+
+The optional `tuldok_log.probes` module runs inside a trusted eager
+PyTorch script. For example, after restoring a verified checkpoint,
+run an update with your usual forward, backward, clipping and optimizer
+step inside the context.
+
+```python
+from tuldok_log.probes import observe_update
+
+with observe_update(model, optimizer, modules=['blocks.0'],
+                    parameters=['blocks.0.output.weight']) as observation:
+    train_one_batch()
+print(observation['parameters']['blocks.0.output.weight']['delta']['l2'])
+```
+
+Select exact names from `named_modules()` and `named_parameters()`.
+Choose up to 16 of each, including at least one parameter. Each selected
+module must run once and return one dense floating-point tensor. Each
+activation and the combined parameter selection are limited to
+4,194,304 values. For an update with multiple forwards or recomputation,
+select only parameters by passing `modules=[]`. The context requires one
+step without an optimizer closure. It removes the hooks on exit.
+
+The result contains output activations, gradients presented to the
+optimizer, parameters before the step, changes across it, learning rates
+and any recorded Adam first and second moments and step counters after
+the update. Gradients can already be clipped. Summaries include shape,
+dtype, mean, RMS, L2 norm and largest absolute value. The delta is
+computed in FP64. Missing gradients, nonfinite values and invalid shapes
+fail the diagnostic. Missing moment entries mean unavailable.
+
+`attention_row(query, keys, allowed)` reconstructs one head at one
+position using scaled dot products and a boolean mask in which true
+allows a key. Supply a vector of up to 1,024 values, up to 4,096 key
+vectors of the same width and one mask value per key. Results include
+probabilities, eligible key count and entropy in nats. This describes
+standard attention before dropout. Custom scaling, score biases and
+other attention mechanisms require their own calculation.
+
+These calls allocate temporary storage, use FP64 reductions and can
+synchronize the device. They return plain data to the script. They do
+not publish an artifact or prove which checkpoint was loaded. Record the
+exact run, save identity and inputs with observations. For a worked
+comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
+
 ### Find the first difference after a restart
 
 Use a successful resumed recipe run and a separate uninterrupted log
@@ -8360,52 +8406,6 @@ restored step 26, both attempts are checked against control steps
 The check reads trainer records without loading weights or executing
 the trainer. Agreement covers only recorded values. Verify checkpoint
 integrity and compare final models separately.
-
-### Inspect one optimizer update
-
-The optional `tuldok_log.probes` module runs inside a trusted eager
-PyTorch script. For example, after restoring a verified checkpoint,
-run an update with your usual forward, backward, clipping and optimizer
-step inside the context.
-
-```python
-from tuldok_log.probes import observe_update
-
-with observe_update(model, optimizer, modules=['blocks.0'],
-                    parameters=['blocks.0.output.weight']) as observation:
-    train_one_batch()
-print(observation['parameters']['blocks.0.output.weight']['delta']['l2'])
-```
-
-Select exact names from `named_modules()` and `named_parameters()`.
-Choose up to 16 of each, including at least one parameter. Each selected
-module must run once and return one dense floating-point tensor. Each
-activation and the combined parameter selection are limited to
-4,194,304 values. For an update with multiple forwards or recomputation,
-select only parameters by passing `modules=[]`. The context requires one
-step without an optimizer closure. It removes the hooks on exit.
-
-The result contains output activations, gradients presented to the
-optimizer, parameters before the step, changes across it, learning rates
-and any recorded Adam first and second moments and step counters after
-the update. Gradients can already be clipped. Summaries include shape,
-dtype, mean, RMS, L2 norm and largest absolute value. The delta is
-computed in FP64. Missing gradients, nonfinite values and invalid shapes
-fail the diagnostic. Missing moment entries mean unavailable.
-
-`attention_row(query, keys, allowed)` reconstructs one head at one
-position using scaled dot products and a boolean mask in which true
-allows a key. Supply a vector of up to 1,024 values, up to 4,096 key
-vectors of the same width and one mask value per key. Results include
-probabilities, eligible key count and entropy in nats. This describes
-standard attention before dropout. Custom scaling, score biases and
-other attention mechanisms require their own calculation.
-
-These calls allocate temporary storage, use FP64 reductions and can
-synchronize the device. They return plain data to the script. They do
-not publish an artifact or prove which checkpoint was loaded. Record the
-exact run, save identity and inputs with observations. For a worked
-comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
 
 ### Which objective changes the optimizer update?
 

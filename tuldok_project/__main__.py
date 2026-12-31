@@ -795,16 +795,16 @@ def _parser(only=None):
     diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
     diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
     showing_run = add('run', [reading], 'show run details, outputs and last progress')
-    showing_run.add_argument('--check-trace', nargs=2, action='append', metavar=('CONTROL', 'THROUGH'),
-                             help='compare trace.jsonl across confirmed restarts through the final step')
-    showing_run.add_argument('--trace-tolerance', nargs=3, action='append', metavar=('FIELD', 'ABS', 'REL'),
-                             help='allow a float field to differ in --check-trace (repeat for each field)')
     showing_run.add_argument('--verify-checkpoints', action='store_true',
                              help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
     showing_run.add_argument('--logs', action='store_true',
                              help='include up to the last 8192 bytes of each local log, which may contain private data')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow original input runs and recorded checkpoint selections for successful fits')
+    showing_run.add_argument('--check-trace', nargs=2, action='append', metavar=('CONTROL', 'THROUGH'),
+                             help='compare trace.jsonl across confirmed restarts through the final step')
+    showing_run.add_argument('--trace-tolerance', nargs=3, action='append', metavar=('FIELD', 'ABS', 'REL'),
+                             help='allow a float field to differ in --check-trace (repeat for each field)')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
     watching = add('progress', [reading], "show a run's last progress event and the end of its logs")
     watching.add_argument('run', help='a run id, or at least its first six characters')
@@ -2670,8 +2670,8 @@ def _check_restart_trace(arguments, dsn, options):
     from . import v1
 
     if (not arguments.check_trace or len(arguments.check_trace) != 1 or arguments.logs
-            or arguments.lineage or arguments.verify_checkpoints):
-        raise UsageError('Use --check-trace CONTROL THROUGH once without --logs, --lineage or --verify-checkpoints.')
+            or arguments.lineage or arguments.verify_checkpoints or getattr(arguments, 'verify_restores', False)):
+        raise UsageError('Use --check-trace CONTROL THROUGH once, separately from logs, lineage and checkpoint verification.')
     control, through = arguments.check_trace[0]
     if not through.isascii() or not through.isdecimal() or len(through) > 19 or not 1 <= int(through) < 2**63:
         raise UsageError('Supply a positive final training step below 2**63.')
