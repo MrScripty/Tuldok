@@ -46,3 +46,48 @@ actions. It cannot identify a training cause.
 Use CPython 3.12 with CPU PyTorch and one math thread, CUDA hidden,
 private PostgreSQL 16 and 4 GiB per client with no swap. Keep these
 two training seeds separate. More episodes do not add training seeds.
+
+## Results on December 30
+
+We recorded the protocol in `d36db033`. The [study](../../../examples/model-families/steering/)
+gives the commands and mean costs. The [results](f3-results.json)
+include both sets of run IDs, weight fingerprints and verified
+backup digests. The study revision was `487aeef5` in the retained
+model-family repository. The learned policies saw position and velocity.
+Both controls also knew the dynamics, costs and time remaining.
+
+| Starts | Seed | Wins / ties against rounded | Early share of excess | Largest excess | Case index from zero |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original 128 | 17 | 1 / 0 | 53.33% | 0.13159 | 5 |
+| Original 128 | 29 | 10 / 11 | 76.48% | 0.10279 | 67 |
+| Fresh 256 | 17 | 3 / 0 | 57.10% | 0.15453 | 64 |
+| Fresh 256 | 29 | 38 / 24 | 72.42% | 0.11430 | 166 |
+
+Neither half met the dominance rule across policies. On fresh starts,
+optimal takeover at step ten could save 0.02417 per episode at seed 17
+and 0.00587 at seed 29. This locates avoidable cost in these policies.
+The estimates cannot distinguish missing time information from
+optimization or sampling effects. Test a clock input against a matched
+constant input on new training seeds and unseen starts before drawing
+a causal conclusion.
+
+### Checks
+
+* The two pilot fits reproduced the archived weights and greedy
+  actions. Adding both benchmarks built four evaluations and reused
+  those fits. A subsequent plan requested zero builds.
+* The verifier replayed 768 policy episodes. It checked all 59,049
+  possible ten-action tails at each reached midpoint. The full
+  20-step result uses branch and bound. Independent exhaustive tests
+  of the full solver went through horizon eight. The test suite also
+  checked reflection and failure on an insufficient search budget.
+  All 11 steering and model-family tests passed.
+* A fresh clone from the project bundle with separate storage rebuilt
+  eight runs. Both weight fingerprints, all six evaluations' episode
+  arrays and all 6,144 values matched exactly, including 768 pilot
+  values and 5,376 new ones. This repeats the same two training seeds.
+  Both backups verified with eight products and zero standalone
+  checkpoints. This study did not exercise checkpoint resume.
+* An isolated copy of the installed Research library opened the study
+  from Map at 390 and 1440 pixels. All four evaluations linked to
+  their fits and the earlier recipes. Reload and sign-out passed.
