@@ -118,6 +118,53 @@ def describe_history(project, producers):
                 pending.append((row, choice['run']))
 
 
+def restore_sources(project, lineage):
+    """Resolve the recorded parent paths in one read while the project is open."""
+    parents = {item['run'] for fit in lineage['runs']
+               for item in fit.get('checkpoint_history', {}).get('selections', [])}
+    if not parents:
+        return {}
+    return dict(project._execute('SELECT id, directory FROM {schema}.runs WHERE id = ANY(%s)', (sorted(parents),)))
+
+
+def verify_restores(run, lineage, directories):
+    """Verify selected saves only after the recorded input and restoration graph is complete."""
+    from . import builds
+
+    issues, checks, jobs = [], [], []
+    for fit in lineage['runs']:
+        history = fit.get('checkpoint_history')
+        if not history:
+            continue
+        if history['state'] != 'complete':
+            issues.append(dict(fit=fit['run'], state=history['state']))
+            continue
+        child = fit['run']
+        for item in history['selections']:
+            checks.append(dict(fit=fit['run'], reference=fit['reference'], child=child,
+                               **{k: item[k] for k in ('run', 'step', 'commit', 'identity', 'restoration')}))
+            child = item['run']
+    if issues or lineage['state'] != 'complete':
+        checks = []
+    for check in checks:
+        directory = directories.get(check['run'])
+        output = None
+        if directory and not launcher.strays(check['run']):
+            output = os.path.join(directory, builds.OUTPUT)
+        jobs.append(dict(output=output, run=check['run'], step=check['step'], identity=check['identity']))
+    audit = checkpoints.verify_selections(jobs)
+    for row, result in zip(checks, audit['checks'], strict=True):
+        row.update(result)
+    status = 'incomplete'
+    if lineage['state'] == 'complete' and not issues:
+        if not checks:
+            status = 'empty'
+        elif all(r['status'] == 'verified' and r['restoration'] == 'confirmed' for r in checks):
+            status = 'verified'
+    return dict(format='tuldok_restore_check_v1', run=run, status=status, lineage_state=lineage['state'],
+                issues=issues, byte_limit=audit['byte_limit'], checks=checks)
+
+
 def _inspect(output, step):
     try:
         return checkpoints.inspect_checkpoint(output, step)

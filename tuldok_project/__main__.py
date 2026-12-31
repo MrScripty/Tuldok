@@ -516,12 +516,12 @@ def _parser(only=None):
     assessing.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     assessing.add_argument('--require-objectives', action='store_true',
                            help='also exit nonzero if objectives are absent, incomplete or missed')
-    showing = add('results', [reading], "show the benchmarks' results, or one benchmark's summary rows")
+    showing = add('results', [reading], "show results or one benchmark's summary rows")
     showing.add_argument('benchmark', nargs='?', help='a benchmark, for example rollout or benchmarks/rollout')
     showing.add_argument('--subject', help='only this subject')
     showing.add_argument('--metric', help='only this metric id')
     showing.add_argument('--group', action='append', help="only this group key; '' for the ungrouped rows")
-    cases = add('cases', [reading], 'rank current cases and show their committed producing runs')
+    cases = add('cases', [reading], 'rank current cases with their committed runs')
     cases.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     selection = cases.add_mutually_exclusive_group(required=True)
     selection.add_argument('--subject', help='the subject to rank')
@@ -782,8 +782,11 @@ def _parser(only=None):
     diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
     diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
     showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
-    showing_run.add_argument('--verify-checkpoints', action='store_true',
-                             help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
+    audit = showing_run.add_mutually_exclusive_group()
+    audit.add_argument('--verify-checkpoints', action='store_true',
+                       help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
+    audit.add_argument('--verify-restores', action='store_true',
+                       help='follow lineage and hash the exact saves behind a successful run (8 GiB total)')
     showing_run.add_argument('--logs', action='store_true',
                              help='include up to the last 8192 bytes of each local log, which may contain private data')
     showing_run.add_argument('--lineage', action='store_true',
@@ -2633,9 +2636,12 @@ def _single_run(arguments, dsn):
             done = builds.cancel(project, arguments.run, checkpoint=arguments.checkpoint)
         else:
             row = builds.run_details(project, arguments.run)
-            if arguments.command == 'run' and arguments.lineage:
+            if arguments.command == 'run' and (arguments.lineage or arguments.verify_restores):
                 from .run_lineage import recorded_lineage
                 row['lineage'] = recorded_lineage(project, row, checkpoints=True)
+                if arguments.verify_restores:
+                    from . import continuation
+                    sources = continuation.restore_sources(project, row['lineage'])
     if arguments.command == 'cancel':
         if arguments.json:
             _json(done)
@@ -2652,7 +2658,9 @@ def _single_run(arguments, dsn):
     if arguments.command == 'run':
         if builds.waiting_for_gpu(row):
             row['waiting_for_gpu'] = True
-        if arguments.verify_checkpoints:
+        if arguments.verify_restores:
+            row['restore_check'] = continuation.verify_restores(row['id'], row['lineage'], sources)
+        elif arguments.verify_checkpoints:
             from . import continuation
             row['checkpoint_check'] = continuation.verify_checkpoints(row)
         elif row['reference'].startswith('recipes/'):
@@ -2665,7 +2673,7 @@ def _single_run(arguments, dsn):
             _json({**row, 'event': found['event']})
         else:
             _show_run(row, found['event'], arguments.folder)
-            if arguments.lineage:
+            if arguments.lineage or arguments.verify_restores:
                 lineage = row['lineage']
                 if lineage['state'] != 'complete':
                     print(lineage['description'])
@@ -2678,8 +2686,20 @@ def _single_run(arguments, dsn):
                         table.append((run['run'], run['reference'], run['commit'], uses or '-'))
                     _columns(table)
                     _checkpoint_sources(lineage['runs'])
+            if arguments.verify_restores:
+                check = row['restore_check']
+                print('Selected checkpoint files and restoration records · ' + check['status'])
+                if check['status'] == 'empty':
+                    print('No recorded restores in this lineage.')
+                for issue in check['issues']:
+                    print(f"Fit {issue['fit']} has {issue['state']} history. No files checked.")
+                for item in check['checks']:
+                    print(f"{item['run']} step {item['step']} for {item['child']} · "
+                          f"file {item['status']} · restoration {item['restoration']}")
             if arguments.logs:
                 _show_log_tails(found)
+        if arguments.verify_restores and row['restore_check']['status'] != 'verified':
+            return 1
         if arguments.verify_checkpoints and row['checkpoint_check']['status'] != 'verified':
             return 1
         return 0

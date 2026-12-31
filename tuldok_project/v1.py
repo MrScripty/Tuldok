@@ -634,6 +634,17 @@ def request_checkpoint_stop(directory, run, *, dsn=None, rebind=False, on_confli
         return builds.cancel(project, run, checkpoint=True)
 
 
+def verify_restores(directory, run, *, dsn=None, rebind=False, on_conflict=None):
+    """Check the retained checkpoint bytes behind a successful run, including upstream fits."""
+    from . import builds, continuation, run_lineage
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        row = builds.run_details(project, run)
+        lineage = run_lineage.recorded_lineage(project, row, checkpoints=True)
+        sources = continuation.restore_sources(project, lineage)
+    return continuation.verify_restores(row['id'], lineage, sources)
+
+
 def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=None):
     """Hash recent state files of an interrupted committed recipe without restoring or selecting any."""
     from . import builds, continuation
@@ -1133,6 +1144,9 @@ def capabilities():
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},
+            'verify_restores': {'format': 'tuldok_restore_check_v1', 'python': 'verify_restores',
+                                'cli': 'tu run PROJECT RUN --verify-restores', 'requires_database': True,
+                                'executes_project_code': False},
             'decision_proposal': {'read_only': True, 'database': False,
                                   'scientific_verification': False,
                                   'cli': ['tu decision-proposal preview', 'tu decision-proposal open',

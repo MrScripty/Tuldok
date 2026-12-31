@@ -24,7 +24,7 @@ from . import work
 
 __all__ = ['Checkpoint', 'CheckpointWriter', 'CheckpointError', 'PublicationUncertain',
            'RetentionError', 'UnsupportedCheckpoint', 'publish', 'discover', 'inspect_checkpoint',
-           'open_checkpoint', 'stage_checkpoint', 'verify_recent']
+           'open_checkpoint', 'stage_checkpoint', 'verify_recent', 'verify_selections']
 
 
 _ROOT = 'checkpoints-v1'
@@ -302,6 +302,72 @@ def verify_recent(output, run_id):
         status = 'incomplete'
     return dict(format='tuldok_checkpoint_check_v1', run=run_id, status=status, count=len(steps),
                 omitted=omitted, unpublished_writes=unpublished, byte_limit=_AUDIT_BYTES, checkpoints=rows)
+
+
+@contextmanager
+def _selection_root(output):
+    with _directory(output) as parent, _directory(_ROOT, parent) as root:
+        fcntl.flock(root, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        yield root
+
+
+def _selection_stamp(root, item):
+    with _directory(_slot(item.step), root) as slot, _file(slot, _STATE) as stream:
+        fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        if _receipt(slot, item.step) != item:
+            raise CheckpointError('Selected checkpoint manifest changed.')
+        return _check_size(stream, item)
+
+
+def verify_selections(selections):
+    """Check exact recorded saves across runs, with a shared byte budget and no search for other saves.
+
+    Each entry supplies output (None when unavailable), run, step and identity.
+    The verified manifest covers its own preceding save. Return results in input order.
+    """
+    remaining = _AUDIT_BYTES
+    rows, pending = [], []
+    for choice in selections:
+        row = dict(status='unavailable')
+        rows.append(row)
+        output = choice['output']
+        if not output:
+            continue
+        try:
+            with _selection_root(output) as root:
+                item = _inspect(root, choice['step'])
+                if item.run_id != choice['run']:
+                    row['status'] = 'wrong-run'
+                elif item.identity != choice['identity']:
+                    row['status'] = 'wrong-identity'
+                elif item.size > remaining:
+                    row['status'] = 'over-budget'
+                else:
+                    remaining -= item.size
+                    stamp = _selection_stamp(root, item)
+                    _audit_state(root, item)
+                    pending.append((row, output, item, stamp))
+        except UnsupportedCheckpoint:
+            row['status'] = 'unsupported'
+        except CheckpointError:
+            row['status'] = 'invalid'
+        except OSError:
+            row['status'] = 'unavailable'
+
+    # Reopen by name after the last hash. An earlier slot or its containing
+    # output directory could have been replaced during a later read.
+    for row, output, item, stamp in pending:
+        try:
+            with _selection_root(output) as root:
+                if _selection_stamp(root, item) == stamp:
+                    row.update(status='verified', bytes=item.size, manifest_parent=item.parent)
+                else:
+                    row['status'] = 'invalid'
+        except CheckpointError:
+            row['status'] = 'invalid'
+        except OSError:
+            row['status'] = 'unavailable'
+    return dict(byte_limit=_AUDIT_BYTES, checks=rows)
 
 
 @contextmanager

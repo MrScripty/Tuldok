@@ -54,3 +54,16 @@ Seek 10% less time than the prior workflow on projects with multiple
 saves. Separately require 10% less time than direct Python for a
 competitive gain. Flag any median slowdown over 10% against the prior
 reader. This scripted check cannot establish human diagnosis time.
+
+### Correction after the first read, before timing
+
+The two-stop fixture had one save on the resumed attempt. All three
+R21 trainers instead linked a later save to an earlier save within
+one attempt. The first implementation treated the previous save as
+the previous restore and rejected all three. Step 932 points to 800,
+739 to 600 and 27 to a retired slot. Check the parent digest as part
+of the exact selected manifest. Return it as manifest_parent. A link
+to a retained or retired save does not imply a separate restoration.
+Keep the recorded attempt chain and require a matching interrupted
+producer and confirmed selection on each hop. Refuse a changed link
+when it breaks the selected identity. No additional payload reads.
