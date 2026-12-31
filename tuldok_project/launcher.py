@@ -463,6 +463,11 @@ def _write_description(path, argv, cwd, env, run_id, directory, limits, *, fast_
 
 
 def _start_custodian(description_path, reservation_fd):
+    # Pass both locks through shutdown. Direct callers may supply one descriptor.
+    if isinstance(reservation_fd, tuple):
+        pass_fds = reservation_fd
+    else:
+        pass_fds = () if reservation_fd is None else (reservation_fd,)
     package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = {'PYTHONPATH': package_parent, 'PYTHONDONTWRITEBYTECODE': '1'}
     # Blocked here, SIGINT and SIGTERM stay blocked in the custodian until its
@@ -473,7 +478,7 @@ def _start_custodian(description_path, reservation_fd):
             [sys.executable, '-P', '-s', '-m', 'tuldok_project.launcher', description_path],
             cwd='/', env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             start_new_session=True, close_fds=True,
-            pass_fds=() if reservation_fd is None else (reservation_fd,))
+            pass_fds=pass_fds)
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
