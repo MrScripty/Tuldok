@@ -516,12 +516,12 @@ def _parser(only=None):
     assessing.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     assessing.add_argument('--require-objectives', action='store_true',
                            help='also exit nonzero if objectives are absent, incomplete or missed')
-    showing = add('results', [reading], "show the benchmarks' results, or one benchmark's summary rows")
+    showing = add('results', [reading], "show results or one benchmark's summary rows")
     showing.add_argument('benchmark', nargs='?', help='a benchmark, for example rollout or benchmarks/rollout')
     showing.add_argument('--subject', help='only this subject')
     showing.add_argument('--metric', help='only this metric id')
     showing.add_argument('--group', action='append', help="only this group key; '' for the ungrouped rows")
-    cases = add('cases', [reading], 'rank current cases and show their committed producing runs')
+    cases = add('cases', [reading], 'rank current cases with their committed runs')
     cases.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     selection = cases.add_mutually_exclusive_group(required=True)
     selection.add_argument('--subject', help='the subject to rank')
@@ -582,7 +582,7 @@ def _parser(only=None):
     setting_up.add_argument('--replace', action='store_true', help='remove an existing target first')
     disconnecting = add('disconnect', [opening], "forget an environment's interpreter; an installed one is not deleted")
     disconnecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
-    building = add('build', [opening], 'print the plan for these definitions, ask, then build them')
+    building = add('build', [opening], 'review, confirm and build')
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     building.add_argument('--review', metavar='FILE', help='recheck the selection from plan --save-review')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
@@ -631,7 +631,7 @@ def _parser(only=None):
                              help='cite a matching working-file run ID or unique steps/NAME for validation. Repeat per step')
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
-    resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
+    resume = add('resume', [database], 'preview validation from a replay receipt')
     resume.description += ('.\nFor interrupted training, inspect checkpoints with tu run FOLDER RUN.\n'
                            'Preview a checkpoint with tu plan FOLDER --continue-at RUN STEP.\n' + discover)
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
@@ -783,7 +783,7 @@ def _parser(only=None):
                       help='scan displayed SafeTensors files changed on both sides')
     diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
     diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
-    showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
+    showing_run = add('run', [reading], 'show run details, outputs and last progress')
     showing_run.add_argument('--verify-checkpoints', action='store_true',
                              help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
     showing_run.add_argument('--logs', action='store_true',
