@@ -280,10 +280,10 @@ def _parser(only=None):
 
     from . import case_context
     case_context.configure_parser(commands.add_parser(
-        'case-context', help='inspect Git-authored case declarations and methods citations without a database',
+        'case-context', help='read case definitions and methods citations offline',
         description=case_context.__doc__))
     saved = commands.add_parser('compare-saved-evidence',
-                                help='compare committed benchmark summaries without opening the project database',
+                                help='compare committed benchmark summaries offline',
                                 epilog='For notes/prior.json, use: tu compare-saved-evidence PROJECT '
                                        '--from-review-note prior.json FULL_NOTE_COMMIT --compact')
     saved.add_argument('folder', help='the project folder holding tuldok.json')
@@ -450,12 +450,12 @@ def _parser(only=None):
     vary.add_argument('--yes', action='store_true', help='confirm this local exploratory command without a prompt')
 
     backup = commands.add_parser('backup-project', parents=[database],
-                                 help='save private Git history, project database and recorded run directories')
+                                 help='back up private Git history, database and run folders')
     backup.add_argument('destination', help='new directory outside the checkout and product storage')
     backup.add_argument('--include-library', metavar='FILE',
                         help='include the full private research map JSON, including other studies and excluding linked files')
     backup.add_argument('--json', action='store_true')
-    verify_backup = commands.add_parser('verify-backup', help='check a private backup without opening a database')
+    verify_backup = commands.add_parser('verify-backup', help='check a private backup offline')
     verify_backup.add_argument('directory')
     verify_backup.add_argument('--expect', help='compare with the original backup SHA-256')
     verify_backup.add_argument('--checkpoints', action='store_true',
@@ -557,7 +557,7 @@ def _parser(only=None):
     reporting = add('report', [opening], 'write one self-contained HTML page of the project and its charts')
     reporting.add_argument('--output', required=True, metavar='FILE', help='the HTML file to write')
     reporting.add_argument('--theme', choices=THEMES, default='light', help='colours of the page (default light)')
-    planning = add('plan', [reading], 'list what has to be built, in order, to have these definitions; runs nothing')
+    planning = add('plan', [reading], 'preview build order or check a saved training step')
     planning.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     planning.add_argument('--env', action='append', default=[], metavar='NAME=VALUE',
                           help='with --scratch, preview working-file overrides. For committed work supply --env at build time')
@@ -565,6 +565,9 @@ def _parser(only=None):
     planning.add_argument('--save-review', metavar='FILE', help='save the selection privately for build --review')
     planning.add_argument('--all', action='store_true', help='plan every dataset, recipe, step and benchmark')
     planning.add_argument('--eligible', action='store_true', help='plan all targets except blocked chains')
+    planning.add_argument('--check-latest', metavar='RUN',
+                          help='verify the highest published checkpoint of this interrupted run and preview it. '
+                               'No fallback. Use --save-review to pin the checked identity')
     planning.add_argument('--continue-at', nargs=2, metavar=('RUN', 'STEP'),
                           help='look up the recipe and checkpoint for review only. Use --save-review to pin this choice')
     add('environments', [reading], 'list the environments: which interpreter fulfils each here and its last check')
@@ -582,7 +585,7 @@ def _parser(only=None):
     setting_up.add_argument('--replace', action='store_true', help='remove an existing target first')
     disconnecting = add('disconnect', [opening], "forget an environment's interpreter; an installed one is not deleted")
     disconnecting.add_argument('environment', help='for example lab-cpu or environments/lab-cpu')
-    building = add('build', [opening], 'print the plan for these definitions, ask, then build them')
+    building = add('build', [opening], 'review, confirm and build')
     building.add_argument('targets', nargs='*', metavar='TARGET', help='references, for example recipes/pilot-dense-k1')
     building.add_argument('--review', metavar='FILE', help='recheck the selection from plan --save-review')
     building.add_argument('--all', action='store_true', help='build every dataset, recipe, step and benchmark')
@@ -631,7 +634,7 @@ def _parser(only=None):
                              help='cite a matching working-file run ID or unique steps/NAME for validation. Repeat per step')
         capture.add_argument('--final', action='append', default=[], metavar='TARGET',
                              help='repeat for frozen final steps or benchmarks')
-    resume = add('resume', [database], 'check a receipt and show the validation plan, without running by default')
+    resume = add('resume', [database], 'preview validation from a replay receipt')
     resume.description += ('.\nFor interrupted training, inspect checkpoints with tu run FOLDER RUN.\n'
                            'Preview a checkpoint with tu plan FOLDER --continue-at RUN STEP.\n' + discover)
     resume.formatter_class = argparse.RawDescriptionHelpFormatter
@@ -707,7 +710,7 @@ def _parser(only=None):
                                   help='with --save-to, include recorded input run IDs for an offline guide')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
                                   help='copy complete outputs including any private files to a new local directory')
-    source = commands.add_parser('restore-study', help='restore a mapped revision from a local Git bundle')
+    source = commands.add_parser('restore-study', help='restore a study from a Git bundle')
     source.add_argument('map', help='trusted local research map JSON')
     source.add_argument('study', help='entry ID in the saved map')
     source.add_argument('bundle', help='trusted local Git bundle containing the recorded commit and its history')
@@ -715,7 +718,7 @@ def _parser(only=None):
     source.add_argument('--keep-branches', action='store_true',
                         help='keep all local branches and tags from the trusted bundle for future backups')
     source.add_argument('--json', action='store_true', help='print the manifest path, revision and project ID')
-    recovery = commands.add_parser('recover-project', help='restore a trusted private backup into unused storage')
+    recovery = commands.add_parser('recover-project', help='restore a trusted backup to new storage')
     recovery.add_argument('archive', help='trusted backup directory, including a database dump that can execute SQL')
     recovery.add_argument('destination', help='new checkout path outside the backup and product home')
     recovery.add_argument('--expect', required=True, help='SHA-256 recorded separately when making the backup')
@@ -732,35 +735,43 @@ def _parser(only=None):
     selection.add_argument('--branches', action='store_true', help='include local branch tips, names and Git parents')
     refresh.add_argument('--check', action='store_true', help='leave the map alone and exit 3 if entries are missing')
     refresh.add_argument('--json', action='store_true', help='print counts and added studies as JSON')
-    histories = commands.add_parser('map-backups', help='record verified project backup counts in a private Map')
+    histories = commands.add_parser('map-backups', help='index backups in a Map')
     histories.add_argument('map', help='existing research library JSON')
     histories.add_argument('--backup', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                            help='trusted backup and separately recorded digest, repeat for each copy')
     histories.add_argument('--check', action='store_true', help='preview only, exit 3 if records are missing')
     histories.add_argument('--json', action='store_true', help='print updated study IDs and unmatched digests')
-    verify_products = commands.add_parser('verify-products', help='check a saved product directory offline')
+    verify_products = commands.add_parser('verify-products', help='check saved outputs offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
     verify_products.add_argument('--json', action='store_true', help='print the inventory or selected hashes as JSON')
     verification = verify_products.add_mutually_exclusive_group()
+    verification.add_argument('--diagnose', action='store_true',
+                              help='check every output and input chain, exit 3 for damage or gaps')
     verification.add_argument('--index', action='store_true',
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
+    verify_products.add_argument('--expect-inventory', metavar='SHA256',
+                                 help='require this products.json digest with --trace-benchmark')
+    verification.add_argument('--trace-benchmark', metavar='NAME',
+                              help='trace all saved subjects of one benchmark, up to 256, in a --with-lineage export')
     verification.add_argument('--trace', metavar='RUN', action='append',
                               help='verify a run and its recorded inputs in a --with-lineage export (repeatable)')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
                               help='check only selected run trees and show file SHA256 by reference or run ID (repeatable)')
-    results = commands.add_parser('map-results', help='find verified run outputs by producing revision in Map')
+    results = commands.add_parser('map-results', help='match saved outputs in a Map')
     results.add_argument('map', help='existing private research library JSON')
     results.add_argument('--products', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                          help='saved products and separately recorded products.json digest (repeatable)')
+    results.add_argument('--match-inputs', nargs=2, metavar=('PROJECT', 'REVISION'),
+                         help='match committed analysis files by content against all declared exports')
     results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
     results.add_argument('--json', action='store_true')
-    restore = commands.add_parser('restore-products', help='restore a saved directory and its layout after cloning')
+    restore = commands.add_parser('restore-products', help='restore outputs and layout after cloning')
     restore.add_argument('directory', help='saved directory beside its DIRECTORY.layout.json')
     restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     restore.add_argument('--json', action='store_true', help='print the verified original inventory')
-    subset = commands.add_parser('select-products', help='copy selected saved runs offline, including private files')
+    subset = commands.add_parser('select-products', help='copy saved runs including private files')
     subset.add_argument('directory', help='directory made by products --save-to')
     subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     subset.add_argument('--json', action='store_true', help='print the new verified inventory')
@@ -769,7 +780,7 @@ def _parser(only=None):
     selection = subset.add_mutually_exclusive_group(required=True)
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
-    diff = commands.add_parser('compare-products', help='verify and compare two saved output directories offline')
+    diff = commands.add_parser('compare-products', help='verify and compare saved outputs')
     diff.add_argument('before')
     diff.add_argument('after')
     diff.add_argument('--limit', type=int, default=50, help='show up to 1–10000 path differences (default 50)')
@@ -777,7 +788,7 @@ def _parser(only=None):
                       help='scan displayed SafeTensors files changed on both sides')
     diff.add_argument('--require-identical', action='store_true', help='exit 3 if output trees differ')
     diff.add_argument('--json', action='store_true', help='include full run identities and path digests')
-    showing_run = add('run', [reading], 'show one run: its row, its outputs and its last progress event')
+    showing_run = add('run', [reading], 'show run details, outputs and last progress')
     showing_run.add_argument('--verify-checkpoints', action='store_true',
                              help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
     showing_run.add_argument('--logs', action='store_true',
@@ -917,9 +928,13 @@ def _parser(only=None):
                             help='measurement group field and two values to compare within each case')
     conditions.add_argument('--split', required=True, nargs=3, metavar=('FIELD', 'FIRST', 'SECOND'),
                             help='second field to compare alongside the pooled result')
+    details = conditions.add_mutually_exclusive_group()
+    details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
+                         help='show both arm scores for this case, repeat for more cases')
+    details.add_argument('--all-cases', action='store_true', help='include every case in ID order')
     conditions.add_argument('--json', action='store_true', help='include evaluation identities and per-seed results')
-    live_scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
-    saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors products offline')
+    live_scan = add('compare-weights', [reading], 'compare SafeTensors across runs')
+    saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors offline')
     saved_scan.add_argument('directory', help='directory from products --save-to')
     saved_scan.add_argument('--other-directory', help='separate saved directory for the baseline')
     saved_scan.add_argument('--json', action='store_true', help='print the full report and saved run identities')
@@ -930,8 +945,8 @@ def _parser(only=None):
         scan.add_argument('other_run', help='baseline ' + selector)
         scan.add_argument('other_path', help='baseline product path to a SafeTensors file or index')
         scan.add_argument('--layer', action='append', help='exact layer name, repeat to select more')
-        scan.add_argument('--engine', choices=('python', 'numpy'), default='python',
-                          help='use numpy for faster scans if installed in this interpreter')
+        scan.add_argument('--engine', choices=('python', 'numpy', 'exact'), default='python',
+                          help='use numpy for faster numerical scans or exact for tensor byte identity')
     audit = add('contamination', [reading], 'check two data runs for training and benchmark overlap')
     audit.add_argument('training', help='training data run ID or prefix, all records by default')
     audit.add_argument('benchmark', help='benchmark data run ID or prefix, all records by default')
@@ -2083,7 +2098,10 @@ def _checkpoint_step(text):
 def _plan_options(project, arguments):
     targets = arguments.targets
     continuation = None
-    if arguments.command == 'plan' and arguments.continue_at:
+    if arguments.command == 'plan' and arguments.check_latest is not None:
+        targets = [arguments.checked['target']]
+        continuation = arguments.checked['continuation']
+    elif arguments.command == 'plan' and arguments.continue_at:
         from .continuation import select_step
         if targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch or arguments.continue_from:
             raise UsageError('Use --continue-at RUN STEP alone to select an interrupted committed recipe.')
@@ -2138,6 +2156,9 @@ def _plan(project, arguments):
     else:
         for line in _plan_lines(made, local_preview=True):
             print(line.rstrip())
+        if arguments.check_latest and arguments.save_review is None:
+            print('Use the displayed run, step and identity with --continue-from and --save-review FILE '
+                  'to pin this exact checkpoint.')
         if arguments.continue_at and arguments.save_review is None:
             print('To keep this selection, repeat the plan with --save-review FILE outside the project and Git.')
         if arguments.save_review is not None:
@@ -2251,9 +2272,16 @@ def _saved_products(arguments, selection=None):
                                               with_inputs=arguments.with_inputs)
         elif selection is None:
             path = arguments.directory
-            if arguments.trace is not None:
-                report = (saved_products.verify_inputs(path, arguments.trace[0]) if len(arguments.trace) == 1
-                          else saved_products.verify_inputs_many(path, arguments.trace))
+            if arguments.expect_inventory is not None and arguments.trace_benchmark is None:
+                raise ValueError('--expect-inventory requires --trace-benchmark.')
+            if arguments.trace is not None or arguments.trace_benchmark is not None:
+                if arguments.trace_benchmark is not None:
+                    report = saved_products.verify_benchmark_inputs(path, arguments.trace_benchmark,
+                                                                   expect=arguments.expect_inventory)
+                elif len(arguments.trace) == 1:
+                    report = saved_products.verify_inputs(path, arguments.trace[0])
+                else:
+                    report = saved_products.verify_inputs_many(path, arguments.trace)
                 if arguments.json:
                     _json(report)
                 else:
@@ -2278,6 +2306,22 @@ def _saved_products(arguments, selection=None):
                         for name, digest in row['files'].items():
                             print(f'  {digest}  {name}')
                 return 0
+            if arguments.diagnose:
+                report = saved_products.diagnose(path)
+                if arguments.json:
+                    _json(report)
+                else:
+                    print(report['scope'])
+                    print('Project', report['project_id'])
+                    for row in report['products']:
+                        print(_run_name(row), row['run_id'], '· output', row['tree'], '· inputs', row['inputs'])
+                        if row['blocked_by']:
+                            print('  Check input runs', *row['blocked_by'])
+                    if report['unexpected_entries']:
+                        print('Unexpected entries', report['unexpected_entries'])
+                    if not report['complete']:
+                        print('Check against the original export with --with-lineage before relying on these results.')
+                return 0 if report['complete'] else 3
             if arguments.index:
                 from . import product_index
                 inventory, index = product_index.create(path)
@@ -2294,7 +2338,7 @@ def _saved_products(arguments, selection=None):
             arguments.command, 'save' if selection else 'verify')
         print(f'Cannot {action} products: {exc}', file=sys.stderr)
         if (arguments.command == 'verify-products' and not arguments.layout and not arguments.file
-                and arguments.trace is None
+                and arguments.trace is None and arguments.trace_benchmark is None
                 and os.path.isfile(os.path.abspath(arguments.directory) + '.layout.json')):
             print('If Git omitted empty directories, use tu restore-products DIRECTORY --save-to NEW_DIRECTORY. '
                   'Missing or changed files still require the original copy.', file=sys.stderr)
@@ -3510,7 +3554,8 @@ def _compare_saved_conditions(arguments):
     try:
         report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
                                              arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
-                                             change=arguments.change, split=arguments.split, arm_type=arguments.arm_type)
+                                             change=arguments.change, split=arguments.split, arm_type=arguments.arm_type,
+                                             case_ids=arguments.case_ids, all_cases=arguments.all_cases)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3546,6 +3591,13 @@ def _compare_saved_conditions(arguments):
     for axis in ('seed', 'case'):
         if bounds := interaction[axis]['omit_one_range']:
             print(f"Omit one {axis} · {bounds[0]:+.6g} to {bounds[1]:+.6g}")
+    for detail in report.get('case_details', []):
+        print(f"Case {detail['case']!r} · {baseline}, {candidate}, paired gap")
+        for row in (detail['pooled'], *detail['levels']):
+            label = 'Pooled' if 'level' not in row else f"{field}={row['level']}"
+            for key, method in [('before', before), ('after', after)]:
+                cell = row[key]
+                print(f"  {label} · {method} · {cell['baseline']:.6g}, {cell['candidate']:.6g}, {cell['gap']:+.6g}")
     print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
     return 0
 
@@ -3564,10 +3616,27 @@ def _compare_saved_weights(arguments):
     return _weight_report(arguments, result)
 
 
+def _weight_identity(result):
+    total = result['total']
+    verdict = {True: 'identical', False: 'different', None: 'inconclusive'}[total['identical']]
+    print(f"Tensor bytes {verdict} · {total['changed_tensors']} changed among compared tensors")
+    print('This check does not test for nonfinite values.')
+    changed = [row for row in result['tensors'] if not row['identical']]
+    for row in changed[:20]:
+        name = row['array']
+        print('  ' + (ascii(name) if len(name) <= 100 else ascii(name[:97] + '…')))
+    if len(changed) > 20:
+        print('Showing 20 changed tensors. Use --json for all rows.')
+
+
 def _weight_report(arguments, result):
     coverage, total = result['coverage'], result['total']
     complete = coverage['selection_complete']
-    valid = complete and not total['nonfinite'] and total['difference_norm'] is not None
+    exact = result['engine'] == 'exact'
+    if exact:
+        status = {True: 0, False: 4, None: 3}[total['identical']]
+    else:
+        status = 0 if complete and not total['nonfinite'] and total['difference_norm'] is not None else 3
     if arguments.json:
         _json(result)
     else:
@@ -3587,6 +3656,9 @@ def _weight_report(arguments, result):
             print(f"Incomplete selection · candidate only {len(result['only_here'])} · "
                   f"baseline only {len(result['only_there'])} · reshaped {len(result['reshaped'])} · "
                   f"unread {len(result['unread'])}")
+        if exact:
+            _weight_identity(result)
+            return status
         print(f"Matched L2 difference {_number(total['difference_norm'])} · "
               f"relative change {_number(total['relative_change'])} · nonfinite values {total['nonfinite']}")
         # Put undefined results first. Bound both dimensions before padding the table.
@@ -3601,7 +3673,7 @@ def _weight_report(arguments, result):
             rows.append((label, row['parameters'], _number(row['difference_norm']),
                          _number(row['largest_change']), row['nonfinite']))
         _columns(rows)
-    return 0 if valid else 3
+    return status
 
 
 def _contamination(arguments, dsn):
@@ -5239,9 +5311,17 @@ def _run_store(arguments, dsn):
         except AdoptionError as exc:
             print(str(exc), file=sys.stderr)
             return 1
+    if arguments.command == 'plan' and arguments.check_latest is not None:
+        from . import v1
+
+        if (arguments.targets or arguments.all or arguments.eligible or arguments.recover or arguments.scratch
+                or arguments.continue_at or arguments.continue_from or arguments.env or arguments.impact):
+            raise UsageError('Use --check-latest RUN alone to review the newest published checkpoint.')
+        arguments.checked = v1.latest_checkpoint(arguments.folder, arguments.check_latest, dsn=dsn,
+                                                 rebind=arguments.rebind, on_conflict=arguments.on_conflict)
     if (arguments.command == 'plan' and not arguments.targets and not arguments.all and not arguments.eligible
-            and not arguments.continue_at):
-        raise UsageError('Name at least one definition to plan, or pass --all, --eligible or --continue-at RUN STEP.')
+            and not arguments.continue_at and arguments.check_latest is None):
+        raise UsageError('Name a definition to plan or pass --all, --eligible, --continue-at RUN STEP or --check-latest RUN.')
     # The app that serves a folder, and a build, open the project for a moment at a time: wait for them.
     started = time.monotonic()
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict,
@@ -5972,7 +6052,8 @@ def main(argv=None):
     if arguments.command == 'map-results':
         from . import v1
         try:
-            result = v1.map_results(arguments.map, arguments.products, check=arguments.check)
+            result = v1.map_results(arguments.map, arguments.products, check=arguments.check,
+                                    match_inputs=arguments.match_inputs)
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -5983,6 +6064,13 @@ def main(argv=None):
             print(f"Verified {result['inventories']} distinct inventories. Study entries {action} · {len(result['updated'])}.")
             print(f"Output records · {result['matched']} matched, {result['unmapped']} without a matching revision, "
                   f"{result['unpinned']} scratch or adopted. Inventories can overlap.")
+            if report := result.get('input_matches'):
+                print(f"Committed files · {report['matched']} of {report['files']} matched, "
+                      f"{report['ambiguous']} with multiple runs. Equal bytes alone cannot establish use.")
+                for item in report['matches']:
+                    print(f"{item['sha256']} · {item['copies']} file(s)")
+                    for row in item['runs']:
+                        print(f"  {row['run']} · {row['reference']} {row['subject']}".rstrip())
         return 3 if arguments.check and result['updated'] else 0
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)

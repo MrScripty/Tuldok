@@ -234,6 +234,40 @@ class RunTests(WorkspaceCase):
         self.assertIsNone(self.dataset.runs._thread)
         self.assertFalse((self.dataset.runs.path / run['id']).exists())
 
+    def test_recovery_when_worker_is_reaped_between_open_and_read(self):
+        from runs import process_status
+
+        run = self.submit_queued()
+        with subprocess.Popen([sys.executable, '-I', '-c', 'input()'], stdin=subprocess.PIPE) as child:
+            owner = process_identity(child.pid)
+            self.assertIsNotNone(owner)
+            with self.dataset.lock, self.dataset.db.transaction():
+                row = self.dataset.runs._load(run['id'])
+                row.update(state='running', process_phase='started', worker=owner)
+                self.dataset.runs._save(row)
+            self.dataset.close()
+            child.stdin.write(b'\n')
+            child.stdin.close()
+            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            self.assertEqual(process_status(owner), 'ceased')
+            original = Path.open
+
+            def wait_at_read(path, *args, **kwargs):
+                handle = original(path, *args, **kwargs)
+                if path == Path(f'/proc/{child.pid}/stat'):
+                    child.wait(timeout=3)
+                return handle
+
+            with patch.object(Path, 'open', wait_at_read):
+                self.dataset = Dataset(self.tmp.name)
+                self.actor = bind_owner(self, self.dataset)
+                state = self.dataset.runs.get(run['id'])['state']
+            self.assertEqual(child.returncode, 0)
+            self.assertEqual(process_status(owner), 'ceased')
+            self.assertEqual(state, 'interrupted')
+            self.assertIsNone(self.dataset.runs._thread)
+            self.assertFalse(self.dataset.runs._blocked)
+
     def test_recovery_keeps_observed_live_prior_process_unknown(self):
         run = self.submit_queued()
         self.dataset.close()

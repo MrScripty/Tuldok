@@ -643,6 +643,15 @@ def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=No
     return continuation.verify_checkpoints(row)
 
 
+def latest_checkpoint(directory, run, *, dsn=None, rebind=False, on_conflict=None):
+    """Check the highest published step of one interrupted run for a subsequent Project.plan."""
+    from . import builds, continuation
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        row = builds.run_details(project, run)
+    return continuation.latest_checkpoint(row)
+
+
 def sweep(directory, name, *, run=None, dsn=None):
     """Inspect trials under their recorded rules. Supply a full sweep run ID or omit for latest."""
     with Project(directory, dsn=dsn) as project:
@@ -770,7 +779,7 @@ def recurring_cases(directory, benchmark, baseline_prefix, candidate_prefix, met
 
 def compare_weights(directory, run, path, other_run, other_path, *, select_layers=None, engine='python',
                     dsn=None, rebind=False, on_conflict=None):
-    """Scan all matched SafeTensors values in two local products. Check coverage and nonfinite counts."""
+    """Compare local SafeTensors. With engine='exact' check stored bytes and coverage, without numerical analysis."""
     from . import builds, inside, inside_weights
 
     def product(project, selector):
@@ -812,6 +821,15 @@ def verify_backup(directory, *, expect=None, checkpoints=False):
     return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
 
 
+def diagnose_saved_products(directory):
+    """Report every declared output condition and input chain on a stable offline copy."""
+    from . import saved_products
+    try:
+        return saved_products.diagnose(directory)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot diagnose saved products: {exc}', 'invalid') from exc
+
+
 def verify_saved_inputs(directory, run):
     """Verify a saved run and all recorded upstream products without a database."""
     from . import saved_products
@@ -830,6 +848,15 @@ def verify_saved_inputs_many(directory, runs):
         raise Error(f'Cannot verify saved inputs: {exc}', 'invalid') from exc
 
 
+def verify_saved_benchmark_inputs(directory, benchmark, *, expect=None):
+    """Verify up to 256 saved subjects and their input trees, optionally pinning products.json."""
+    from . import saved_products
+    try:
+        return saved_products.verify_benchmark_inputs(directory, benchmark, expect=expect)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify saved benchmark inputs: {exc}', 'invalid') from exc
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -839,17 +866,17 @@ def verify_saved_files(directory, files):
         raise Error(f'Cannot verify saved files: {exc}', 'invalid') from exc
 
 
-def map_results(collection, products, *, check=False):
-    """Index (saved directory, expected products.json SHA-256) pairs by producing revision."""
-    from . import research_results
+def map_results(collection, products, *, check=False, match_inputs=None):
+    """Index verified exports and optionally match files for a (project, full revision) analysis."""
+    from . import research_results, snapshot
     if type(check) is not bool:
         raise Error('Choose true or false for check.', 'invalid')
     if not isinstance(products, (list, tuple)) or not all(
             isinstance(pair, (list, tuple)) and len(pair) == 2 for pair in products):
         raise Error('Supply a list of directory and products.json digest pairs.', 'invalid')
     try:
-        return research_results.record(collection, products, check=check)
-    except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        return research_results.record(collection, products, check=check, match_inputs=match_inputs)
+    except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot record saved results. {exc}', 'invalid') from exc
 
 
@@ -948,19 +975,20 @@ def compare_saved_switches(project, directory, benchmark, metric, *, arms, facto
 
 
 def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed',
-                             arm_type='string'):
+                             arm_type='string', case_ids=None, all_cases=False):
     """Compare complete paired two-by-two evaluations by committed recipe settings, offline."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare(project, Path(directory), benchmark, metric, arms=arms,
-                                        change=change, split=split, seed_key=seed_key, arm_type=arm_type)
+                                        change=change, split=split, seed_key=seed_key, arm_type=arm_type,
+                                        case_ids=case_ids, all_cases=all_cases)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved conditions: {exc}', 'invalid') from exc
 
 
 def compare_saved_weights(directory, run, path, other_run, other_path, *, other_directory=None,
                           select_layers=None, engine='python'):
-    """Compare selected SafeTensors products in trusted saved copies without a database."""
+    """Compare saved SafeTensors offline. Use engine='exact' for stored byte identity instead of numerical analysis."""
     from . import inside, inside_weights, saved_products
 
     def capture():
@@ -1047,6 +1075,21 @@ def _offline_evidence_capabilities(actions):
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
     seeds['optional_result_keys'] = ['arm_type']
     seeds['atomic'] = True
+    conditions = operation('compare_saved_conditions', 'tu compare-saved-conditions',
+                           ['project', 'directory', 'benchmark', 'metric', 'arms', 'change', 'split'],
+                           'tuldok_saved_conditions_v1',
+                           ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path',
+                            'arms', 'cases', 'status', 'fit_lineage_verified', 'seed_key', 'metric', 'better',
+                            'change', 'split', 'pairs', 'pooled', 'levels', 'interaction'])
+    props = conditions['arguments']['properties']
+    for field in ('arms', 'change', 'split'):
+        props[field] = dict(type='array', minItems=3, maxItems=3, items=dict(type='string'))
+    props.update(seed_key=dict(type='string'), arm_type=dict(type='string', enum=['string', 'integer', 'boolean']),
+                 case_ids=dict(type='array', minItems=1, uniqueItems=True, items=dict(type='string', minLength=1)),
+                 all_cases=dict(type='boolean'))
+    conditions['arguments']['not'] = dict(required=['case_ids', 'all_cases'], properties={'all_cases': {'const': True}})
+    conditions['optional_result_keys'] = ['arm_type', 'case_details']
+    conditions['atomic'] = True
     files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
                       'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])
     files['arguments']['properties']['files'] = {
@@ -1058,13 +1101,22 @@ def _offline_evidence_capabilities(actions):
     traces['arguments']['properties']['runs'] = {
         'type': 'array', 'minItems': 1, 'maxItems': 256, 'uniqueItems': True, 'items': {'type': 'string'}}
     traces['atomic'] = True
+    benchmark = operation('verify_saved_benchmark_inputs', 'tu verify-products --trace-benchmark',
+                          ['directory', 'benchmark'], traces['result_format'], traces['result_keys'])
+    benchmark['arguments']['properties']['expect'] = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+    benchmark['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
             'verify_saved_files': files,
             'verify_saved_inputs_many': traces,
+            'verify_saved_benchmark_inputs': benchmark,
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
+            'diagnose_saved_products': operation('diagnose_saved_products', 'tu verify-products --diagnose',
+                ['directory'], 'tuldok_saved_diagnosis_v1',
+                ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
             'compare_saved_seed_metrics': seeds,
+            'compare_saved_conditions': conditions,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
                 selectors, 'tuldok_saved_comparison_v1', comparison_keys),
@@ -1099,6 +1151,8 @@ def capabilities():
             'relocate_runs': {'format': 'tuldok_relocate_runs_v1', 'python': 'relocate_runs',
                               'cli': 'tu relocate-runs PROJECT', 'requires_database': True,
                               'executes_project_code': False, 'apply_requires_review': True},
+            'latest_checkpoint': {'python': 'latest_checkpoint', 'cli': 'tu plan PROJECT --check-latest RUN',
+                                  'requires_database': True, 'executes_project_code': False},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},
@@ -1138,7 +1192,8 @@ def capabilities():
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
             'map_results': {'python': 'v1.map_results', 'cli': 'tu map-results', 'requires_database': False,
-                            'check': True, 'requires_expected_sha256': True, 'executes_project_code': False},
+                            'check': True, 'match_inputs': True, 'requires_expected_sha256': True,
+                            'executes_project_code': False},
             'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
                                'requires_database': False, 'mutation': False, 'executes_project_code': False,
                                'result_keys': list(ScriptPreview.__annotations__),
@@ -1169,9 +1224,11 @@ def capabilities():
             'recurring_cases': {'format': 'tuldok_recurring_cases_v1', 'python': 'recurring_cases',
                                 'cli': 'tu cases --pair-seeds', 'max_additional_metrics': 7,
                                 'requires_database': True, 'executes_project_code': False},
-            'weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
+            'weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
+                            'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
                             'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
-            'saved_weight_scan': {'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',
+            'saved_weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
+                                  'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',
                                   'cli': 'tu compare-saved-weights', 'requires_database': False,
                                   'executes_project_code': False},
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
