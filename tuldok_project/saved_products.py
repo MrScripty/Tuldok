@@ -190,7 +190,7 @@ def _destination(destination, protected, raw):
         raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
 
 
-def _inventory(root, *, checked=None, expect=None):
+def _read_inventory(root, *, checked=None, expect=None):
     """A trace may reuse validation only for identical bytes within that request."""
     raw = folder.read_relative(root, MANIFEST, LIMIT)
     if expect is not None and (not _hex(expect, 64) or hashlib.sha256(raw).hexdigest() != expect):
@@ -204,7 +204,11 @@ def _inventory(root, *, checked=None, expect=None):
             checked[raw] = inventory, names
     if set(os.listdir(root)) != names:
         raise ValueError('Saved run directories do not match the inventory.')
-    return inventory
+    return inventory, raw
+
+
+def _inventory(root, *, checked=None, expect=None):
+    return _read_inventory(root, checked=checked, expect=expect)[0]
 
 
 def evaluation_metadata(root, benchmark, subjects=None):
@@ -361,12 +365,24 @@ def _verified_inputs(directory, runs, *, benchmark=None, expect=None):
     if benchmark is None:
         roots = [row['run_id'] for row in _matches(inventory, runs)]
     else:
-        roots = [row['run_id'] for row in inventory['products'] if row['reference'] == f'benchmarks/{benchmark}']
-        if not roots:
-            raise ValueError(f'No saved evaluations for benchmarks/{benchmark}.')
-        if len(roots) > 256:
-            raise ValueError('Choose at most 256 evaluation runs per trace. Select a subset by run ID.')
+        roots = _benchmark_roots(inventory, benchmark)
     products = _input_chain(inventory, roots)
+    _verify_chain_trees(root, products)
+    if _inventory(root, checked=checked, expect=expect) != inventory:
+        raise ValueError('Saved run metadata changed during verification.')
+    return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
+
+
+def _benchmark_roots(inventory, benchmark):
+    roots = [row['run_id'] for row in inventory['products'] if row['reference'] == f'benchmarks/{benchmark}']
+    if not roots:
+        raise ValueError(f'No saved evaluations for benchmarks/{benchmark}.')
+    if len(roots) > 256:
+        raise ValueError('Choose at most 256 evaluation runs per trace. Select a subset by run ID.')
+    return roots
+
+
+def _verify_chain_trees(root, products):
     for start in range(0, len(products), 16):
         batch = products[start:start + 16]
         paths = []
@@ -381,9 +397,33 @@ def _verified_inputs(directory, runs, *, benchmark=None, expect=None):
                 _verify_run(root, row, ahead=ahead)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
-    if _inventory(root, checked=checked, expect=expect) != inventory:
-        raise ValueError('Saved run metadata changed during verification.')
-    return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
+
+
+def benchmark_origins(benchmark, copies):
+    """Check each selected tree, then recheck all inventory bytes and directory memberships."""
+    if not documents.is_name(benchmark):
+        raise ValueError('Choose a benchmark name, for example test.')
+    checked, products, evaluations, pins = {}, {}, [], []
+    project = None
+    for directory, expected in copies:
+        root = Path(directory)
+        inv, raw = _read_inventory(root, checked=checked, expect=expected)
+        pins.append(hashlib.sha256(raw).hexdigest())
+        if project is not None and inv['project_id'] != project:
+            raise ValueError('Choose exports from the same project.')
+        project = inv['project_id']
+        roots = _benchmark_roots(inv, benchmark)
+        rows = _input_chain(inv, roots)
+        for row in rows:
+            run = row['run_id']
+            linked = dict(row, inputs=inv['inputs'][run])
+            if products.setdefault(run, linked) != linked:
+                raise ValueError(f'Conflicting records for run {run}.')
+        evaluations.append(roots)
+        _verify_chain_trees(root, rows)
+    for (directory, _), pin in zip(copies, pins):
+        _inventory(Path(directory), checked=checked, expect=pin)
+    return project, pins, evaluations, products
 
 
 def verify_inputs(directory, run):
