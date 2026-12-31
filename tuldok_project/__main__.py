@@ -769,6 +769,8 @@ def _parser(only=None):
     results.add_argument('map', help='existing private research library JSON')
     results.add_argument('--products', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                          help='saved products and separately recorded products.json digest (repeatable)')
+    results.add_argument('--include-runs', action='store_true',
+                         help='keep complete private v2 inventories and input links in the Map')
     results.add_argument('--match-inputs', nargs=2, metavar=('PROJECT', 'REVISION'),
                          help='match committed analysis files by content against all declared exports')
     results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
@@ -6077,7 +6079,7 @@ def main(argv=None):
         from . import v1
         try:
             result = v1.map_results(arguments.map, arguments.products, check=arguments.check,
-                                    match_inputs=arguments.match_inputs)
+                                    match_inputs=arguments.match_inputs, include_runs=arguments.include_runs)
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1

@@ -355,6 +355,7 @@ def _load(raw):
             raise ValueError('Invalid study in the saved collection.')
         _check(entry['models'])
         _check_backups(entry)
+    research_results.check_graphs(data['studies'])
     study_review.exclusions(data['studies'])
     suppliers = {s['id']: (s.get('project'), {m['id'] for m in s['models']}) for s in data['studies']}
     for entry in data['studies']:
