@@ -142,7 +142,13 @@ test('a selected checkpoint alone cannot imply confirmation and missing times st
   assert.match(shown, /Trainer confirmed restoration/);
   assert.match(shown, /Logged step gap 2/);
   assert.match(shown, /Staging 0 s · Trainer-reported restore 0.01234 s · Post-run verification unknown/);
-  assert.doesNotMatch(shown, /First log seen/);
+  assert.doesNotMatch(shown, /First log seen|First metric/);
+  const logged = restorationReading(choice, {status:'confirmed',
+    first_logged_after_checkpoint:{step:9,log_seconds:0.01}, first_logged_after_parent:null,
+    first_after_checkpoint:{step:15, seconds:3.24}});
+  assert.match(logged, /First metric past checkpoint · step 9 at 0.01 s on trainer log clock/);
+  assert.match(logged, /First metric past parent · unknown/);
+  assert.match(logged, /First log seen past checkpoint · step 15 at 3.24 s from staging/);
   const timed = restorationReading(choice, {status:'confirmed', first_after_checkpoint:{step:9, seconds:3.24},
     first_after_parent:null});
   assert.match(timed, /First log seen past checkpoint · step 9 at 3.24 s from staging/);

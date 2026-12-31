@@ -606,6 +606,15 @@ with open("gpu.lock", "a") as slot:
     assert.match(reading, /Trainer-reported restore 0.015 s/);
     assert.match(reading, /Trainer-reported construction 0.125 s/);
     assert.match(reading, /First log seen past checkpoint · step 5 at [\d.]+ s from staging/);
+    assert.match(reading, /First metric past checkpoint · step 5 at [0-9.e+-]+ s on trainer log clock/);
+    assert.match(reading, /First metric past parent · unknown/);
+    assert.ok(reading.includes('from staging (launcher sample)'));
+    assert.ok(await evaluate(`(() => {
+      const report = document.querySelector('#aside .restoration-report');
+      report.scrollIntoView({block:'center'});
+      return report.scrollHeight <= report.clientHeight + 1 && report.scrollWidth <= report.clientWidth + 1;
+    })()`), 'the full recovery report fits without a nested scroll area');
+    await shot('recovery-clocks-' + width);
     assert.match(reading, /First log seen past parent · unknown/);
     assert.ok(await evaluate(`document.querySelector('#aside').scrollWidth <= document.querySelector('#aside').clientWidth + 1`));
     await evaluate(`[...document.querySelectorAll('#aside button')].find(b => b.textContent === 'Inspect parent run').click(); true`);
@@ -689,6 +698,7 @@ ${resumed}`);
   assert.ok(confirmation.includes(liveSave.id) && confirmation.includes(saved.identity));
   assert.match(confirmation, /Trainer confirmed restoration/);
   assert.match(confirmation, /First log seen past checkpoint · step 5/);
+  assert.match(confirmation, /First metric past parent · step 5 at [0-9.e+-]+ s on trainer log clock/);
   await fits();
   check('9. Requested a stop after live registration, reloaded while pending and continued the verified step with no logged gap');
 

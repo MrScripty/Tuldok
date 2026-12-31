@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -59,10 +60,63 @@ class Progress(unittest.TestCase):
         self.assertEqual(observed(10, dict(sample, logged_step_gap=0, logged_interval_seconds=1)),
                          dict(sample, logged_step_gap=0))
 
-    def test_samples_ignore_partial_lines_and_stop_after_new_work(self):
-        from tempfile import TemporaryDirectory
+    def test_first_logged_steps_can_precede_the_first_poll(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            path.write_bytes(b'{"step":8,"time":0}\n{"step":9,"time":0.2}\n{"step":10,"time":0.3}\n'
+                             b'{"step":13,"time":0.6}\n{"step":19,"time":1}\n')
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=10)
+            with mock.patch.object(continuation.time, 'monotonic', return_value=5):
+                seen.observe()
+            self.assertEqual(seen.first_after_checkpoint, dict(step=19, seconds=4))
+            self.assertEqual(seen.first_after_parent, seen.first_after_checkpoint)
+            self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=.2), dict(step=13, log_seconds=.6)))
 
-        with TemporaryDirectory() as root:
+    def test_first_logged_stops_at_an_ambiguous_or_incomplete_prefix(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=10)
+            first = b'{"step":9,"time":0.2}\n'
+            last = b'{"step":12,"time":1}\n'
+            for invalid in [b'bad\n', b'{"step":10,"time":-1}\n', b'{"step":10,"time":0.1}\n',
+                            b'{"step":9,"time":0.4}\n', b'{"step":8,"time":0.5}\n', b' ' * 65537 + last]:
+                path.write_bytes(first + invalid + last)
+                self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=.2), None))
+            path.write_bytes(b'bad\n' + first + last)
+            self.assertEqual(seen.first_logged(), (None, None))
+            path.write_bytes(first + last[:-1])
+            self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=.2), None))
+
+    def test_first_logged_is_bounded_and_refuses_linked_metrics(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=1500)
+            with path.open('wb') as stream:
+                for step in range(10000):
+                    stream.write(json.dumps(dict(step=step, time=step)).encode() + b'\n')
+            with mock.patch.object(os, 'pread', wraps=os.pread) as read:
+                self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=9), None))
+                self.assertEqual(read.call_count, 1)
+                self.assertLessEqual(read.call_args.args[1], 128 * 1024)
+            outside = Path(root, 'outside')
+            path.rename(outside)
+            path.symlink_to(outside)
+            self.assertEqual(seen.first_logged(), (None, None))
+            path.unlink()
+            os.link(outside, path)
+            self.assertEqual(seen.first_logged(), (None, None))
+            path.unlink()
+            os.mkfifo(path)
+            self.assertEqual(seen.first_logged(), (None, None))
+
+    def test_samples_ignore_partial_lines_and_stop_after_new_work(self):
+        with tempfile.TemporaryDirectory() as root:
             logs = Path(root, 'training')
             logs.mkdir()
             path = logs / 'metrics.jsonl'
@@ -180,7 +234,7 @@ class Continuation(RequestCase):
         logs.mkdir(exist_ok=True)
         path = logs / 'metrics.jsonl'
         path.write_bytes(b'{"step":2,"time":0.25}\n{"step":4,"time":0.5}\n{"step":7,"time":1}\n{"step":8')
-        with mock.patch.object(continuation, '_metric_tail', wraps=continuation._metric_tail) as read:
+        with mock.patch.object(continuation, '_metric_block', wraps=continuation._metric_block) as read:
             listed = training.recovery(training.Run(run, 'failed', self.source))
             read.assert_called_once()
             for state in ('running', 'queued', 'succeeded'):
@@ -804,6 +858,12 @@ with Logger(out) as log:
         self.assertEqual(report['first_after_checkpoint']['step'], 9)
         self.assertGreaterEqual(report['first_after_checkpoint']['seconds'], report['staging_seconds'])
         self.assertIsNone(report['first_after_parent'])
+        self.assertIsNone(report['first_logged_after_parent'])
+        self.assertEqual(report['first_logged_after_checkpoint']['step'], 9)
+        shown = self.cli('run', self.folder, result['steps'][0]['run_id'])
+        self.assertRegex(shown.stdout, r'first metric past checkpoint\s+step 9 at .* s on trainer log clock')
+        self.assertIn('from staging (launcher sample)', shown.stdout)
+        self.assertRegex(shown.stdout, r'first metric past parent\s+unknown')
 
     def test_timing_is_optional_and_cannot_change_the_verified_selection(self):
         self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=True, construction_seconds=-1'))
