@@ -478,6 +478,9 @@ class Conditions(unittest.TestCase):
         self.settings.unlink()
         with patch('psycopg.connect', side_effect=AssertionError):
             report = self.seeds(limit=1)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seeds']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
         self.assertFalse(report['fit_lineage_verified'])
         self.assertEqual([r['seed'] for r in report['runs']], [2, 9])
         self.assertEqual(report['runs'][0]['arms']['y']['run_id'], self.rows[3]['run_id'])

@@ -83,6 +83,9 @@ class Switches(unittest.TestCase):
         self.build()
         (self.project/'recipes/item-0.json').unlink()
         report = self.read()
+        spec = v1.capabilities()['offline_evidence']['compare_saved_switches']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
         self.assertEqual(report['cells'][0]['gap'], -3)
         self.assertEqual(report['cells'][0]['baseline_mean'], 150)
         self.assertEqual(report['mean'], dict(first=3.5, second=4, both=5, interaction=-2.5))

@@ -408,6 +408,45 @@ class PublicOfflineEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'implementation bug'):
                     public(self.project, **arguments)
 
+    def test_saved_comparison_discovery_covers_the_public_signatures(self):
+        import inspect
+        offline = v1.capabilities()['offline_evidence']
+        for name, reader in inspect.getmembers(v1, inspect.isfunction):
+            if not name.startswith('compare_saved_'):
+                continue
+            with self.subTest(reader=name):
+                spec = offline[name]
+                self.assertEqual(spec['python'], 'v1.' + name)
+                args = spec['arguments']
+                params = inspect.signature(reader).parameters
+                self.assertFalse(args['additionalProperties'])
+                self.assertEqual(set(args['properties']), set(params))
+                self.assertEqual(set(args['required']), {k for k, p in params.items() if p.default is p.empty})
+
+    def test_saved_comparison_argument_bounds(self):
+        from jsonschema import Draft202012Validator
+        offline = v1.capabilities()['offline_evidence']
+        pair = dict(project='project', directory='outputs', benchmark='score', metric='error')
+        weights = dict(directory='outputs', run='a', other_run='b', path='a.safetensors', other_path='b.safetensors')
+        for reader, valid, invalid in (
+            ('cases', dict(pair, subject='x', baseline='y', also=['time'], trace_over=['view', 'l', 'r']),
+             [dict(also=['a']*2), dict(trace_over=['view', 'l']), dict(limit=201)]),
+            ('seeds', dict(pair, arms=['arm', 'x', 'y', 'z']), [dict(arms=['arm', 'x']), dict(limit=0)]),
+            ('switches', dict(pair, arms=['arm', 'x', 'y'], factors=['a', 'b'], anchor=0, majority='increase'),
+             [dict(factors=['a', 'a']), dict(anchor=True), dict(majority='both')]),
+            ('products', dict(directory='a', other_directory='b', check_weights='numpy'),
+             [dict(check_weights='exact'), dict(limit=10001)]),
+            ('weights', dict(weights, engine='exact', select_layers=['w']),
+             [dict(select_layers=['w', 'w']), dict(engine='unknown')]),
+        ):
+            with self.subTest(reader=reader):
+                schema = offline['compare_saved_' + reader]['arguments']
+                Draft202012Validator.check_schema(schema)
+                validator = Draft202012Validator(schema)
+                validator.validate(valid)
+                for change in invalid:
+                    self.assertFalse(validator.is_valid(valid | change), change)
+
     def test_capabilities_discover_public_readers_without_changing_managed_operations(self):
         from tuldok_project import operations, saved_comparison_refusal
         capabilities = v1.capabilities()

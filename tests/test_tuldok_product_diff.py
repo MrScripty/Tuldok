@@ -63,6 +63,9 @@ class ProductDiff(unittest.TestCase):
         self.add(self.left, '3', {'dir': None, 'gone': b'x'}, origin='scratch')
         self.add(self.right, '4', {'dir': b'x', 'new/empty': None}, origin='adopted')
         report = v1.compare_saved_products(*self.args)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_products']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
         self.assertEqual([r['state'] for r in report['products']], ['removed', 'added', 'changed'])
         self.assertEqual(report['changed_products'], 3)
         self.assertEqual(report['differences'], 4)

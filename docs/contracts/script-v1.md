@@ -214,6 +214,28 @@ and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
 
+## Choose a saved comparison
+
+The offline catalog covers each public `v1.compare_saved_*` reader.
+Choose the unit before comparing. A case can appear in several fits.
+
+| Question | Reader | Selection |
+| --- | --- | --- |
+| Where did one fitted model regress? | `compare_saved_cases` | Candidate subject, baseline subject and metric. Use `also` for other metrics on the same pair. |
+| Which candidate wins across matched fits? | `compare_saved_seeds` | A metric and `arms` in setting, baseline, candidate order. Use `compare_saved_seed_metrics` to check multiple outcomes together. |
+| How does an arm gap move when two settings change? | `compare_saved_switches` | Two arms, two integer factors and their common anchor. |
+| Did replay change the exported files? | `compare_saved_products` | Two export directories. Check shared run IDs before interpreting identical files as replication. |
+| Which tensors changed? | `compare_saved_weights` | Two runs and their SafeTensors paths. The `exact` engine checks stored bytes. |
+
+For readers with several output shapes, `result_format` and `result_keys`
+describe the default. `result_variants` maps each additional format to its
+full list of required keys. Dispatch on the returned `format`. For cases,
+`trace_over` selects traces even when averaging, then `average_over`
+selects means, then a nonempty `also` selects a multi-metric report.
+For weights, `engine="exact"` selects the identity report. Omit unused
+options. The schemas describe JSON arguments. The reader also checks
+the requested names, historical settings and available data.
+
 ## Inspect both arms of a paired case
 
 Use [saved conditions](project-folder.md#compare-saved-conditions-offline)

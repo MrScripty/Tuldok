@@ -1066,6 +1066,59 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
                                   repeats=repeats, checkpoint_every=checkpoint_every)
 
 
+def _saved_comparison_capabilities(operation):
+    def names(low, high):
+        return dict(type='array', minItems=low, maxItems=high, items=dict(type='string', minLength=1))
+
+    selection = ['project', 'directory', 'benchmark']
+    header = ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path']
+    pair = header + ['candidate', 'baseline', 'fit_lineage_verified']
+    cases = operation('compare_saved_cases', 'tu compare-saved-cases',
+                      selection + ['subject', 'baseline', 'metric'], 'tuldok_saved_cases_v1',
+                      pair + ['metric', 'better', 'counts', 'cases', 'rows', 'omitted', 'complete', 'missing_examples'])
+    cases['arguments']['properties'].update(
+        limit=dict(type='integer', minimum=1, maximum=200), also=dict(names(0, 15), uniqueItems=True),
+        average_over=names(3, 65), trace_over=names(3, 65))
+    cases['result_variants'] = {
+        'tuldok_saved_case_metrics_v1': pair + ['metrics'],
+        'tuldok_saved_case_means_v1': pair + ['metrics', 'average_over'],
+        'tuldok_saved_case_traces_v1': pair + ['metrics', 'average_over', 'trace_over']}
+
+    matched = header + ['arms', 'cases', 'status', 'fit_lineage_verified', 'metric', 'better']
+    seeds = operation('compare_saved_seeds', 'tu compare-saved-seeds', selection + ['metric', 'arms'],
+                      'tuldok_saved_seeds_v1',
+                      matched + ['seed_key', 'runs', 'readings_per_run', 'levels', 'comparisons'])
+    seeds['arguments']['properties'].update(
+        arms=names(3, 129), seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200))
+    switches = operation('compare_saved_switches', 'tu compare-saved-switches',
+                         selection + ['metric', 'arms', 'factors', 'anchor'], 'tuldok_saved_switches_v1',
+                         matched + ['factors', 'anchor', 'anchor_gap', 'average_over', 'cells', 'changes',
+                                    'mean', 'omissions', 'majority'])
+    switches['arguments']['properties'].update(
+        arms=names(3, 3), factors=dict(names(2, 2), uniqueItems=True), anchor=dict(type='integer'),
+        average_over=names(3, 65), majority=dict(type='string', enum=['increase', 'decrease']))
+    for spec in (seeds, switches):
+        spec['arguments']['properties']['arm_type'] = dict(type='string', enum=['string', 'integer', 'boolean'])
+        spec['optional_result_keys'] = ['arm_type']
+
+    products = operation('compare_saved_products', 'tu compare-products', ['directory', 'other_directory'],
+                         'tuldok_product_diff_v1',
+                         ['format', 'project_id', 'products', 'identical', 'changed_products', 'shared_runs',
+                          'paths', 'differences', 'truncated', 'weight_engine', 'weight_scans'])
+    products['arguments']['properties'].update(
+        limit=dict(type='integer', minimum=1, maximum=10000), check_weights=dict(type='string', enum=['python', 'numpy']))
+    weights = operation('compare_saved_weights', 'tu compare-saved-weights',
+                        ['directory', 'run', 'path', 'other_run', 'other_path'], 'tuldok_weight_scan_v1',
+                        ['format', 'engine', 'tensors', 'total', 'coverage', 'source', 'only_here', 'only_there',
+                         'reshaped', 'unread', 'saved_products'])
+    weights['arguments']['properties'].update(
+        other_directory=dict(type='string'), engine=dict(type='string', enum=['python', 'numpy', 'exact']),
+        select_layers=dict(type='array', minItems=1, maxItems=1024, uniqueItems=True,
+                           items=dict(type='string', minLength=1, maxLength=1024)))
+    weights['result_variants'] = {'tuldok_weight_identity_v1': list(weights['result_keys'])}
+    return {spec['python'].removeprefix('v1.'): spec for spec in (cases, seeds, switches, products, weights)}
+
+
 def _offline_evidence_capabilities(actions):
     def operation(name, cli, fields, result_format, result_keys):
         return {'python': 'v1.' + name, 'cli': cli,
@@ -1135,6 +1188,7 @@ def _offline_evidence_capabilities(actions):
     benchmark['arguments']['properties']['expect'] = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
     benchmark['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
+            **_saved_comparison_capabilities(operation),
             'verify_saved_files': files,
             'verify_saved_inputs_many': traces,
             'verify_saved_benchmark_inputs': benchmark,
