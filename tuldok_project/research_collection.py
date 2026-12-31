@@ -64,7 +64,7 @@ def _history(repository, revision, names):
     return dict(gitBranches=names, gitParents=lines[0][1:], gitFirstParentPath=[row[0] for row in lines[1:]])
 
 
-def _projects(repository, revision=None):
+def _definitions(repository, revision):
     """Inspect definitions and declared inventory sources from one commit."""
     tree = snapshot.ProjectDocuments(repository, commit=revision)
     if tree.prefix or Path(tree.top).resolve() != repository:
@@ -97,7 +97,7 @@ def _projects(repository, revision=None):
     for base, regular in manifests.items():
         if base in blocked:
             raise ValueError(f'Expected regular definition directories at {repository / base}.')
-        files = recipes.get(base) or steps.get(base) or benchmarks.get(base)
+        files = recipes.get(base) or (steps.get(base, {}) | benchmarks.get(base, {}))
         if not files:
             continue
         manifest = base / folder.PROJECT_FILE
@@ -111,12 +111,24 @@ def _projects(repository, revision=None):
         project = documents.decode(next(contents))
         if documents.schema_problems('project', project):
             raise ValueError(f'Invalid project manifest at {repository / manifest}.')
-        definitions = zip(files, contents, strict=True)
-        if base in recipes:
-            yield tree.commit, project, _models(tree, base, project, definitions), {}, None
-        else:
-            analysis, prior = _analysis(tree, base, project, definitions, inventories)
-            yield tree.commit, project, [], analysis, prior
+        yield tree, listing, base, project, dict(zip(files, contents, strict=True)), inventories, base in recipes
+
+
+def _projects(repository, revision=None):
+    for tree, _, base, project, files, inventories, training in _definitions(repository, revision):
+        if training:
+            yield tree.commit, project, _models(tree, base, project, files.items()), {}, None
+            continue
+        analysis, prior, _, _ = _analysis(tree, base, project, files.items(), inventories)
+        previous = [prior] if prior else []
+        # Earlier versions only scanned steps when a study also contained benchmarks.
+        steps = [(path, raw) for path, raw in files.items() if path.parent.name == 'steps']
+        if steps and len(steps) != len(files):
+            old, older, _, _ = _analysis(tree, base, project, steps, inventories)
+            previous.append(old)
+            if older:
+                previous.append(older)
+        yield tree.commit, project, [], analysis, previous
 
 
 def _analysis(tree, base, project, definitions, inventories):
@@ -136,18 +148,19 @@ def _analysis(tree, base, project, definitions, inventories):
                     raise ValueError(f'Invalid source path at {path}.')
                 sources.add(PurePosixPath(code) / name)
     selected = [p for p in inventories if p in sources or any(parent in sources for parent in p.parents)]
-    evidence, original = [], []
+    evidence, original, manifests_used = [], [], set()
     if selected:
         if len(selected) > 64 or any(not inventories[p] or documents.relative_path_problem(str(p)) for p in selected):
             raise ValueError('Expected up to 64 regular product inventories per analysis.')
         contents = tree.required({}, {str(p): saved_products.LIMIT for p in selected})
         if contents is None:
             raise ValueError('Cannot read a committed product inventory.')
-        for raw in contents:
+        for path, raw in zip(selected, contents, strict=True):
             record = documents.decode(raw)
             if record.get('format') not in saved_products.FORMATS:
                 continue
             saved_products._check(record)
+            manifests_used.add(path)
             revisions = sorted({r['commit'] for r in record['products'] if not r['scratch'] and not r['adopted']})
             source = dict(project=record['project_id'], revisions=revisions, sha256=hashlib.sha256(raw).hexdigest())
             evidence.append(source)
@@ -159,7 +172,8 @@ def _analysis(tree, base, project, definitions, inventories):
         return dict(analysisDigest=digest, inventorySources=sources)
 
     # Prior releases omitted inventories with input history, including in mixed selections.
-    return metadata(evidence), metadata(original) if len(original) != len(evidence) else None
+    prior = metadata(original) if len(original) != len(evidence) else None
+    return metadata(evidence), prior, sources, manifests_used
 
 
 def _link_analyses(studies, repaired):
@@ -531,7 +545,8 @@ def refresh(destination, roots, *, check=False, branches=False, revisions=()):
                                 updated.append(study['title'])
                         # Only repair an exact match to the previous scanner's output.
                         # Preserve curated entries and stable IDs used by reports and other links.
-                        if prior and len(existing) == 1 and all(existing[0].get(k) == v for k, v in prior.items()):
+                        if prior and len(existing) == 1 and any(
+                                all(existing[0].get(k) == v for k, v in version.items()) for version in prior):
                             existing[0].update(analysis)
                             repaired.add(existing[0]['id'])
                             known = _identities(studies)
