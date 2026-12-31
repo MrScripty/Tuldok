@@ -18,12 +18,9 @@ from tuldok_project import v1
 
 
 @torch.no_grad()
-def extract(directory, cohort, destination):
+def fields(cohort, select):
     start, seeds, _ = PANELS[cohort]
-    inventory = directory/'products.json'
-    digest = sha256(inventory.read_bytes()).hexdigest()
-    runs = products(directory)
-    data = runs['datasets/panel' if cohort == 'six' else 'datasets/plumes', '']
+    data = select(cohort, 'datasets/panel' if cohort == 'six' else 'datasets/plumes')
     ids = np.arange(start, start+64)
     calibration = np.arange(start-1_000_000, start-1_000_000+32)
     cases = {width: panel(data, 'test', ids, width) for width in ('sharp', 'ordinary')}
@@ -32,7 +29,7 @@ def extract(directory, cohort, destination):
         draws = set()
         for arm, steps in [('direct', 698), ('jepa', 687)]:
             name = f'{arm}-s{seed}'
-            recipe = runs['recipes/'+name, '']
+            recipe = select(cohort, 'recipes/'+name)
             record = read(recipe/'fit.json')
             cfg = record['config']
             require(cfg['seed'] == seed and cfg['objective'] == arm and record['steps'] == steps,
@@ -42,7 +39,7 @@ def extract(directory, cohort, destination):
             np.testing.assert_array_equal(state['calibration'].numpy(), calibration)
             model = JEPA(16).eval()
             model.load_state_dict({key: state[key] for key in model.state_dict()})
-            with np.load(runs['benchmarks/test', name]/'fields.npz') as saved:
+            with np.load(select(cohort, 'benchmarks/test', name)/'fields.npz') as saved:
                 np.testing.assert_array_equal(saved['ids'], ids)
                 for width, (frame, command, target) in cases.items():
                     close(gradient(target), saved[width+'_truth'])
@@ -52,6 +49,14 @@ def extract(directory, cohort, destination):
                         close(gradient(field) if route == 'density' else field, saved[width+'_'+route])
                         arrays[f'{width}/{seed}/{route}/{arm}'] = field
         require(len(draws) == 1, f'Unmatched initial state or sampling prefix at {seed}.')
+    return arrays
+
+
+def extract(directory, cohort, destination):
+    inventory = directory/'products.json'
+    digest = sha256(inventory.read_bytes()).hexdigest()
+    runs = products(directory)
+    arrays = fields(cohort, lambda _, ref, subject='': runs[ref, subject])
     # Preserve the exact recipe and evaluation run IDs alongside the fields.
     require(products(directory) == runs and sha256(inventory.read_bytes()).hexdigest() == digest,
             'Export changed during extraction.')
