@@ -5085,6 +5085,28 @@ This copy cannot register a run or resume a checkpoint on its own.
 You can [compare saved weights offline](#compare-saved-weights-offline).
 To use them in a different project, [adopt selected saved files](#reuse-saved-outputs).
 
+#### Diagnose an incomplete transfer
+
+Run `tu verify-products study --diagnose` on a stable private copy
+with a trusted products.json. Add `--json` for the
+[Python report fields](script-v1.md#diagnose-a-saved-export).
+The command reads every declared run, even if one is missing.
+
+For example, a benchmark can have verified output and incomplete
+inputs. Follow **Check input runs** by exact ID until you find a
+missing, unreadable or changed tree. If an ID is outside this copy,
+locate the original export containing that run. If inputs are
+unavailable, check whether the export included `--with-lineage`.
+Scratch and adopted products have no recorded chain.
+
+Exit 0 means all trees and recorded chains checked out. Exit 3
+returns the findings for damage, gaps or unexpected entries.
+Invalid inventory or detected inventory or membership changes
+during the check exit 1 without a report. Keep a separate trusted
+inventory digest. A changed inventory can misrepresent the data.
+The command leaves files untouched. Recheck a fresh transfer before
+using it.
+
 #### Follow inputs in a saved copy
 
 To follow an evaluation back to its training run and any base model,
@@ -6997,7 +7019,7 @@ tu compare-weights PROJECT CANDIDATE model.safetensors.index.json \
   BASELINE model.safetensors.index.json --engine numpy --json > comparison.json
 ```
 
-The default `python` engine works without NumPy. The optional `numpy`
+The default numerical `python` engine works without NumPy. The optional `numpy`
 engine requires NumPy in the interpreter running Tuldok, even if the
 training interpreter already has it. A missing package returns
 `not-ready`. Neither engine starts training or uses the GPU. The
@@ -7043,6 +7065,57 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Check whether a replay changed any tensor bytes
+
+Use the exact engine to check a replay, a resharded model or a change
+to the checkpoint schedule. It works with local products and
+[verified exports](#compare-saved-weights-offline) using only the
+standard library for tensor comparison.
+
+```sh
+tu compare-weights PROJECT REPLAY model.safetensors ORIGINAL model.safetensors --engine exact
+tu compare-saved-weights EXPORT REPLAY model.safetensors ORIGINAL model.safetensors --engine exact --json
+```
+
+The result compares each supported tensor by name, shape, dtype and
+stored bytes across shard layouts. File metadata and tensor order
+may differ. A sign change on zero, different NaN payloads and adjacent
+64-bit integers are distinguishable. Identical bytes can still encode
+NaN or infinity. Use a numerical scan to check finiteness or measure
+the size of a change.
+
+| CLI exit | Meaning for the selected scope |
+| --- | --- |
+| 0 | Every tensor matched exactly and at least one parameter was compared. |
+| 4 | The selection was fully compared and at least one tensor changed. |
+| 3 | Inconclusive. No values, missing names, different shapes or types, or unsupported data. |
+
+File and verification errors refuse the operation. Inspect the
+diagnostic before retrying. Use `--json` for the full list beyond the
+first 20 changed names. A layer selection can be conclusive even if
+other layers differ. Check whole-model coverage separately.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_weights(folder, replay, "model.safetensors",
+                            original, "model.safetensors", engine="exact")
+if report["coverage"]["complete"] and report["total"]["identical"] is True:
+    print("All tensor bytes matched")
+else:
+    print(report["coverage"], report["total"])
+    print([row["array"] for row in report["tensors"] if not row["identical"]])
+```
+
+Both Python readers return `tuldok_weight_identity_v1` in this mode.
+Each compared row gives `array`, `parameters` and `identical`. The total
+gives the compared parameter count, `changed_tensors` among those
+compared and `identical` for the selection, null if inconclusive.
+`unread` includes pairs with different dtypes. The scan reads up to
+256 KiB per side per chunk with the same local parameter limit as
+the numerical scan. See the [three-project comparison](../plans/single-computer-ai-research/m12-exact-weights.md)
+for measured costs.
 
 #### Check which inputs a saved score names
 
@@ -7983,6 +8056,31 @@ chooses a different step. It resolves the full run and manifest
 identity before review. Check the displayed values. Planning alone
 does not load trainer state or start a run. Only `plan` accepts
 `--continue-at`. Use it without a target or another selection.
+
+**Check and review the highest published step.** When you know
+which interrupted run to use, you can check one checkpoint and
+save a plan in a single request.
+
+```sh
+tu plan FOLDER --check-latest RUN --save-review FILE
+```
+
+Use a fresh private path outside the project and Git. Review the run,
+step, identity, training code and gap from the last log. If you agree,
+use `tu build FOLDER --review FILE`. Only the saved selection can run,
+even when a higher step appears later. A second plan with
+`--check-latest` inspects the files again and can select a later step.
+You can include `--parent-commit FULL_COMMIT` to review the original
+code. The option belongs to `plan` and accepts no other selection.
+
+The local reader closes the project before hashing up to 8 GiB. It
+chooses the highest numbered published slot of the named run, ignoring
+unfinished writes. It checks the run binding, manifest, size and digest
+before reopening the project for normal review. If this slot fails
+verification or does not fit the budget, planning stops. There is no
+automatic retry from an older step. A verified payload still needs
+compatible inputs, a successful staging check and confirmation from
+the trainer. To compare earlier saves, use the full audit below.
 
 **Check payloads before planning.** A same-size change can leave a
 checkpoint listed. If a damaged manifest prevents listing, older

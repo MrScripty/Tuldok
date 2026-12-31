@@ -23,6 +23,7 @@ import operator
 import os
 from array import array
 from contextlib import contextmanager, nullcontext
+from itertools import groupby
 
 from . import inside, inside_archive, inside_arrays, inside_shards
 from .inside_archive import locate
@@ -417,12 +418,15 @@ def weights_compare(product, *, path, other, other_path, select_layers=None, sam
 @inside.reading
 def scan_weights(product, *, path, other, other_path, select_layers=None, engine='python'):
     """Explicit local scan of all matched values. Never available through the served operation."""
-    if engine not in ('python', 'numpy'):
-        _refuse('Choose python or numpy for the weight scan.')
+    if engine not in ('python', 'numpy', 'exact'):
+        _refuse('Choose python, numpy or exact for the weight scan.')
     for address in (path, other_path):
         inside_archive.address_parts(address)
         if '!' in address or not address.lower().endswith(('.safetensors', inside_shards.SUFFIX)):
             raise ProjectError('A weight scan requires direct SafeTensors files or indexes.', 'unsupported')
+    if engine == 'exact':
+        result = _compare(product, path, other, other_path, select_layers, None, SCAN_VALUES, exact=True)
+        return dict(format='tuldok_weight_identity_v1', engine=engine, **result)
     np = None
     if engine == 'numpy':
         try:
@@ -434,7 +438,7 @@ def scan_weights(product, *, path, other, other_path, select_layers=None, engine
     return dict(format='tuldok_weight_scan_v1', engine=engine, **result)
 
 
-def _compare(product, path, other, other_path, select_layers, sample_per_tensor, stream_limit, np=None):
+def _compare(product, path, other, other_path, select_layers, sample_per_tensor, stream_limit, np=None, *, exact=False):
     left, right = _weights_place(product, path), _weights_place(other, other_path)
     direct = all(place.path and place.name.lower().endswith(('.safetensors', inside_shards.SUFFIX))
                  for place in (left, right))
@@ -456,7 +460,8 @@ def _compare(product, path, other, other_path, select_layers, sample_per_tensor,
             continue
         if tensor.header.shape != match.header.shape:
             reshaped.append({'array': tensor.name, 'shape': tensor.header.shape, 'other_shape': match.header.shape})
-        elif tensor.header.kind is None or match.header.kind is None:
+        elif (tensor.header.kind is None or match.header.kind is None
+              or (exact and tensor.header.descr != match.header.descr)):
             unread.append({'array': tensor.name, 'dtype': tensor.header.dtype, 'other_dtype': match.header.dtype})
         else:
             compared.append((tensor, match))
@@ -464,10 +469,13 @@ def _compare(product, path, other, other_path, select_layers, sample_per_tensor,
     values = 2 * sum(min(n, sample_per_tensor) if sample_per_tensor else n for n in counts)
     limit = stream_limit if direct else COMPARE_VALUES
     if values > limit:
-        remedy = ' Select layers or request a sample.' if direct else ' Select fewer layers.'
+        remedy = ' Select layers or request a sample.' if direct and not exact else ' Select fewer layers.'
         raise ProjectError(f'Comparing {path} with {other_path} reads {values} values; at most {limit} '
                            f'are read.{remedy}', 'too-large')
-    rows, total = _compare_tensors(compared, path, other_path, inputs if direct else None, sample_per_tensor, np)
+    if exact:
+        rows, total = _exact_tensors(compared, inputs)
+    else:
+        rows, total = _compare_tensors(compared, path, other_path, inputs if direct else None, sample_per_tensor, np)
     inputs.verify()
     sampled = sum(n > sample_per_tensor for n in counts) if sample_per_tensor else 0
     covered = bool(total['parameters']) and not sampled and len(rows) == len(here) == len(there)
@@ -480,14 +488,44 @@ def _compare(product, path, other, other_path, select_layers, sample_per_tensor,
                 'select_layers': select_layers, 'sample_per_tensor': sample_per_tensor,
                 'sampled_tensors': sampled, 'selection_complete': covered,
                 'complete': covered and len(rows) == len(all_here) == len(all_there)}
-    # Both engines compare in float64. Adjacent 64-bit integers can round to the same value.
-    if any(t.header.kind in ('i', 'u') and t.header.itemsize == 8 for pair in compared for t in pair):
+    if exact:
+        total['identical'] = total['changed_tensors'] == 0 if covered else None
+    # Both numerical engines compare in float64. Adjacent 64-bit integers can round to the same value.
+    elif any(t.header.kind in ('i', 'u') and t.header.itemsize == 8 for pair in compared for t in pair):
         coverage['wide_integers'] = True
     source = {'run': product.run_id, 'path': path, 'other_run': other.run_id, 'other_path': other_path}
     return {'tensors': rows, 'total': total, 'coverage': coverage, 'source': source,
             'only_here': [tensor.name for tensor in here if tensor.name not in there],
             'only_there': [name for name in there if name not in names_here],
             'reshaped': reshaped, 'unread': unread}
+
+
+def _identical_bytes(here, there, size):
+    identical = True
+    while size:
+        take = min(size, _PIECE)
+        a, b = here.read(take), there.read(take)
+        if len(a) != take or len(b) != take:
+            raise ProjectError('Short read during exact weight comparison.', 'stale')
+        if a != b:
+            identical = False
+        size -= take
+    return identical
+
+
+def _exact_tensors(compared, inputs):
+    """Compare storage bytes by name. Keep at most two files open even across many shards."""
+    rows = []
+    for (left, right), group in groupby(compared, key=lambda pair: (pair[0].place, pair[1].place)):
+        with inputs.stream(left) as a, inputs.stream(right) as b:
+            for tensor, other in group:
+                a.seek(tensor.header.offset)
+                b.seek(other.header.offset)
+                count = tensor.header.count
+                equal = _identical_bytes(a, b, count * tensor.header.itemsize)
+                rows.append(dict(array=tensor.name, parameters=count, identical=equal))
+    return rows, dict(parameters=sum(row['parameters'] for row in rows),
+                      changed_tensors=sum(not row['identical'] for row in rows))
 
 
 def _compare_tensors(compared, path, other_path, inputs, cap, np):

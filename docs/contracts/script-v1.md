@@ -249,6 +249,39 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+## Diagnose a saved export
+
+```python
+from tuldok_project import v1
+
+report = v1.diagnose_saved_products("study")
+for row in report["products"]:
+    if row["tree"] != "verified" or row["inputs"] != "verified":
+        print(row["reference"], row["subject"], row["run_id"],
+              row["tree"], row["inputs"], row["blocked_by"])
+```
+
+The [offline check](project-folder.md#diagnose-an-incomplete-transfer)
+returns `tuldok_saved_diagnosis_v1` in `format`, with `project_id`,
+`scope`, `products` in inventory order, an `unexpected_entries`
+count and a boolean `complete`. Check that flag even if the call
+succeeds. It requires zero extra top-level entries and both fields
+verified on every run.
+
+* `tree` concerns the run's own bytes. It is `verified`, `changed`
+  (different tree digest), `missing` (absent run directory) or
+  `unreadable` (including links, special files and read failures).
+* `inputs` concerns the upstream products. It is `verified` for a
+  complete chain, including an explicitly empty input set,
+  `unavailable` for absent history or `incomplete` if any required
+  input cannot be traced and verified. `blocked_by` lists distinct
+  direct input IDs with that problem, sorted, including external IDs.
+
+A malformed inventory or detected membership or inventory change
+raises `v1.Error` without results. Use stable copies. The check
+cannot authenticate history, establish scientific validity or
+protect against concurrent edits after a tree has been read.
+
 ## Locate saved outputs in a research Map
 
 ```python
@@ -274,6 +307,35 @@ Each entry's optional `savedResults` list holds `project`, `revision`,
 `sha256` of products.json, and output counts for `recipes`, `benchmarks`
 and `other` for that revision. It omits paths and training history.
 Search the library by digest to locate every matched revision.
+
+### Match committed analysis files to saved outputs
+
+Pass `match_inputs=(project_directory, full_commit_id)` to
+`v1.map_results` or `--match-inputs PROJECT REVISION` to the CLI.
+The project must have steps or benchmarks, no recipes and exactly
+one matching Map entry at this revision. Supply all declared saved
+inventories with their expected digests. The scan reads the declared
+source files in Git, including directories, and excludes recognized
+product inventories. Working tree edits have no effect. Mixed projects
+include both steps and benchmarks. Refresh an older Map to include
+benchmark sources that were previously missed.
+
+The additional `input_matches` result and the analysis entry's
+`inputMatches` contain the same object. It identifies the analysis
+by `project`, `revision` and `analysisDigest`. Counts are per file.
+`files` includes scripts, `matched` counts files with an equal SHA-256
+in at least one verified output and `ambiguous` counts files matching
+multiple runs. Each item in `matches` contains `sha256`, `copies`
+and distinct `runs` with `project`, `revision`, `run`, `reference` and
+`subject`. An empty run revision indicates a scratch or adopted output.
+One run with several identical files counts once per digest. Paths
+are omitted. Equality establishes neither execution nor direction
+of transfer.
+
+The scan accepts at most 4,096 regular source files up to 256 MiB
+each and 4,096 distinct digest and run pairs. Missing sources, links,
+extra or missing inventories and damaged output trees fail the whole
+update. A file without a match is a valid result.
 
 ## Trace a saved result
 
@@ -1138,6 +1200,29 @@ inventory raises `v1.Error`. See the [status meanings and review
 procedure](project-folder.md#continuing-training-from-a-checkpoint).
 Pass the selected step, its verified identity and the returned full
 run ID together when planning. No choice is made for you.
+
+### Check one run's highest published step
+
+When you want only that step, use a local check before opening
+the project for review. Pass a full run ID or a unique prefix of at
+least six characters.
+
+```python
+candidate = v1.latest_checkpoint('project', run_id)
+choice = candidate['continuation']
+print(candidate['target'], choice['run'], choice['step'], choice['identity'])
+with v1.Project('project') as project:
+    review = project.plan(candidate['target'], continuation=choice)
+    print(review['notes'])
+```
+
+The candidate contains the recipe reference and an exact selection.
+The reader uses the same file and run safeguards and 8 GiB limit as
+the full audit. It does not read older payloads. No published step,
+a failed check or an ambiguous run raises `v1.Error`. Review checks
+the project and inputs again. Neither operation starts training.
+For a private review file, use
+[`tu plan FOLDER --check-latest RUN --save-review FILE`](project-folder.md#continuing-training-from-a-checkpoint).
 
 ## Relocate a restored run history
 

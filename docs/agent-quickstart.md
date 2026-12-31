@@ -21,11 +21,15 @@ for committed reports. To inspect pending work, use `tu plan project steps/NAME`
 Python use `project.request_status(request)` for a short update or
 `project.status(request)` for details.
 
-**Training interrupted?** Inspect `tu run project RUN`. For suspected
-damage, add `--verify-checkpoints` to check up to 8 GiB. For a listed
-checkpoint, [preview continuation](contracts/project-folder.md#continuing-training-from-a-checkpoint)
-with `tu plan project --continue-at RUN STEP`. If the last attempt failed
-restoration, follow the earlier run shown. Keep approval separate.
+**Training interrupted?** To check the highest published step of a
+stopped run and pin a review outside the project, use
+`tu plan project --check-latest RUN --save-review /private/path/review.json`.
+Read the step, identity and logged gap before approving anything. A
+failed check stops there. Inspect older saves with
+`tu run project RUN --verify-checkpoints`. To
+[preview a specific step](contracts/project-folder.md#continuing-training-from-a-checkpoint)
+from metadata, use `tu plan project --continue-at RUN STEP`.
+If restoration failed, inspect the earlier attempt shown by `tu run`.
 `tu resume` checks a research receipt. It never selects a training checkpoint.
 
 **Bringing a script?** [Choose between an exploratory trial and a committed build](#choose-the-route-before-the-next-run).
