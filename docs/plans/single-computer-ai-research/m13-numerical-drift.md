@@ -50,3 +50,14 @@ Give the controls both resolved files. Include the earlier direct
 shortcut as a bridge. After warmup use every order of four methods,
 24 observations per method, on the same CPU and client settings.
 Require 10% less time than the fastest direct median here too.
+
+### Follow-up after testing mapped storage
+
+At 63ed5f8e the mapped block reader won on the decoder (97.89 ms
+against 144.85 ms for Tuldok, with our tests finished). Try squaring
+the original encoding directly into float64 scratch space when the
+two pieces are identical. Avoid a second temporary copy. Require
+the same exact old reports, both earlier timing protocols, the
+same direct controls and thresholds. Repeat both scale checks.
+Check the effect of the remaining piece size separately before
+considering any change in reduction order.
