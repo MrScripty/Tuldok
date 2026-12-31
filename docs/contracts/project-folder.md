@@ -7033,6 +7033,13 @@ pieces of up to 262,144 values per side, compute in float64 and use
 `math.fsum` across pieces. Reduction order within a piece can change
 low-order bits. Relative change uses the baseline norm.
 
+The NumPy scan reuses scratch arrays within a single comparison.
+When storage types and bytes match and the sum of squares is
+finite, it computes that sum once for both norms and the dot
+product. It still reads both files. A nonfinite value on both
+sides counts twice. A zero difference norm describes the values
+after float64 conversion. It cannot establish byte identity.
+
 Only direct `.safetensors` files and `.safetensors.index.json` indexes
 are accepted. The local scan reads every matched value up to one
 billion parameters per side. For a larger pair, repeat `--layer NAME`

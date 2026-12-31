@@ -60,6 +60,7 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--sample-per-tensor', type=int)
     scope.add_argument('--scan', choices=('python', 'numpy'), help='Use the explicit local full scan.')
+    parser.add_argument('--identical', action='store_true', help='Write the same tensor values on both sides.')
     parser.add_argument('--runs', type=int, default=1)
     parser.add_argument('--fixture', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -69,6 +70,8 @@ def main():
     if args.runs < 1:
         parser.error('Use at least one run.')
     left, right = (1, -2, 0.5, 4), (0.5, -2, 1, 3)
+    if args.identical:
+        right = left
     each = args.parameters // 77 // 4 * 4
     sizes = [each] * 76 + [args.parameters - 76 * each]
     compared = sum(min(size, cap) if cap else size for size in sizes)
@@ -95,12 +98,19 @@ def main():
     peak = next(int(line.split()[1]) for line in status if line.startswith('VmHWM:')) / 1024
     measured = result['total']['difference_norm']
     cover = result['coverage']
-    print(json.dumps(dict(dtype=args.dtype, tensors=len(result['tensors']), unread=len(result['unread']),
+    print(json.dumps(dict(dtype=args.dtype, identical=args.identical, tensors=len(result['tensors']),
+                          unread=len(result['unread']), norm=result['total']['norm'],
                           engine=result.get('engine', 'interactive'), python=sys.version.split()[0],
                           numpy=metadata.version('numpy') if args.scan == 'numpy' else None,
                           parameters=args.parameters, compared=result['total']['parameters'], expected=expected,
                           measured=measured, shards=args.shards, sample_per_tensor=cap, complete=cover['complete'],
                           seconds=elapsed, peak_mib=peak)))
+    if args.identical:
+        for row in [*result['tensors'], result['total']]:
+            norm = math.sqrt(sum(x*x for x in left) * (row['parameters'] // 4))
+            if (row['norm'] != norm or row['other_norm'] != norm or row['largest_change'] != 0
+                    or row['difference_norm'] != 0 or row['cosine'] != 1):
+                sys.exit('Identical model scan missed an analytical norm or change.')
     if (cover['complete'] != (compared == args.parameters) or len(result['tensors']) != len(sizes)
             or result['unread'] or result['total']['nonfinite'] or cover['compared_parameters'] != compared
             or cover['here_parameters'] != args.parameters or cover['other_parameters'] != args.parameters

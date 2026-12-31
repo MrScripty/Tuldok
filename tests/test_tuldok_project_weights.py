@@ -371,6 +371,56 @@ class Sharded(ReaderCase):
         with mock.patch.object(inside_weights, '_compare_tensors', replace):
             self.refused('stale', self.scan, engine='numpy')
 
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_numpy_scan_reuses_only_identical_finite_pieces(self):
+        import numpy as np
+
+        def compare(dtype, left, right, other_type=None):
+            for filename, kind, values in [('a', dtype, left), ('b', other_type or dtype, right)]:
+                self.write(filename + '.safetensors',
+                           safetensors([('w', kind, [len(values)], packed(kind, values))]))
+            with mock.patch.object(inside_weights, '_PIECE', 3):
+                return inside_weights.scan_weights(self.product, path='a.safetensors', other=self.product,
+                                                   other_path='b.safetensors', engine='numpy')['total']
+
+        with mock.patch.object(np, 'sum', wraps=np.sum) as reduce:
+            same = compare('F32', [1, 2, 3], [1, 2, 3])
+            self.assertEqual(reduce.call_count, 1)
+        self.assertEqual(same['norm'], math.sqrt(14))
+        self.assertEqual(same['cosine'], 1)
+        self.assertEqual(same['difference_norm'], 0)
+        moved = compare('F16', [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 6, 6, 9])
+        self.assertEqual(moved['difference_norm'], math.sqrt(5))
+        self.assertEqual(moved['largest_change'], 2)
+        # Equal bytes across different types need independent decoding.
+        mixed = compare('I32', [1065353216], [1], 'F32')
+        self.assertEqual(mixed['difference_norm'], 1065353215)
+        for value in (math.inf, -math.inf, math.nan):
+            bad = compare('F32', [value], [value])
+            self.assertEqual(bad['nonfinite'], 2)
+            self.assertIsNone(bad['difference_norm'])
+            self.assertIsNone(bad['largest_change'])
+        huge = compare('F64', [1e200], [1e200])
+        self.assertIsNone(huge['norm'])
+        self.assertEqual(huge['nonfinite'], 0)
+        self.assertEqual(huge['difference_norm'], 0)
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_equal_piece_norms_use_float64_across_storage_types(self):
+        items = []
+        for kind in TYPES:
+            # Squaring 100 in a byte or 1024 in half precision would overflow.
+            values = [0, 1] if kind == 'BOOL' else [100, 1024 if kind.startswith('F') else 100]
+            items.append((kind, kind, [2], packed(kind, values)))
+        items.append(('brain', 'BF16', [2], struct.pack('<2H', 0x4000, 0xc000)))
+        items.append(('tail', 'BF16', [1], struct.pack('<H', 0x4080)))
+        self.write('all.safetensors', safetensors(items))
+        args = dict(path='all.safetensors', other=self.product, other_path='all.safetensors')
+        expected = inside_weights.scan_weights(self.product, **args)
+        got = inside_weights.scan_weights(self.product, engine='numpy', **args)
+        self.assertEqual(got, dict(expected, engine='numpy'))
+        self.assertTrue(got['coverage']['complete'])
+
     def test_change_only_in_last_shard_across_different_partitions(self):
         result = self.compare()
         self.assertTrue(result['coverage']['complete'])
