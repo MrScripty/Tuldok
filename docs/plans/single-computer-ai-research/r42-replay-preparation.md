@@ -34,3 +34,66 @@ including datasets. For each subset revision expect 72 requests for
 the single paired file, excluding datasets. Investigate every mismatch.
 Check desktop search, navigation and preservation after refresh on the
 full retained library. Do not infer human usability or speed advantages.
+
+## Findings on 30 December 2026
+
+The four revisions passed. All six files matched byte for byte.
+This accounts for three distinct SHA-256 digests. In each pair the
+study and replay used disjoint run IDs. They are replays of the same
+experiment and do not provide independent evidence of a JEPA gain.
+
+| Revisions | File | Bytes | SHA-256 prefix | Requested runs per revision |
+| --- | --- | ---: | --- | ---: |
+| dd816a3d21, 49914190bc | six.npz | 26,994,422 | ced918990f98 | 25 |
+| dd816a3d21, 49914190bc | twelve.npz | 53,427,995 | 5a2557376ae6 | 49 |
+| 49ecb6a53a, 5d04c03222 | paired.npz | 38,282 | 53314506c5fb | 72 |
+
+The two preparations shared some runs. Counting requests separately
+for each output gives 292, with 148 distinct inventory and run pairs.
+The 31 retained analysis revisions with recognized inventories now
+include 27 with at least one direct match and four with replayed
+preparation. This says nothing about full coverage within those 27
+or the 42 analyses with no recognized inventory.
+
+The original independent count included both datasets in the six-pair
+inventory and gave 26. The spatial preparation selects datasets/panel
+for six and datasets/plumes for twelve. Counting only the selected
+dataset in each, plus all recipe and test benchmark records, matched
+every request. Subsets only needs the recipe and test records.
+
+## Repeating the check
+
+Use the [JEPA preparation commands](../../../examples/plume-jepa/README.md#replay-the-preparation-of-a-committed-input).
+The retained check uses the CPU environment with one math thread
+and a private 4 GiB scope without swap. Restore each source bundle
+after checking its digest, look up both inventories by the SHA-256
+of the committed copies and independently verify their archived
+digests. Select the corresponding exports of the original study or
+its replay. A trial with only two example directories omitted the
+shared training package helper. Use the full examples tree.
+
+Run the original prepare_bands.py or prepare_subsets.py at 3abd0cd5
+in a new directory with those exports. Compare each rebuilt file
+to Git cat-file blob at the recorded revision. The new project
+generators also reproduced the three original inputs and both
+inventories for each study. For the replay check use preview,
+publication and a repeated publication. Compare all request fields
+and every library entry with the expected result. No change to
+earlier file matches, study links or exclusions was needed.
+
+The input and output identities, helper and reader at a6777c44,
+raw failures, verification scripts, combined revisions and screenshots
+are retained in the private map-preparation archive. The reader's
+source file digest alone cannot identify the implementations of
+imported helpers. Preserve the full tree and environment with it.
+
+45 Python tests passed on this branch. The combined tree with
+concurrent changes passed 109, including saved product, recovery,
+scientific review and Map tests. Both passed the browser startup test.
+The installed 322-entry library and the staged preview were checked
+in software Chromium at 1440 and 390 pixels. All four studies showed
+their respective requests. A file digest found both spatial studies
+and a run ID opened the seed 239 JEPA recipe in its original study.
+Reload and sign-out passed. Refresh left the JSON and offline page
+unchanged. The retained subset command agreed on a separate local
+checkout. This is automated navigation evidence only.
