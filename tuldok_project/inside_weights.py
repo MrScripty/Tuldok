@@ -266,12 +266,42 @@ def _reader(tensor, label, logical, stream, np=None):
     return lambda first, count: reordered[first:first + count]
 
 
-def _numpy_piece(raw, descr, np):
-    if descr == 'BF16':
-        words = np.frombuffer(raw, dtype='<u2').astype(np.uint32)
-        words <<= 16
-        return words.view(np.float32)
-    return np.frombuffer(raw, dtype=descr)
+class _NumpyPieces:
+    """Scratch space for one scan, bounded by the largest piece across all tensors."""
+
+    def __init__(self, np, size):
+        self.np = np
+        self.work = np.empty(size, dtype=np.float64)
+        self.buffers = np.empty((3, size), dtype=np.float64)
+
+    def _decode(self, raw, descr, dst):
+        np = self.np
+        if descr == 'BF16':
+            words = self.work.view(np.uint32)[:len(dst)]
+            np.left_shift(np.frombuffer(raw, dtype='<u2'), 16, out=words, dtype=np.uint32)
+            dst[:] = words.view(np.float32)
+        else:
+            dst[:] = np.frombuffer(raw, dtype=descr)
+
+    def add(self, sums, left, right, descr, other_descr, count):
+        np = self.np
+        here, there, difference = self.buffers[:, :count]
+        work = self.work[:count]
+        self._decode(left, descr, here)
+        # Both files have been read. Identical encodings can share a finite
+        # reduction. Nonfinite inputs still need two-sided accounting.
+        if descr == other_descr and left == right:
+            square = float(np.sum(np.square(here, out=work)))
+            if math.isfinite(square):
+                sums.record(count, (square, square, 0.0), square, 0, 0.0)
+                return
+        self._decode(right, other_descr, there)
+        np.subtract(here, there, out=difference)
+        squares = tuple(float(np.sum(np.square(x, out=work))) for x in (here, there, difference))
+        bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)
+                  if not math.isfinite(square))
+        peak = float(np.max(np.abs(difference, out=work))) if not bad else 0.0
+        sums.record(count, squares, float(np.sum(np.multiply(here, there, out=work))), bad, peak)
 
 
 def _total(parts):
@@ -303,29 +333,9 @@ class _Sums:
         squares = math.sumprod(here, here), math.sumprod(there, there), math.sumprod(difference, difference)
         bad = _nonfinite(here, squares[0]) + _nonfinite(there, squares[1])
         peak = max(max(difference), -min(difference)) if difference and not bad else 0.0
-        self._record(len(here), squares, math.sumprod(here, there), bad, peak)
+        self.record(len(here), squares, math.sumprod(here, there), bad, peak)
 
-    def add_numpy(self, left, right, descr, other_descr, np):
-        values = _numpy_piece(left, descr, np)
-        # Still read both sides. Only identical encodings can share a reduction.
-        # Infinities and NaNs need the ordinary two-sided accounting below.
-        if descr == other_descr and left == right:
-            square = float(np.sum(np.square(values, dtype=np.float64)))
-            if math.isfinite(square):
-                self._record(len(values), (square, square, 0.0), square, 0, 0.0)
-                return
-        here = values.astype(np.float64)
-        there = _numpy_piece(right, other_descr, np).astype(np.float64)
-        # No BLAS thread pool. Keep all accumulation and the subtraction
-        # in float64, including when both files use half precision.
-        difference = here - there
-        squares = tuple(float(np.sum(x * x)) for x in (here, there, difference))
-        bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)
-                  if not math.isfinite(square))
-        peak = float(np.max(np.abs(difference))) if not bad else 0.0
-        self._record(len(here), squares, float(np.sum(here * there)), bad, peak)
-
-    def _record(self, count, squares, dot, bad, peak):
+    def record(self, count, squares, dot, bad, peak):
         self.here.append(squares[0])
         self.there.append(squares[1])
         self.difference.append(squares[2])
@@ -482,6 +492,9 @@ def _compare(product, path, other, other_path, select_layers, sample_per_tensor,
 
 def _compare_tensors(compared, path, other_path, inputs, cap, np):
     rows, everything = [], _Sums()
+    if np is not None:
+        largest = max((t.header.count for t, _ in compared), default=0)
+        pieces = _NumpyPieces(np, min(_PIECE, largest))
     for tensor, match in compared:
         logical = tensor.header.fortran != match.header.fortran
         sums = _Sums()
@@ -498,7 +511,7 @@ def _compare_tensors(compared, path, other_path, inputs, cap, np):
                     if np is None:
                         sums.add(left, right)
                     else:
-                        sums.add_numpy(left, right, tensor.header.descr, match.header.descr, np)
+                        pieces.add(sums, left, right, tensor.header.descr, match.header.descr, taken)
         row = {'array': tensor.name, **sums.result()}
         if sums.parameters < count:
             row.update(ranges=ranges, full_parameters=count)
