@@ -442,6 +442,7 @@ table.cmpt .d.better { color: var(--good); } table.cmpt .d.worse { color: var(--
 .setup dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
 .setup dd.pre { white-space: pre-wrap; }
 .evtext { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); padding: 10px; margin: 0; background: var(--surface-2); border-radius: var(--radius); color: var(--ink); max-height: 360px; overflow: auto; }
+.evtext.restoration-report { max-height: none; }
 .ds-card .pv { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .ds-card .pv.text { display: grid; place-items: center; color: var(--ink-3); font: 12px/1.6 var(--mono); padding: 10px; white-space: pre; overflow: hidden; text-align: left; }
 .ds-card .t .meta .state { margin-left: auto; }
