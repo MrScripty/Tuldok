@@ -46,3 +46,46 @@ storage. Require matching original and replay tensors, traces,
 actions and scores. Check paired calculations against Tuldok,
 reconstruct decisions and costs independently to 1e-5 per case,
 and preserve run identities in the research Map.
+
+## Results on December 30
+
+Protocol `f02d2b34` preceded the runs. Tuldok `4a31febe` built
+model-families revision `4d3e3671` on branch `study/steering-timing`.
+The independent rebuild started from that revision's Git bundle.
+See [the study and commands](../../../examples/model-families/timing/)
+and [primary seed differences and means](f7-results.json). The
+`by_seed` arrays are clock minus the named arm in seed order 201–232.
+
+The primary improvement criterion failed. Clock minus constant was
++0.002431 with 16 wins and 16 losses. The second test was not run.
+The panel swap, early reading and removal of the time input by
+absorbing its fixed contribution into the hidden biases are
+exploratory. They reused both training cohorts. Do not pool the
+64 shared cells and 32 fresh seed sets as 96 independent trials.
+
+### Checks
+
+* Each copy completed 96 fits and 96 evaluations with no GPU steps.
+  The next plan requested zero builds. Both backups verified with
+  96 published midpoint checkpoints apiece.
+* All 32 distinct initial tensor fingerprints matched within each
+  triple. Verified every first update and sampling generator digest.
+  Restoring shuffled seed 201 at step 180 reproduced the remaining
+  180 updates and final tensors exactly. Changing its training signal
+  refused continuation.
+* Compared the two copies' tensors, traces, episode arrays and all
+  196,608 values exactly. Reconstructed each greedy decision from the
+  weights. Independent cost replay agreed within 1e-5 and all paired
+  contrasts with Tuldok within 1e-12. Both exploratory panel reports
+  matched byte for byte. Rebuilding adds no independent seeds.
+* The terminal update at `a93804f0` showed all eight sets of seed
+  counts and extrema correctly on both copies. Text grew from 3,338
+  to 4,398 bytes. The 46,515-byte JSON report remained unchanged.
+  The output reports descriptive evidence. The study applies its
+  own predeclared inferential rule.
+* Retained both original and rebuilt evidence locally. Registered
+  the original Git child, its backup and its 192 runs in the Map
+  using `536a4477`. On an isolated copy of the installed desktop
+  library, verified all 96 links from scores to fits, commits and
+  recipes at widths 1440 and 390, plus reload and sign-out. Human
+  usability remains unmeasured.
