@@ -52,6 +52,7 @@ import re
 import shutil
 import stat
 import sys
+import threading
 import time
 import uuid
 
@@ -1498,7 +1499,7 @@ def _current_product(project, reference, subject='', *, code=None):
 class _Build:
     """One execute(): the snapshot, the environments checked so far, and what each step did."""
 
-    def __init__(self, folder, plan, *, extra_env, scratch, dsn, on_event, expect=None):
+    def __init__(self, folder, plan, *, extra_env, scratch, dsn, on_event, expect=None, checkpoint_on_interrupt=False):
         self.folder = folder
         self.plan = plan
         if any(scope is not None and scope.get('scratch', False) != scratch
@@ -1506,6 +1507,7 @@ class _Build:
             raise store.ProjectError('The build mode changed. Review a fresh plan.', 'stale')
         self.extra_env = dict(extra_env or {})
         self.scratch = scratch
+        self.checkpoint_on_interrupt = checkpoint_on_interrupt
         self.dsn = dsn
         self.on_event = on_event or (lambda kind, item: None)
         self.expect = expect if expect is not None else getattr(plan, 'review', None)
@@ -1698,6 +1700,8 @@ class _Build:
                                 work_budget.MEMORY_VARIABLE: os.path.join(directory, work_budget.MEMORY_FILENAME)}
             if not self.scratch and prepared['kind'] == 'recipe':
                 arguments['env'][checkpoint_stop.protocol.VARIABLE] = directory
+                if self.checkpoint_on_interrupt:
+                    arguments.update(checkpoint_on_interrupt=True, fast_cancel=True)
         with gpu_slot(prepared['gpu'], cancel_file=cancel) as reservation, ExitStack() as stack:
             monitor = None
             if prepared['gpu']:
@@ -2413,6 +2417,8 @@ def _outcome_problem(outcome, prepared):
     if outcome.state == 'over-disk':
         return f'Its run directory grew past its disk limit of {prepared["limits"]["disk_bytes"] / run_limits.GB:.3g} GB.'
     if outcome.state == 'cancelled':
+        if outcome.exit_status == 0 and os.path.lexists(os.path.join(prepared['directory'], checkpoint_stop.protocol.REQUEST)):
+            return 'The trainer exited without confirming the requested checkpoint. It was cancelled.'
         return 'It was cancelled.'
     return None if outcome.problem else 'The command outcome is unknown.'
 
@@ -2440,7 +2446,7 @@ def _reserve_code(project, scratch, *, parent_commit=None):
 
 
 def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn=None, on_event=None, expect=None,
-            stop=None, evaluation_jobs=1, recipe_jobs=1, with_products=False):
+            stop=None, evaluation_jobs=1, recipe_jobs=1, with_products=False, checkpoint_on_interrupt=False):
     """Run the build steps of plan (plan.build_plan's result) in order; return what was done.
 
     Refuses (ProjectError, before confirm is called) a plan with a blocked
@@ -2465,6 +2471,9 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     A direct committed build can request concurrent CPU recipes or evaluations. Each group
     drains before the next one. Start callbacks may run on worker threads.
 
+    checkpoint_on_interrupt gives an active, registered foreground recipe
+    up to ten seconds to save after SIGINT. Another interrupt cancels it.
+
     A launched sweep also returns sweep_run, the ID for inspecting its trial outcomes.
     With with_products=True a successful ordinary foreground build includes
     the products by the exact run IDs selected or produced, even on reuse.
@@ -2480,6 +2489,12 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     from . import cpu_jobs
     if type(recipe_jobs) is not int or not 1 <= recipe_jobs <= 4:
         raise store.ProjectError('Choose 1 to 4 CPU recipe jobs.', 'invalid')
+    if type(checkpoint_on_interrupt) is not bool:
+        raise store.ProjectError('Choose true or false for checkpoint on interrupt.', 'invalid')
+    if checkpoint_on_interrupt and (scratch or recipe_jobs != 1 or plan.get('sweep') or stop is not None
+                                    or threading.current_thread() is not threading.main_thread()):
+        raise store.ProjectError('Use checkpoint on interrupt for a committed foreground build with one recipe '
+                                 'job and no sweep.', 'invalid')
     if recipe_jobs > 1 and plan.get('continuation'):
         raise store.ProjectError('Use one recipe job for checkpoint continuation.', 'invalid')
     if evaluation_jobs > 1 or recipe_jobs > 1:
@@ -2493,7 +2508,8 @@ def execute(project_folder, plan, *, confirm, extra_env=None, scratch=False, dsn
     if running:
         raise store.ProjectError('Another build is running ' + ', '.join(running) + '; wait for it to end.',
                                  'running', references=running)
-    build = _Build(folder, plan, extra_env=extra_env, scratch=scratch, dsn=dsn, on_event=on_event, expect=expect)
+    build = _Build(folder, plan, extra_env=extra_env, scratch=scratch, dsn=dsn, on_event=on_event, expect=expect,
+                   checkpoint_on_interrupt=checkpoint_on_interrupt)
     if plan.get('sweep'):
         from . import sweeps
         if build.expect is not None and not build.expect.get('commit') and not scratch:

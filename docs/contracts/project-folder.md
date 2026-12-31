@@ -4278,7 +4278,9 @@ so elapsed time alone cannot establish when the command exited.
 The supervisor measures the run directory every five seconds and
 once more when the command has ended. A
 run past either limit, a run whose `cancel` file appears, and a run whose
-`build` receives `SIGINT` (Ctrl-C) or `SIGTERM` is stopped: `SIGTERM` to every
+`build` receives `SIGTERM` or ordinary `SIGINT` (Ctrl+C) is stopped.
+See [checkpoint on interrupt](#stopping-at-a-safe-training-boundary)
+for the opt-in exception. The supervisor sends `SIGTERM` to every
 process of the run, up to ten seconds of grace, then `SIGKILL`. After the
 command has ended, however it ended, every process of this user that still
 carries the run's `TULDOK_RUN_ID` is killed; such a process does not change a
@@ -7753,6 +7755,21 @@ For a planned interruption of a running committed recipe, use
 `tu cancel FOLDER RUN --checkpoint`. A participating trainer chooses
 when it can save all the state needed for continuation. The default
 `tu cancel FOLDER RUN` still requests immediate cancellation.
+
+For a committed foreground fit, start with
+`tu build FOLDER recipes/fit --checkpoint-on-interrupt`. On the first
+Ctrl+C the supervisor gives a registered trainer up to ten seconds to
+save. A second Ctrl+C, SIGTERM or ordinary cancellation ends the wait
+and starts the usual termination procedure. Disk and wall limits stay
+in force. Unregistered commands still stop immediately. Use one recipe
+job and no sweep. This choice applies only to this build.
+
+Check `tu run FOLDER RUN --verify-checkpoints` for the saved step.
+A confirmed stop is cancelled and the build returns exit code 1.
+An ordinary zero exit after the interrupt cannot publish a fit or
+launch downstream tasks. If the trainer cannot save in ten seconds,
+use `tu cancel FOLDER RUN --checkpoint` from another terminal in
+advance to give it more time within the run limits.
 
 In **Train**, open the running recipe and choose **Save checkpoint and
 stop** once the trainer registers. Confirm the request. You can reload

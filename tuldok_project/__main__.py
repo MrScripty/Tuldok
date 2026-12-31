@@ -604,6 +604,8 @@ def _parser(only=None):
     building.add_argument('--yes', action='store_true', help='do not ask for confirmation')
     building.add_argument('--json', action='store_true',
                           help='with --yes, return run IDs and exact local product paths as one JSON result')
+    building.add_argument('--checkpoint-on-interrupt', action='store_true',
+                          help='on Ctrl+C give a registered trainer up to 10 seconds to checkpoint, Ctrl+C again to stop')
     building.add_argument('--recipe-jobs', type=int, choices=range(1, 5), default=1,
                           help='run up to this many independent CPU training recipes together (default 1)')
     building.add_argument('--evaluation-jobs', type=int, choices=range(1, 5), default=1,
@@ -4301,6 +4303,8 @@ def _build(arguments, dsn):
     if not arguments.json:
         for line in _plan_lines(made):
             print(line.rstrip())
+        if arguments.checkpoint_on_interrupt:
+            print('Ctrl+C gives a registered trainer up to 10 seconds to checkpoint. Press again to stop immediately.')
         if arguments.recipe_jobs > 1:
             print(f'Up to {arguments.recipe_jobs} CPU recipes at once. Allow memory and threads for each. '
                   'Use separate output directories. GPU commands stay sequential.')
@@ -4312,7 +4316,7 @@ def _build(arguments, dsn):
     done = builds.execute(arguments.folder, made, confirm=confirm, extra_env=extra_env, scratch=arguments.scratch,
                           dsn=dsn, on_event=None if arguments.json else _build_event,
                           evaluation_jobs=arguments.evaluation_jobs, recipe_jobs=arguments.recipe_jobs,
-                          with_products=arguments.json)
+                          checkpoint_on_interrupt=arguments.checkpoint_on_interrupt, with_products=arguments.json)
     if not done['confirmed']:
         return 1
     if arguments.json:
