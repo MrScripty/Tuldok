@@ -18,7 +18,35 @@ function projectCall(request, keepBody = false) {
 
 function answered(finished, since, names) {
   return names.every(name => finished.some(call =>
-    call.sent >= since && (call.name === name || call.views.includes(name))));
+    !call.failed && call.sent >= since && (call.name === name || call.views.includes(name))));
 }
 
-module.exports = { projectCall, answered };
+function projectNetwork(keepBody = false) {
+  const calls = new Map(), finished = [];
+  let documentLoader;
+  function network(event) {
+    const p = event.params;
+    if (event.method === 'Page.frameNavigated' && !p.frame.parentId && p.frame.loaderId) {
+      // Chromium can discard a document without sending terminal events for its reads.
+      if (documentLoader && documentLoader !== p.frame.loaderId) {
+        for (const [id, call] of calls) {
+          if (call.loaderId === documentLoader) calls.delete(id);
+        }
+      }
+      documentLoader = p.frame.loaderId;
+    }
+    if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) {
+      calls.set(p.requestId, {...projectCall(p.request, keepBody), loaderId: p.loaderId});
+    }
+    if (event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') {
+      const call = calls.get(p.requestId);
+      if (call) {
+        finished.push({...call, done: Date.now(), failed: event.method === 'Network.loadingFailed'});
+        calls.delete(p.requestId);
+      }
+    }
+  }
+  return { calls, finished, network };
+}
+
+module.exports = { projectCall, answered, projectNetwork };

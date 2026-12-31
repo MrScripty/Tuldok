@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
-const { projectCall, answered } = require('./workspace_reads.cjs');
+const { projectCall, answered, projectNetwork } = require('./workspace_reads.cjs');
 
 function fixture() {
   const calls = [];
@@ -317,4 +317,35 @@ test('Needs you distinguishes unsaved benchmark summaries from changed files wit
   assert.deepEqual(warnings([], ['results/duration.json']), [changed]);
   assert.deepEqual(warnings(['duration'], ['results/duration.json']), [pending, changed]);
   assert.deepEqual(calls, []);
+});
+
+test('only the active document blocks settling after a workspace reload', () => {
+  const { calls, finished, network } = projectNetwork(true);
+  const navigate = (loaderId, parentId) => network({method: 'Page.frameNavigated', params: {frame: {loaderId, parentId}}});
+  const start = (requestId, loaderId) => network({method: 'Network.requestWillBeSent', params: {
+    requestId, loaderId, request: {url: '/api/project/training', postData: JSON.stringify({run: requestId})}
+  }});
+  const end = requestId => network({method: 'Network.loadingFinished', params: {requestId}});
+
+  navigate('old');
+  start('pending', 'old');
+  navigate('child', 'main');
+  navigate('old');
+  assert.equal(calls.size, 1);
+  // Chromium may omit both completion events when the old document is discarded.
+  navigate('blank');
+  assert.equal(calls.size, 0);
+  start('current', 'new');
+  navigate('new');
+  end('pending');
+  assert.equal(finished.length, 0);
+  assert.equal(calls.size, 1);
+  assert.equal(calls.get('current').body.run, 'current');
+  end('current');
+  assert.equal(calls.size, 0);
+  assert.equal(answered(finished, 0, ['training']), true);
+  start('cancelled', 'new');
+  network({method: 'Network.loadingFailed', params: {requestId: 'cancelled', canceled: true}});
+  assert.equal(answered(finished.slice(1), 0, ['training']), false);
+  assert.equal(calls.size, 0);
 });
