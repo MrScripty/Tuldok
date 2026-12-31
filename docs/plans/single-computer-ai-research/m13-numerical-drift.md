@@ -36,3 +36,17 @@ at least 10% lower decoder time than before, separately 10% lower
 than the fastest direct control per project. Flag a median slowdown
 over 10% on any comparison. Timings are repeated calls on one host.
 Human diagnosis time and release acceptance remain open.
+
+### Stronger direct controls after the first series
+
+On the decoder the 140 ms Tuldok median beat the 316 ms NumPy
+shortcut. The first series used SafeTensors' NumPy loader. As in
+M12, retest with NumPy viewing PyTorch's mapped storage. Keep the
+same comparisons and checks. Include two additional ways to compute
+the sum of squares of an equal FP32 tensor in float64, with einsum
+and with square and sum over blocks. Use floating-point equality
+for einsum and byte equality on the known FP32 layouts for blocks.
+Give the controls both resolved files. Include the earlier direct
+shortcut as a bridge. After warmup use every order of four methods,
+24 observations per method, on the same CPU and client settings.
+Require 10% less time than the fastest direct median here too.
