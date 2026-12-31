@@ -248,6 +248,13 @@ Reproducing that preparation is a separate check.
 285 tests in the changed Python modules passed, including the two
 private disk tests, as did the workspace and browser checks.
 
+A [second integration check](integration-recovery-dec30.md) restored
+all three historical CPU studies into fresh storage. Each validation
+score led to the expected checkpoint. The recent audit found every
+damaged state in five separate trials. Verification of a score failed
+only for damage to its selected checkpoint. This check covered a
+combination of pending revisions.
+
 ## What would justify completion?
 
 For each reference project demonstrate an advantage over the strongest
