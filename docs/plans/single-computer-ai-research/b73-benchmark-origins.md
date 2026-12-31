@@ -70,3 +70,21 @@ hashes during the same walk. For existing traces use the public
 file verification call with the process cache still warm within each
 request. Verify each digest independently from raw file bytes outside
 timing. This tests one exact file per fit, including its header.
+
+## Follow-up before changing verification order
+
+At 03157ddb the JEPA audit median was 97.713 ms against 77.714 ms for
+direct parallel verification. The first group of 16 trees contained
+only evaluations. The 64,144,878-byte training archive in the next
+group could not overlap those reads. Test up to 64 selected trees per
+group while capping speculative work at 1,024 pending files. Leave
+the authoritative ordered walk unchanged. Verify that damage past a
+prefetch limit still fails and nested links still fail. Use the same
+B73 driver and limits. Keep both series. The direct controls retain
+their original uncapped scheduling. The existing trace API will share
+the updated reader. Repeat the original schedule once and the proposed
+one twice after the regression tests exit. Require at least 10% lower
+JEPA audit median in both repeats relative to the new original-schedule
+measurement and report any slowdown above 10% on the three other
+tasks. This secondary check is about scheduling, separate from the
+competitive threshold. The host is shared.
