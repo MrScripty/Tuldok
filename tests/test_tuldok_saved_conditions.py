@@ -458,6 +458,8 @@ class Conditions(unittest.TestCase):
             answer = self.paired_metrics(expect_inventory=digest)
         self.assertEqual(capture.call_count, 4)
         self.assertEqual(verify.call_count, 5)
+        info = answer.pop('fit_inputs')
+        self.assertEqual(info['identical_fit_trees'], [[str(i)*32 for i in range(5, 9)]])
         audit = answer.pop('verified_inputs')
         self.assertEqual(audit.pop('inventory_sha256'), digest)
         self.assertEqual(audit, v1.verify_saved_benchmark_inputs(self.outputs, 'score'))
@@ -475,6 +477,51 @@ class Conditions(unittest.TestCase):
         spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
         self.assertIn('verified_inputs', spec['optional_result_keys'])
         self.assertIn('verify_inputs', spec['arguments']['properties'])
+
+    def test_checked_seeds_identify_repeated_fits_without_counting_shared_data(self):
+        inventory = self.complete_copy()
+        fit_id = '5'*32
+        (self.outputs/fit_id/'payload').write_bytes(b'other policy')
+        fit = next(item for item in inventory['products'] if item['run_id'] == fit_id)
+        fit['content_sha256'] = integrity.tree_digest(self.outputs/fit_id)
+        self.manifest.write_text(json.dumps(inventory))
+        report = self.seeds(verify_inputs=True)
+        info = report['fit_inputs']
+        self.assertEqual(info['identical_fit_trees'], [['6'*32, '7'*32, '8'*32]])
+        self.assertEqual(info['by_evaluation']['1'*32], fit)
+        self.assertEqual(len(info['by_evaluation']), 4)
+        self.assertFalse(report['fit_lineage_verified'])
+        self.assertNotIn('fit_inputs', self.seeds())
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--verify-inputs')
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('3 fits with identical output trees', result.stdout)
+        self.assertIn('independence unproven', result.stdout)
+        self.assertNotIn('fit lineage unverified', result.stdout)
+        fit['subject'] = 'wrong'
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, fit_id):
+            self.seeds(verify_inputs=True)
+
+    def test_older_fits_share_one_settings_budget_across_revisions(self):
+        revisions = []
+        for n in range(2):
+            self.git('commit', '--allow-empty', '-qm', f'Another revision {n}')
+            revisions.append(self.git('rev-parse', 'HEAD'))
+        inventory = self.complete_copy()
+        for i in (0, 1):
+            inventory['products'][5+i]['commit'] = revisions[i]
+        self.manifest.write_text(json.dumps(inventory))
+        self.seeds(verify_inputs=True)
+        costs = [(self.project/'tuldok.json').stat().st_size +
+                 (self.project/f'recipes/arm-{i}.json').stat().st_size for i in range(2)]
+        costs[0] += self.settings.stat().st_size
+        with patch.object(saved_conditions, '_HISTORICAL_LIMIT', sum(costs)):
+            self.seeds(verify_inputs=True)
+        with patch.object(saved_conditions, '_HISTORICAL_LIMIT', sum(costs)-1):
+            with self.assertRaisesRegex(v1.Error, 'recipe definitions'):
+                self.seeds(verify_inputs=True)
 
     def test_checked_seeds_skip_unrelated_trees_and_refuse_duplicate_inventory_pins(self):
         inventory = self.complete_copy()

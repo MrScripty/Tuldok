@@ -1078,7 +1078,7 @@ def _offline_evidence_capabilities(actions):
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
     seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
                                            expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
-    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs']
+    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs', 'fit_inputs']
     seeds['atomic'] = True
     conditions = operation('compare_saved_conditions', 'tu compare-saved-conditions',
                            ['project', 'directory', 'benchmark', 'metric', 'arms', 'change', 'split'],

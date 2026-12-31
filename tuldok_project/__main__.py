@@ -3460,6 +3460,8 @@ def _compare_saved_seeds(arguments):
     if trace := report.get('verified_inputs'):
         print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
               f"products.json SHA-256 {trace['inventory_sha256']}")
+        for group in report['fit_inputs']['identical_fit_trees']:
+            print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
     if 'metrics' in report:
         for metric in report['metrics']:
             _print_seed_comparison(dict(report, **metric))
@@ -3470,7 +3472,8 @@ def _compare_saved_seeds(arguments):
 
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, fit lineage unverified")
+    scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {scope}")
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:

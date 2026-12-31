@@ -231,6 +231,37 @@ def _evaluation_rows(inventory, benchmark, subjects=None):
     return inventory['project_id'], rows
 
 
+@contextmanager
+def comparison_inputs(root, reference, *, verify_inputs, expect_inventory):
+    """The comparison captures each evaluated tree. Verify the remaining dependencies once."""
+    if type(verify_inputs) is not bool:
+        raise ValueError('Choose True or False for verify_inputs.')
+    if not verify_inputs and expect_inventory is None:
+        project, rows = evaluation_metadata(root, reference)
+        yield project, rows, None
+        if evaluation_metadata(root, reference) != (project, rows):
+            raise ValueError('Saved evaluation identities changed during comparison.')
+        return
+
+    checked = {}
+    inventory = _inventory(root, checked=checked, expect=expect_inventory)
+    # The per-request inventory cache is keyed by the exact bytes we parsed.
+    raw, = checked
+    digest = hashlib.sha256(raw).hexdigest()
+    project, rows = _evaluation_rows(inventory, reference)
+    roots = [row['run_id'] for row in inventory['products'] if row['reference'] == reference]
+    products = _input_chain(inventory, roots)
+    linked = [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
+    trace = _input_report(project, roots, linked)
+    trace['inventory_sha256'] = digest
+    yield project, rows, trace
+    # The scores have already been captured under their recorded digests.
+    # Start the pinned verification at their direct dependencies. Traversal
+    # deduplicates shared datasets and rechecks the inventory after hashing.
+    sources = dict.fromkeys(edge['run_id'] for row in rows for edge in row['inputs'].values())
+    _verified_inputs(root, list(sources), expect=digest)
+
+
 def product_identity(row):
     """Keep the stable product fields in reports, excluding unverified input IDs."""
     return {key: row[key] for key in FIELDS}
@@ -370,13 +401,6 @@ def _verified_inputs(directory, runs, *, benchmark=None, expect=None):
         if len(roots) > 256:
             raise ValueError('Choose at most 256 evaluation runs per trace. Select a subset by run ID.')
     products = _input_chain(inventory, roots)
-    _verify_input_trees(root, products)
-    if _inventory(root, checked=checked, expect=expect) != inventory:
-        raise ValueError('Saved run metadata changed during verification.')
-    return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
-
-
-def _verify_input_trees(root, products):
     for start in range(0, len(products), 16):
         batch = products[start:start + 16]
         paths = []
@@ -391,35 +415,9 @@ def _verify_input_trees(root, products):
                 _verify_run(root, row, ahead=ahead)
         except OSError as exc:
             raise OSError(f'Cannot check {row["run_id"]} ({row["reference"]}). {exc}') from exc
-
-
-@contextmanager
-def comparison_inputs(root, reference, *, verify_inputs, expect_inventory):
-    """The comparison captures each evaluated tree. Verify the remaining dependencies once."""
-    if type(verify_inputs) is not bool:
-        raise ValueError('Choose True or False for verify_inputs.')
-    if not verify_inputs and expect_inventory is None:
-        project, rows = evaluation_metadata(root, reference)
-        yield project, rows, None
-        if evaluation_metadata(root, reference) != (project, rows):
-            raise ValueError('Saved evaluation identities changed during comparison.')
-        return
-
-    checked = {}
-    inventory = _inventory(root, checked=checked, expect=expect_inventory)
-    # The per-request inventory cache is keyed by the exact bytes we parsed.
-    raw, = checked
-    digest = hashlib.sha256(raw).hexdigest()
-    project, rows = _evaluation_rows(inventory, reference)
-    roots = [row['run_id'] for row in inventory['products'] if row['reference'] == reference]
-    products = _input_chain(inventory, roots)
-    linked = [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
-    trace = _input_report(project, roots, linked)
-    trace['inventory_sha256'] = digest
-    yield project, rows, trace
-    # _input_chain visits all roots first, then the union of their upstream runs.
-    _verify_input_trees(root, products[len(roots):])
-    _inventory(root, checked=checked, expect=digest)
+    if _inventory(root, checked=checked, expect=expect) != inventory:
+        raise ValueError('Saved run metadata changed during verification.')
+    return inventory['project_id'], roots, [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
 
 
 def verify_inputs(directory, run):

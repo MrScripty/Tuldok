@@ -7230,6 +7230,13 @@ when the fit and evaluation commits differ. The JSON report adds
 Missing links, damaged files or a changed inventory fail with exit code
 1 and no report. Omit both options for descriptive use of partial copies.
 
+The report also maps each evaluation run ID to a saved fit identity in
+`fit_inputs.by_evaluation`. Inspect `fit_inputs.identical_fit_trees` for
+groups of fit run IDs with matching output digests. This compares the
+complete fit output. Two identical models may have different logs.
+Historical fit manifests, recipe definitions and external settings share
+one additional 64 MiB allowance across all older revisions.
+
 These checks depend on trusted records. They cannot establish who made
 the export, which inputs the trainer actually used, or whether the fits
 were independent. The report keeps `fit_lineage_verified` false.

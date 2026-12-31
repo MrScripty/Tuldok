@@ -16,7 +16,19 @@ def factor(option, values):
     return list(values)
 
 
-def _recipes(revision, manifest, subjects):
+_HISTORICAL_LIMIT = study_limits.MAX_BYTES
+
+
+def _recipe_budget(limit):
+    def charge(size):
+        nonlocal limit
+        limit -= size
+        if limit < 0:
+            raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
+    return charge
+
+
+def _recipes(revision, manifest, subjects, *, charge=None):
     paths = [s.get('recipe') for s in subjects]
     if (any(not documents.parse_reference(ref) or not ref.startswith('recipes/') for ref in paths)
             or len(set(paths)) != len(paths)):
@@ -25,18 +37,15 @@ def _recipes(revision, manifest, subjects):
     if files is None:
         raise ValueError('Restore all recipe definitions at the evaluation commit.')
     base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
-    remaining = study_limits.MAX_BYTES
+    charge = charge or _recipe_budget(study_limits.MAX_BYTES)
     for batch, size in _recipe_groups(subjects, files, base):
-        remaining -= size
+        charge(size)
         paths = [path for _, _, path in batch if path is not None]
         settings = revision.required_regular(paths, folder.DEFINITION_LIMIT) if paths else iter(())
         for subject, run, path in batch:
             if path is not None:
                 raw = next(settings)
-                remaining -= len(raw)
-            if remaining < 0:
-                raise ValueError('Use at most 64 MiB of recipe definitions and settings combined.')
-            if path is not None:
+                charge(len(raw))
                 try:
                     run['settings'] = documents.decode(raw)
                 except documents.DocumentError as exc:
@@ -89,17 +98,20 @@ def _execution(run):
 
 
 def _check_earlier_fits(project, project_id, earlier):
+    charge = _recipe_budget(_HISTORICAL_LIMIT)
     for commit, requests in earlier.items():
         revision = snapshot.ProjectDocuments(project, commit=commit)
         snapshot.require_commit(revision.top, commit, exact=True)
         files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
         if files is None:
             raise ValueError(f'Restore the project manifest at fit commit {commit}.')
-        manifest = documents.decode(next(files))
+        raw, = files
+        charge(len(raw))
+        manifest = documents.decode(raw)
         if documents.schema_problems('project', manifest) or manifest['id'] != project_id:
             raise ValueError(f'Invalid project identity at fit commit {commit}.')
         subjects = [subject for subject, _, _ in requests.values()]
-        for subject, run in _recipes(revision, manifest, subjects):
+        for subject, run in _recipes(revision, manifest, subjects, charge=charge):
             _, run_id, expected = requests[subject['name']]
             if _execution(run) != expected:
                 raise ValueError(f'Fit {run_id} at {commit} has different recipe execution or settings '
@@ -119,6 +131,8 @@ def _roster(revision, doc, manifest, rows, arms, keys, arm_type, *, project, tra
         if trace:
             fit_id = by_name[subject['name']]['inputs'][documents.RECIPE_INPUT]['run_id']
             fit = by_id[fit_id]
+            if fit['subject'] or fit['reference'] != subject['recipe']:
+                raise ValueError(f"Expected fit {fit_id} to be the recipe for {subject['name']}.")
             if not documents.recorded_inputs({'run': run}, '', fit['inputs']):
                 raise ValueError(f'Fit {fit_id} has input links that disagree with {subject["recipe"]}.')
             if fit['commit'] != revision.commit:
@@ -323,6 +337,17 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_in
         yield _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection)
 
 
+def _fit_summary(trace):
+    products = {row['run_id']: row for row in trace['products']}
+    fits, groups = {}, {}
+    for run in trace['roots']:
+        edge = products[run]['inputs'][documents.RECIPE_INPUT]
+        fit = products[edge['run_id']]
+        fits[run] = saved_products.product_identity(fit)
+        groups.setdefault(fit['content_sha256'], []).append(fit['run_id'])
+    return dict(by_evaluation=fits, identical_fit_trees=sorted(sorted(ids) for ids in groups.values() if len(ids) > 1))
+
+
 def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection):
     project_id, rows, trace = selection
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
@@ -358,6 +383,7 @@ def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type,
         context['arm_type'] = arm_type
     if trace:
         context['verified_inputs'] = trace
+        context['fit_inputs'] = _fit_summary(trace)
     return context, roster, read, doc, directions
 
 
