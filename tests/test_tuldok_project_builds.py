@@ -13,6 +13,7 @@ made to fail, stall, pause or leave out an output through BUILDABLE_*
 variables passed as extra environment. No GPU is used: the two "GPU" steps
 only declare gpu: true and sleep.
 """
+from contextlib import ExitStack
 import fcntl
 import hashlib
 import json
@@ -818,7 +819,7 @@ from pathlib import Path
 import signal, time
 hold = Path({str(hold)!r})
 lock = Path({str(self.home / builds.GPU_LOCK)!r})
-if any(fd.resolve() == lock for fd in Path('/proc/self/fd').iterdir()):
+if any(fd.resolve() == lock or fd.resolve().name.startswith('socket:[') for fd in Path('/proc/self/fd').iterdir()):
     (hold / 'leaked').touch()
 signal.signal(signal.SIGTERM, lambda *_: (hold / 'stopping').touch())
 (hold / 'ready').touch()
@@ -844,6 +845,9 @@ while not (hold / 'release').exists() and time.monotonic() < deadline:
                 time.sleep(0.02)
             with self.assertRaisesRegex(ProjectError, 'GPU is busy'), builds.gpu_slot(True):
                 pass
+            with mock.patch.dict(os.environ, TULDOK_PROJECT_HOME=str(self.temporary / 'second')):
+                with self.assertRaisesRegex(ProjectError, 'GPU is busy'), builds.gpu_slot(True):
+                    pass
             self.assertFalse((hold / 'finished').exists())
         finally:
             (hold / 'release').touch()
@@ -859,12 +863,26 @@ while not (hold / 'release').exists() and time.monotonic() < deadline:
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(0.02)
 
+        with mock.patch.dict(os.environ, TULDOK_PROJECT_HOME=str(self.temporary / 'second')), builds.gpu_slot(True):
+            pass
+
     def test_cancel_while_waiting_for_the_gpu_starts_no_command(self):
+        self._cancel_gpu_wait(other_home=False)
+
+    def test_cancel_while_waiting_for_another_profile_starts_no_command(self):
+        self._cancel_gpu_wait(other_home=True)
+
+    def _cancel_gpu_wait(self, *, other_home):
         self.home.mkdir(exist_ok=True)
         child = None
         try:
-            with (self.home / builds.GPU_LOCK).open('a') as slot:
-                fcntl.flock(slot, fcntl.LOCK_EX)
+            with ExitStack() as held:
+                if other_home:
+                    with mock.patch.dict(os.environ, TULDOK_PROJECT_HOME=str(self.temporary / 'second')):
+                        held.enter_context(builds.gpu_slot(True))
+                else:
+                    slot = held.enter_context((self.home / builds.GPU_LOCK).open('a'))
+                    fcntl.flock(slot, fcntl.LOCK_EX)
                 child = self.cli('build', self.folder, 'steps/gpu-one', '--yes', env={'CUDA_VISIBLE_DEVICES': ''})
                 deadline, output = time.monotonic() + 30, b''
                 while True:
@@ -901,6 +919,31 @@ while not (hold / 'release').exists() and time.monotonic() < deadline:
         finally:
             if child and child.poll() is None:
                 child.communicate(timeout=30)
+
+    def test_profile_wait_retries_after_release_and_allows_cpu_work(self):
+        cancel = self.temporary / 'cancel'
+        marker = self.temporary / builds.GPU_WAIT
+        with ExitStack() as held:
+            with mock.patch.dict(os.environ, TULDOK_PROJECT_HOME=str(self.temporary / 'second')):
+                held.enter_context(builds.gpu_slot(True))
+            with builds.gpu_slot(False) as cpu:
+                self.assertIsNone(cpu)
+
+            def release(_):
+                self.assertTrue(marker.exists())
+                held.close()
+
+            with mock.patch.object(builds.time, 'sleep', side_effect=release) as wait:
+                with builds.gpu_slot(True, cancel_file=str(cancel)):
+                    self.assertFalse(marker.exists())
+                    wait.assert_called_once()
+
+    def test_reservation_setup_failure_never_allows_a_gpu_launch(self):
+        with mock.patch('socket.socket.bind', side_effect=PermissionError('denied')):
+            with self.assertRaises(PermissionError), builds.gpu_slot(True):
+                self.fail('reservation failed')
+        with builds.gpu_slot(True):
+            pass
 
     def test_estimation_respects_an_occupied_slot_but_cpu_work_continues(self):
         self.home.mkdir(exist_ok=True)

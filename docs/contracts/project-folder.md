@@ -4287,9 +4287,14 @@ strays.
 
 ### The GPU lock
 
-Managed GPU builds, CUDA checks, estimates and local serving sessions that share a
-projects home use one exclusive lock at `<projects home>/gpu.lock`.
-CPU commands do not acquire it. A build step declaring `gpu: true`
+Managed GPU builds, CUDA checks, estimates and local serving sessions
+share one slot across project homes for the same Linux account in
+the same network namespace. This assumes one GPU. Tuldok reserves
+an abstract Unix socket name without listening or sending data.
+It also takes the exclusive lock at `<projects home>/gpu.lock` so
+older clients using that home still wait. CPU commands skip both locks.
+
+A build step declaring `gpu: true`
 waits without holding the project open. The start event identifies the
 attempt, including any wait. During contention, the workspace and CLI
 show “Waiting for the GPU”. The optional `waiting_for_gpu: true` appears
@@ -4312,9 +4317,11 @@ and retry. A busy CUDA interpreter check or connection also fails before
 starting the probe and preserves the prior binding. A device query error
 fails the check even if torch initially reported CUDA available.
 A serving process holds the slot even when idle because its
-model can remain resident. The lock coordinates Tuldok processes using
-that home. Other homes, external programs and the desktop can still use
-the device. Taking the lock does not measure free memory or driver health.
+model can remain resident. Older versions using another home, separate
+accounts or network namespaces with distinct homes, external programs
+and the desktop can still use the device. Taking the slot does not
+measure free memory or driver health. Run managed builds directly.
+Wrapping a build in another reservation can make it wait on itself.
 
 ### GPU memory checks
 
@@ -4344,7 +4351,7 @@ The local policy does not travel with the project.
 
 Run `tu gpu-status` in the same shell and project home to test admission
 before choosing a training command. For scripts use `tu gpu-status --json`
-or `v1.gpu_status()`. This takes the project-home GPU lock without waiting,
+or `v1.gpu_status()`. This takes the GPU slot without waiting,
 checks the current policy through the isolated NVML helper and releases
 the lock. It can create the project home and lock file. It requires no
 project or database connection. With monitoring disabled it skips the

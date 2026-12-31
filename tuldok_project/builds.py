@@ -42,6 +42,7 @@ gives plan.py the ones whose definition is unchanged.
 """
 from contextlib import ExitStack, contextmanager, nullcontext
 import datetime
+import errno
 import fcntl
 from functools import cached_property
 import hashlib
@@ -50,6 +51,7 @@ import math
 import os
 import re
 import shutil
+import socket
 import stat
 import sys
 import time
@@ -1392,9 +1394,25 @@ def _locked(acquire, wait):
         project.close()
 
 
+def _try_gpu_slot(descriptor, account):
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    try:
+        # Linux abstract names disappear when the last holder closes. Never listen.
+        account.bind(b'\0tuldok-gpu-v1-' + str(os.geteuid()).encode('ascii'))
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        return False
+    return True
+
+
 @contextmanager
 def gpu_slot(needed, *, cancel_file=None):
-    """Yield the reserved file descriptor for the custodian, or None for CPU work."""
+    """Yield both reservation descriptors for the custodian, or None for CPU work."""
     if not needed:
         yield
         return
@@ -1402,23 +1420,22 @@ def gpu_slot(needed, *, cancel_file=None):
     os.makedirs(home, exist_ok=True)
     descriptor = os.open(os.path.join(home, GPU_LOCK), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o644)
     try:
-        with ExitStack() as waiting:
-            marker = None
-            while True:
-                launcher.check_cancel(cancel_file)
-                try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as account:
+            with ExitStack() as waiting:
+                marker = None
+                while True:
+                    launcher.check_cancel(cancel_file)
+                    if _try_gpu_slot(descriptor, account):
+                        break
                     if not cancel_file:
                         raise store.ProjectError('The GPU is busy. Wait for the running build or estimate to finish '
-                                                 'or stop the serving session, then retry.', 'busy') from None
+                                                 'or stop the serving session, then retry.', 'busy')
                     if marker is None:
                         marker = os.path.join(os.path.dirname(cancel_file), GPU_WAIT)
                         os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
                         waiting.callback(os.unlink, marker)
                     time.sleep(0.1)
-        yield descriptor
+            yield descriptor, account.fileno()
     finally:
         os.close(descriptor)
 
