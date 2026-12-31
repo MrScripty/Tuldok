@@ -557,6 +557,64 @@ if step == 2:
         self.assertTrue(all('checkpoint_history' not in r for r in current['lineage']))
         historical = json.loads(self.cli(*args, '--json').stdout)
         self.assertEqual(historical['lineage'], result['lineage'])
+        with mock.patch.object(checkpoints, '_audit_state', side_effect=AssertionError):
+            self.assertEqual(v1.verify_restores(self.folder, current['lineage'][0]['run'])['status'], 'empty')
+        prior = v1.verify_restores(self.folder, scored)
+        self.assertEqual(prior['status'], 'incomplete')
+        self.assertEqual(prior['checks'][0]['fit'], finished)
+
+    def test_check_scored_restores_verifies_only_selected_steps_and_rechecks_bytes(self):
+        middle, later, finished = self.score_after_two_stops()
+        with v1.Project(self.folder) as project:
+            score = project.compare('score', 'fit-a', 'zero', 'error')['lineage'][0]['run']
+        runs = self.runs()
+        # A newer save unrelated to this score has been damaged.
+        (self.payload.parent.parent / 'step-4' / 'state').write_bytes(b'!')
+        report = v1.verify_restores(self.folder, score[:10])
+        self.assertEqual(report['format'], v1.capabilities()['verify_restores']['format'])
+        self.assertEqual((report['run'], report['status']), (score, 'verified'))
+        self.assertEqual([(row['fit'], row['child'], row['run'], row['step'], row['identity'],
+                           row['status'], row['bytes']) for row in report['checks']], [
+            (finished, finished, middle, 6, later['identity'], 'verified', 1),
+            (finished, middle, self.selection['run'], 2, self.selection['identity'], 'verified', 1)])
+        args = ('run', self.folder, score, '--verify-restores')
+        result = self.cli(*args, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['restore_check'], report)
+        with mock.patch.object(checkpoints, '_AUDIT_BYTES', 1):
+            limited = v1.verify_restores(self.folder, score)
+            self.assertEqual(limited['status'], 'incomplete')
+            self.assertEqual([r['status'] for r in limited['checks']], ['verified', 'over-budget'])
+        before = self.payload.stat()
+        self.payload.write_bytes(b'x')
+        os.utime(self.payload, ns=(before.st_atime_ns, before.st_mtime_ns))
+        damaged = self.cli(*args)
+        self.assertEqual(damaged.returncode, 1, damaged.stderr)
+        self.assertIn(self.selection['run'], damaged.stdout)
+        self.assertIn('invalid', damaged.stdout)
+        self.assertIn('incomplete', damaged.stdout)
+        self.payload.unlink()
+        self.assertEqual(v1.verify_restores(self.folder, score)['checks'][1]['status'], 'invalid')
+        self.payload.parent.rename(self.payload.parent.with_name('retired'))
+        self.assertEqual(v1.verify_restores(self.folder, score)['checks'][1]['status'], 'unavailable')
+        self.assertEqual(self.runs(), runs)
+
+    def test_restore_check_rejects_partial_and_unconfirmed_histories(self):
+        middle, _, finished = self.score_after_two_stops()
+        with mock.patch.object(continuation, 'MAX_SELECTIONS', 1), \
+                mock.patch.object(checkpoints, '_audit_state', side_effect=AssertionError):
+            report = v1.verify_restores(self.folder, finished)
+            self.assertEqual(report['status'], 'incomplete')
+            self.assertEqual(report['issues'], [{'fit': finished, 'state': 'truncated'}])
+            self.assertEqual(report['checks'], [])
+        with self.opened() as project:
+            project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (middle,))
+        report = v1.verify_restores(self.folder, finished)
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['checks'][1]['restoration'], 'unrecorded')
+        with self.opened() as project:
+            project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (finished,))
+        self.assertEqual(v1.verify_restores(self.folder, finished)['issues'][0]['state'], 'unavailable')
 
     def test_history_bounds_and_inconsistent_selections(self):
         middle, later, finished = self.score_after_two_stops()

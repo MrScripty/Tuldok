@@ -32,6 +32,11 @@ from metadata, use `tu plan project --continue-at RUN STEP`.
 If restoration failed, inspect the earlier attempt shown by `tu run`.
 `tu resume` checks a research receipt. It never selects a training checkpoint.
 
+**Investigating a score after resuming training?** Use
+`tu run project SCORE_RUN --verify-restores --json` to
+[check the selected files](contracts/project-folder.md#verify-the-selected-checkpoints-behind-a-result).
+Look at `restore_check.status`. An empty history provides no checkpoint evidence.
+
 **Bringing a script?** [Choose between an exploratory trial and a committed build](#choose-the-route-before-the-next-run).
 
 Use the [private launcher](research-projects.md#install-a-private-research-profile)
