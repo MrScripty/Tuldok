@@ -948,12 +948,13 @@ def compare_saved_switches(project, directory, benchmark, metric, *, arms, facto
 
 
 def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed',
-                             arm_type='string'):
+                             arm_type='string', case_ids=None, all_cases=False):
     """Compare complete paired two-by-two evaluations by committed recipe settings, offline."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare(project, Path(directory), benchmark, metric, arms=arms,
-                                        change=change, split=split, seed_key=seed_key, arm_type=arm_type)
+                                        change=change, split=split, seed_key=seed_key, arm_type=arm_type,
+                                        case_ids=case_ids, all_cases=all_cases)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved conditions: {exc}', 'invalid') from exc
 
@@ -1047,6 +1048,21 @@ def _offline_evidence_capabilities(actions):
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
     seeds['optional_result_keys'] = ['arm_type']
     seeds['atomic'] = True
+    conditions = operation('compare_saved_conditions', 'tu compare-saved-conditions',
+                           ['project', 'directory', 'benchmark', 'metric', 'arms', 'change', 'split'],
+                           'tuldok_saved_conditions_v1',
+                           ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path',
+                            'arms', 'cases', 'status', 'fit_lineage_verified', 'seed_key', 'metric', 'better',
+                            'change', 'split', 'pairs', 'pooled', 'levels', 'interaction'])
+    props = conditions['arguments']['properties']
+    for field in ('arms', 'change', 'split'):
+        props[field] = dict(type='array', minItems=3, maxItems=3, items=dict(type='string'))
+    props.update(seed_key=dict(type='string'), arm_type=dict(type='string', enum=['string', 'integer', 'boolean']),
+                 case_ids=dict(type='array', minItems=1, uniqueItems=True, items=dict(type='string', minLength=1)),
+                 all_cases=dict(type='boolean'))
+    conditions['arguments']['not'] = dict(required=['case_ids', 'all_cases'], properties={'all_cases': {'const': True}})
+    conditions['optional_result_keys'] = ['arm_type', 'case_details']
+    conditions['atomic'] = True
     files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
                       'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])
     files['arguments']['properties']['files'] = {
@@ -1065,6 +1081,7 @@ def _offline_evidence_capabilities(actions):
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
             'compare_saved_seed_metrics': seeds,
+            'compare_saved_conditions': conditions,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
                 selectors, 'tuldok_saved_comparison_v1', comparison_keys),

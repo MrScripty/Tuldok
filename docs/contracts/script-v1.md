@@ -192,6 +192,31 @@ and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
 
+## Inspect both arms of a paired case
+
+Use [saved conditions](project-folder.md#compare-saved-conditions-offline)
+when every case has two measurements under each of two conditions.
+The report keeps the full study summary and optionally adds case details.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_conditions(
+    "project", "saved", "test", "ordinary", arms=("objective", "direct", "jepa"),
+    change=("method", "magnitude", "density"), split=("future", "continue", "turn"),
+    case_ids=["scene-8000030", "scene-8000043"],
+)
+for case in report["case_details"]:
+    for level in case["levels"]:
+        for pair, row in zip(report["pairs"], level["before"]["by_seed"], strict=True):
+            print(case["case"], level["level"], pair["seed"], row["gap"])
+```
+
+Use `all_cases=True` in place of `case_ids` to include every case.
+Each gap is the candidate score minus the baseline score. Check
+`better` for the direction of improvement. A failure raises `v1.Error`
+without returning partial results.
+
 ## Compare seed agreement in a saved export
 
 Use the historical Git project and a complete, trusted export.
