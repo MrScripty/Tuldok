@@ -830,6 +830,15 @@ def verify_saved_inputs_many(directory, runs):
         raise Error(f'Cannot verify saved inputs: {exc}', 'invalid') from exc
 
 
+def verify_saved_benchmark_inputs(directory, benchmark, *, expect=None):
+    """Verify up to 256 saved subjects and their input trees, optionally pinning products.json."""
+    from . import saved_products
+    try:
+        return saved_products.verify_benchmark_inputs(directory, benchmark, expect=expect)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify saved benchmark inputs: {exc}', 'invalid') from exc
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -1074,9 +1083,14 @@ def _offline_evidence_capabilities(actions):
     traces['arguments']['properties']['runs'] = {
         'type': 'array', 'minItems': 1, 'maxItems': 256, 'uniqueItems': True, 'items': {'type': 'string'}}
     traces['atomic'] = True
+    benchmark = operation('verify_saved_benchmark_inputs', 'tu verify-products --trace-benchmark',
+                          ['directory', 'benchmark'], traces['result_format'], traces['result_keys'])
+    benchmark['arguments']['properties']['expect'] = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
+    benchmark['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
             'verify_saved_files': files,
             'verify_saved_inputs_many': traces,
+            'verify_saved_benchmark_inputs': benchmark,
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,

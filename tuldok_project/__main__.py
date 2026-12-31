@@ -746,6 +746,10 @@ def _parser(only=None):
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
+    verify_products.add_argument('--expect-inventory', metavar='SHA256',
+                                 help='require this products.json digest with --trace-benchmark')
+    verification.add_argument('--trace-benchmark', metavar='NAME',
+                              help='trace all saved subjects of one benchmark, up to 256, in a --with-lineage export')
     verification.add_argument('--trace', metavar='RUN', action='append',
                               help='verify a run and its recorded inputs in a --with-lineage export (repeatable)')
     verification.add_argument('--file', nargs=2, action='append', metavar=('RUN', 'PATH'),
@@ -2255,9 +2259,16 @@ def _saved_products(arguments, selection=None):
                                               with_inputs=arguments.with_inputs)
         elif selection is None:
             path = arguments.directory
-            if arguments.trace is not None:
-                report = (saved_products.verify_inputs(path, arguments.trace[0]) if len(arguments.trace) == 1
-                          else saved_products.verify_inputs_many(path, arguments.trace))
+            if arguments.expect_inventory is not None and arguments.trace_benchmark is None:
+                raise ValueError('--expect-inventory requires --trace-benchmark.')
+            if arguments.trace is not None or arguments.trace_benchmark is not None:
+                if arguments.trace_benchmark is not None:
+                    report = saved_products.verify_benchmark_inputs(path, arguments.trace_benchmark,
+                                                                   expect=arguments.expect_inventory)
+                elif len(arguments.trace) == 1:
+                    report = saved_products.verify_inputs(path, arguments.trace[0])
+                else:
+                    report = saved_products.verify_inputs_many(path, arguments.trace)
                 if arguments.json:
                     _json(report)
                 else:
@@ -2298,7 +2309,7 @@ def _saved_products(arguments, selection=None):
             arguments.command, 'save' if selection else 'verify')
         print(f'Cannot {action} products: {exc}', file=sys.stderr)
         if (arguments.command == 'verify-products' and not arguments.layout and not arguments.file
-                and arguments.trace is None
+                and arguments.trace is None and arguments.trace_benchmark is None
                 and os.path.isfile(os.path.abspath(arguments.directory) + '.layout.json')):
             print('If Git omitted empty directories, use tu restore-products DIRECTORY --save-to NEW_DIRECTORY. '
                   'Missing or changed files still require the original copy.', file=sys.stderr)
