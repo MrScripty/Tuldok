@@ -1,0 +1,38 @@
+{
+  "runs": {
+    "plume-gather-s17": "50529229aff1484294cf73eb2663fca0",
+    "plume-gather-s29": "c8b0263b12204a1c816656ae4302fcc9",
+    "plume-scatter-s17": "9f9edac833f2428f98e3e0f5ce9180a8",
+    "plume-scatter-s29": "57da8609fedf457891e374b0b646c551"
+  },
+  "counts": {
+    "reports": 288,
+    "matched": 13440,
+    "missing": 384,
+    "both_directions": 20
+  },
+  "example": {
+    "matched": 48,
+    "total": 48,
+    "excluded": {
+      "subject_only": 0,
+      "baseline_only": 0,
+      "target_mismatch": 0,
+      "missing_value": 0,
+      "overflow": 0
+    },
+    "first_worse": {
+      "step": 1,
+      "value": 0.060219978780562664,
+      "baseline": 0.058254518886990146,
+      "difference": 0.0019654598935725173
+    },
+    "largest_worse": {
+      "step": 31,
+      "value": 0.9234933300888752,
+      "baseline": 0.848630095485308,
+      "difference": 0.07486323460356725
+    },
+    "largest_better": null
+  }
+}

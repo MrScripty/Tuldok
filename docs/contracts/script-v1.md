@@ -785,6 +785,22 @@ The CLI refuses to rank changes if either producer cannot be checked
 or the metric lacks a direction. This ranks individual measurements.
 Use a multi-seed matrix report to examine variation across fits.
 
+When both verified traces for the selected case and full group have
+recorded steps and the selected measurement is available, check
+`comparison.trace_changes`. Each highlighted point has `step`, `value`,
+`baseline` and the signed `difference`. For a directed metric,
+`first_worse`, `largest_worse` and `largest_better` are null when
+absent. For a neutral metric, `largest_change` uses absolute size.
+Ties favor the earliest recorded step. In Benchmarks, select a
+highlight to see both predictions beside their recorded reference.
+
+`total` counts distinct steps across both traces. `matched` counts
+comparable steps. `excluded` counts `subject_only`, `baseline_only`,
+`target_mismatch`, `missing_value` and `overflow` separately. The
+reader compares recorded targets exactly and never interpolates.
+Matching display values alone cannot prove the underlying inputs
+were identical. Use the producer records to check provenance.
+
 Read `lineage` for producing runs and commits. Check `truncated` before
 assuming the list is complete. Inspect `comparison.lineage` separately.
 For resumed fits, read the optional `checkpoint_history` on the recipe

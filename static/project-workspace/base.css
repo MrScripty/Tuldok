@@ -1149,6 +1149,12 @@ div.trn-thumb { display: grid; place-items: center; text-align: center; padding:
 .measurement-source { overflow-wrap: anywhere; }
 .trace-list .btn[aria-pressed] { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; width: 100%; margin: 3px 0; white-space: normal; overflow-wrap: anywhere; }
 .trace-list .btn[aria-pressed=true] { background: var(--accent-wash); border-color: var(--accent); }
+.trace-changes { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.trace-changes p { margin: 4px 0; }
+.trace-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.trace-picks .btn { white-space: normal; text-align: left; }
+.trace-picks [aria-pressed=true] { background: var(--accent-wash); border-color: var(--accent); }
+.trace-preview { border-inline-start: 3px solid var(--accent); padding-inline-start: 10px; font-variant-numeric: tabular-nums; }
 .trace-detail { overflow-wrap: anywhere; min-width: 0; }
 .trace-scroll table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 .trace-detail caption { padding: 10px 6px 2px; font-weight: 600; text-align: left; }

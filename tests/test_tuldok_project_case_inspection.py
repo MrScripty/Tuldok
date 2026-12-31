@@ -105,6 +105,45 @@ class Trace(unittest.TestCase):
         self.file.write_text(json.dumps(rows))
         return cases._trace(self.file.read_bytes(), 'a', 'error', 3)
 
+    def test_trace_changes_pair_only_measured_steps_with_the_same_target(self):
+        def point(step, value, target='A'):
+            return dict(step=step, value=value, target=target)
+        left = [point(0, 4), point(2, 9), point(3, 1), point(4, None), point(5, 4), point(6, 5),
+                point(7, 1e308), point(9, 5), point(11, 5)]
+        right = [point(0, 4), point(1, 1), point(2, 1, 'B'), point(3, 3), point(4, 0), point(5, 3),
+                 point(6, 2), point(7, -1e308), point(9, 2), point(11, 1, 1)]
+        report = cases._trace_changes(left, right, 'lower')
+        self.assertEqual(report['excluded'], dict(subject_only=0, baseline_only=1, target_mismatch=2,
+                                                  missing_value=1, overflow=1))
+        self.assertEqual((report['matched'], report['total']), (5, 10))
+        self.assertEqual(report['first_worse']['step'], 5)
+        self.assertEqual(report['largest_worse'], dict(step=6, value=5, baseline=2, difference=3))
+        self.assertEqual(report['largest_better']['step'], 3)
+        reverse = cases._trace_changes(right, left, 'higher')
+        self.assertEqual(reverse['largest_worse']['difference'], -3)
+        self.assertEqual(reverse['excluded']['subject_only'], 1)
+        neutral = cases._trace_changes(left, right, 'none')
+        self.assertEqual(neutral['largest_change']['step'], 6)
+        self.assertNotIn('first_worse', neutral)
+        self.assertNotIn('largest_better', neutral)
+        self.assertNotIn('largest_worse', neutral)
+
+    def test_trace_changes_distinguish_equal_unmatched_and_unstepped(self):
+        pt = dict(step=0, value=3, target='1')
+        equal = cases._trace_changes([pt], [pt], 'lower')
+        self.assertEqual(equal['matched'], 1)
+        self.assertIsNone(equal['largest_worse'])
+        self.assertIsNone(equal['first_worse'])
+        self.assertIsNone(equal['largest_better'])
+        self.assertIsNone(cases._trace_changes([pt], [], 'lower'))
+        self.assertIsNone(cases._trace_changes([dict(pt, step=None)], [pt], 'higher'))
+        no_match = cases._trace_changes([pt], [dict(pt, target=1)], 'lower')
+        self.assertEqual(no_match['matched'], 0)
+        self.assertEqual(no_match['excluded']['target_mismatch'], 1)
+        wide = cases._trace_changes([dict(pt, value=2**53-1)], [dict(pt, value=-2)], 'lower')
+        self.assertEqual(wide['excluded']['overflow'], 1)
+        self.assertIsNone(wide['first_worse'])
+
     def test_out_of_order_and_different_cases(self):
         rows, problem = self.read([self.row, dict(self.row, case='b'), dict(self.row, step=1, error=1)])
         self.assertIsNone(problem)
@@ -151,6 +190,13 @@ for i in range(65):
     if i == 1 and arguments.name == 'zero':
         row.update(value=None, reason='Missing control')
     values.append(row)
+control = arguments.name == 'zero'
+points = [(0, 1), (2 if control else 1, 1), (3, None), (4, 0 if control else 99),
+          (5, 1 if control else 0), (8, 1 if control else 5), (42, value)]
+with open(os.path.join(arguments.out, 'predictions.json'), 'w') as handle:
+    json.dump([dict(case='item-64', step=k, target='other' if control and k == 4 else 'same',
+                    prediction=arguments.name, error=v) for k, v in reversed(points)], handle)
+
 """ + source[source.index('document = '):])
     fixture.commit('A low loss with the largest regression')
     fixture.build_all()
@@ -658,6 +704,18 @@ document = """))
         self.assertEqual([r['difference'] for r in combined], list(range(64, 1, -1)) + [-10, None])
         self.assertEqual([r['outcome'] for r in combined], ['worse'] * 63 + ['better', 'missing'])
         self.assertEqual(first['selected'], 'item-64')
+        changes = first['comparison']['trace_changes']
+        self.assertEqual((changes['matched'], changes['total']), (4, 8))
+        self.assertEqual(changes['first_worse']['step'], 8)
+        self.assertEqual(changes['largest_worse']['step'], 42)
+        self.assertEqual(changes['largest_better']['step'], 5)
+        self.assertNotIn('trace_changes', last['comparison'])
+        with v1.Project(self.folder) as project:
+            pinned = project.inspect_case(dict(benchmark='score', subject='fit-a', baseline='zero', metric='error',
+                                               case='item-64', case_group=first['selected_group'],
+                                               run=first['lineage'][0]['run'],
+                                               baseline_run=first['comparison']['lineage'][0]['run']))
+            self.assertEqual(pinned['comparison']['trace_changes'], changes)
         self.assertEqual(first['total'], 65)
         self.assertEqual(last['rows'][-1]['baseline_reason'], 'Missing control')
         self.assertEqual(first['comparison']['counts'], dict(lower=1, higher=63, equal=0, missing=1))
@@ -670,6 +728,11 @@ document = """))
             self.assertEqual(project.compare('score', 'fit-a', 'zero', 'error')['selected'], 'item-00')
         self.assertEqual(self.runs(), before)
         text = self.ranked(*options, '--limit', '1')
+        self.assertIn('Matched 4 of 8 recorded steps', text)
+        self.assertIn('First regression at step 8', text)
+        self.assertIn('Largest regression at step 42', text)
+        self.assertIn('Largest improvement at step 5', text)
+        self.assertIn('1 different reference', text)
         for expected in ('worst change first', 'item-64', 'difference', 'worse'):
             self.assertIn(expected, text)
 
