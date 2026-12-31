@@ -931,8 +931,8 @@ def _parser(only=None):
                          help='show both arm scores for this case, repeat for more cases')
     details.add_argument('--all-cases', action='store_true', help='include every case in ID order')
     conditions.add_argument('--json', action='store_true', help='include evaluation identities and per-seed results')
-    live_scan = add('compare-weights', [reading], 'scan SafeTensors weights in two runs, up to 1B matched parameters')
-    saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors products offline')
+    live_scan = add('compare-weights', [reading], 'compare SafeTensors across runs')
+    saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors offline')
     saved_scan.add_argument('directory', help='directory from products --save-to')
     saved_scan.add_argument('--other-directory', help='separate saved directory for the baseline')
     saved_scan.add_argument('--json', action='store_true', help='print the full report and saved run identities')
@@ -943,8 +943,8 @@ def _parser(only=None):
         scan.add_argument('other_run', help='baseline ' + selector)
         scan.add_argument('other_path', help='baseline product path to a SafeTensors file or index')
         scan.add_argument('--layer', action='append', help='exact layer name, repeat to select more')
-        scan.add_argument('--engine', choices=('python', 'numpy'), default='python',
-                          help='use numpy for faster scans if installed in this interpreter')
+        scan.add_argument('--engine', choices=('python', 'numpy', 'exact'), default='python',
+                          help='use numpy for faster numerical scans or exact for tensor byte identity')
     audit = add('contamination', [reading], 'check two data runs for training and benchmark overlap')
     audit.add_argument('training', help='training data run ID or prefix, all records by default')
     audit.add_argument('benchmark', help='benchmark data run ID or prefix, all records by default')
@@ -3614,10 +3614,27 @@ def _compare_saved_weights(arguments):
     return _weight_report(arguments, result)
 
 
+def _weight_identity(result):
+    total = result['total']
+    verdict = {True: 'identical', False: 'different', None: 'inconclusive'}[total['identical']]
+    print(f"Tensor bytes {verdict} · {total['changed_tensors']} changed among compared tensors")
+    print('This check does not test for nonfinite values.')
+    changed = [row for row in result['tensors'] if not row['identical']]
+    for row in changed[:20]:
+        name = row['array']
+        print('  ' + (ascii(name) if len(name) <= 100 else ascii(name[:97] + '…')))
+    if len(changed) > 20:
+        print('Showing 20 changed tensors. Use --json for all rows.')
+
+
 def _weight_report(arguments, result):
     coverage, total = result['coverage'], result['total']
     complete = coverage['selection_complete']
-    valid = complete and not total['nonfinite'] and total['difference_norm'] is not None
+    exact = result['engine'] == 'exact'
+    if exact:
+        status = {True: 0, False: 4, None: 3}[total['identical']]
+    else:
+        status = 0 if complete and not total['nonfinite'] and total['difference_norm'] is not None else 3
     if arguments.json:
         _json(result)
     else:
@@ -3637,6 +3654,9 @@ def _weight_report(arguments, result):
             print(f"Incomplete selection · candidate only {len(result['only_here'])} · "
                   f"baseline only {len(result['only_there'])} · reshaped {len(result['reshaped'])} · "
                   f"unread {len(result['unread'])}")
+        if exact:
+            _weight_identity(result)
+            return status
         print(f"Matched L2 difference {_number(total['difference_norm'])} · "
               f"relative change {_number(total['relative_change'])} · nonfinite values {total['nonfinite']}")
         # Put undefined results first. Bound both dimensions before padding the table.
@@ -3651,7 +3671,7 @@ def _weight_report(arguments, result):
             rows.append((label, row['parameters'], _number(row['difference_norm']),
                          _number(row['largest_change']), row['nonfinite']))
         _columns(rows)
-    return 0 if valid else 3
+    return status
 
 
 def _contamination(arguments, dsn):

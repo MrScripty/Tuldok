@@ -7019,7 +7019,7 @@ tu compare-weights PROJECT CANDIDATE model.safetensors.index.json \
   BASELINE model.safetensors.index.json --engine numpy --json > comparison.json
 ```
 
-The default `python` engine works without NumPy. The optional `numpy`
+The default numerical `python` engine works without NumPy. The optional `numpy`
 engine requires NumPy in the interpreter running Tuldok, even if the
 training interpreter already has it. A missing package returns
 `not-ready`. Neither engine starts training or uses the GPU. The
@@ -7058,6 +7058,57 @@ with CLI exit status 3. Status 0 applies to the selected scope.
 Require `coverage.complete` as well for a whole-model conclusion.
 Damage, file replacement detected during a read or an exceeded limit
 refuses the comparison. Discard output from an interrupted scan.
+
+#### Check whether a replay changed any tensor bytes
+
+Use the exact engine to check a replay, a resharded model or a change
+to the checkpoint schedule. It works with local products and
+[verified exports](#compare-saved-weights-offline) using only the
+standard library for tensor comparison.
+
+```sh
+tu compare-weights PROJECT REPLAY model.safetensors ORIGINAL model.safetensors --engine exact
+tu compare-saved-weights EXPORT REPLAY model.safetensors ORIGINAL model.safetensors --engine exact --json
+```
+
+The result compares each supported tensor by name, shape, dtype and
+stored bytes across shard layouts. File metadata and tensor order
+may differ. A sign change on zero, different NaN payloads and adjacent
+64-bit integers are distinguishable. Identical bytes can still encode
+NaN or infinity. Use a numerical scan to check finiteness or measure
+the size of a change.
+
+| CLI exit | Meaning for the selected scope |
+| --- | --- |
+| 0 | Every tensor matched exactly and at least one parameter was compared. |
+| 4 | The selection was fully compared and at least one tensor changed. |
+| 3 | Inconclusive. No values, missing names, different shapes or types, or unsupported data. |
+
+File and verification errors refuse the operation. Inspect the
+diagnostic before retrying. Use `--json` for the full list beyond the
+first 20 changed names. A layer selection can be conclusive even if
+other layers differ. Check whole-model coverage separately.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_weights(folder, replay, "model.safetensors",
+                            original, "model.safetensors", engine="exact")
+if report["coverage"]["complete"] and report["total"]["identical"] is True:
+    print("All tensor bytes matched")
+else:
+    print(report["coverage"], report["total"])
+    print([row["array"] for row in report["tensors"] if not row["identical"]])
+```
+
+Both Python readers return `tuldok_weight_identity_v1` in this mode.
+Each compared row gives `array`, `parameters` and `identical`. The total
+gives the compared parameter count, `changed_tensors` among those
+compared and `identical` for the selection, null if inconclusive.
+`unread` includes pairs with different dtypes. The scan reads up to
+256 KiB per side per chunk with the same local parameter limit as
+the numerical scan. See the [three-project comparison](../plans/single-computer-ai-research/m12-exact-weights.md)
+for measured costs.
 
 #### Check which inputs a saved score names
 
