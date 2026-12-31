@@ -3060,6 +3060,12 @@ if first < step < total and stop.requested():
     stop.finish(item)
 ```
 
+If a scheduled write starts without a pending request, check again
+after the checkpoint phase closes. When `first < step < total` and
+`stop.requested()` is now true, call `stop.finish(item)` with that
+published checkpoint before starting the next update. Reuse its
+original prefix. A second write could collide with the occupied step.
+
 At a scheduled boundary this records the ordinary prefix. Between
 boundaries the prefix includes the global stop step. The pending
 write has no duration in either prefix. A stop at step 739 with saves

@@ -201,6 +201,9 @@ def train(cfg, data, out, *, bare=False, resume=None):
                         size = item.size
                         if phase:
                             phase.retain_total(size)
+                    # A request can arrive while the scheduled save is being written.
+                    if fit.step > first and stop.requested():
+                        stop.finish(item)
                 else:
                     with (out / 'state.pt').open('wb') as stream:
                         fit.write(stream)

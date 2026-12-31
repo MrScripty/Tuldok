@@ -188,6 +188,27 @@ class Evidence(unittest.TestCase):
                    for p in root.glob('*.py') if p.name != 'probes.py'}
         self.assertEqual(current, bundled)
 
+    def test_late_stop_qualification_preserves_the_reference_training_run(self):
+        inventory = study.b1.read(study.REFERENCE.with_name('r39-sources.json'))
+        prior = study.b1.read(study.REFERENCE.with_name('g39-sources.json'))
+        report = study.b1.read(study.REFERENCE.with_name('r39-decoder.json'))
+        self.assertEqual(study.b1.digest(inventory), report['sources'])
+        self.assertEqual(inventory.keys(), prior.keys())
+        self.assertEqual([k for k in prior if prior[k] != inventory[k]], ['code/train.py'])
+        stops = study.b1.read(study.REFERENCE.with_name('r39-continuation.json'))
+        previous = study.b1.read(study.REFERENCE.with_name('g39-decoder.json'))
+        for key, step, reference in [('previous', 25, previous), ('corrected', 24, report)]:
+            row = stops[key]
+            self.assertLess(0, row['times']['bytes_before'])
+            self.assertLess(row['times']['bytes_before'], row['times']['bytes_after'])
+            self.assertLess(row['times']['bytes_after'], row['times']['checkpoint_bytes'])
+            self.assertEqual(row['times']['saved'], step)
+            self.assertEqual(row['effective']['attempts'][1]['restored_step'], step)
+            self.assertEqual(row['effective']['logged_step_gap'], 0)
+            observed = dict(row['direct'], **row['validation'])
+            self.assertEqual(observed.pop('cases'), reference['trials'][0]['ranking'])
+            self.assertEqual(observed, reference['standard'])
+
     def test_offline_diagnostics_preserve_training_sources(self):
         try:
             if not metadata.version('torch').endswith('+cpu'):
@@ -203,6 +224,8 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
+            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('r39-sources.json')))
+            sources['code/train.py'] = study.b1.read(study.REFERENCE.with_name('g39-sources.json'))['code/train.py']
             self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('g39-sources.json')))
             prior = study.b1.read(study.REFERENCE.with_name('b48-joint-sources.json'))
             sources['code/tuldok_log/memory.py'] = prior['code/tuldok_log/memory.py']
@@ -333,7 +356,7 @@ class Evidence(unittest.TestCase):
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
         verification = ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json',
                         'r28-decoder.json', 'r28-memory-decoder.json', 'b48-decoder.json', 'b48-joint-decoder.json',
-                        'g39-decoder.json')
+                        'g39-decoder.json', 'r39-decoder.json')
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', *verification)
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):

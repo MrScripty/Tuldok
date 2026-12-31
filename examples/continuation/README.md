@@ -84,9 +84,13 @@ with CheckpointStop() as stop:
         stopping = fit.step < total and stop.requested()
         if stopping or fit.step % save_every == 0:
             saved = fit.save(writer)
-            if stopping:
+            if fit.step < total and stop.requested():
                 stop.finish(saved)
 ```
+
+Check again after saving. A request that arrives during a slow write
+can use the checkpoint you just published. After the final check, a
+later request may still have to wait for another safe boundary.
 
 Let the exit from `finish` reach the command launcher. Do not publish
 final outputs on that path. For accumulation, either preserve the
