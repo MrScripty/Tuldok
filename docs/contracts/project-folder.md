@@ -8222,6 +8222,25 @@ observation. The timings cannot establish exact update durations or
 prove the use of new samples. A missing observation is null. Older records
 and unconfirmed restorations omit these fields.
 
+For confirmed continuations, compare these observations with
+`first_logged_after_checkpoint` and `first_logged_after_parent`
+in the run's `restoration` object. Each gives the first recorded
+`step` above that boundary and `log_seconds` from the metric's `time`
+field. Tuldok's Logger starts this clock when the trainer creates it.
+For example, a child restored at 600 can log 601 first, while the
+launcher first sees 609. If the parent logged through 750, the first
+metric past the parent might be 751. Sparse logging can skip earlier
+optimizer steps. Do not subtract the trainer's log time from the
+launcher's staging clock to estimate recovery cost.
+
+After the child exits, the builder reads up to the first 128 KiB
+and examines at most 1,024 complete metric lines in order. It stops at
+an invalid step or time, repeated or decreasing step, or decreasing
+time. A missing boundary, unsafe file or insufficient prefix leaves
+the corresponding answer null. The check never fills gaps from later
+samples. Older reports omit the fields. Inspect both readings using
+`tu run FOLDER RUN` or the restoration details in the workspace.
+
 To continue again from an interrupted child, select a later save than
 the restored step. The child's confirmation must still match. A recorded
 verification failure rules out that child even if someone later edits
