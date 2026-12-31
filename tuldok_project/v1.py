@@ -812,6 +812,15 @@ def verify_backup(directory, *, expect=None, checkpoints=False):
     return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
 
 
+def replay_preparation(collection, project, revision, step, products, outputs, *, check=False):
+    """Run trusted local preparation functions, including in preview, and compare with committed inputs."""
+    from . import research_preparation, snapshot
+    try:
+        return research_preparation.replay(collection, project, revision, step, products, outputs, check)
+    except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify preparation. {exc}', 'invalid') from exc
+
+
 def verify_saved_inputs(directory, run):
     """Verify a saved run and all recorded upstream products without a database."""
     from . import saved_products
@@ -1134,6 +1143,8 @@ def capabilities():
                                 'source_only': {'requires_database': False, 'executes_project_code': False},
                                 'requires_database': True, 'requires_new_directory': True,
                                 'requires_trusted_backup': True, 'requires_expected_sha256': True},
+            'replay_preparation': {'python': 'v1.replay_preparation', 'requires_database': False,
+                                   'trusted_python': True, 'check': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
