@@ -176,11 +176,11 @@ def _parser(only=None):
     commands = parser.add_subparsers(dest='command', required=True, metavar='COMMAND', title='commands')
     if only is not None:
         commands = _OneCommand(commands, only)
-    check = commands.add_parser('check', help='check a project folder against the format')
+    check = commands.add_parser('check', help='validate a project folder')
     check.add_argument('folder', help='the project folder (the one holding tuldok.json)')
     check.add_argument('--no-code', action='store_true', help='do not look up paths in the code root')
     check.add_argument('--json', action='store_true', help='print the report as one JSON object')
-    doctor = commands.add_parser('doctor', help='check the local installation and optional project runtime',
+    doctor = commands.add_parser('doctor', help='check installation and optional project runtime',
                                  description='Query local storage without opening a project. An explicitly chosen '
                                              'trusted Python runs in isolation with CUDA hidden to compare package pins.')
     doctor.add_argument('folder', nargs='?', help='optional project folder containing tuldok.json')
@@ -190,16 +190,16 @@ def _parser(only=None):
     doctor.add_argument('--check-run-paths', action='store_true',
                         help='check saved run and product directories against the current project home')
     doctor.add_argument('--json', action='store_true', help='print the checks and recovery actions as JSON')
-    gpu = commands.add_parser('gpu-status', help='check GPU memory and desktop sharing without starting CUDA')
+    gpu = commands.add_parser('gpu-status', help='check GPU memory and desktop use without starting CUDA')
     gpu.add_argument('--observe', type=_positive, metavar='SECONDS',
                      help='recheck for 1–300 seconds after admission, stopping at the first refusal')
     gpu.add_argument('--json', action='store_true', help='print policy, aggregate readings and decision as JSON')
-    home = commands.add_parser('home', help="show the directory that holds every project's local home",
+    home = commands.add_parser('home', help="show the parent directory of local project homes",
                                description="Show the directory that holds every project's local home, or save it "
                                            'as a setting with --set.')
     home.add_argument('--set', metavar='PATH', help='save this absolute path as the setting; made when missing')
     home.add_argument('--json', action='store_true', help='print one JSON document')
-    new = commands.add_parser('new', help='make a new project folder holding tuldok.json alone',
+    new = commands.add_parser('new', help='create a folder with only tuldok.json',
                               description='Make a new project folder holding tuldok.json alone.')
     new.add_argument('folder', help='the folder to make; it must not exist, or be an empty directory')
     new.add_argument('--name', required=True, help='the name of the project, 1 to 120 characters')
