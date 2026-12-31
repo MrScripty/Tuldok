@@ -1,0 +1,125 @@
+{
+  "all_states": {
+    "n": 131072,
+    "changed": 26568,
+    "correct_better": 13572,
+    "reverse_better": 12996,
+    "benefit": 4.681368470480677e-05
+  },
+  "disjoint": {
+    "n": 8192,
+    "changed": 2006,
+    "correct_better": 1162,
+    "reverse_better": 844,
+    "benefit": 0.0001535922397459023
+  },
+  "shared": {
+    "n": 122880,
+    "changed": 24562,
+    "correct_better": 12410,
+    "reverse_better": 12152,
+    "benefit": 3.9695114368733734e-05
+  },
+  "control": 0.0292540399564315,
+  "correct": 0.02576797644945117,
+  "reverse": 0.025467177919570982,
+  "frozen": 0.0238932554013086,
+  "correct_wins": 34,
+  "frozen_wins": 37,
+  "reverse_wins": 37,
+  "changed_winner": 5,
+  "order_wins": 30,
+  "exploratory": {
+    "final_decision": {
+      "act": {
+        "count": 2248,
+        "coasting_optimal": 1784,
+        "contribution": 0.00016022396753314263
+      },
+      "coast": {
+        "count": 5492,
+        "coasting_optimal": 2563,
+        "contribution": 5.848966385338764e-05
+      },
+      "opposite": {
+        "count": 1302,
+        "coasting_optimal": 1147,
+        "contribution": 0.0001923638504702557
+      }
+    },
+    "frozen_wins": 50,
+    "total": 0.0018747210481425691,
+    "by_decision": [
+      {
+        "decision": 11,
+        "forward_switch": 0.159210205078125,
+        "forward_cost": 0.00029841890023141193,
+        "backward_switch": 0.159210205078125,
+        "backward_cost": 0.00028728277754641596
+      },
+      {
+        "decision": 12,
+        "forward_switch": 0.122344970703125,
+        "forward_cost": 0.0001002541186103656,
+        "backward_switch": 0.15350341796875,
+        "backward_cost": 0.00029171444998821183
+      },
+      {
+        "decision": 13,
+        "forward_switch": 0.07843017578125,
+        "forward_cost": 2.208030144679185e-05,
+        "backward_switch": 0.1043701171875,
+        "backward_cost": 7.535744676212541e-05
+      },
+      {
+        "decision": 14,
+        "forward_switch": 0.05596923828125,
+        "forward_cost": 2.93094778669456e-07,
+        "backward_switch": 0.067962646484375,
+        "backward_cost": -6.165318559780975e-05
+      },
+      {
+        "decision": 15,
+        "forward_switch": 0.022430419921875,
+        "forward_cost": 2.376864491893116e-06,
+        "backward_switch": 0.026214599609375,
+        "backward_cost": -0.00010240498753688598
+      },
+      {
+        "decision": 16,
+        "forward_switch": 0.02850341796875,
+        "forward_cost": 1.917668548045981e-05,
+        "backward_switch": 0.03131103515625,
+        "backward_cost": 0.00020154964757068683
+      },
+      {
+        "decision": 17,
+        "forward_switch": 0.08953857421875,
+        "forward_cost": 0.0001055424440097319,
+        "backward_switch": 0.08355712890625,
+        "backward_cost": 0.0003534127478204141
+      },
+      {
+        "decision": 18,
+        "forward_switch": 0.16326904296875,
+        "forward_cost": 0.00025998990401865374,
+        "backward_switch": 0.131561279296875,
+        "backward_cost": 0.0003426945523763436
+      },
+      {
+        "decision": 19,
+        "forward_switch": 0.227325439453125,
+        "forward_cost": 0.0006555112651178696,
+        "backward_switch": 0.178253173828125,
+        "backward_cost": 0.0002664608879747732
+      },
+      {
+        "decision": 20,
+        "forward_switch": 0.27593994140625,
+        "forward_cost": 0.0004110774699567221,
+        "backward_switch": 0.211578369140625,
+        "backward_cost": 0.00022030671123829393
+      }
+    ]
+  }
+}
