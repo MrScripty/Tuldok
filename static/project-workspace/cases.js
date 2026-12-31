@@ -95,6 +95,48 @@ window.LabCases = (() => {
         ' · ' + fmt(miss.value) + '. This applies the case limit at sampled checkpoints.'));
     }
   }
+  function traceChanges(body, data, subject, baseline, metric) {
+    const report = data.comparison?.trace_changes;
+    if (!report) return;
+    const box = h('section', 'trace-changes');
+    const labels = {subject_only:'selected only', baseline_only:'baseline only',
+      target_mismatch:'different reference', missing_value:'missing value', overflow:'difference out of range'};
+    const excluded = Object.keys(labels).filter(key => report.excluded[key]).map(key => report.excluded[key]+' '+labels[key]);
+    box.append(h('strong', null, metric+' · Matched '+report.matched+' of '+report.total+' recorded steps'),
+      h('p', 'small', 'Same recorded reference and comparable values. Change = '+subject+' − '+baseline+'.'));
+    if (excluded.length) box.appendChild(h('p', 'note', 'Excluded '+excluded.join(' · ')));
+    if (report.matched && report.first_worse === null)
+      box.appendChild(h('p', 'small', 'No regression on matched steps.'));
+    const buttons = h('div', 'trace-picks'), preview = h('div', 'trace-preview');
+    preview.setAttribute('role', 'status');
+    const entries = [['first_worse','First regression'],['largest_worse','Largest regression'],
+                     ['largest_better','Largest improvement'],['largest_change','Largest absolute change']];
+    for (const [key,label] of entries) {
+      const point = report[key];
+      if (!point) continue;
+      const left = data.trace.find(r => r.step === point.step);
+      const right = data.comparison.trace.find(r => r.step === point.step);
+      if (!left || !right || left.target !== right.target ||
+          left.value !== point.value || right.value !== point.baseline) continue;
+      const button = h('button', 'btn sm', label+' · Step '+point.step);
+      button.type = 'button';
+      button.dataset.change = key;
+      const show = () => {
+        for (const item of buttons.children) item.setAttribute('aria-pressed', String(item === button));
+        const signed = (point.difference > 0 ? '+' : '') + point.difference;
+        preview.replaceChildren(h('strong', null, 'Step '+point.step+' · Change '+signed),
+          h('p', null, 'Reference · '+left.target),
+          h('p', null, subject+' · '+left.value+' · Prediction '+left.prediction),
+          h('p', null, baseline+' · '+right.value+' · Prediction '+right.prediction));
+      };
+      button.addEventListener('click', show);
+      buttons.appendChild(button);
+      button.setAttribute('aria-pressed', 'false');
+      if (buttons.childElementCount === 1) show();
+    }
+    if (buttons.childElementCount) box.append(buttons, preview);
+    body.appendChild(box);
+  }
   function trace(body, data, metric, title) {
     if (!data.trace.length) return;
     const wrap = h('div', 'trace-scroll'), table = h('table');
@@ -215,6 +257,7 @@ window.LabCases = (() => {
             body.append(h('p', 'small', 'Selected measurement · ' + selection.metric + ' change ' +
               (difference > 0 ? '+' : '') + text(difference)));
         }
+        traceChanges(body, result, selection.subject, selection.baseline, selection.metric);
         for (const [side, data, value] of [['subject', result, row.value], ['baseline', result.comparison, row.baseline]]) {
           if (!data) continue;
           const title = (side === 'baseline' ? 'Baseline · ' : '') + selection[side];
@@ -508,6 +551,7 @@ window.LabCases = (() => {
         criteria(body, data);
         const other = data.comparison;
         const paired = baseline && other && !other.reason;
+        if (paired) traceChanges(body, data, subject.name, baseline.name, metric.id);
         trace(body, data, metric, paired ? subject.title : null);
         if (paired) {
           if (other.trace?.length) trace(body, other, metric, 'Baseline · ' + baseline.title);

@@ -34,6 +34,19 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
     assert.match(await text('.trace-list'), /Worst change first.*1–50 of 65/);
     assert.match(await text('.case-change'), /Baseline zero · -28.*\+64 · worse/);
     assert.match(await text('.paired'), /1 improved · 63 regressed · 0 equal · 1 unpaired/);
+    assert.match(await text('.trace-changes'), /Matched 4 of 8 recorded steps/);
+    assert.match(await text('.trace-changes'), /1 selected only · 1 baseline only · 1 different reference · 1 missing value/);
+    assert.match(await text('.trace-preview'), /Step 8 · Change \+4/);
+    const countInspections = () => evaluate("performance.getEntriesByType('resource').filter(r=>r.name.includes('/inspect_cases')).length");
+    const requests = await countInspections();
+    assert.ok(requests > 0);
+    const worst = '.trace-picks [data-change="largest_worse"]';
+    await evaluate(`document.querySelector('${worst}').focus()`);
+    await key(' ', 'Space', 32);
+    assert.match(await text('.trace-preview'), /Step 42 · Change \+64[\s\S]*fit-a · 36 · Prediction fit-a[\s\S]*zero · -28 · Prediction zero/);
+    await press('.trace-picks [data-change="largest_better"]');
+    assert.match(await text('.trace-preview'), /Step 5 · Change -1/);
+    assert.equal(await countInspections(),requests);
     for (const width of [1440, 390]) {
       await resize(width);
       await settled('width ' + width);
@@ -42,9 +55,12 @@ module.exports = async (scenario, {open, press, key, byKey, settled, until, eval
         [...document.querySelectorAll('.case-inspection .filters select')].every(s =>
           s.getBoundingClientRect().left >= 0 && s.getBoundingClientRect().right <= innerWidth)`));
       await shot('regression-' + width);
+      await evaluate("document.querySelector('.trace-changes').scrollIntoView({block:'center'})");
+      await shot('changes-' + width);
     }
     await click(byKey('cases:next'));
     assert.match(await text('.trace-list'), /51–65 of 65/);
+    assert.equal(await text('.trace-changes'), undefined);
     assert.match(await text(byKey('cases:row:13')), /item-00\s*-10 · better/);
     await click(byKey('cases:row:14'));
     assert.match(await text('.case-change'), /Missing control.*Unpaired/);
