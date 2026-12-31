@@ -142,3 +142,34 @@ one math thread and CPU PyTorch.
 python -m unittest test_tuldok_project_continuation test_tuldok_checkpoint_training \
   test_tuldok_checkpoint_stop test_checkpoint_review test_checkpoint_audit test_tuldok_checkpoints
 ```
+
+## Decoder training after the checkpoint reader change
+
+The lightweight CI check caught a change to the generated decoder
+bundle. The [new inventory](r43-sources.json) differs from R39 only
+in code/tuldok_log/checkpoints.py. We repeated the [eight CPU fits](r43-decoder.json)
+at 2dc41230. Each fit used 50,563,072 parameters, saved at step 24
+and completed 48 updates. Direct and managed runs each exercised
+standard and recomputed activations twice. Both modes reproduced
+the corresponding R39 checkpoints, traces, weights, data, scores,
+observations, artifacts and all 32 validation ranks exactly.
+Seven fits flagged host CPU pressure and one of those also flagged
+waiting. The comparison establishes compatibility on these inputs.
+It cannot establish a speed advantage.
+
+Use the R39 CPU environment with a disposable database and a new
+directory DEST outside Git. The raw report and logs remain in the
+private plume-guarded-stop-2026-12-30 archive.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD:$PWD/tests" PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
+  taskset -c 8 python -m scripts.benchmark_decoder_recompute "$DEST" --core 8 --verify-only
+python -m unittest test_tuldok_project_cli.EntryGuide test_tuldok_decoder_benchmark \
+  test_decoder_restore_overlap test_tuldok_decoder_gpu_benchmark test_tuldok_restarts \
+  test_tuldok_research_benchmark test_checkpoint_audit test_checkpoint_review
+```
+
+All 82 checks passed. The application interpreter without PyTorch
+also passed the bundled source check and the CLI entry guide.
