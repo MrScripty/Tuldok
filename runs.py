@@ -73,13 +73,30 @@ def process_status(owner):
         return 'unknown'
     try:
         boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
-        if boot != owner['boot_id']:
+    except (OSError, UnicodeError):
+        return 'unknown'
+    if not boot:
+        return 'unknown'
+    if boot != owner['boot_id']:
+        return 'ceased'
+    path = Path(f"/proc/{owner['pid']}/stat")
+    try:
+        try:
+            raw = path.read_text()
+        except ProcessLookupError:
+            # Linux can reap the process between open and read. Require a
+            # fresh lookup before deciding whether this worker is gone.
+            raw = path.read_text()
+        parts = raw.rsplit(')', 1)[1].split()
+        if parts[19] != owner['start_ticks']:
             return 'ceased'
-        parts = Path(f"/proc/{owner['pid']}/stat").read_text().rsplit(')', 1)[1].split()
-        return 'ceased' if parts[0] == 'Z' or parts[19] != owner['start_ticks'] else 'alive'
+        if parts[0] == 'Z':
+            # Field 20 includes the leader. Other threads can still run.
+            return 'ceased' if parts[17] == '1' else 'unknown'
+        return 'alive'
     except FileNotFoundError:
         return 'ceased'
-    except (OSError, IndexError):
+    except (OSError, IndexError, UnicodeError):
         return 'unknown'
 
 

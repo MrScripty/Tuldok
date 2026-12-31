@@ -4,10 +4,11 @@ import hashlib
 from pathlib import Path
 import re
 
-from . import documents, folder, saved_products, snapshot
+from . import documents, folder, research_inputs, saved_products, snapshot
 
 
 def validate(study):
+    research_inputs.validate(study)
     records = study.get('savedResults', [])
     if not isinstance(records, list):
         raise ValueError('Expected a list of saved result inventories.')
@@ -24,15 +25,15 @@ def validate(study):
         seen.add(row['sha256'])
 
 
-def _read(number, root, expected):
+def _read(number, root, expected, matching):
     if not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected):
         raise ValueError(f'Supply the separately recorded SHA-256 of products.json for directory {number}.')
     try:
         raw = folder.read_relative(root, saved_products.MANIFEST, saved_products.LIMIT)
         if hashlib.sha256(raw).hexdigest() != expected:
             raise ValueError('Inventory digest mismatch.')
-        inventory = saved_products.verify(root)
-        if inventory != documents.decode(raw):
+        inventory = saved_products.verify(root, on_entry=matching.observe) if matching else saved_products.verify(root)
+        if inventory != documents.decode(raw) or folder.read_relative(root, saved_products.MANIFEST, saved_products.LIMIT) != raw:
             raise ValueError('Inventory changed.')
         return inventory
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
@@ -40,7 +41,7 @@ def _read(number, root, expected):
                          'digest and run verify-products on that directory.') from exc
 
 
-def record(destination, products, *, check=False):
+def record(destination, products, *, check=False, match_inputs=None):
     """Verify all supplied copies before publishing a single update. Never save local paths."""
     from . import research_collection as maps
 
@@ -49,6 +50,9 @@ def record(destination, products, *, check=False):
         raise ValueError('Choose an existing .json library and at least one saved product directory.')
     before = folder.read_relative(path.parent, path.name, maps.MAP_LIMIT)
     data = maps._load(before)
+    matching = None
+    if match_inputs is not None:
+        matching = research_inputs.prepare(match_inputs, data['studies'], [digest for _, digest in products])
     targets = defaultdict(list)
     for s in data['studies']:
         if isinstance(s.get('revision'), str):
@@ -60,7 +64,7 @@ def record(destination, products, *, check=False):
         root = Path(directory)
         if path.resolve().is_relative_to(root.resolve()):
             raise ValueError('Keep the research Map outside saved products.')
-        inventory = _read(number, root, expected)
+        inventory = _read(number, root, expected, matching)
         if expected in inventories:
             continue
         inventories.add(expected)
@@ -88,11 +92,18 @@ def record(destination, products, *, check=False):
                 if row not in records:
                     records.append(row)
                     changed.add(s['id'])
+    details = {}
+    if matching:
+        report = matching.report()
+        details['input_matches'] = report
+        if matching.entry.get('inputMatches') != report:
+            matching.entry['inputMatches'] = report
+            changed.add(matching.entry['id'])
     updated = []
     for s in data['studies']:
         if s['id'] in changed:
             validate(s)
-            s['savedResults'].sort(key=lambda r: r['sha256'])
+            s.get('savedResults', []).sort(key=lambda r: r['sha256'])
             updated.append(s['id'])
     with maps._locked(path.parent) as fd:
         if maps._read(fd, path.name) != before:
@@ -104,4 +115,4 @@ def record(destination, products, *, check=False):
             if not check:
                 maps._publish(path, fd, before, encoded)
     return dict(inventories=len(inventories), matched=matched, unmapped=unmapped, unpinned=unpinned,
-                updated=updated, check=check)
+                updated=updated, check=check, **details)

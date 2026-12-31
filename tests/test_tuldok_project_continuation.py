@@ -1003,6 +1003,78 @@ Path(__file__).write_text('changed')
         child = self.runs(FIT)[0]
         self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '2')
 
+    def test_latest_checked_review_hashes_only_the_highest_step_and_pins_it(self):
+        self.interrupt(step=4)
+        run = self.selection['run']
+        before = self.runs(FIT)
+        read = checkpoints._audit_state
+        seen = []
+
+        def check(root, item):
+            with self.opened():
+                seen.append(item.step)
+            return read(root, item)
+
+        with mock.patch.object(checkpoints, '_audit_state', side_effect=check):
+            candidate = v1.latest_checkpoint(self.folder, run[:10])
+        self.assertEqual(seen, [4])
+        self.assertEqual(candidate, dict(target=FIT, continuation=self.selection))
+        self.assertIn('latest_checkpoint', v1.capabilities())
+        with v1.Project(self.folder) as client:
+            made = client.plan(candidate['target'], continuation=candidate['continuation'])
+        review = self.temporary / 'checked.json'
+        result = self.cli('plan', self.folder, '--check-latest', run[:10], '--save-review', review, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['continuation'], self.selection)
+        saved = json.loads(review.read_bytes())
+        self.assertEqual(saved['review'], made['review'])
+        self.assertEqual(saved['continuation'], self.selection)
+        self.assertEqual(self.runs(FIT), before)
+        with mock.patch.dict(os.environ, TULDOK_RUN_ID=run):
+            checkpoints.publish(self.source, 6, lambda f: f.write(b'six'), compatibility='test')
+        result = self.cli('build', self.folder, '--review', review, '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        child = self.runs(FIT)[0]
+        with self.opened() as project:
+            detail = builds.run_details(project, child['id'])
+        self.assertEqual(detail['continuation'], self.selection)
+        self.assertEqual(detail['restoration']['status'], 'confirmed')
+        self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '4')
+
+    def test_latest_check_never_falls_back_to_the_intact_older_step(self):
+        self.interrupt(step=4)
+        run = self.selection['run']
+        before = self.runs(FIT)
+        review = self.temporary / 'latest.json'
+        self.payload.write_bytes(b'X')
+        with self.assertRaisesRegex(ProjectError, 'step 4.*changed'):
+            v1.latest_checkpoint(self.folder, run)
+        result = self.cli('plan', self.folder, '--check-latest', run, '--save-review', review)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('--verify-checkpoints', result.stderr)
+        self.assertFalse(review.exists())
+        self.assertEqual(self.runs(FIT), before)
+        self.assertEqual(v1.verify_checkpoints(self.folder, run)['checkpoints'][1]['status'], 'verified')
+
+    def test_latest_check_refuses_conflicting_choices_and_rechecks_at_staging(self):
+        self.interrupt(step=4)
+        run = self.selection['run']
+        parent = self.runs(FIT)[0]['commit']
+        review = self.temporary / 'checked.json'
+        for flags in [(FIT,), ('--all',), ('--eligible',), ('--scratch',), ('--recover',),
+                      ('--impact',), ('--continue-at', run, 2), ('--continue-from', *self.selection.values())]:
+            with self.subTest(flags=flags):
+                result = self.cli('plan', self.folder, *flags, '--check-latest', run)
+                self.assertNotEqual(result.returncode, 0)
+        self.assertNotEqual(self.cli('build', self.folder, '--check-latest', run, '--yes').returncode, 0)
+        result = self.cli('plan', self.folder, '--check-latest', run, '--parent-commit', parent, '--save-review', review)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(review.read_bytes())['continuation'], dict(self.selection, parent_commit=parent))
+        self.payload.write_bytes(b'X')
+        self.assertNotEqual(self.cli('build', self.folder, '--review', review, '--yes').returncode, 0)
+        self.assertIn('digest', self.runs(FIT)[0]['problem'])
+        self.assertFalse(self.products(FIT))
+
     def test_plan_by_step_never_substitutes_a_different_save_or_starts_a_build(self):
         self.interrupt()
         run = self.selection['run']

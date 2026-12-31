@@ -300,6 +300,37 @@ class Sharded(ReaderCase):
         return inside_weights.scan_weights(self.product, path=self.index, other=self.product,
                                            other_path=self.initial, **kwargs)
 
+    def test_exact_scan_keeps_identity_separate_from_numeric_equality(self):
+        mixed = self.scan(engine='exact')
+        self.assertIsNone(mixed['total']['identical'])
+        self.assertFalse(mixed['coverage']['complete'])
+        self.assertEqual(len(mixed['unread']), 2)
+        self.write('initial-both.safetensors', safetensors([
+            (name, 'F32', [1], packed('F32', [0])) for name in reversed(self.mapping)]))
+        result = self.scan(engine='exact')
+        self.assertEqual(result['format'], 'tuldok_weight_identity_v1')
+        self.assertTrue(result['coverage']['complete'])
+        self.assertEqual(result['total'], dict(parameters=2, changed_tensors=1, identical=False))
+        self.assertEqual([(r['array'], r['identical']) for r in result['tensors']],
+                         [('block.1.weight', True), ('block.2.weight', False)])
+        with mock.patch.object(inside_weights, 'SCAN_VALUES', 2):
+            self.refused('too-large', self.scan, engine='exact')
+            first = self.scan(engine='exact', select_layers=['block.1'])
+            self.assertTrue(first['total']['identical'])
+            self.assertTrue(first['coverage']['selection_complete'])
+            self.assertFalse(first['coverage']['complete'])
+
+        original = inside_weights._exact_tensors
+
+        def replace(*args):
+            value = original(*args)
+            p = Path(self.root, self.b)
+            self.write('changed', p.read_bytes()).replace(p)
+            return value
+
+        with mock.patch.object(inside_weights, '_exact_tensors', replace):
+            self.refused('stale', self.scan, engine='exact')
+
     def test_explicit_local_scan_has_a_separate_bounded_read_budget(self):
         with mock.patch.object(inside_weights, 'STREAM_VALUES', 2):
             self.refused('too-large', self.compare)
@@ -519,6 +550,44 @@ class Compare(ReaderCase):
             for key, value in expected.items():
                 with self.subTest(engine=engine, key=key):
                     self.assertTrue(math.isclose(result['total'][key], value, rel_tol=1e-10, abs_tol=1e-14))
+
+    def test_exact_scan_never_rounds_or_normalizes_values(self):
+        n = inside_weights._PIECE + 1
+        for side in (0, 1):
+            self.write(f'{side}.safetensors', safetensors([
+                ('large', 'I64', [1], struct.pack('<q', 2**60 + side)),
+                ('zero', 'BF16', [1], struct.pack('<H', side << 15)),
+                ('late', 'F16', [n], bytes(2*n-1) + bytes([side])),
+                ('same', 'F32', [1], struct.pack('<I', 0x7fc00000)),
+                ('nan', 'F32', [1], struct.pack('<I', 0x7fc00000 + side)),
+            ], metadata={'note': str(side)}))
+        args = dict(path='0.safetensors', other=self.product, other_path='1.safetensors')
+        numeric = inside_weights.scan_weights(self.product, **args, select_layers=['large', 'zero'])
+        self.assertEqual(numeric['total']['difference_norm'], 0)
+        result = inside_weights.scan_weights(self.product, **args, engine='exact')
+        self.assertEqual([r['array'] for r in result['tensors'] if not r['identical']],
+                         ['large', 'zero', 'late', 'nan'])
+        self.assertFalse(result['total']['identical'])
+        self.assertNotIn('wide_integers', result['coverage'])
+        self.assertNotIn('nonfinite', result['total'])
+        json.dumps(result, allow_nan=False)
+
+    def test_incomplete_or_empty_exact_scan_never_reports_a_match(self):
+        args = dict(path='a.safetensors', other=self.product, other_path='b.safetensors', engine='exact')
+        self.write(args['path'], safetensors([('w', 'F32', [1], bytes(4)), ('x', 'unknown', [1], bytes(1)),
+                                              ('left', 'I8', [1], bytes(1))]))
+        self.write(args['other_path'], safetensors([('w', 'F32', [1, 1], bytes(4)),
+                                                    ('x', 'unknown', [1], bytes(1))]))
+        result = inside_weights.scan_weights(self.product, **args)
+        self.assertIsNone(result['total']['identical'])
+        self.assertEqual(result['only_here'], ['left'])
+        self.assertEqual(result['reshaped'][0]['array'], 'w')
+        self.assertEqual(result['unread'][0]['array'], 'x')
+        for key in ('path', 'other_path'):
+            self.write(args[key], safetensors([('empty', 'F16', [0], b'')]))
+        self.assertIsNone(inside_weights.scan_weights(self.product, **args)['total']['identical'])
+        self.write(args['path'], safetensors([('truncated', 'F16', [1], bytes(2))])[:-1])
+        self.refused('unsupported', inside_weights.scan_weights, self.product, **args)
 
     @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
     def test_scan_compares_every_piece_in_float64_and_reports_unreadable_data(self):
@@ -893,6 +962,34 @@ class Operations(WeightsProducts):
         self.assertTrue(report['coverage']['complete'])
         self.assertIsNone(report['total']['difference_norm'])
         self.assertEqual(len(report['tensors']), 26)
+
+    def test_exact_cli_distinguishes_match_change_and_no_verdict(self):
+        from test_tuldok_project_cli import run
+        from tuldok_project import v1
+
+        (first, before), (second, after) = self.runs_made
+        path = 'model.safetensors'
+        for folder, value in ((before, 0), (after, 1)):
+            (folder / path).write_bytes(safetensors([
+                ('head.w', 'I64', [1], struct.pack('<q', 2**60 + value)),
+                ('body.w', 'F32', [1], packed('F32', [2])),
+                ('bad', 'unknown', [1], b'x')]))
+        args = ['compare-weights', self.folder, second, path, first, path, '--engine', 'exact']
+        shown = run(*args)
+        self.assertEqual(shown.returncode, 3, shown.stderr)
+        self.assertIn('Incomplete selection', shown.stdout)
+        self.assertIn('inconclusive', shown.stdout)
+        shown = run(*args, '--layer', 'body')
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn('Selected layers only', shown.stdout)
+        self.assertIn('identical', shown.stdout)
+        shown = run(*args, '--layer', 'head')
+        self.assertEqual(shown.returncode, 4, shown.stderr)
+        self.assertIn('head.w', shown.stdout)
+        report = json.loads(run(*args, '--layer', 'head', '--json').stdout)
+        self.assertEqual(report['format'], v1.capabilities()['weight_scan']['exact_format'])
+        self.assertFalse(report['total']['identical'])
+        self.assertFalse(report['coverage']['complete'])
 
     def test_local_weight_scan_resolves_historical_runs_and_keeps_partial_coverage_visible(self):
         from test_tuldok_project_cli import run

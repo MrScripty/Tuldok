@@ -53,6 +53,21 @@ async function verifyLibraryStartup() {
         ? 'Search library · 1 matching study' : 'Research library · check saved map');
     }
   }
+  const run = {project,revision,run:'d'.repeat(32),reference:'recipes/probe',subject:''};
+  const file = {sha256,copies:2,runs:[run]};
+  const inputs = {project,revision,analysisDigest:sha256,files:3,matched:2,ambiguous:0,matches:[file]};
+  for (const inputMatches of [inputs,null,{...inputs,matched:0},{...inputs,ambiguous:2},{...inputs,path:'private'},
+      {...inputs,matches:[{...file,runs:[run,run]}]},{...inputs,matches:[{...file,runs:[{...run,revision:'e'.repeat(40)}]}]}]) {
+    const view = start('owner');
+    const study = {id:'one',title:'Probe',links:{},models:[],project,revision,analysisDigest:sha256,inputMatches,
+      inventorySources:[{project,revisions:[revision],sha256}],savedResults:[{...row,sha256:'f'.repeat(64)}]};
+    view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
+    await new Promise(resolve=>setImmediate(resolve));
+    for (const query of ['saved results','matched inputs',sha256,run.run,run.reference]) {
+      assert.equal(view.label(query),inputMatches===inputs
+        ? 'Search library · 1 matching study' : 'Research library · check saved map');
+    }
+  }
   const {listeners,requests,label} = start('owner');
   assert.deepEqual(requests.map(r=>r.url),['/api/desktop/research-library']);
   const reply = {ok:true,json:async()=>({format:'tuldok_research_map_v1',

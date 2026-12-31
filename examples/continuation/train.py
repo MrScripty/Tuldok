@@ -133,7 +133,7 @@ def main():
                 item = fit.save(writer)
                 log.checkpoint(fit.step, item.path, loss=row['loss'])
                 print(f'Saved step {fit.step} with identity {item.identity}', flush=True)
-                if stopping:
+                if fit.step < args.stop_after and stop.requested():
                     stop.finish(item)
 
 
