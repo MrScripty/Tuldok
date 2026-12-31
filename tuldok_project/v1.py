@@ -942,23 +942,26 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
 
-def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string'):
+def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string',
+                        verify_inputs=False, expect_inventory=None):
     """Compare complete saved arms by committed seed and rank mean case losses, without a database."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seeds(project, Path(directory), benchmark, metric, arms=arms,
-                                              seed_key=seed_key, limit=limit, arm_type=arm_type)
+                                              seed_key=seed_key, limit=limit, arm_type=arm_type,
+                                              verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
 def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, seed_key='seed', limit=20,
-                               arm_type='string'):
+                               arm_type='string', verify_inputs=False, expect_inventory=None):
     """Compare one to eight saved outcomes on matched seeds and count joint losses before truncation."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
-                                                     seed_key=seed_key, limit=limit, arm_type=arm_type)
+                                                     seed_key=seed_key, limit=limit, arm_type=arm_type,
+                                                     verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
 
@@ -1073,7 +1076,9 @@ def _offline_evidence_capabilities(actions):
         arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
         seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
-    seeds['optional_result_keys'] = ['arm_type']
+    seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
+                                           expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
+    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs']
     seeds['atomic'] = True
     conditions = operation('compare_saved_conditions', 'tu compare-saved-conditions',
                            ['project', 'directory', 'benchmark', 'metric', 'arms', 'change', 'split'],

@@ -1,5 +1,6 @@
 """Descriptive comparisons on complete paired panels in trusted exports."""
 from contextlib import contextmanager
+import hashlib
 import json
 import math
 import posixpath
@@ -83,15 +84,45 @@ def _arm_label(value, arm_type, field, subject):
     return value if recorded == 'string' else json.dumps(value)
 
 
-def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
+def _execution(run):
+    return hashlib.sha256(json.dumps(run, sort_keys=True, allow_nan=False).encode()).digest()
+
+
+def _check_earlier_fits(project, project_id, earlier):
+    for commit, requests in earlier.items():
+        revision = snapshot.ProjectDocuments(project, commit=commit)
+        snapshot.require_commit(revision.top, commit, exact=True)
+        files = revision.required({folder.PROJECT_FILE: folder.PROJECT_LIMIT}, {})
+        if files is None:
+            raise ValueError(f'Restore the project manifest at fit commit {commit}.')
+        manifest = documents.decode(next(files))
+        if documents.schema_problems('project', manifest) or manifest['id'] != project_id:
+            raise ValueError(f'Invalid project identity at fit commit {commit}.')
+        subjects = [subject for subject, _, _ in requests.values()]
+        for subject, run in _recipes(revision, manifest, subjects):
+            _, run_id, expected = requests[subject['name']]
+            if _execution(run) != expected:
+                raise ValueError(f'Fit {run_id} at {commit} has different recipe execution or settings '
+                                 f'from the evaluation of {subject["name"]}.')
+
+
+def _roster(revision, doc, manifest, rows, arms, keys, arm_type, *, project, trace):
     """Use the benchmark roster, never infer pairings from subject names or run order."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
     if len(subjects) != len(rows) or {s['name'] for s in subjects} != by_name.keys():
         raise ValueError('Export every subject declared by this benchmark, including every arm of every seed.')
     field, *labels = arms
-    pairs, signatures = {}, {}
+    pairs, signatures, earlier = {}, {}, {}
+    by_id = {item['run_id']: item for item in trace['products']} if trace else {}
     for subject, run in _recipes(revision, manifest, subjects):
+        if trace:
+            fit_id = by_name[subject['name']]['inputs'][documents.RECIPE_INPUT]['run_id']
+            fit = by_id[fit_id]
+            if not documents.recorded_inputs({'run': run}, '', fit['inputs']):
+                raise ValueError(f'Fit {fit_id} has input links that disagree with {subject["recipe"]}.')
+            if fit['commit'] != revision.commit:
+                earlier.setdefault(fit['commit'], {})[subject['name']] = (subject, fit_id, _execution(run))
         settings = run.get('settings', {})
         if not isinstance(settings, dict):
             raise ValueError('Use an object for recipe settings.')
@@ -113,6 +144,7 @@ def _roster(revision, doc, manifest, rows, arms, keys, arm_type):
         if signature != signatures.setdefault(scope, signature):
             raise ValueError(f'Recipe execution or subject argument varies beyond the matched settings in {arm}.')
         pair[arm] = saved_products.product_identity(by_name[subject['name']])
+    _check_earlier_fits(project, manifest['id'], earlier)
     for index, pair in pairs.items():
         if len(pair) != len(labels):
             raise ValueError(f'Missing a paired arm at {index}.')
@@ -275,7 +307,7 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
 
 
 @contextmanager
-def _study(project, root, benchmark, metrics, arms, keys, arm_type):
+def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_inputs=False, expect_inventory=None):
     """Capture each tree once and bound selected readings across the whole request."""
     if (not isinstance(metrics, (tuple, list)) or not 1 <= len(metrics) <= 8
             or not all(isinstance(m, str) and m for m in metrics) or len(set(metrics)) != len(metrics)):
@@ -286,12 +318,18 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
     if not documents.is_name(name):
         raise ValueError('Choose a benchmark name or reference.')
     reference = 'benchmarks/' + name
-    project_id, rows = saved_products.evaluation_metadata(root, reference)
+    with saved_products.comparison_inputs(root, reference, verify_inputs=verify_inputs,
+                                          expect_inventory=expect_inventory) as selection:
+        yield _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection)
+
+
+def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection):
+    project_id, rows, trace = selection
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
     doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
     # Use the historical project from here on, including its code root.
-    project, manifest = projects[rows[0]['commit']]
+    revision, manifest = projects[rows[0]['commit']]
     count = doc.get('cases', {}).get('count')
     directions = {}
     for metric in metrics:
@@ -299,7 +337,7 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
         if not count or len(specs) != 1 or specs[0].get('better') not in ('lower', 'higher'):
             raise ValueError(f'Declare cases.count and a better direction for metric {metric!r}.')
         directions[metric] = specs[0]['better']
-    roster = _roster(project, doc, manifest, rows, arms, keys, arm_type)
+    roster = _roster(revision, doc, manifest, rows, arms, keys, arm_type, project=project, trace=trace)
     remaining, budget = study_limits.MAX_BYTES, study_limits.MAX_ROWS
 
     def read(row):
@@ -318,9 +356,9 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type):
         context['seed_key'] = keys[0]
     if arm_type != 'string':
         context['arm_type'] = arm_type
-    yield context, roster, read, doc, directions
-    if saved_products.evaluation_metadata(root, reference) != (project_id, rows):
-        raise ValueError('Saved evaluation identities changed during comparison.')
+    if trace:
+        context['verified_inputs'] = trace
+    return context, roster, read, doc, directions
 
 
 def _case_means(right, left=None):
@@ -354,16 +392,19 @@ def _regressions(cases, gaps, better, limit, primary):
     return result, (worse, unanimous)
 
 
-def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string'):
+def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string',
+                  verify_inputs=False, expect_inventory=None):
     report = compare_seed_metrics(project, root, benchmark, [metric], arms=arms, seed_key=seed_key,
-                                  limit=limit, arm_type=arm_type)
+                                  limit=limit, arm_type=arm_type, verify_inputs=verify_inputs,
+                                  expect_inventory=expect_inventory)
     single, = report.pop('metrics')
     for row in single['comparisons']:
         del row['unanimous_regressions']
     return dict(report, format='tuldok_saved_seeds_v1', **single)
 
 
-def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string'):
+def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
+                         verify_inputs=False, expect_inventory=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
     if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
@@ -374,7 +415,8 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
     _, baseline, *candidates = arms
-    with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type) as result:
+    with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type,
+                verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, _, directions = result
         labels, cases = {}, None
         levels = {key: {label: [] for label in arms[1:]} for key in metrics}
