@@ -280,10 +280,10 @@ def _parser(only=None):
 
     from . import case_context
     case_context.configure_parser(commands.add_parser(
-        'case-context', help='inspect Git-authored case declarations and methods citations without a database',
+        'case-context', help='read case definitions and methods citations offline',
         description=case_context.__doc__))
     saved = commands.add_parser('compare-saved-evidence',
-                                help='compare committed benchmark summaries without opening the project database',
+                                help='compare committed benchmark summaries offline',
                                 epilog='For notes/prior.json, use: tu compare-saved-evidence PROJECT '
                                        '--from-review-note prior.json FULL_NOTE_COMMIT --compact')
     saved.add_argument('folder', help='the project folder holding tuldok.json')
