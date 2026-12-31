@@ -1,0 +1,88 @@
+{"history": "decoder", "cpus": [4, 6], "expected": {"format": "tuldok_checkpoint_check_v1", "run": "bbfd7a6b707f4bbaa6d8d4699d0509ba", "status": "verified", "count": 2, "omitted": 0, "unpublished_writes": 0, "byte_limit": 8589934592, "checkpoints": [{"step": 26, "status": "verified", "identity": "ecca5c29f6b2ebae858106eba52e374fac626cbc4f2631bd27fa8abcac7a5274", "bytes": 606915421}, {"step": 25, "status": "verified", "identity": "fc0ec44471530585b2fd6c26141c1d15e16691b50230b4aeea11226edcb790ea", "bytes": 606915421}]}}
+{"history": "decoder", "cpus": [4, 6], "group": 0, "position": 0, "method": "prior", "calls": 1, "wall_ns": 1019805869, "cpu_ns": 769065778, "peak_kib": 23904}
+{"history": "decoder", "cpus": [4, 6], "group": 0, "position": 1, "method": "current", "calls": 1, "wall_ns": 395997387, "cpu_ns": 780851416, "peak_kib": 25896}
+{"history": "decoder", "cpus": [4, 6], "group": 0, "position": 2, "method": "python", "calls": 1, "wall_ns": 394266577, "cpu_ns": 781491608, "peak_kib": 25896}
+{"history": "decoder", "cpus": [4, 6], "group": 1, "position": 0, "method": "prior", "calls": 1, "wall_ns": 772850844, "cpu_ns": 772783583, "peak_kib": 26352}
+{"history": "decoder", "cpus": [4, 6], "group": 1, "position": 1, "method": "current", "calls": 1, "wall_ns": 411029592, "cpu_ns": 798051657, "peak_kib": 28080}
+{"history": "decoder", "cpus": [4, 6], "group": 1, "position": 2, "method": "python", "calls": 1, "wall_ns": 809578259, "cpu_ns": 806144948, "peak_kib": 28080}
+{"history": "decoder", "cpus": [4, 6], "group": 2, "position": 0, "method": "prior", "calls": 1, "wall_ns": 771175659, "cpu_ns": 771112319, "peak_kib": 28080}
+{"history": "decoder", "cpus": [4, 6], "group": 2, "position": 1, "method": "python", "calls": 1, "wall_ns": 401288088, "cpu_ns": 786011435, "peak_kib": 28080}
+{"history": "decoder", "cpus": [4, 6], "group": 2, "position": 2, "method": "current", "calls": 1, "wall_ns": 774791734, "cpu_ns": 773355300, "peak_kib": 28080}
+{"history": "decoder", "cpus": [4, 6], "group": 3, "position": 0, "method": "current", "calls": 1, "wall_ns": 377600179, "cpu_ns": 745524751, "peak_kib": 28080}
+{"history": "decoder", "cpus": [4, 6], "group": 3, "position": 1, "method": "prior", "calls": 1, "wall_ns": 675147295, "cpu_ns": 675098551, "peak_kib": 28216}
+{"history": "decoder", "cpus": [4, 6], "group": 3, "position": 2, "method": "python", "calls": 1, "wall_ns": 364750243, "cpu_ns": 707380290, "peak_kib": 28216}
+{"history": "decoder", "cpus": [4, 6], "group": 4, "position": 0, "method": "current", "calls": 1, "wall_ns": 325255507, "cpu_ns": 632954126, "peak_kib": 28216}
+{"history": "decoder", "cpus": [4, 6], "group": 4, "position": 1, "method": "python", "calls": 1, "wall_ns": 330832196, "cpu_ns": 642051619, "peak_kib": 28216}
+{"history": "decoder", "cpus": [4, 6], "group": 4, "position": 2, "method": "prior", "calls": 1, "wall_ns": 603992894, "cpu_ns": 603116533, "peak_kib": 28220}
+{"history": "decoder", "cpus": [4, 6], "group": 5, "position": 0, "method": "python", "calls": 1, "wall_ns": 376988731, "cpu_ns": 721168386, "peak_kib": 28220}
+{"history": "decoder", "cpus": [4, 6], "group": 5, "position": 1, "method": "prior", "calls": 1, "wall_ns": 793655334, "cpu_ns": 788330119, "peak_kib": 28224}
+{"history": "decoder", "cpus": [4, 6], "group": 5, "position": 2, "method": "current", "calls": 1, "wall_ns": 838724100, "cpu_ns": 837063001, "peak_kib": 28224}
+{"history": "decoder", "cpus": [4, 6], "group": 6, "position": 0, "method": "python", "calls": 1, "wall_ns": 435171525, "cpu_ns": 780916077, "peak_kib": 28224}
+{"history": "decoder", "cpus": [4, 6], "group": 6, "position": 1, "method": "current", "calls": 1, "wall_ns": 394325649, "cpu_ns": 762301877, "peak_kib": 28228}
+{"history": "decoder", "cpus": [4, 6], "group": 6, "position": 2, "method": "prior", "calls": 1, "wall_ns": 772671697, "cpu_ns": 770770171, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "expected": {"format": "tuldok_checkpoint_check_v1", "run": "966c32bac1ce42d380589a524a88b538", "status": "verified", "count": 2, "omitted": 0, "unpublished_writes": 0, "byte_limit": 8589934592, "checkpoints": [{"step": 739, "status": "verified", "identity": "752dd77450b37485ff031c658169e7708c4efceca86ac95617b13f601b0f03de", "bytes": 54037}, {"step": 600, "status": "verified", "identity": "bb09f70cee1ed47020c8186d3ef02d816e519eb70de0be43b8f1929f648de273", "bytes": 54037}]}}
+{"history": "plume", "cpus": [4, 6], "group": 0, "position": 0, "method": "prior", "calls": 100, "wall_ns": 83741931, "cpu_ns": 83465825, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 0, "position": 1, "method": "current", "calls": 100, "wall_ns": 81688573, "cpu_ns": 81617863, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 0, "position": 2, "method": "python", "calls": 100, "wall_ns": 22520718, "cpu_ns": 22472814, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 1, "position": 0, "method": "prior", "calls": 100, "wall_ns": 78585019, "cpu_ns": 78492628, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 1, "position": 1, "method": "current", "calls": 100, "wall_ns": 81676301, "cpu_ns": 81637845, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 1, "position": 2, "method": "python", "calls": 100, "wall_ns": 22395083, "cpu_ns": 22392722, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 2, "position": 0, "method": "prior", "calls": 100, "wall_ns": 80850874, "cpu_ns": 80848638, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 2, "position": 1, "method": "python", "calls": 100, "wall_ns": 22824342, "cpu_ns": 22822518, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 2, "position": 2, "method": "current", "calls": 100, "wall_ns": 86012663, "cpu_ns": 86010215, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 3, "position": 0, "method": "current", "calls": 100, "wall_ns": 83703122, "cpu_ns": 83700821, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 3, "position": 1, "method": "prior", "calls": 100, "wall_ns": 77490454, "cpu_ns": 77473977, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 3, "position": 2, "method": "python", "calls": 100, "wall_ns": 22633678, "cpu_ns": 22631510, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 4, "position": 0, "method": "current", "calls": 100, "wall_ns": 83118896, "cpu_ns": 82804666, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 4, "position": 1, "method": "python", "calls": 100, "wall_ns": 23002369, "cpu_ns": 23000535, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 4, "position": 2, "method": "prior", "calls": 100, "wall_ns": 83395540, "cpu_ns": 83043560, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 5, "position": 0, "method": "python", "calls": 100, "wall_ns": 23041591, "cpu_ns": 22929346, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 5, "position": 1, "method": "prior", "calls": 100, "wall_ns": 82311009, "cpu_ns": 82087243, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 5, "position": 2, "method": "current", "calls": 100, "wall_ns": 84396510, "cpu_ns": 84171401, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 6, "position": 0, "method": "python", "calls": 100, "wall_ns": 21947973, "cpu_ns": 21886884, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 6, "position": 1, "method": "current", "calls": 100, "wall_ns": 87277569, "cpu_ns": 87061059, "peak_kib": 28228}
+{"history": "plume", "cpus": [4, 6], "group": 6, "position": 2, "method": "prior", "calls": 100, "wall_ns": 81178664, "cpu_ns": 81171065, "peak_kib": 28228}
+{"history": "decoder", "cpus": [4], "expected": {"format": "tuldok_checkpoint_check_v1", "run": "bbfd7a6b707f4bbaa6d8d4699d0509ba", "status": "verified", "count": 2, "omitted": 0, "unpublished_writes": 0, "byte_limit": 8589934592, "checkpoints": [{"step": 26, "status": "verified", "identity": "ecca5c29f6b2ebae858106eba52e374fac626cbc4f2631bd27fa8abcac7a5274", "bytes": 606915421}, {"step": 25, "status": "verified", "identity": "fc0ec44471530585b2fd6c26141c1d15e16691b50230b4aeea11226edcb790ea", "bytes": 606915421}]}}
+{"history": "decoder", "cpus": [4], "group": 0, "position": 0, "method": "prior", "calls": 1, "wall_ns": 780304868, "cpu_ns": 778975870, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 0, "position": 1, "method": "current", "calls": 1, "wall_ns": 787371602, "cpu_ns": 774232537, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 0, "position": 2, "method": "python", "calls": 1, "wall_ns": 785071269, "cpu_ns": 781919861, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 1, "position": 0, "method": "prior", "calls": 1, "wall_ns": 783879431, "cpu_ns": 779546511, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 1, "position": 1, "method": "current", "calls": 1, "wall_ns": 771168072, "cpu_ns": 769495469, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 1, "position": 2, "method": "python", "calls": 1, "wall_ns": 794742530, "cpu_ns": 793209009, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 2, "position": 0, "method": "prior", "calls": 1, "wall_ns": 773718469, "cpu_ns": 772811378, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 2, "position": 1, "method": "python", "calls": 1, "wall_ns": 777965741, "cpu_ns": 777168928, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 2, "position": 2, "method": "current", "calls": 1, "wall_ns": 779588375, "cpu_ns": 778493284, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 3, "position": 0, "method": "current", "calls": 1, "wall_ns": 829975066, "cpu_ns": 811514450, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 3, "position": 1, "method": "prior", "calls": 1, "wall_ns": 785533889, "cpu_ns": 784221597, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 3, "position": 2, "method": "python", "calls": 1, "wall_ns": 776343960, "cpu_ns": 774997599, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 4, "position": 0, "method": "current", "calls": 1, "wall_ns": 726401672, "cpu_ns": 725791745, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 4, "position": 1, "method": "python", "calls": 1, "wall_ns": 698758169, "cpu_ns": 697778843, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 4, "position": 2, "method": "prior", "calls": 1, "wall_ns": 771811293, "cpu_ns": 770570719, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 5, "position": 0, "method": "python", "calls": 1, "wall_ns": 815680689, "cpu_ns": 791937823, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 5, "position": 1, "method": "prior", "calls": 1, "wall_ns": 793263994, "cpu_ns": 792406526, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 5, "position": 2, "method": "current", "calls": 1, "wall_ns": 775867199, "cpu_ns": 775596567, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 6, "position": 0, "method": "python", "calls": 1, "wall_ns": 784624837, "cpu_ns": 783151854, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 6, "position": 1, "method": "current", "calls": 1, "wall_ns": 776511215, "cpu_ns": 774968505, "peak_kib": 24048}
+{"history": "decoder", "cpus": [4], "group": 6, "position": 2, "method": "prior", "calls": 1, "wall_ns": 771034798, "cpu_ns": 770040495, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "expected": {"format": "tuldok_checkpoint_check_v1", "run": "966c32bac1ce42d380589a524a88b538", "status": "verified", "count": 2, "omitted": 0, "unpublished_writes": 0, "byte_limit": 8589934592, "checkpoints": [{"step": 739, "status": "verified", "identity": "752dd77450b37485ff031c658169e7708c4efceca86ac95617b13f601b0f03de", "bytes": 54037}, {"step": 600, "status": "verified", "identity": "bb09f70cee1ed47020c8186d3ef02d816e519eb70de0be43b8f1929f648de273", "bytes": 54037}]}}
+{"history": "plume", "cpus": [4], "group": 0, "position": 0, "method": "prior", "calls": 100, "wall_ns": 80568351, "cpu_ns": 80425413, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 0, "position": 1, "method": "current", "calls": 100, "wall_ns": 82086936, "cpu_ns": 82017421, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 0, "position": 2, "method": "python", "calls": 100, "wall_ns": 23246710, "cpu_ns": 23245051, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 1, "position": 0, "method": "prior", "calls": 100, "wall_ns": 78071154, "cpu_ns": 78069036, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 1, "position": 1, "method": "current", "calls": 100, "wall_ns": 83453192, "cpu_ns": 83451086, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 1, "position": 2, "method": "python", "calls": 100, "wall_ns": 21452784, "cpu_ns": 21451128, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 2, "position": 0, "method": "prior", "calls": 100, "wall_ns": 78296092, "cpu_ns": 78161542, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 2, "position": 1, "method": "python", "calls": 100, "wall_ns": 22245222, "cpu_ns": 22243522, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 2, "position": 2, "method": "current", "calls": 100, "wall_ns": 80935846, "cpu_ns": 80874923, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 3, "position": 0, "method": "current", "calls": 100, "wall_ns": 85588578, "cpu_ns": 85586484, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 3, "position": 1, "method": "prior", "calls": 100, "wall_ns": 82764797, "cpu_ns": 82741954, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 3, "position": 2, "method": "python", "calls": 100, "wall_ns": 24315486, "cpu_ns": 24313144, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 4, "position": 0, "method": "current", "calls": 100, "wall_ns": 82004872, "cpu_ns": 81844575, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 4, "position": 1, "method": "python", "calls": 100, "wall_ns": 21401177, "cpu_ns": 21399371, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 4, "position": 2, "method": "prior", "calls": 100, "wall_ns": 81223739, "cpu_ns": 80875553, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 5, "position": 0, "method": "python", "calls": 100, "wall_ns": 23018807, "cpu_ns": 22901762, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 5, "position": 1, "method": "prior", "calls": 100, "wall_ns": 82489898, "cpu_ns": 82292181, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 5, "position": 2, "method": "current", "calls": 100, "wall_ns": 87781672, "cpu_ns": 87318523, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 6, "position": 0, "method": "python", "calls": 100, "wall_ns": 23916430, "cpu_ns": 23770401, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 6, "position": 1, "method": "current", "calls": 100, "wall_ns": 87196877, "cpu_ns": 86779082, "peak_kib": 24048}
+{"history": "plume", "cpus": [4], "group": 6, "position": 2, "method": "prior", "calls": 100, "wall_ns": 84795365, "cpu_ns": 84542781, "peak_kib": 24048}
