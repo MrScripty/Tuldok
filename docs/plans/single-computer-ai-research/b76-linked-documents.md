@@ -33,3 +33,11 @@ cannot provide scores. Check each implementation on both retained
 96-evaluation steering exports. Repeat B72 on an isolated integration
 with the pending verified input reader. Keep competitive claims open
 where the stronger control still wins.
+
+## Timing clarification before repeating
+
+The first forward and reverse series shared CPU affinity with the
+test suite. Keep both. Repeat the same two series after the suite
+and local integration tests finish to distinguish competition for
+CPU time. Report all four, with the same thresholds. The additional
+runs cannot erase an earlier miss.
