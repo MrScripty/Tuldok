@@ -40,3 +40,41 @@ scores from saved actions within 1e-5 absolute cost and check the
 paired results against Tuldok. Rebuild in fresh storage and compare
 all actions, weights and measurements exactly. Preserve the new
 study as a Git child with its actual evaluation-to-fit links.
+
+## December 30 results
+
+The [example](../../../examples/model-families/time/) includes commands,
+costs and interpretation. See [all 16 paired changes and 64 run IDs per
+build](f4-results.json) in seed order 101–116. Protocol `f260e06b`
+preceded training on Tuldok `bb875a8c`. The retained study is
+`f7b8552d` on branch `study/steering-time`.
+
+The improvement criterion failed. Mean late cost fell 0.003455 with
+eight wins, eight losses and no ties (two-sided exact sign p = 1).
+The largest gain was 0.031997 at seed 102 and the largest loss
+0.026043 at seed 105. Total cost increased 0.000585 on average.
+Masking the trained clock raised late cost 0.003480 on average.
+These are paired training outcomes conditional on one fixed panel
+and one handover controller. The sign test concerns the probability
+of a win among non-ties. It does not test equality of means.
+
+* The 16 distinct initial weight fingerprints matched within pairs.
+  Generator states matched at every update within each pair.
+  All fits used 171 parameters and 23,040 training episodes.
+* For both exports, verified every input tree, recomputed greedy
+  choices from saved tensors and replayed costs in NumPy. Paired
+  means matched `v1.compare_saved_seed_metrics` within 1e-12.
+  Each follow-up plan requested zero builds.
+* A fresh Git bundle clone in separate storage and PostgreSQL database
+  reproduced all weights, state and action arrays and 49,152 observed
+  values exactly. Each `tu verify-backup --checkpoints` verified 32
+  step-180 output checkpoints. Neither build resumed a fit.
+* Ten local tests passed, including exhaustive small sign panels and
+  the absolute time at handover. The installed Map on an isolated
+  project opened all 32 evaluations, fits and recipes at widths 390
+  and 1440 and passed reload and sign-out. Publishing used the run
+  graph exporter from `536a4477`. All 327 older entries were preserved.
+
+For follow-up, automate the join between verified recipe inputs and
+seed comparisons. The current multi-metric report is descriptive and
+does not verify fit ancestry itself.
