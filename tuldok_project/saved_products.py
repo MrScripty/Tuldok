@@ -441,12 +441,13 @@ def verify_files(directory, files):
                 products=list(products.values()))
 
 
-def verify(directory, *, record=None):
+def verify(directory, *, record=None, on_entry=None):
     """Check a relocated copy offline. Discard any recorded file metadata on failure."""
     root = Path(directory)
     inventory = _inventory(root)
     for item in inventory['products']:
-        _verify_run(root, item, record=record)
+        observe = partial(on_entry, inventory['project_id'], item) if on_entry is not None else None
+        _verify_run(root, item, record=record, on_entry=observe)
     return inventory
 
 

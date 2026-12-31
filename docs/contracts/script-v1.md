@@ -308,6 +308,35 @@ Each entry's optional `savedResults` list holds `project`, `revision`,
 and `other` for that revision. It omits paths and training history.
 Search the library by digest to locate every matched revision.
 
+### Match committed analysis files to saved outputs
+
+Pass `match_inputs=(project_directory, full_commit_id)` to
+`v1.map_results` or `--match-inputs PROJECT REVISION` to the CLI.
+The project must have steps or benchmarks, no recipes and exactly
+one matching Map entry at this revision. Supply all declared saved
+inventories with their expected digests. The scan reads the declared
+source files in Git, including directories, and excludes recognized
+product inventories. Working tree edits have no effect. Mixed projects
+include both steps and benchmarks. Refresh an older Map to include
+benchmark sources that were previously missed.
+
+The additional `input_matches` result and the analysis entry's
+`inputMatches` contain the same object. It identifies the analysis
+by `project`, `revision` and `analysisDigest`. Counts are per file.
+`files` includes scripts, `matched` counts files with an equal SHA-256
+in at least one verified output and `ambiguous` counts files matching
+multiple runs. Each item in `matches` contains `sha256`, `copies`
+and distinct `runs` with `project`, `revision`, `run`, `reference` and
+`subject`. An empty run revision indicates a scratch or adopted output.
+One run with several identical files counts once per digest. Paths
+are omitted. Equality establishes neither execution nor direction
+of transfer.
+
+The scan accepts at most 4,096 regular source files up to 256 MiB
+each and 4,096 distinct digest and run pairs. Missing sources, links,
+extra or missing inventories and damaged output trees fail the whole
+update. A file without a match is a valid result.
+
 ## Trace a saved result
 
 ```python
