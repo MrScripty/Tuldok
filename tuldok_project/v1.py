@@ -798,6 +798,15 @@ def restore_study(collection, study, bundle, destination, *, keep_branches=False
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
 
+def replay_preparation(collection, project, revision, step, products, outputs, *, check=False):
+    """Run trusted local preparation functions, including in preview, and compare with committed inputs."""
+    from . import research_preparation, snapshot
+    try:
+        return research_preparation.replay(collection, project, revision, step, products, outputs, check)
+    except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify preparation. {exc}', 'invalid') from exc
+
+
 def backup_project(directory, destination, *, library=None, dsn=None):
     """Save an idle local project, optionally including an entire private research map JSON."""
     from . import project_backup
@@ -810,15 +819,6 @@ def verify_backup(directory, *, expect=None, checkpoints=False):
     if type(checkpoints) is not bool:
         raise Error('Choose true or false for checkpoints.', 'invalid')
     return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
-
-
-def replay_preparation(collection, project, revision, step, products, outputs, *, check=False):
-    """Run trusted local preparation functions, including in preview, and compare with committed inputs."""
-    from . import research_preparation, snapshot
-    try:
-        return research_preparation.replay(collection, project, revision, step, products, outputs, check)
-    except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
-        raise Error(f'Cannot verify preparation. {exc}', 'invalid') from exc
 
 
 def verify_saved_inputs(directory, run):
