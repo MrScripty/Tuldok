@@ -108,6 +108,45 @@ def _read_trace(raw, case, metric, value, group, occurrences):
         return [], 'Invalid or ambiguous prediction trace. Check IDs, steps and finite values, then rebuild.'
 
 
+def _trace_changes(trace, baseline, better):
+    """Compare only sampled points of two validated traces for the selected case and group."""
+    if not trace or not baseline or trace[0]['step'] is None or baseline[0]['step'] is None:
+        return None
+    subject = {row['step']: row for row in trace}
+    control = {row['step']: row for row in baseline}
+    excluded = dict(subject_only=len(subject.keys() - control.keys()),
+                    baseline_only=len(control.keys() - subject.keys()),
+                    target_mismatch=0, missing_value=0, overflow=0)
+    points = []
+    for step in sorted(subject.keys() & control.keys()):
+        left, right = subject[step], control[step]
+        if left['target'] != right['target']:
+            excluded['target_mismatch'] += 1
+            continue
+        value, old = left['value'], right['value']
+        if value is None or old is None:
+            excluded['missing_value'] += 1
+            continue
+        difference = value - old
+        if not _number(difference):
+            excluded['overflow'] += 1
+            continue
+        points.append(dict(step=step, value=value, baseline=old, difference=difference))
+
+    def magnitude(point):
+        return abs(point['difference'])
+
+    summary = dict(matched=len(points), total=len(points) + sum(excluded.values()), excluded=excluded)
+    if better not in ('higher', 'lower'):
+        return dict(summary, largest_change=max(points, key=magnitude, default=None))
+    sign = 1 if better == 'lower' else -1
+    losses = [p for p in points if sign * p['difference'] > 0]
+    gains = [p for p in points if sign * p['difference'] < 0]
+    return dict(summary, first_worse=losses[0] if losses else None,
+                largest_worse=max(losses, key=magnitude, default=None),
+                largest_better=max(gains, key=magnitude, default=None))
+
+
 def _baseline_trace(project, traces, run, name, baseline, metric, row):
     if row['baseline'] is None:
         return [], row['baseline_reason'] or 'No baseline measurement.'
@@ -450,6 +489,10 @@ def _page(evidence, traces, doc, spec, *, offset, case, case_group, run, baselin
         row = next(r for r in result['rows'] if (r['case'], r['group']) == selected[:2])
         comparison['trace'], comparison['trace_reason'] = _baseline_trace(
             project, traces, comparison['lineage'][0]['run'], name, baseline, metric, row)
+        if row['value'] is not None:
+            changes = _trace_changes(result['trace'], comparison['trace'], spec.get('better'))
+            if changes is not None:
+                comparison['trace_changes'] = changes
     return result
 
 

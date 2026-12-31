@@ -516,12 +516,12 @@ def _parser(only=None):
     assessing.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     assessing.add_argument('--require-objectives', action='store_true',
                            help='also exit nonzero if objectives are absent, incomplete or missed')
-    showing = add('results', [reading], "show the benchmarks' results, or one benchmark's summary rows")
+    showing = add('results', [reading], "show results or one benchmark's summary rows")
     showing.add_argument('benchmark', nargs='?', help='a benchmark, for example rollout or benchmarks/rollout')
     showing.add_argument('--subject', help='only this subject')
     showing.add_argument('--metric', help='only this metric id')
     showing.add_argument('--group', action='append', help="only this group key; '' for the ungrouped rows")
-    cases = add('cases', [reading], 'rank current cases and show their committed producing runs')
+    cases = add('cases', [reading], 'rank current cases with their committed runs')
     cases.add_argument('benchmark', help='the benchmark name or benchmarks/name')
     selection = cases.add_mutually_exclusive_group(required=True)
     selection.add_argument('--subject', help='the subject to rank')
@@ -1487,6 +1487,24 @@ def _case_producers(subject, result, trace_reason):
                      json.dumps(row['prediction']), row['value']) for row in result['trace'])])
 
 
+def _print_trace_changes(changes):
+    print(f"Matched {changes['matched']} of {changes['total']} recorded steps with the same reference "
+          'and comparable values. Change = selected minus baseline.')
+    reasons = {'subject_only': 'selected only', 'baseline_only': 'baseline only',
+               'target_mismatch': 'different reference', 'missing_value': 'missing value',
+               'overflow': 'difference out of range'}
+    excluded = [f'{n} {reasons[key]}' for key, n in changes['excluded'].items() if n]
+    if excluded:
+        print('Excluded ' + ', '.join(excluded) + '.')
+    if changes['matched'] and 'first_worse' in changes and not changes['first_worse']:
+        print('No regression on matched steps.')
+    for key, label in [('first_worse', 'First regression'), ('largest_worse', 'Largest regression'),
+                       ('largest_better', 'Largest improvement'), ('largest_change', 'Largest absolute change')]:
+        if point := changes.get(key):
+            print(f"{label} at step {point['step']} · {point['value']} vs {point['baseline']} "
+                  f"({point['difference']:+})")
+
+
 def _case_table(page):
     if not page['rows']:
         print(f"{page['metric']} — {page['reason']}")
@@ -1527,6 +1545,8 @@ def _case_table(page):
                   *((json.dumps(row['case']), json.dumps(row['group']) if row['group'] else '-',
                      *(f"#{r['position']}/{r['total']}" if r['position'] else '-'
                        for r in [row, *row.get('readings', {}).values()])) for row in page['rows'])])
+    if 'trace_changes' in comparison:
+        _print_trace_changes(comparison['trace_changes'])
     _case_producers(page['subject'], page, page['reason'])
     if 'counts' in comparison:
         print('Candidate vs baseline across all matching groups, ' +
