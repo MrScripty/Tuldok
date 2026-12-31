@@ -141,3 +141,13 @@ order as above, decoder took 439.85 / 431.90 / 424.43 ms, images
 Both multi-save projects again met the internal target. The direct
 control again won on each project. These results leave the
 competitive milestone open.
+
+### Keeping the reader outside generated training projects
+
+The decoder source check caught an unwanted change to the bundled
+checkpoint helper. The audit of a score runs entirely in the project
+reader. Moving that audit to tuldok_project/checkpoint_selections.py
+keeps the trainer source and its checkpoint compatibility key unchanged.
+The public project operations and the shared byte budget are unchanged.
+On the updated branch the payload audit, decoder evidence, CLI guide
+and three scored continuation checks passed all 39 tests.

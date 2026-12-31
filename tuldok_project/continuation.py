@@ -152,7 +152,8 @@ def verify_restores(run, lineage, directories):
         if directory and not launcher.strays(check['run']):
             output = os.path.join(directory, builds.OUTPUT)
         jobs.append(dict(output=output, run=check['run'], step=check['step'], identity=check['identity']))
-    audit = checkpoints.verify_selections(jobs)
+    from . import checkpoint_selections
+    audit = checkpoint_selections.verify_selections(jobs)
     for row, result in zip(checks, audit['checks'], strict=True):
         row.update(result)
     status = 'incomplete'

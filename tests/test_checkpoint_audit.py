@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from tuldok_log import checkpoints as cp
-from tuldok_project import continuation
+from tuldok_project import checkpoint_selections, continuation
 from tuldok_project.errors import ProjectError
 
 
@@ -31,7 +31,7 @@ class PayloadAudit(unittest.TestCase):
             second = writer.save(2, lambda f: f.write(b'b'))
         self.assertFalse((self.out / first.path).exists())
         choice = dict(output=self.out, run=self.run_id, step=2, identity=second.identity)
-        verified, foreign, different = cp.verify_selections(
+        verified, foreign, different = checkpoint_selections.verify_selections(
             [choice, dict(choice, run='b'*32), dict(choice, identity=first.identity)])['checks']
         self.assertEqual(verified, dict(status='verified', bytes=1, manifest_parent=first.identity))
         self.assertEqual(foreign, dict(status='wrong-run'))
@@ -43,7 +43,7 @@ class PayloadAudit(unittest.TestCase):
         changed = receipt.read_bytes().replace(first.identity.encode(), b'0'*64)
         receipt.unlink()
         (folder / (hashlib.sha256(changed).hexdigest() + '.json')).write_bytes(changed)
-        self.assertEqual(cp.verify_selections([choice])['checks'], [different])
+        self.assertEqual(checkpoint_selections.verify_selections([choice])['checks'], [different])
 
     def test_later_selection_cannot_hide_an_earlier_replacement(self):
         saves = [self.save(1), self.save(2)]
@@ -59,7 +59,7 @@ class PayloadAudit(unittest.TestCase):
                 new.replace(payload)
 
         with patch.object(cp, '_audit_state', replace):
-            prior, last = cp.verify_selections(choices)['checks']
+            prior, last = checkpoint_selections.verify_selections(choices)['checks']
         self.assertEqual(prior, dict(status='invalid'))
         self.assertEqual(last['status'], 'verified')
 
