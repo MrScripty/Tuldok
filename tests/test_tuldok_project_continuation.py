@@ -623,6 +623,32 @@ if step == 2:
             self.assertEqual(self.payload.read_bytes(), b'\x02')
         self.assertTrue(builds.execute(self.folder, self.review(), confirm=lambda _: True)['ok'])
 
+    def test_review_identifies_inherited_changes_without_exposing_values(self):
+        with mock.patch.dict(os.environ, LOGNAME='private-before', USER='private-user'):
+            os.environ.pop('TZ', None)
+            self.interrupt()
+            original = self.review()
+            del os.environ['USER']
+            os.environ.update(LOGNAME='private-after', TZ='private-zone')
+            changed = self.review()
+            with self.assertRaises(ProjectError) as refused:
+                builds.execute(self.folder, original, confirm=lambda _: True)
+        self.assertEqual(changed['review'], original['review'])
+        self.assertEqual(refused.exception.code, 'stale')
+        for message in (' '.join(changed['notes']), str(refused.exception)):
+            for flag in ('added TZ', 'removed USER', 'changed LOGNAME'):
+                self.assertIn(flag, message)
+            self.assertNotIn('private-', message)
+        self.assertEqual(len(self.runs(FIT)), 1)
+
+    def test_recipe_override_is_independent_of_inherited_value(self):
+        self.edit(FIT, lambda doc: doc['run'].update(env={'TZ': 'UTC'}))
+        self.interrupt()
+        with mock.patch.dict(os.environ, TZ='Etc/GMT+3'):
+            made = self.review()
+            self.assertNotIn('TZ', ' '.join(made['notes']))
+            self.assertTrue(builds.execute(self.folder, made, confirm=lambda _: True)['ok'])
+
     def test_runtime_change_is_refused_before_launch(self):
         self.interrupt()
         made = self.review()
