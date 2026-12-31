@@ -26,6 +26,21 @@ async function verifyLibraryStartup() {
 
   for (const view of [start(null), start('agent'), start('owner','')]) assert.equal(view.requests.length,0);
   const project = 'a'.repeat(32), revision = 'b'.repeat(40), sha256 = 'c'.repeat(64);
+  const request = {run:'8'.repeat(32),inventory:sha256,reference:'benchmarks/test',subject:'arm',revision};
+  const receipt = {project,revision,analysisDigest:sha256,step:'steps/prepare',runs:[request],
+    sha256:'9'.repeat(64),scriptSha256:'7'.repeat(64)};
+  for (const entry of [receipt,null,{...receipt,runs:[]},{...receipt,runs:[request,request]},
+      {...receipt,project:'b'.repeat(32)},{...receipt,runs:[{...request,inventory:'a'.repeat(64)}]}]) {
+    const view = start('owner');
+    const study = {id:'one',title:'Replay',links:{},models:[],project,revision,analysisDigest:sha256,
+      inventorySources:[{project,sha256,revisions:[revision]}],preparations:[entry]};
+    view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
+    await new Promise(resolve=>setImmediate(resolve));
+    for (const query of ['replayed inputs',request.run,receipt.sha256,receipt.scriptSha256]) {
+      assert.equal(view.label(query),entry===receipt
+        ? 'Search library · 1 matching study' : 'Research library · check saved map');
+    }
+  }
   const row = {project,revision,sha256,recipes:2,benchmarks:3,other:0};
   for (const savedResults of [[row],[row,row],[{...row,recipes:-1}],[{...row,revision:'e'.repeat(40)}],
       [{...row,path:'private'}],[{...row,other:true}],null]) {

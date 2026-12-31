@@ -6,9 +6,45 @@ window.LabLibrary = (() => {
   let saved = [], desktop = [], dialog, loading = false, failed = false, generation = 0;
   const configured = new URLSearchParams(location.search).get('library') === '1';
 
+  const replaySearch = new WeakMap();
+  function indexPreparations(study, require) {
+    if (study.preparations === undefined) return;
+    const terms = ['replayed inputs'], sources = new Map();
+    const digest = s => typeof s==='string' && /^[0-9a-f]{64}$/.test(s);
+    const id = s => typeof s==='string' && /^[0-9a-f]{32}$/.test(s);
+    const revision = s => typeof s==='string' && (/^[0-9a-f]{40}$/.test(s) || digest(s));
+    require(Array.isArray(study.preparations) && study.preparations.length && Array.isArray(study.inventorySources));
+    for (const source of study.inventorySources) {
+      require(digest(source.sha256) && id(source.project) && Array.isArray(source.revisions));
+      sources.set(source.sha256,new Set(source.revisions));
+    }
+    let count = 0;
+    for (const record of study.preparations) {
+      require(record && Object.keys(record).length===7 && id(record.project) && record.project===study.project
+        && revision(record.revision) && record.revision===study.revision
+        && digest(record.analysisDigest) && record.analysisDigest===study.analysisDigest
+        && digest(record.sha256) && digest(record.scriptSha256)
+        && typeof record.step==='string' && /^steps\/[a-z0-9][a-z0-9._-]{0,119}$/.test(record.step)
+        && Array.isArray(record.runs) && record.runs.length);
+      terms.push(record.sha256,record.scriptSha256,record.step);
+      const seen = new Set();
+      for (const row of record.runs) {
+        require(row && Object.keys(row).length===5 && id(row.run) && revision(row.revision)
+          && sources.get(row.inventory)?.has(row.revision)
+          && typeof row.reference==='string' && /^(datasets|models|recipes|benchmarks|steps|environments|charts|annotations|sweeps)\/[a-z0-9][a-z0-9._-]{0,119}$/.test(row.reference)
+          && typeof row.subject==='string' && (!row.subject || /^[a-z0-9][a-z0-9._-]{0,119}$/.test(row.subject)));
+        const key = row.inventory+'/'+row.run;
+        require(!seen.has(key) && ++count<=4096);
+        seen.add(key);
+        terms.push(row.inventory,row.run,row.reference,row.subject);
+      }
+    }
+    replaySearch.set(study,terms.join(' '));
+  }
+
   const resultSearch = new WeakMap();
   function matches(m,q) {
-    if (q && resultSearch.get(m)?.includes(q)) return true;
+    if (q && (resultSearch.get(m)?.includes(q) || replaySearch.get(m)?.includes(q))) return true;
     const src = m.origin || m.savedOrigin;
     const review = reviews.get(m);
     if (review && (review.label+' '+review.reason).toLowerCase().includes(q)) return true;
@@ -225,6 +261,7 @@ window.LabLibrary = (() => {
           && r.products <= r.runs);
         digests.add(r.sha256);
       }
+      indexPreparations(s, require);
       s.projectBackups = records;
       s.backupDigests = [...digests].join(' ');
       s.hasCheckpoint = records.some(r=>r.checkpoints > 0);
@@ -837,6 +874,33 @@ window.LabLibrary = (() => {
       fact('Report in the collection',study.report);
       fact('Project ID',study.project); fact('Indexed revision',study.revision);
       fact('Captured',study.captured);
+      if (study.preparations?.length) {
+        add(detail,'h4',null,'Replayed inputs');
+        add(detail,'p',null,'Preparation reproduced these committed files byte for byte. The runs below were requested during replay. The original execution and any other inputs remain unverified.');
+        for (const record of study.preparations) {
+          const panel = add(detail,'details','library-preparation');
+          add(panel,'summary',null,record.step+' · '+record.sha256.slice(0,12)+' · '+record.runs.length+' run requests');
+          panel.open = q.length>=8 && (record.sha256.includes(q) || record.scriptSha256.includes(q));
+          for (const [label,digest] of [['Rebuilt file SHA-256',record.sha256],['Preparation file SHA-256',record.scriptSha256]]) {
+            add(panel,'small',null,label);
+            add(panel,'code',null,digest);
+          }
+          for (const row of record.runs) {
+            const part = add(panel,'details','library-request');
+            if (q.length>=8 && (row.run.includes(q) || row.reference===q || row.subject===q)) panel.open = part.open = true;
+            add(part,'summary',null,[row.reference,row.subject,row.run.slice(0,10)].filter(Boolean).join(' · '));
+            add(part,'code',null,'Run '+row.run);
+            add(part,'code',null,'Inventory '+row.inventory);
+            add(part,'code',null,'Revision '+row.revision);
+            const source = study.inventorySources.find(s=>s.sha256===row.inventory);
+            const links = study.parents.filter(({other})=>other.project===source.project && other.revision===row.revision);
+            if (links.length===1) {
+              const target = links[0].other, model = target.models.get(row.reference);
+              button(part,'Open '+target.title,()=>pick(target,model,!!model,!model),'library-row');
+            }
+          }
+        }
+      }
       if (study.projectBackups.length) {
         add(detail,'h4',null,'Recorded project backups');
         add(detail,'p',null,'Snapshots can overlap and include runs from other revisions. Match the SHA-256 to your private records and verify the backup before recovery.');

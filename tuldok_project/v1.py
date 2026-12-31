@@ -816,6 +816,15 @@ def restore_study(collection, study, bundle, destination, *, keep_branches=False
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
 
+def replay_preparation(collection, project, revision, step, products, outputs, *, check=False):
+    """Run trusted local preparation functions, including in preview, and compare with committed inputs."""
+    from . import research_preparation, snapshot
+    try:
+        return research_preparation.replay(collection, project, revision, step, products, outputs, check)
+    except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify preparation. {exc}', 'invalid') from exc
+
+
 def backup_project(directory, destination, *, library=None, dsn=None):
     """Save an idle local project, optionally including an entire private research map JSON."""
     from . import project_backup
@@ -1197,6 +1206,8 @@ def capabilities():
                                 'source_only': {'requires_database': False, 'executes_project_code': False},
                                 'requires_database': True, 'requires_new_directory': True,
                                 'requires_trusted_backup': True, 'requires_expected_sha256': True},
+            'replay_preparation': {'python': 'v1.replay_preparation', 'requires_database': False,
+                                   'trusted_python': True, 'check': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
