@@ -4615,6 +4615,9 @@ Each selection includes the supplying run, Git commit, step and checkpoint
 identity. These reads use recorded metadata. They cannot tell you whether
 the files are still present or intact.
 
+To [check the exact saves behind a score](#verify-the-selected-checkpoints-behind-a-result),
+run `tu run FOLDER SCORE_RUN --verify-restores`.
+
 A file-only summary cannot supply individual measurements. Connect the
 runtime and choose **Review committed rebuild** to reconstruct them.
 
@@ -8210,6 +8213,52 @@ earlier verified attempt. Published products retain the
 usual freshness checks. Replay of an experiment can reuse a current product
 or build the declared recipe from the beginning. A portable evidence
 receipt does not grant access to the author's private training state.
+
+### Verify the selected checkpoints behind a result
+
+Start with the run ID of a successful evaluation or a committed
+fit. To get the evaluation ID, look for the benchmark row in
+`tu cases` or the matching subject in `tu products`.
+
+```sh
+tu run project SCORE_RUN --verify-restores
+tu run project SCORE_RUN --verify-restores --json
+```
+
+This includes `--lineage`. The reader follows original input IDs,
+even after later training replaces a product. It closes the project,
+then hashes the exact selected states in the interrupted attempts.
+It checks the manifest identity, producing run, step, size and content
+digest, and reopens each slot after all hashes to detect replacement.
+The reader neither runs model code nor deserializes trainer state.
+
+Read `restore_check` in JSON. `verified` means all recorded selections
+had confirmed restoration reports and their files passed this check.
+`empty` means the complete lineage recorded no restores. `incomplete`
+means the evidence was insufficient. Only `verified` exits zero.
+A truncated or unavailable history prevents all file checks.
+Inspect `lineage_state` and `issues` first. The bounds are 64 input
+runs, 64 checkpoint selections and 8 GiB of state across all selections.
+
+Each check identifies the successful `fit`, the restoring `child`
+and the interrupted `run` that supplied the state. The child can
+itself be an interrupted attempt. A verified file includes its
+`bytes` and `manifest_parent`. That digest can point to an earlier
+save in the same attempt, even one since retired. Trace the recorded
+selections to follow actual continuations across attempts.
+
+Check `status` for a file problem and `restoration` for confirmation
+by the trainer. A missing slot or busy file may be `unavailable`.
+A partial slot or changed state may be `invalid`. An unexpected
+producer or manifest gives `wrong-run` or `wrong-identity`.
+`unsupported` and `over-budget` mean the file could not be checked
+under this format or budget. Inspect the named run and retain the
+original receipt. No alternative step is chosen.
+
+Use `--verify-checkpoints` separately on a stopped recipe to inspect
+recent saves for recovery. Verifying the history of a score does
+not check unrelated slots, confirm the score or prove the trainer
+restored its internal state correctly.
 
 ### Inspect one optimizer update
 

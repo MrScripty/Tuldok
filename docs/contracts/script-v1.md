@@ -710,6 +710,21 @@ history's own `state`. Only `complete` reaches the start. An `unavailable`
 link or a `truncated` traversal can leave a shorter list or none at all.
 The reader checks up to 64 selections at a time across the requested fits.
 
+To [verify the selected files](project-folder.md#verify-the-selected-checkpoints-behind-a-result)
+behind the score, pass the evaluation run ID to `v1.verify_restores`.
+Use the baseline's own lineage to check it separately.
+
+```python
+report = v1.verify_restores(folder, page["lineage"][0]["run"])
+print(report["status"], report["issues"])
+for check in report["checks"]:
+    print(check["fit"], check["run"], check["step"], check["status"], check["restoration"])
+```
+
+This returns the same `tuldok_restore_check_v1` report as the CLI's
+`restore_check` field. Require `status == "verified"` before relying
+on the selected files. An empty selection has status `empty`.
+
 A confirmed selection may have a `recovery` object with observations
 from the child that loaded the checkpoint. Read `staging_seconds`
 independently. When present, `last_logged_step` belongs to the parent
