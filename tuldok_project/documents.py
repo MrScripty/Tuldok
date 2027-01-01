@@ -133,20 +133,25 @@ def _copy_int(token):
 
 def decode(raw, *, preserve_numbers=False):
     """Return the JSON object in raw (bytes or str); raise DocumentError on anything 2.2 refuses."""
+    value = decode_value(raw, preserve_numbers=preserve_numbers)
+    if not isinstance(value, dict):
+        raise DocumentError('The file must hold one JSON object, not a list or a single value.')
+    return value
+
+
+def decode_value(raw, *, preserve_numbers=False):
+    """Parse strict UTF-8 JSON with duplicate-key and non-finite number checks."""
     if isinstance(raw, bytes):
         try:
             raw = raw.decode('utf-8')
         except UnicodeDecodeError as exc:
             raise DocumentError(f'The file is not UTF-8 text (bad byte at offset {exc.start}).') from None
     try:
-        value = json.loads(raw, object_pairs_hook=_unique_object,
+        return json.loads(raw, object_pairs_hook=_unique_object,
                            parse_constant=_refuse_constant, parse_float=_copy_float if preserve_numbers else _finite_float,
                            parse_int=_copy_int if preserve_numbers else int)
     except json.JSONDecodeError as exc:
         raise DocumentError(f'The file is not valid JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}.') from None
-    if not isinstance(value, dict):
-        raise DocumentError('The file must hold one JSON object, not a list or a single value.')
-    return value
 
 
 def render_copy(value, *, indent='  '):

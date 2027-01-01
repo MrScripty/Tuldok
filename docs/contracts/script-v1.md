@@ -457,6 +457,23 @@ the original study included additional subjects. A mismatched digest
 or missing subject history raises `v1.Error` before any report is returned.
 For the CLI and trust assumptions see [tracing saved inputs](project-folder.md#trace-a-saved-result-offline).
 
+## Recover saved input links from run history
+
+```python
+from tuldok_project import v1
+
+receipt = v1.link_saved_runs("project", "saved", "runs.json", "linked")
+report = v1.verify_saved_benchmark_inputs(
+    "linked", "test", expect=receipt["inventory_sha256"]
+)
+```
+
+This writes a fresh private copy of every product. It reads the
+original Git revisions and a full trusted run list offline. See the
+[requirements and receipt fields](project-folder.md#recover-recorded-links-for-an-older-export).
+A failed check raises `v1.Error`. The capability is listed separately
+from the read-only `offline_evidence` operations.
+
 ## Verify files in a saved export
 
 ```python
