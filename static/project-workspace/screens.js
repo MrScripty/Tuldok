@@ -522,6 +522,7 @@ window.LabScreens = (() => {
         cost.variant + ' · ' + cost.flops_per_step + ' FLOPs/update · Includes ' +
           plural(cost.warmup_steps, 'warmup update')
       ] : []),
+      ...(report.overhead ? [window.LabTraining.outsideTime(report)] : []),
       '8 h estimate · ' + estimate + assumption + ' with ' + seconds(report.outside_ns) + ' outside the measured window'
     ].join('\n');
   }

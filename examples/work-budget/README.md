@@ -25,6 +25,14 @@ tu trial --cpu "$CPU" --use torch --env "PYTHONPATH=$TULDOK_ROOT" --seconds 60 -
 ```
 
 Review the command and confirm. The reference measures 122,880 tokens.
+Look for **Outside training** on the budget and run details. The timer
+separates PyTorch imports, model and optimizer setup, five warmup updates
+and the final save. Unassigned time includes everything else outside the
+measured window. When a short pilot misses its forecast, compare these
+durations with the observed run before changing the input pipeline.
+The [timer contract](../../docs/contracts/project-folder.md#measured-training-budgets)
+describes the optional measurements.
+
 Set `PILOT` to the returned run ID. Save the projection before training
 the longer run. Keep this local record outside the code directory.
 Compare the requested eight hours with the trial's 60-second cutoff.

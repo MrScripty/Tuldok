@@ -488,6 +488,16 @@ window.LabTraining = (() => {
 
   const budgetLimits = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit', checkpoint:'checkpoint request'};
 
+  function outsideTime(item) {
+    const {sections_ns, unassigned_ns, rounding_ns} = item.overhead;
+    const seconds = n => Number(n.toPrecision(4)) + ' s';
+    const total = item.outside_seconds ?? item.outside_ns / 1e9;
+    const parts = Object.keys(sections_ns).sort().map(name => name + ' ' + seconds(sections_ns[name] / 1e9));
+    parts.push('unassigned ' + seconds(unassigned_ns / 1e9));
+    if (rounding_ns) parts.push('rounding −' + rounding_ns + ' ns');
+    return 'Outside training ' + seconds(total) + ' · ' + parts.join(' · ');
+  }
+
   function budgetResult(forecast) {
     const box = h('div', 'budget-results'), {unit, hours, actual, target_units, target_flops} = forecast;
     const target = target_units != null || !!target_flops;
@@ -622,6 +632,7 @@ window.LabTraining = (() => {
         ' · Linear growth ' + storage(target ? item.linear_output_bytes : item.budget_linear_output_bytes)));
       card.appendChild(h('span', 'small', 'Measured over ' + w.units.toLocaleString('en-US') + ' ' + unit + ' · Input wait ' +
         duration(w.data_wait_ns / 1e9) + ' · Compute ' + duration(w.compute_ns / 1e9)));
+      if (item.overhead) card.appendChild(h('span', 'small', outsideTime(item)));
       if (item.device === 'gpu') card.appendChild(h('span', 'small', 'Sampled peak GPU compute memory ' +
         storage(item.peak_compute_bytes) + '. Device fit still needs checking.'));
       box.appendChild(card);
@@ -633,6 +644,7 @@ window.LabTraining = (() => {
         (error < 0 ? ' too short' : ' too long');
       box.append(h('strong', null, 'Observed ' + duration(actual.seconds) + ' · ' + storage(actual.output_bytes)),
         h('span', 'small mono', actual.run), h('span', null, difference + '.'));
+      if (actual.overhead) box.appendChild(h('span', 'small', outsideTime(actual)));
       if (actual.window_error_seconds != null && actual.outside_error_seconds != null) {
         const signed = n => (n > 0 ? '+' : '') + n.toPrecision(3);
         const fraction = actual.time_error_fraction;
@@ -800,5 +812,5 @@ window.LabTraining = (() => {
     return panel;
   }
 
-  return { read, block, tick, live, ACTIVE, budget };
+  return { read, block, tick, live, ACTIVE, budget, outsideTime };
 })();
