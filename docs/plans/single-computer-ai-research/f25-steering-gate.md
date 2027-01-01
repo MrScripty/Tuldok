@@ -52,3 +52,44 @@ no training, four logical CPUs, one math thread, at most two jobs
 per build, 4 GiB RAM without swap and at least 10 GiB free at start.
 Keep the two exports, original fit identities and hashes, distinct
 evaluation IDs, exact replay results, backup and Map ancestry.
+
+## Observations on 1 January 2027
+
+[Steering gate](../../../examples/model-families/gate/README.md)
+passed both criteria. See the [per-fit results and omissions](f25-results.json).
+Reverse kept 54.22% of the deep gain with 19.10% of the extra rows.
+Every selective command, allocation and cost matched across layouts.
+Reverse saved 14.49% more per additional input row than near but
+used 12 more calls. Timing remains open.
+
+The mean and the individual results pointed in different directions.
+Eight controllers preferred reverse and 16 preferred near. Six of
+276 pair omissions changed the sign of the mean in a separate
+[exploratory check](../../../examples/model-families/gate/sensitivity.py).
+The two largest gains together determined its sign. Of the 2,048
+starts, 484 cost more on average with reverse than near. In all,
+610 cost more on at least one fit. Retain this case for comparison
+testing, including how researchers discover influential fits.
+
+The protocol at 47c7d579 preceded the evaluator at 92afe3ae.
+Both projects used revision e1b4f77d and Tuldok at 0afbfbc5.
+Each plan reused 24 fits from 56af89e0 and required just the 24
+evaluations. Both subsequent plans showed 25 built items and zero
+requested builds. Independent replay verified 393,216 validation
+readings per export, original fit IDs and weights and 48 distinct
+evaluation runs. All 80 steering tests passed. A separate checkout
+of the within-arm reader at 0bf00e1b agreed on all eight contrasts
+and 192 fit differences per copy. Reading the two sets of four
+contrasts separately gave identical paired changes.
+
+The private archive steering-gate-2027-01-01 under Tuldok Research
+includes the plans, two inventories, pinned reports and browser
+checks. The local library retains both score exports, project bundle
+and verified 1,016-product backup. Verifying from this library copy
+reproduced both reports and their summary byte for byte. The Map
+has 349 studies. The only changes to previous entries were references
+to the reused training runs on Steering depth. Loopback Chromium,
+with GPU and browser sandbox disabled in an isolated network, checked
+both directions of the Steering cohort link, evaluation to fit and
+recipe for all 24 runs, reload and sign-out at 390 and 1440 pixels.
+This was an automated check.
