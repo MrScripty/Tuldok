@@ -174,13 +174,64 @@ class Comparisons(unittest.TestCase):
                 with self.assertRaisesRegex(ProjectError, 'phase schedule'):
                     budget.budget(None, ['pilot'], flops=70, verify=['actual'])
 
+    def test_signed_parts_scale_by_units_without_assuming_equal_work_per_step(self):
+        for key, units, seconds, compute, wait in [('pilot', 10, 4, 2, 1), ('actual', 15, 6, 4, 1)]:
+            row = self.rows[key]
+            row['seconds'] = seconds
+            w = row['work_report']['window']
+            del w['training']
+            w.update(format=work.FORMAT, units=units, elapsed_ns=seconds*budget.NS,
+                     compute_ns=compute*budget.NS, data_wait_ns=wait*budget.NS)
+            work.validate(w)
+        actual = budget.budget(None, ['pilot'], actual='actual')['actual']
+        self.assertEqual(actual['window_error_seconds'], 0)
+        parts = actual['window_breakdown']
+        self.assertEqual([p['component'] for p in parts], ['data_wait', 'compute', 'other'])
+        self.assertEqual([p['error_seconds'] for p in parts], [0.5, -1., 0.5])
+        self.assertEqual([p['estimated_seconds'] for p in parts], [1.5, 3., 1.5])
+        self.assertEqual([p['observed_seconds'] for p in parts], [1., 4., 1.])
+
+    def test_override_phase_name_and_skipped_terminal_do_not_change_compute(self):
+        for key, steps, count in [('pilot', 5, 2), ('actual', 4, 1)]:
+            row = observation(key, steps, schedule={'compute': 2})
+            self.rows[key] = row
+            w = row['work_report']['window']
+            w['phases']['compute'].update(count=count, offset=0, keep_last=None, skip_last=True,
+                                          elapsed_ns=(6 if key == 'pilot' else 1)*budget.NS)
+            w.update(format=work.PERIODIC, data_wait_ns=0, compute_ns=steps*budget.NS,
+                     elapsed_ns=steps*budget.NS+w['phases']['compute']['elapsed_ns'])
+            work.validate(w)
+            row['seconds'] = w['elapsed_ns']/budget.NS
+        checked = budget.budget(None, ['pilot'], flops=60, verify=['actual'])['verified'][0]
+        data, compute, other, phase = checked['window_breakdown']
+        self.assertEqual(phase, dict(component='phase', phase='compute', estimated_seconds=3.,
+                                     observed_seconds=1., error_seconds=2.))
+        self.assertEqual([r['error_seconds'] for r in (data, compute, other)], [0., 0., 0.])
+        self.assertEqual(checked['window_error_seconds'], phase['error_seconds'])
+
+    def test_timing_components_average_tied_median_pilots_before_other_rank(self):
+        def window(seconds, compute):
+            return dict(units=1, elapsed_ns=seconds*budget.NS, compute_ns=compute*budget.NS, data_wait_ns=0)
+
+        observed = dict(seconds=10., work_report=dict(window=window(9, 3)))
+        pilots = [dict(target_seconds=s, outside_seconds=1, window=window(s-1, c))
+                  for s, c in [(6, 1), (6, 5), (10, 1), (16, 14)]]
+        for values in (pilots, pilots[::-1]):
+            result = budget._timing_errors(values, observed)
+            data, compute, other = result['window_breakdown']
+            self.assertEqual(compute['estimated_seconds'], 2.)
+            self.assertEqual([p['error_seconds'] for p in (data, compute, other)], [0., -1., -1.])
+            self.assertEqual(result['time_error_seconds'], -2.)
+
     def test_error_components_follow_the_median_total_and_ignore_pilot_order(self):
         actual = self.rows['actual']
         actual['seconds'] = 10
         actual['work_report']['window']['elapsed_ns'] = 8_000_000_000
         # Both 6-second pilots share the lower middle rank. Average their
         # outside costs before pairing with the 10-second upper middle rank.
-        pilots = [dict(target_seconds=t, outside_seconds=o)
+        pilots = [dict(target_seconds=t, outside_seconds=o,
+                       window=dict(elapsed_ns=(t-o)*budget.NS, compute_ns=budget.NS, data_wait_ns=0,
+                                   units=actual['work_report']['window']['units']))
                   for t, o in [(6, 1), (6, 5), (10, 7), (16, 1)]]
         for order in (pilots, pilots[::-1]):
             errors = budget._timing_errors(order, actual)

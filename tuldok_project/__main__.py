@@ -3044,6 +3044,16 @@ def _show_schedule(item, unit, target):
         print('Extend the pilot to measure ' + ', '.join(schedule['unobserved']) + ' before estimating time.')
 
 
+def _show_window_breakdown(actual):
+    names = {'data_wait': 'Data wait', 'compute': 'Compute', 'other': 'Other inside window'}
+    rows = [('measured window', 'estimate (s)', 'observed (s)', 'error (s)')]
+    for part in actual['window_breakdown']:
+        label = 'Phase ' + part['phase'] if part['component'] == 'phase' else names[part['component']]
+        rows.append((label, f"{part['estimated_seconds']:.5g}", f"{part['observed_seconds']:.5g}",
+                     f"{part['error_seconds']:+.5g}"))
+    _columns(rows)
+
+
 def _show_compute_budget(result):
     print(f"Training estimate · {result['convention']} · {result['target_flops']} FLOPs per run including warmup")
     print(f"Ceiling {result['ceiling_flops']} · Unused {result['unused_flops']} FLOPs per run")
@@ -3059,6 +3069,10 @@ def _show_compute_budget(result):
         _columns([('pilot', 'observed', 'estimated FLOPs', 'elapsed (s)', 'forecast error (s)'),
                   *((r['pilot'][:12], r['run'][:12], r['window']['training']['total_flops'],
                      f"{r['seconds']:.5g}", f"{r['time_error_seconds']:+.5g}") for r in result['verified'])])
+        for actual in result['verified']:
+            print(f"Observed {actual['run'][:12]} · Estimate minus observed · Outside window "
+                  f"{actual['outside_error_seconds']:+.5g} s · Measured window {actual['window_error_seconds']:+.5g} s")
+            _show_window_breakdown(actual)
     print('These are trainer estimates. Check data, seeds, code and hardware before interpreting quality.')
 
 
@@ -4367,6 +4381,7 @@ def _budget(arguments, dsn):
         relative = f'{fraction:+.1%} of observed time' if fraction is not None else 'relative error unavailable'
         print(f"Estimate minus observed · {relative} · Measured window {actual['window_error_seconds']:+.5g} s"
               f" · Outside window {actual['outside_error_seconds']:+.5g} s")
+        _show_window_breakdown(actual)
         _columns([('estimate minus observed', 'time (s)', 'fixed output (B)', 'linear growth (B)'),
                   ('error', f"{actual['time_error_seconds']:+.5g}", actual['fixed_output_error_bytes'],
                    actual['linear_output_error_bytes'] if actual['linear_output_error_bytes'] is not None else 'unavailable')])
