@@ -180,3 +180,10 @@ Both checkpoint fingerprints, rankings and training results matched
 the prior reference. This comparison uses the 50,563,072 parameter
 CPU model for 48 measured updates. Host contention flags rule out
 using these timings to claim an efficiency advantage.
+
+All 56 decoder, trace, audit, diagnostics, sensitivity and pilot tests
+passed, including the managed control, recomputation and interrupted
+recovery studies. The 39 CPU and GPU benchmark tests also passed with
+CUDA hidden. The GPU benchmark tests check the harness on CPU. No GPU
+was used for this follow-up. The example Python inspector command
+returned all 128 positions in its selected validation window.
