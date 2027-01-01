@@ -968,7 +968,7 @@ def restore_products(directory, destination, *, recover_from=None, expect_invent
     try:
         return product_layout.restore(directory, destination, recover_from=recover_from,
                                       expect_inventory=expect_inventory)
-    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+    except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
 
 

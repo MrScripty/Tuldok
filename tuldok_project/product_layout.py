@@ -120,7 +120,6 @@ def _recover(directory, destination, recover_from, expect_inventory):
 
     rows = inventory['products']
     replacements = {row['run_id']: row for row in other['products']}
-    overlap = []
     for row in rows:
         run = row['run_id']
         if run in replacements and (row != replacements[run] or
@@ -128,26 +127,22 @@ def _recover(directory, destination, recover_from, expect_inventory):
             raise ValueError(f'Conflicting records for run {run}.')
         if run not in present and run not in available:
             raise ValueError(f'Neither transfer contains run {run}.')
-        if run in present and run in available:
-            overlap.append(row)
 
-    # Only competing copies need a source choice. Verify all destination
-    # trees against the original inventory before making the copy visible.
-    states = saved_products._tree_conditions(root, overlap, present)
-    with saved_products._destination(destination, [root, peer], raw) as target:
-        for row in rows:
-            run = row['run_id']
-            source = root if run in present and states.get(run, 'verified') == 'verified' else peer
-            fd = os.open(source / run, folder.DIRECTORY_FLAGS)
+    def source(row):
+        run = row['run_id']
+        if run not in present:
+            return peer / run
+        if run in available:
+            # Decide only between competing copies. Keep the comparison
+            # on this thread while the export workers copy other runs.
             try:
-                saved_products._copy(fd, target / run)
-            finally:
-                os.close(fd)
-        for start in range(0, len(rows), 16):
-            group = rows[start:start + 16]
-            ahead = integrity.ReadAhead([target / row['run_id'] for row in group])
-            for row in group:
-                saved_products._verify_run(target, row, ahead=ahead)
+                saved_products._verify_run(root, row, ahead=integrity.ReadAhead(()))
+            except (OSError, ValueError):
+                return peer / run
+        return root / run
+
+    with saved_products._destination(destination, [root, peer], raw) as target:
+        saved_products._copy_verified(target, rows, source)
         if set(os.listdir(target)) != {row['run_id'] for row in rows}:
             raise ValueError('Restored run directories changed during recovery.')
         for path, expected, names in ((root, raw, present), (peer, other_raw, available)):

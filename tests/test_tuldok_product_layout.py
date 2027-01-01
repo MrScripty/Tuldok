@@ -67,7 +67,7 @@ class Layout(unittest.TestCase):
     def test_recovery_refuses_conflicts_and_source_destinations(self):
         shutil.copytree(self.source, self.peer)
         for options in (dict(expect_inventory=None), dict(expect_inventory='0'*64),
-                        dict(recover_from=None), dict(recover_from=self.source)):
+                        dict(recover_from=None), dict(recover_from=False), dict(recover_from=self.source)):
             with self.subTest(options=options), self.assertRaises(v1.Error):
                 self.recovery(**options)
         for folder in (self.source, self.peer):
@@ -111,6 +111,29 @@ class Layout(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(v1.Error):
                 self.recovery()
             self.assertFalse((self.target/'products.json').exists())
+
+    def test_recovery_prefers_verified_original_and_requires_stable_membership(self):
+        self.assertEqual(v1.capabilities()['product_layout']['recovery_arguments'],
+                         ['recover_from', 'expect_inventory'])
+        shutil.copytree(self.source, self.peer)
+        (self.peer/FIT/'weights').write_bytes(b'corrupt!')
+        self.assertEqual(self.recovery(), self.inventory)
+        self.assertEqual(saved_products.verify(self.target), self.inventory)
+        self.target = self.home/'retry'
+        copy = saved_products._copy_verified
+
+        def changed(*args):
+            copy(*args)
+            (self.peer/EMPTY).rmdir()
+
+        with patch.object(saved_products, '_copy_verified', changed), self.assertRaisesRegex(v1.Error, 'membership'):
+            self.recovery()
+        self.assertFalse((self.target/'products.json').exists())
+        self.target = self.home/'third'
+        (self.peer/'unexpected').touch()
+        with self.assertRaisesRegex(v1.Error, 'Unexpected'):
+            self.recovery()
+        self.assertFalse(self.target.exists())
 
     def test_git_round_trip_offline(self):
         written = run('verify-products', self.source, '--layout', '--json', database=False)

@@ -5163,6 +5163,51 @@ inventory digest. A changed inventory can misrepresent the data.
 The command leaves files untouched. Recheck a fresh transfer before
 using it.
 
+#### Recover an incomplete transfer
+
+If you kept the trusted SHA-256 of the original `products.json`,
+you can restore the exact export using whole runs from a second
+transfer. Both inventories must still be readable. Start with
+`tu verify-products study --diagnose`. Use the run IDs with missing,
+changed or unreadable trees. A score with a verified tree and a
+missing upstream fit needs the fit restored.
+
+On a machine with the intact outputs, prepare just those runs.
+Keep the copy private. Run directories can contain data, model
+weights and other private files.
+
+```sh
+tu select-products intact --run "$MISSING_ID" --run "$CHANGED_ID" --save-to patch
+```
+
+Transfer the patch directory, including its own inventory. On the
+receiving machine, choose a fresh destination outside both sources
+and local project storage. Use the original digest from a trusted
+receipt. Calculating it from the damaged copy cannot establish trust.
+
+```sh
+tu restore-products study --recover-from patch --expect-inventory "$SHA256" --save-to restored
+tu verify-products restored --diagnose
+```
+
+The two sources must be separate, stationary directories from the
+same project and use the same inventory version. Either can lack
+run directories. Extra undeclared entries are refused. Shared run
+IDs must agree on all metadata, including any recorded input links.
+When both have a run, the original takes priority if its tree matches.
+Recovery never splices files within a run or substitutes a namesake.
+
+Tuldok checks copied trees against the pinned inventory and rechecks
+both inventories and their top-level membership before publishing
+the original inventory bytes. Failure can leave an incomplete private
+directory. Inspect it and retry with a fresh destination. Neither
+source is modified. No trainer or database is needed.
+
+Recovery preserves existing gaps in input history. It does not add
+runs absent from the pinned inventory or reconstruct directories
+omitted by Git. Use [layout restoration](#carry-saved-products-through-git)
+separately for a cloned copy. See the [Python call](script-v1.md#recover-an-incomplete-transfer).
+
 #### Follow inputs in a saved copy
 
 To follow an evaluation back to its training run and any base model,

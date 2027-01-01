@@ -454,6 +454,23 @@ raises `v1.Error` without results. Use stable copies. The check
 cannot authenticate history, establish scientific validity or
 protect against concurrent edits after a tree has been read.
 
+## Recover an incomplete transfer
+
+```python
+from tuldok_project import v1
+
+inventory = v1.restore_products(
+    "study", "restored", recover_from="patch", expect_inventory=trusted_sha256,
+)
+report = v1.diagnose_saved_products("restored")
+```
+
+Find both keywords under `v1.capabilities()["product_layout"]["recovery_arguments"]`.
+Supply them together for [offline recovery](project-folder.md#recover-an-incomplete-transfer).
+The return value is the original inventory. Check `report["complete"]`
+separately for missing input history. A failed recovery raises
+`v1.Error`. Omit both keywords for ordinary Git layout restoration.
+
 ## Locate saved outputs in a research Map
 
 ```python
