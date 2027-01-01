@@ -1,0 +1,156 @@
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 0, "calls": 1, "wall_ns": 558021653, "cpu_ns": 558021454, "peak_kib": 22232}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 0, "calls": 1, "wall_ns": 317197901, "cpu_ns": 609559442, "peak_kib": 24152}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 0, "calls": 1, "wall_ns": 309994478, "cpu_ns": 606944954, "peak_kib": 24152}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 1, "calls": 1, "wall_ns": 584415095, "cpu_ns": 584391300, "peak_kib": 24152}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 1, "calls": 1, "wall_ns": 298313137, "cpu_ns": 583474850, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 1, "calls": 1, "wall_ns": 309800618, "cpu_ns": 605581896, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 2, "calls": 1, "wall_ns": 552976777, "cpu_ns": 552973675, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 2, "calls": 1, "wall_ns": 298768737, "cpu_ns": 584504391, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 2, "calls": 1, "wall_ns": 300233395, "cpu_ns": 587652526, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 3, "calls": 1, "wall_ns": 306542707, "cpu_ns": 599961102, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 3, "calls": 1, "wall_ns": 552035049, "cpu_ns": 552014781, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 3, "calls": 1, "wall_ns": 334179159, "cpu_ns": 626488023, "peak_kib": 24288}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 4, "calls": 1, "wall_ns": 298891161, "cpu_ns": 585197019, "peak_kib": 24436}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 4, "calls": 1, "wall_ns": 294072253, "cpu_ns": 577276058, "peak_kib": 24436}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 4, "calls": 1, "wall_ns": 554194731, "cpu_ns": 554191774, "peak_kib": 24436}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 5, "calls": 1, "wall_ns": 293651019, "cpu_ns": 575980496, "peak_kib": 24436}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 5, "calls": 1, "wall_ns": 613217154, "cpu_ns": 613201475, "peak_kib": 24436}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 5, "calls": 1, "wall_ns": 363074935, "cpu_ns": 700621297, "peak_kib": 24444}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 6, "calls": 1, "wall_ns": 378306349, "cpu_ns": 722159400, "peak_kib": 24444}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 6, "calls": 1, "wall_ns": 379104893, "cpu_ns": 728427275, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 6, "calls": 1, "wall_ns": 713725935, "cpu_ns": 713695138, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 7, "calls": 1, "wall_ns": 694399663, "cpu_ns": 694388363, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 7, "calls": 1, "wall_ns": 382782028, "cpu_ns": 734739211, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 7, "calls": 1, "wall_ns": 374835776, "cpu_ns": 719899835, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 8, "calls": 1, "wall_ns": 690057418, "cpu_ns": 690053399, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 8, "calls": 1, "wall_ns": 370287377, "cpu_ns": 713264141, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 8, "calls": 1, "wall_ns": 364133098, "cpu_ns": 701973160, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 9, "calls": 1, "wall_ns": 386347833, "cpu_ns": 724686553, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 9, "calls": 1, "wall_ns": 661978977, "cpu_ns": 661967853, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 9, "calls": 1, "wall_ns": 370441280, "cpu_ns": 713084689, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 10, "calls": 1, "wall_ns": 365997452, "cpu_ns": 703811291, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 10, "calls": 1, "wall_ns": 367647446, "cpu_ns": 710995797, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 10, "calls": 1, "wall_ns": 664788826, "cpu_ns": 660769970, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 11, "calls": 1, "wall_ns": 383991685, "cpu_ns": 736202425, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 11, "calls": 1, "wall_ns": 685453316, "cpu_ns": 685331667, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 11, "calls": 1, "wall_ns": 371659446, "cpu_ns": 713950647, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "direct", "sample": 12, "calls": 1, "wall_ns": 369739484, "cpu_ns": 708751613, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "revised", "sample": 12, "calls": 1, "wall_ns": 367816647, "cpu_ns": 709443390, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4, 6], "method": "original", "sample": 12, "calls": 1, "wall_ns": 664886254, "cpu_ns": 664876006, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 0, "calls": 100, "wall_ns": 56654006, "cpu_ns": 56656373, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 0, "calls": 100, "wall_ns": 56411003, "cpu_ns": 56412728, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 0, "calls": 100, "wall_ns": 8283387, "cpu_ns": 8284908, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 1, "calls": 100, "wall_ns": 55965849, "cpu_ns": 55967465, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 1, "calls": 100, "wall_ns": 54887977, "cpu_ns": 54889774, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 1, "calls": 100, "wall_ns": 7588147, "cpu_ns": 7589756, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 2, "calls": 100, "wall_ns": 58382267, "cpu_ns": 58383892, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 2, "calls": 100, "wall_ns": 8496158, "cpu_ns": 8497898, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 2, "calls": 100, "wall_ns": 62351917, "cpu_ns": 62353786, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 3, "calls": 100, "wall_ns": 58754545, "cpu_ns": 58756576, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 3, "calls": 100, "wall_ns": 58845059, "cpu_ns": 58846718, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 3, "calls": 100, "wall_ns": 7548875, "cpu_ns": 7550360, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 4, "calls": 100, "wall_ns": 58480982, "cpu_ns": 58440403, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 4, "calls": 100, "wall_ns": 7959017, "cpu_ns": 7960240, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 4, "calls": 100, "wall_ns": 53744219, "cpu_ns": 53745664, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 5, "calls": 100, "wall_ns": 8013209, "cpu_ns": 8014602, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 5, "calls": 100, "wall_ns": 55765860, "cpu_ns": 55767121, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 5, "calls": 100, "wall_ns": 54602633, "cpu_ns": 54604365, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 6, "calls": 100, "wall_ns": 8536889, "cpu_ns": 8538913, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 6, "calls": 100, "wall_ns": 56455465, "cpu_ns": 56444214, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 6, "calls": 100, "wall_ns": 55973890, "cpu_ns": 55975941, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 7, "calls": 100, "wall_ns": 53523049, "cpu_ns": 53524227, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 7, "calls": 100, "wall_ns": 57098491, "cpu_ns": 57100367, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 7, "calls": 100, "wall_ns": 7746179, "cpu_ns": 7747685, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 8, "calls": 100, "wall_ns": 50463888, "cpu_ns": 50465623, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 8, "calls": 100, "wall_ns": 7188325, "cpu_ns": 7189633, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 8, "calls": 100, "wall_ns": 50049780, "cpu_ns": 50051096, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 9, "calls": 100, "wall_ns": 49923180, "cpu_ns": 49924360, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 9, "calls": 100, "wall_ns": 52788594, "cpu_ns": 52790023, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 9, "calls": 100, "wall_ns": 7435941, "cpu_ns": 7437621, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 10, "calls": 100, "wall_ns": 57517524, "cpu_ns": 57519151, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 10, "calls": 100, "wall_ns": 7723080, "cpu_ns": 7724608, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 10, "calls": 100, "wall_ns": 49423284, "cpu_ns": 49424982, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 11, "calls": 100, "wall_ns": 7349797, "cpu_ns": 7350947, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 11, "calls": 100, "wall_ns": 58319399, "cpu_ns": 58322070, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 11, "calls": 100, "wall_ns": 53392391, "cpu_ns": 53393845, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "direct", "sample": 12, "calls": 100, "wall_ns": 6875511, "cpu_ns": 6876428, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "revised", "sample": 12, "calls": 100, "wall_ns": 52371185, "cpu_ns": 52373161, "peak_kib": 24644}
+{"study": "plume", "cpus": [4, 6], "method": "original", "sample": 12, "calls": 100, "wall_ns": 51017571, "cpu_ns": 51019215, "peak_kib": 24644}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 0, "calls": 1, "wall_ns": 661120895, "cpu_ns": 661112795, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 0, "calls": 1, "wall_ns": 654889610, "cpu_ns": 654886164, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 0, "calls": 1, "wall_ns": 673424707, "cpu_ns": 673393076, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 1, "calls": 1, "wall_ns": 659648487, "cpu_ns": 659630875, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 1, "calls": 1, "wall_ns": 663859970, "cpu_ns": 663855159, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 1, "calls": 1, "wall_ns": 657941651, "cpu_ns": 657908661, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 2, "calls": 1, "wall_ns": 659844177, "cpu_ns": 659833584, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 2, "calls": 1, "wall_ns": 665002276, "cpu_ns": 664998259, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 2, "calls": 1, "wall_ns": 662204772, "cpu_ns": 662175147, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 3, "calls": 1, "wall_ns": 683901444, "cpu_ns": 683876157, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 3, "calls": 1, "wall_ns": 660419633, "cpu_ns": 660403466, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 3, "calls": 1, "wall_ns": 671835929, "cpu_ns": 671808944, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 4, "calls": 1, "wall_ns": 644086893, "cpu_ns": 644071021, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 4, "calls": 1, "wall_ns": 663999302, "cpu_ns": 663994667, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 4, "calls": 1, "wall_ns": 658937987, "cpu_ns": 658919463, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 5, "calls": 1, "wall_ns": 672564840, "cpu_ns": 672537239, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 5, "calls": 1, "wall_ns": 678882250, "cpu_ns": 678877591, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 5, "calls": 1, "wall_ns": 679668231, "cpu_ns": 679646619, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 6, "calls": 1, "wall_ns": 675632455, "cpu_ns": 675620378, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 6, "calls": 1, "wall_ns": 672564361, "cpu_ns": 672559960, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 6, "calls": 1, "wall_ns": 632029698, "cpu_ns": 632009839, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 7, "calls": 1, "wall_ns": 620542886, "cpu_ns": 620518689, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 7, "calls": 1, "wall_ns": 604796743, "cpu_ns": 604792696, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 7, "calls": 1, "wall_ns": 562499592, "cpu_ns": 562481648, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 8, "calls": 1, "wall_ns": 569681810, "cpu_ns": 569678062, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 8, "calls": 1, "wall_ns": 562779477, "cpu_ns": 562765364, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 8, "calls": 1, "wall_ns": 595300839, "cpu_ns": 595283924, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 9, "calls": 1, "wall_ns": 545160023, "cpu_ns": 545143388, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 9, "calls": 1, "wall_ns": 565833579, "cpu_ns": 565810894, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 9, "calls": 1, "wall_ns": 573549431, "cpu_ns": 573545091, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 10, "calls": 1, "wall_ns": 566290964, "cpu_ns": 566273729, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 10, "calls": 1, "wall_ns": 557483707, "cpu_ns": 557471898, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 10, "calls": 1, "wall_ns": 582958418, "cpu_ns": 582943933, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 11, "calls": 1, "wall_ns": 588391639, "cpu_ns": 588388224, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 11, "calls": 1, "wall_ns": 564127680, "cpu_ns": 564102896, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 11, "calls": 1, "wall_ns": 561150082, "cpu_ns": 561136614, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "direct", "sample": 12, "calls": 1, "wall_ns": 601466892, "cpu_ns": 601463147, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "revised", "sample": 12, "calls": 1, "wall_ns": 567544386, "cpu_ns": 567528611, "peak_kib": 22020}
+{"study": "decoder", "cpus": [4], "method": "original", "sample": 12, "calls": 1, "wall_ns": 561258348, "cpu_ns": 561245706, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 0, "calls": 100, "wall_ns": 45618506, "cpu_ns": 45620221, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 0, "calls": 100, "wall_ns": 47714256, "cpu_ns": 47715474, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 0, "calls": 100, "wall_ns": 6480364, "cpu_ns": 6481539, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 1, "calls": 100, "wall_ns": 47869732, "cpu_ns": 47871079, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 1, "calls": 100, "wall_ns": 46555264, "cpu_ns": 46549544, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 1, "calls": 100, "wall_ns": 6946739, "cpu_ns": 6947963, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 2, "calls": 100, "wall_ns": 48378759, "cpu_ns": 48380405, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 2, "calls": 100, "wall_ns": 6883484, "cpu_ns": 6885058, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 2, "calls": 100, "wall_ns": 48306702, "cpu_ns": 48308285, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 3, "calls": 100, "wall_ns": 46602147, "cpu_ns": 46603390, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 3, "calls": 100, "wall_ns": 45978075, "cpu_ns": 45979321, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 3, "calls": 100, "wall_ns": 7080536, "cpu_ns": 7081785, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 4, "calls": 100, "wall_ns": 51390585, "cpu_ns": 51392291, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 4, "calls": 100, "wall_ns": 6851074, "cpu_ns": 6852286, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 4, "calls": 100, "wall_ns": 48797091, "cpu_ns": 48798163, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 5, "calls": 100, "wall_ns": 6816302, "cpu_ns": 6817685, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 5, "calls": 100, "wall_ns": 47062189, "cpu_ns": 47063204, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 5, "calls": 100, "wall_ns": 50527852, "cpu_ns": 50529592, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 6, "calls": 100, "wall_ns": 7468542, "cpu_ns": 7470249, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 6, "calls": 100, "wall_ns": 49887202, "cpu_ns": 49888970, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 6, "calls": 100, "wall_ns": 47129029, "cpu_ns": 47130651, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 7, "calls": 100, "wall_ns": 46719574, "cpu_ns": 46720546, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 7, "calls": 100, "wall_ns": 54931425, "cpu_ns": 54933498, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 7, "calls": 100, "wall_ns": 7751908, "cpu_ns": 7753794, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 8, "calls": 100, "wall_ns": 53088429, "cpu_ns": 53089632, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 8, "calls": 100, "wall_ns": 7588966, "cpu_ns": 7590213, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 8, "calls": 100, "wall_ns": 47695226, "cpu_ns": 47697163, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 9, "calls": 100, "wall_ns": 48419162, "cpu_ns": 48420988, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 9, "calls": 100, "wall_ns": 49251157, "cpu_ns": 49252452, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 9, "calls": 100, "wall_ns": 7085755, "cpu_ns": 7086610, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 10, "calls": 100, "wall_ns": 51236657, "cpu_ns": 51238128, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 10, "calls": 100, "wall_ns": 7458453, "cpu_ns": 7459787, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 10, "calls": 100, "wall_ns": 48558811, "cpu_ns": 48560294, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 11, "calls": 100, "wall_ns": 6782839, "cpu_ns": 6784281, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 11, "calls": 100, "wall_ns": 48853396, "cpu_ns": 48854535, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 11, "calls": 100, "wall_ns": 47558182, "cpu_ns": 47551207, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "direct", "sample": 12, "calls": 100, "wall_ns": 6796795, "cpu_ns": 6797948, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "revised", "sample": 12, "calls": 100, "wall_ns": 47158352, "cpu_ns": 47150840, "peak_kib": 22020}
+{"study": "plume", "cpus": [4], "method": "original", "sample": 12, "calls": 100, "wall_ns": 49210492, "cpu_ns": 49212304, "peak_kib": 22020}
