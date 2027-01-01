@@ -245,6 +245,16 @@ Choose the unit before comparing. A case can appear in several fits.
 | Did replay change the exported files? | `compare_saved_products` | Two export directories. Check shared run IDs before interpreting identical files as replication. |
 | Which tensors changed? | `compare_saved_weights` | Two runs and their SafeTensors paths. The `exact` engine checks stored bytes. |
 
+For `compare_saved_conditions`, `compare_saved_switches` and
+`compare_saved_grid`, pass `verify_inputs=True` to check the recorded
+training inputs alongside the scores. Pass `expect_inventory=digest`
+to also require a trusted SHA-256 of `products.json`. Either option
+adds `verified_inputs` and `fit_inputs` under the [same rules as saved
+seeds](project-folder.md#verify-the-inputs-behind-a-seed-comparison).
+Inspect `fit_inputs["by_evaluation"]` for the fit behind each evaluation
+and `fit_inputs["identical_fit_trees"]` for matching output trees.
+Matching files and settings cannot establish independent training.
+
 For readers with several output shapes, `result_format` and `result_keys`
 describe the default. `result_variants` maps each additional format to its
 full list of required keys. Dispatch on the returned `format`. For two subjects,
@@ -434,6 +444,28 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+### Check whether two seeds determine the direction
+
+For three or more matched seeds, the `seed` summary of a saved
+comparison or paired change includes the `median` of its `by_seed`
+differences. The `omit_two_range` gives the lowest and highest
+remaining means. Each pair in `omit_two_indices` gives zero-based
+positions in the same order as `by_seed`. For example, given a
+single-metric report, recover the seed labels and all arm run IDs.
+
+```python
+counts = report["comparisons"][0]["seed"]
+if "omit_two_range" in counts:
+    for bound, pair in zip(counts["omit_two_range"], counts["omit_two_indices"], strict=True):
+        print(bound, [report["runs"][i] for i in pair])
+```
+
+Both bounds use the original sign convention. Sorting is stable.
+The low bound omits the last two entries in ascending order and
+the high bound omits the first two. Ties can give several valid
+pairs. This diagnostic keeps the recorded fits fixed and makes no
+claim about independent replication or confidence.
+
 ### Separate fresh and historical cases
 
 If a benchmark labels fresh cases with `fresh-`, both saved seed
@@ -516,6 +548,27 @@ within a case, cases within a seed and seeds equally. Both metrics
 must have matching units, direction, cases and group labels, including
 outside a selected case prefix. No sign test is implied.
 
+For each within-arm change, `case_counts["by_seed"]` gives the numbers
+of `improved`, `worsened` and `tied` cases in `runs` order. Use
+`case_counts["opposite_indices"]` to locate seeds where the strict
+count difference and mean improvement have opposite signs. An equal
+count or zero mean never qualifies. To see which fits lost on average
+despite improving more often, use
+
+```python
+counts = change["case_counts"]
+for i in counts["opposite_indices"]:
+    if change["by_seed"][i] < 0:
+        print(report["runs"][i]["seed"], counts["by_seed"][i])
+```
+
+`mean_gain` and `mean_loss` in `case_counts` are positive magnitudes
+averaged over all improved or worsened case and seed pairs respectively.
+An empty group has a null mean. Each case counts once per seed after
+averaging its matched group differences. The selected case prefix
+changes the population. Display limits and case details do not.
+These summaries describe repeated measurements on the same fits.
+
 The nested `ranking` has `regressed_cases`, `unanimous_regressions`
 and limited `regressions`. Its differences use raw after minus before,
 including when lower is better. With `case_ids` or `follow=True` the
@@ -523,6 +576,32 @@ ranking also includes `case_details` where baseline means before and
 candidate means after. Explicit `metric_pairs` return `paired_changes`
 in request order. Follow uses the same cases from the first pair for
 every pair. See [the command example](project-folder.md#did-the-same-trained-models-do-better-under-a-different-policy).
+
+To measure how the policy effect changes under another condition,
+pair two sets of cases within each evaluation.
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "shift", ["near", "reverse"],
+    arms=["signal", "clock"], paired_change="within-arm",
+    case_subset=dict(prefix="base-", count=2048, paired_prefix="fast-"),
+    expect_inventory=pin,
+)
+first = report["paired_change"]
+second = first["paired_subset"]
+print(first["mean"], second["mean"], second["difference"]["mean"])
+print([report["runs"][i]["seed"] for i in second["opposite_indices"]])
+```
+
+Only `within-arm` accepts `paired_prefix`. Both disjoint prefixes must
+match the requested number of cases with identical nonempty suffixes
+and group labels. Each change gains a `paired_subset` containing the
+second improvement and its `difference` from the first. Both include
+`by_seed`, `mean` and `seed`. Tuldok combines the four readings per
+group before averaging, so subtracting rounded means can differ.
+`opposite_indices` excludes ties. Levels and rankings describe the
+first selection. Matching IDs cannot establish that the inputs really
+are comparable or that the observations are independent.
 
 ## Compare paired improvements
 
@@ -625,7 +704,7 @@ be present at every combination of levels. In the steering example
 `seed` controls action sampling. See [complete grids](project-folder.md#separate-variation-across-a-complete-grid)
 for the calculation, group handling, limits and omissions. The
 descriptive report checks historical declarations and saved scores.
-Verify fit ancestry separately. A failed check raises `v1.Error`.
+Add `verify_inputs=True` to include saved fits. A failed check raises `v1.Error`.
 
 ## Diagnose a saved export
 

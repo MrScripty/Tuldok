@@ -210,21 +210,30 @@ def _mean(values):
     return answer
 
 
-def _direction(values):
+def _direction(values, *, seeds=False):
     # The smallest remaining mean drops the largest value. Sum the remaining
     # terms directly to avoid cancellation when one observation dominates.
     bounds = None
+    rank = sorted(range(len(values)), key=values.__getitem__) if seeds and len(values) >= 3 else None
     if len(values) > 1:
-        ordered = sorted(values)
+        ordered = [values[i] for i in rank] if rank else sorted(values)
         bounds = [_mean(ordered[:-1]), _mean(ordered[1:])]
-    return dict(positive=sum(v > 0 for v in values), negative=sum(v < 0 for v in values),
-                tied=values.count(0), omit_one_range=bounds)
+    result = dict(positive=sum(v > 0 for v in values), negative=sum(v < 0 for v in values),
+                  tied=values.count(0), omit_one_range=bounds)
+    if rank:
+        # Extremes drop the two largest or two smallest observations.
+        # Keep positions in the run order, including when values tie.
+        middle = len(ordered)//2
+        result['median'] = ordered[middle] if len(ordered) % 2 else _mean(ordered[middle-1:middle+1])
+        result['omit_two_range'] = [_mean(ordered[:-2]), _mean(ordered[2:])]
+        result['omit_two_indices'] = [sorted(rank[-2:]), sorted(rank[:2])]
+    return result
 
 
 def _summary(matrix):
     seeds = [_mean(row) for row in matrix]
     cases = [_mean(column) for column in zip(*matrix, strict=True)]
-    return dict(mean=_mean(seeds), seed=_direction(seeds), case=_direction(cases), by_seed=seeds)
+    return dict(mean=_mean(seeds), seed=_direction(seeds, seeds=True), case=_direction(cases), by_seed=seeds)
 
 
 def _reversals(before, after, sign):
@@ -294,7 +303,7 @@ def _case_details(cases, selected, panels, gaps, split):
 
 
 def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, arm_type='string',
-            case_ids=None, all_cases=False):
+            case_ids=None, all_cases=False, verify_inputs=False, expect_inventory=None):
     if type(all_cases) is not bool or (all_cases and case_ids is not None):
         raise ValueError('Choose case IDs or set all_cases=True, never both.')
     if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not case_ids
@@ -304,7 +313,8 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
     arms, change, split = (factor(k, v) for k, v in [('arms', arms), ('change', change), ('split', split)])
     if not isinstance(seed_key, str) or not seed_key.strip() or arms[0] == seed_key or change[0] == split[0]:
         raise ValueError('Choose distinct arm and seed settings and distinct change and split fields.')
-    with study(project, root, benchmark, metric, arms, (seed_key,), arm_type) as (context, roster, read, _):
+    with study(project, root, benchmark, metric, arms, (seed_key,), arm_type,
+               verify_inputs=verify_inputs, expect_inventory=expect_inventory) as (context, roster, read, _):
         count = context['cases']
         if 8 * count * len(roster) > study_limits.MAX_ROWS:
             raise ValueError('Choose at most 200,000 measurements of the selected metric.')
@@ -331,8 +341,9 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
 
 
 @contextmanager
-def study(project, root, benchmark, metric, arms, keys, arm_type):
-    with _study(project, root, benchmark, [metric], arms, keys, arm_type) as result:
+def study(project, root, benchmark, metric, arms, keys, arm_type, *, verify_inputs=False, expect_inventory=None):
+    with _study(project, root, benchmark, [metric], arms, keys, arm_type,
+                verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, doc, directions = result
         yield dict(context, metric=metric, better=directions[metric]), roster, lambda row: read(row)[metric], doc
 
@@ -566,7 +577,7 @@ def _check_seed_fits(context, roster):
 
 
 def _seed_change(values):
-    return dict(by_seed=values, mean=_mean(values), seed=_direction(values))
+    return dict(by_seed=values, mean=_mean(values), seed=_direction(values, seeds=True))
 
 
 def _paired_change(metrics, changes, mode, within):
@@ -577,6 +588,37 @@ def _paired_change(metrics, changes, mode, within):
     if mode == 'independent-seeds':
         result['sign_test'] = _sign_test(changes)
     return result
+
+
+def _case_counts(gaps, sign, means):
+    """Count once per case after matching groups. Keep zero changes out of both magnitudes."""
+    rows, opposite = [], []
+    for i, (row, mean) in enumerate(zip(gaps, means, strict=True)):
+        positive = sum(x > 0 for x in row)
+        tied = row.count(0)
+        negative = len(row)-positive-tied
+        wins, losses = (positive, negative) if sign > 0 else (negative, positive)
+        rows.append(dict(improved=wins, worsened=losses, tied=tied))
+        if (wins > losses and mean < 0) or (wins < losses and mean > 0):
+            opposite.append(i)
+
+    def magnitude(direction, field):
+        n = sum(r[field] for r in rows)
+        if not n:
+            return None
+
+        def values():
+            return (abs(x) for row in gaps for x in row if direction*x > 0)
+
+        try:
+            return math.fsum(values())/n
+        except OverflowError:
+            # A one-sided sum can overflow even when each signed fit mean is finite.
+            scale = max(values())
+            return scale*(math.fsum(x/scale for x in values())/n)
+
+    return dict(by_seed=rows, opposite_indices=opposite,
+                mean_gain=magnitude(sign, 'improved'), mean_loss=magnitude(-sign, 'worsened'))
 
 
 def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids, follow):
@@ -593,8 +635,9 @@ def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids,
                 selected = [row['case'] for row in ranking['regressions']]
             ranking['case_details'] = _seed_case_details(positions, selected, ranked,
                                                          retained[before][label], retained[after][label], gaps)
+        means = [sign*_mean(row) for row in gaps]
         results.append(dict(before=before, after=after, positive_means='improvement', better=better,
-                            ranking=ranking, **_seed_change([sign*_mean(row) for row in gaps])))
+                            ranking=ranking, case_counts=_case_counts(gaps, sign, means), **_seed_change(means)))
     return results
 
 
@@ -643,6 +686,9 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
     subset = _case_subset(case_subset) if case_subset is not None else None
+    matched = subset is not None and 'paired_prefix' in subset
+    if matched and not single:
+        raise ValueError('A paired case prefix requires within-arm changes.')
     pairs = _change_pairs(arms, metrics, paired_change, metric_pairs)
     if paired_change == 'independent-seeds' and verify_inputs is False:
         verify_inputs = True
@@ -652,6 +698,8 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         context, roster, read, doc, directions = result
         _check_seed_metric_budget(len(roster), len(arms)-1, context['cases'], len(metrics), reading_limit)
         changes = {pair: [] for pair in pairs}
+        secondary = {pair: [] for pair in pairs} if matched else {}
+        differences = {pair: [] for pair in pairs} if matched else {}
         within = {pair: {label: [] for label in arms[1:]} for pair in pairs} if paired_change == 'by-arm' else {}
         signs = {pair: _change_direction(doc, pair, directions) for pair in pairs}
         if paired_change == 'independent-seeds':
@@ -661,7 +709,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         retained = {key: {label: [] for label in arms[1:]} for key in metrics} if follow or case_ids else None
         gaps = {key: {label: [] for label in candidates} for key in metrics}
         for group in roster.values():
-            controls, candidate = {}, {}
+            controls, candidate, counterparts = {}, {}, {}
             remaining = study_limits.MAX_ROWS
             for label in arms[1:]:
                 row = group[label]
@@ -680,7 +728,10 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                             raise ValueError('Case IDs differ across metrics.')
                         all_cases = ids
                     if subset:
-                        panel = {k: v for k, v in panel.items() if k[0].startswith(subset['prefix'])}
+                        selected = {k: v for k, v in panel.items() if k[0].startswith(subset['prefix'])}
+                        if matched:
+                            counterparts[key] = _match_subset(panel, selected, subset)
+                        panel = selected
                         if key not in readings:
                             count = len({case for case, _ in panel})
                             if count != subset['count']:
@@ -702,6 +753,11 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                     raise ValueError('A paired change needs the same cases and group labels across both metrics.')
                 if single:
                     changes[pair].append(_case_means(controls[after], controls[before]))
+                    if matched:
+                        left, right = counterparts[before], counterparts[after]
+                        secondary[pair].append(direction*_mean(_case_means(right, left)))
+                        differences[pair].append(_relative_gain(left, right, controls[before], controls[after],
+                                                                direction))
                     continue
                 changes[pair].append(_relative_gain(candidate[before], candidate[after],
                                                     controls[before], controls[after], direction))
@@ -718,6 +774,13 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     if pairs:
         if single:
             results = _single_arm_changes(changes, signs, cases, limit, retained, baseline, case_ids, follow)
+            if matched:
+                for row, pair in zip(results, pairs, strict=True):
+                    values = secondary[pair]
+                    opposite = [i for i, (a, b) in enumerate(zip(row['by_seed'], values, strict=True))
+                                if a < 0 < b or b < 0 < a]
+                    row['paired_subset'] = dict(**_seed_change(values), opposite_indices=opposite,
+                                                difference=_seed_change(differences[pair]))
         else:
             results = [_paired_change(pair, changes[pair], paired_change, within.get(pair)) for pair in pairs]
         if metric_pairs is None:
@@ -749,14 +812,30 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
 
 
 def _case_subset(selection):
-    if not isinstance(selection, dict) or selection.keys() != {'prefix', 'count'}:
+    required = {'prefix', 'count'}
+    if not isinstance(selection, dict) or selection.keys() not in (required, required | {'paired_prefix'}):
         raise ValueError('Give a case prefix and expected count.')
     prefix, count = selection['prefix'], selection['count']
     if not isinstance(prefix, str) or not prefix.strip() or not prefix.isprintable():
         raise ValueError('Give a nonempty printable case prefix.')
     if type(count) is not int or count < 1:
         raise ValueError('Expect a positive number of matching cases.')
-    return dict(prefix=prefix, count=count)
+    if 'paired_prefix' in selection:
+        other = selection['paired_prefix']
+        if (not isinstance(other, str) or not other.strip() or not other.isprintable()
+                or prefix.startswith(other) or other.startswith(prefix)):
+            raise ValueError('Give two nonempty printable case prefixes that do not overlap.')
+    return dict(selection)
+
+
+def _match_subset(complete, primary, selection):
+    # Re-key the second condition by its primary case ID so pairing precedes every mean.
+    first, second = selection['prefix'], selection['paired_prefix']
+    matched = {(first+case[len(second):], group): value for (case, group), value in complete.items()
+               if case.startswith(second)}
+    if primary.keys() != matched.keys() or any(case == first for case, _ in primary):
+        raise ValueError('Paired prefixes require identical nonempty case suffixes and group labels.')
+    return matched
 
 
 def readings(row, read, labels):

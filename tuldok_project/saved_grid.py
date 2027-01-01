@@ -54,13 +54,15 @@ def summarize(factors, gaps):
                 changes=_changes(factors, gaps))
 
 
-def compare(project, root, benchmark, metric, *, arms, factors, average_over, arm_type):
+def compare(project, root, benchmark, metric, *, arms, factors, average_over, arm_type,
+            verify_inputs=False, expect_inventory=None):
     arms = saved_conditions.factor('arms', arms)
     if (not isinstance(factors, (tuple, list)) or not 2 <= len(factors) <= 4
             or any(not isinstance(k, str) or not k or k.strip() != k or not k.isprintable() for k in factors)
             or len(set([arms[0], *factors])) != len(factors)+1):
         raise ValueError('Choose two to four distinct integer settings apart from the arm.')
-    with saved_conditions.study(project, root, benchmark, metric, arms, factors, arm_type) as study:
+    with saved_conditions.study(project, root, benchmark, metric, arms, factors, arm_type,
+                                verify_inputs=verify_inputs, expect_inventory=expect_inventory) as study:
         context, roster, read, doc = study
         levels = [sorted(set(axis)) for axis in zip(*roster, strict=True)]
         if any(len(axis) < 2 for axis in levels) or prod(map(len, levels)) != len(roster):

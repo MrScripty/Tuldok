@@ -1,4 +1,5 @@
 """Matched intervention designs with one fixed training stream."""
+import hashlib
 import math
 import json
 from pathlib import Path
@@ -79,6 +80,61 @@ class Switches(unittest.TestCase):
 
     def read(self, **kwargs):
         return v1.compare_saved_switches(self.project, self.outputs, 'score', 'error', **(self.options | kwargs))
+
+    def test_crossed_comparisons_require_recorded_links_on_request(self):
+        self.cells = {(a, b): a-b for a in (0, 1) for b in (0, 1)}
+        self.build()
+        args = ('compare-saved-switches', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--average-over', 'future', 'turn', 'stay')
+        for selection in (('--factors', 'a', 'b', '--anchor', '0'), ('--grid', 'a', 'b')):
+            for flag in (('--verify-inputs',), ('--expect-inventory', '0'*64),
+                         ('--expect-inventory', '0'*64, '--expect-inventory', '1'*64)):
+                with self.subTest(selection=selection, flag=flag):
+                    cmd = run(*args, *selection, *flag, '--json', database=False)
+                    self.assertEqual((cmd.returncode, cmd.stdout), (1, ''))
+        for name in ('conditions', 'grid', 'switches'):
+            spec = v1.capabilities()['offline_evidence']['compare_saved_'+name]
+            self.assertTrue({'verify_inputs', 'expect_inventory'} <= spec['arguments']['properties'].keys())
+            self.assertTrue({'verified_inputs', 'fit_inputs'} <= set(spec['optional_result_keys']))
+
+    def test_verified_grid_and_switches_keep_the_same_cells(self):
+        self.cells = {(a, b): a-b for a in (0, 1) for b in (0, 1)}
+        self.build()
+        path = self.outputs/'products.json'
+        doc = json.loads(path.read_bytes())
+        rows = doc['products']
+        data = dict(reference='datasets/numbers', output='data', run_id='a'*32)
+        links = {data['run_id']: {}}
+        doc.update(format=saved_products.WITH_INPUTS, inputs=links)
+
+        def add(edge):
+            output = self.outputs/edge['run_id']
+            output.mkdir()
+            (output/'payload').write_text(edge['reference'])
+            rows.append(dict(rows[0], reference=edge['reference'], subject='', run_id=edge['run_id'],
+                             content_sha256=integrity.tree_digest(output)))
+
+        for i, row in enumerate(rows.copy()):
+            fit = dict(reference='recipes/'+row['subject'], output=None, run_id=f'{i+512:032x}')
+            links[row['run_id']] = {'data': data, '{recipe}': fit}
+            links[fit['run_id']] = dict(data=dict(data, output=None))
+            add(fit)
+        add(data)
+        path.write_text(json.dumps(doc))
+        pin = hashlib.sha256(path.read_bytes()).hexdigest()
+        args = ('compare-saved-switches', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--average-over', 'future', 'turn', 'stay')
+        for selection in (('--factors', 'a', 'b', '--anchor', '0'), ('--grid', 'a', 'b')):
+            with self.subTest(selection=selection):
+                original = json.loads(run(*args, *selection, '--json', database=False).stdout)
+                report = json.loads(run(*args, *selection, '--expect-inventory', pin, '--json', database=False).stdout)
+                self.assertEqual(len(report.pop('fit_inputs')['by_evaluation']), 8)
+                self.assertEqual(report.pop('verified_inputs')['inventory_sha256'], pin)
+                self.assertEqual(report, original)
+                text = run(*args, *selection, '--verify-inputs', database=False).stdout
+                self.assertIn('17 output trees', text)
+                self.assertIn('independence unproven', text)
+                self.assertNotIn('lineage unverified', text)
 
     def test_full_grid_preserves_pairing_and_classifies_reversals(self):
         self.cells = {(a, b): (2*a-1)*(b-4) for a in (0, 1) for b in (3, 4, 5)}

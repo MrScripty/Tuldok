@@ -1072,35 +1072,41 @@ def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, 
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
 
 
-def compare_saved_grid(project, directory, benchmark, metric, *, arms, factors, average_over=None, arm_type='string'):
+def compare_saved_grid(project, directory, benchmark, metric, *, arms, factors, average_over=None, arm_type='string',
+                       verify_inputs=False, expect_inventory=None):
     """Partition variation in paired gaps over a complete grid of two to four integer factors."""
     from . import saved_grid, snapshot
     try:
         return saved_grid.compare(project, Path(directory), benchmark, metric, arms=arms, factors=factors,
-                                  average_over=average_over, arm_type=arm_type)
+                                  average_over=average_over, arm_type=arm_type,
+                                  verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved grid: {exc}', 'invalid') from exc
 
 
 def compare_saved_switches(project, directory, benchmark, metric, *, arms, factors, anchor,
-                           average_over=None, majority=None, arm_type='string'):
+                           average_over=None, majority=None, arm_type='string',
+                           verify_inputs=False, expect_inventory=None):
     """Measure paired changes in an arm gap after switching either or both integer settings."""
     from . import saved_switches, snapshot
     try:
         return saved_switches.compare(project, Path(directory), benchmark, metric, arms=arms, factors=factors,
-                                      anchor=anchor, average_over=average_over, majority=majority, arm_type=arm_type)
+                                      anchor=anchor, average_over=average_over, majority=majority, arm_type=arm_type,
+                                      verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved switches: {exc}', 'invalid') from exc
 
 
 def compare_saved_conditions(project, directory, benchmark, metric, *, arms, change, split, seed_key='seed',
-                             arm_type='string', case_ids=None, all_cases=False):
+                             arm_type='string', case_ids=None, all_cases=False,
+                             verify_inputs=False, expect_inventory=None):
     """Compare complete paired two-by-two evaluations by committed recipe settings, offline."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare(project, Path(directory), benchmark, metric, arms=arms,
                                         change=change, split=split, seed_key=seed_key, arm_type=arm_type,
-                                        case_ids=case_ids, all_cases=all_cases)
+                                        case_ids=case_ids, all_cases=all_cases,
+                                        verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved conditions: {exc}', 'invalid') from exc
 
@@ -1155,6 +1161,12 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
                                   evaluation_jobs=evaluation_jobs)
 
 
+def _input_verification_options(spec):
+    spec['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
+                                          expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
+    spec['optional_result_keys'].extend(['verified_inputs', 'fit_inputs'])
+
+
 def _seed_case_options(seeds):
     seeds['arguments']['properties'].update(
         follow=dict(type='boolean', description='Show each displayed primary regression by seed on every metric.'),
@@ -1165,12 +1177,12 @@ def _seed_case_options(seeds):
 
 def _seed_verification_options(seeds):
     _seed_case_options(seeds)
-    seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
-                                           expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
     seeds['arguments']['properties']['case_subset'] = dict(
         type='object', additionalProperties=False, required=['prefix', 'count'],
         properties=dict(prefix=dict(type='string', minLength=1), count=dict(type='integer', minimum=1)))
-    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs', 'fit_inputs', 'case_subset']
+    seeds['optional_result_keys'] = ['arm_type']
+    _input_verification_options(seeds)
+    seeds['optional_result_keys'].append('case_subset')
     seeds['atomic'] = True
 
 
@@ -1216,6 +1228,7 @@ def _saved_comparison_capabilities(operation):
     for spec in (seeds, switches):
         spec['arguments']['properties']['arm_type'] = dict(type='string', enum=['string', 'integer', 'boolean'])
     switches['optional_result_keys'] = ['arm_type']
+    _input_verification_options(switches)
     _seed_verification_options(seeds)
 
     products = operation('compare_saved_products', 'tu compare-products', ['directory', 'other_directory'],
@@ -1256,6 +1269,12 @@ def _with_paired_change(spec):
         'then': dict(properties=dict(arms=dict(maxItems=2))),
         'else': dict(properties=dict(arms=dict(minItems=3))),
     }]
+    args['properties']['case_subset']['properties']['paired_prefix'] = dict(
+        type='string', minLength=1, description='Match nonempty case suffixes in another within-arm condition.')
+    args['allOf'].append({
+        'if': dict(required=['case_subset'], properties=dict(case_subset=dict(required=['paired_prefix']))),
+        'then': dict(required=['paired_change'], properties=dict(paired_change=dict(const='within-arm'))),
+    })
     args['dependentRequired'] = dict(metric_pairs=['paired_change'])
     args['if'] = dict(required=['paired_change'])
     args['then'] = dict(properties=dict(metrics=dict(minItems=2), arms=dict(maxItems=3)))
@@ -1331,6 +1350,7 @@ def _offline_evidence_capabilities(actions):
                  all_cases=dict(type='boolean'))
     conditions['arguments']['not'] = dict(required=['case_ids', 'all_cases'], properties={'all_cases': {'const': True}})
     conditions['optional_result_keys'] = ['arm_type', 'case_details']
+    _input_verification_options(conditions)
     conditions['atomic'] = True
     grid = operation('compare_saved_grid', 'tu compare-saved-switches --grid',
                      ['project', 'directory', 'benchmark', 'metric', 'arms', 'factors'],
@@ -1344,6 +1364,7 @@ def _offline_evidence_capabilities(actions):
         average_over=dict(type='array', minItems=3, maxItems=65, items=dict(type='string')),
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
     grid['optional_result_keys'] = ['arm_type']
+    _input_verification_options(grid)
     grid['atomic'] = True
     files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
                       'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])

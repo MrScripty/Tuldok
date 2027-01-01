@@ -1,4 +1,4 @@
-# A80 · Open the saved library while discovering studies
+# A83 · Open the saved library while discovering studies
 
 ## Observed delay and checks before implementation
 
@@ -39,7 +39,7 @@ Browser interaction and researcher time are separate outcomes.
 
 ## Results on 1 January 2027
 
-[Six launches](a80-times.jsonl) on the retained collection gave the
+[Six launches](a83-times.jsonl) on the retained collection gave the
 following times in seconds. The picker had to be visible under Xvfb,
 show 355 studies and enable both workspace and sign-in controls. The
 clock included starting the local workspace with PostgreSQL already
@@ -92,7 +92,7 @@ on loopback.
 
 Use a disposable database and project home. Run the desktop tests
 under Xvfb with TULDOK_TEST_DESKTOP=1 and TULDOK_DATABASE_URL set.
-The [portable timing probe](a80_start.py) uses the public JSON
+The [portable timing probe](a83_start.py) uses the public JSON
 command instead of the private launcher that also renders HTML.
 Set PYTHONPATH to the checkout. Use an up-to-date private Map copy,
 a trusted root and a disposable project. Alternate the order across
@@ -102,7 +102,7 @@ pairs. The portable probe was checked separately with three studies.
 python -m unittest discover -s tests -p 'test_research_discovery.py'
 for mode in blocking background
 do
-    xvfb-run -a python docs/plans/single-computer-ai-research/a80_start.py \
+    xvfb-run -a python docs/plans/single-computer-ai-research/a83_start.py \
         "$PROJECT" "$MAP" "$mode" python -m tuldok_project refresh-map \
         "$MAP" "$ROOT" --branches --json
 done

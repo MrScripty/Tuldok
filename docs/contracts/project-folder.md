@@ -7347,7 +7347,11 @@ results in file order. At most one piece is assigned to the helper
 at a time. Small scans and systems without affinity information
 use the serial path.
 
-The NumPy scan reuses scratch arrays within a single comparison.
+The NumPy scan reads the same pieces and reduces up to 65,536
+values at a time. Each worker reuses up to 1.5 MiB of scratch
+arrays. File buffers, partial sums and the report add to that
+amount. See the [measured memory and timing](../plans/single-computer-ai-research/m17-weight-reductions.md#coverage-and-memory)
+for scans through one billion values per model.
 When storage types and bytes match and the sum of squares is
 finite, it computes that sum once for both norms and the dot
 product. It still reads both files. A nonfinite value on both
@@ -7568,6 +7572,14 @@ ranges show the smallest and largest means after dropping one seed or
 case. They are unavailable for a single member. They are sensitivity
 checks. They do not give confidence intervals.
 
+With at least three seeds, also check the seed median and the
+range of means left after omitting any two seeds. The terminal
+names a pair attaining each end of the range. If the mean stays
+positive after any single omission but the lower end here is
+negative, two large improvements together can explain the sign.
+Review those fits. Keep the full comparison as the primary result.
+With three seeds an omission leaves just one observation.
+
 For each candidate the terminal shows how many matched seeds were
 better, worse or tied on that metric. The largest gain and loss
 name the lowest seed attaining each extreme, when present. The sign
@@ -7767,6 +7779,24 @@ one setting value. It cannot select one arm out of a larger study.
 For two training arms use `by-arm`. With only two outcomes, list them
 in before and after order and omit `--pair`.
 
+To check whether the same policy change helps more at higher speed,
+match each start to its faster version in the same evaluation.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" shift --arms signal clock \
+  --metrics near reverse --paired-change within-arm \
+  --case-prefix base- 2048 --paired-prefix fast- --expect-inventory "$pin"
+```
+
+Each prefix must select exactly 2,048 starts in this example. Use
+disjoint literal prefixes with identical nonempty suffixes and group
+labels. Tuldok checks the full reading budget and both selections
+in one pass. The difference is improvement on fast starts minus
+improvement on ordinary starts. A positive difference can mean a
+smaller loss. Check both improvements before choosing a policy.
+A winner change requires strictly opposite signs for the same fit.
+Case rankings and follow-up details still refer to the first prefix.
+
 Positive mean improvement always favors the second policy. Individual
 case differences are raw after minus before. Check the printed better
 direction when interpreting them. The worst cases can regress even
@@ -7774,6 +7804,13 @@ when every fit improves overall. Use `--follow` to see the first pair's
 displayed losses for every requested pair, or `--case ID` to inspect
 a particular start. Cases from the same fit do not increase the
 training seed count. This mode reports descriptive results only.
+
+A policy may win more often and still cost more. The within-arm
+report lists the seeds where those conclusions disagree. Compare
+the mean size of a gain with the mean size of a loss and inspect
+the largest regressions before choosing a rule. Ties contribute to
+neither size. The [Python result](script-v1.md#compare-policies-within-the-same-fits)
+includes the case counts for every seed in `case_counts.by_seed`.
 
 ##### Which arm benefits more from a change?
 
@@ -7883,6 +7920,10 @@ report = v1.compare_saved_switches(
 )
 print(report["mean"], report["majority"]["first"]["failed_omissions"])
 ```
+
+Both the anchored and grid forms accept `--verify-inputs` or
+`--expect-inventory "$DIGEST"` to [check saved fits and their inputs](#verify-the-inputs-behind-a-seed-comparison).
+This includes extra grid cells even when the summary uses only matched switches.
 
 Give two integer recipe settings and their shared starting value.
 For each other observed value supply both arms after switching the
@@ -8040,7 +8081,11 @@ the results. It checks project identity, the committed benchmark and
 the roster and rejects missing subjects, duplicate pairs, scratch or
 adopted runs, and mixed evaluation commits. It cannot identify a
 substituted panel with the same count and IDs across all evaluations.
-Other benchmarks and training outputs are outside this check.
+The default check excludes training outputs. To include the fit and
+its recorded dependencies, add `--verify-inputs` or supply a trusted
+`--expect-inventory "$DIGEST"`. The [seed verification rules](#verify-the-inputs-behind-a-seed-comparison)
+also apply when you select particular cases. Unrelated benchmarks
+remain outside the check.
 See [which input links are checked](#check-which-inputs-a-saved-score-names).
 
 The gap is candidate minus baseline in the metric's own units.
@@ -8072,8 +8117,8 @@ both inventory rows in ascending seed order. Each summary gives
 `omit_one_range` gives the smallest and largest mean after dropping a
 whole seed or case, or null for a singleton. These ranges measure
 sensitivity. They have no confidence level. The report is descriptive.
-Use the original project history to verify training lineage, actual
-seed use, data independence and shared fits.
+Use the original project history and training code to investigate
+actual seed use, data independence and shared fits.
 
 To inspect one family under both commands, append
 `--case scene-8000030 --case scene-8000043` to the example above.
