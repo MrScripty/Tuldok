@@ -681,6 +681,30 @@ ID, `training_by_reason` gives the first matching training ID in lexical
 order for each reason. `--limit` (1–1,000, default 20) caps the example
 list in benchmark ID order. `truncated` applies only to that list.
 
+With `--phrase-words N`, add `--phrase-details` to measure the extent of
+the overlap. Python accepts `phrase_details=True` with `phrase_words=N`.
+The default report stays unchanged. The additional `phrase_coverage`
+object describes **all selected benchmark records**, even with `--limit 1`.
+
+| Field | Meaning |
+| --- | --- |
+| `words` | Normalized benchmark words, including passages shorter than N. |
+| `matched_windows` | Benchmark starts whose N words occur in any selected training passage. Each start counts once regardless of repeats in training. |
+| `covered_words` | Benchmark word positions in the union of those windows. Overlapping windows share positions. |
+
+For instance, two matching three-word windows starting at 2 and 3
+cover four words. Each shown phrase match has a `phrase_detail` with
+the same counts for that benchmark record and one matching pair of
+locations. Use the training ID in `training_by_reason.phrase`.
+Both `benchmark` and `training` give the `passage` (`inline` text or
+`file`) and zero-based `start` in normalized words. To locate the
+match, normalize that passage as above and take `words[start:start+N]`.
+For the chosen training ID, the first matching benchmark window wins,
+then the first matching training window. Inline passages precede files.
+The counts include matches to other records as well. No passage text
+is returned. Corpus overlap alone cannot establish which examples
+a trainer sampled or whether a model memorized them.
+
 The [image checks](#images-saved-in-different-encodings) also run on
 historical products even if the original split used only bytes. Each
 side with image records includes its own `image_pixels` coverage.
@@ -7131,6 +7155,14 @@ pieces of up to 262,144 values per side, compute in float64 and use
 `math.fsum` across pieces. Reduction order within a piece can change
 low-order bits. Relative change uses the baseline norm.
 
+For large NumPy comparisons the caller can use one helper thread.
+This requires at least two CPUs in the reported affinity mask and
+at least eight million matched values in tensors with two or more
+full pieces each. The caller reads the files and merges partial
+results in file order. At most one piece is assigned to the helper
+at a time. Small scans and systems without affinity information
+use the serial path.
+
 The NumPy scan reuses scratch arrays within a single comparison.
 When storage types and bytes match and the sum of squares is
 finite, it computes that sum once for both norms and the dot
@@ -7323,6 +7355,36 @@ and 64 MiB of results files combined. The saved comparison is
 descriptive. A recorded seed does not prove independence. The export
 cannot verify training lineage or prove that the arm setting was
 the only difference. Use live `uncertainty` for fit-level inference.
+
+##### Follow a case across seeds and metrics
+
+On a decoder with two attention windows, find the three largest
+average increases in negative log likelihood. Inspect the seed rows
+to see whether both fits got worse.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
+  --arms window 0 32 --arm-type integer --limit 3 --follow --verify-inputs
+```
+
+`--follow` takes each candidate's displayed mean losses on the first
+metric and follows those cases in order across all requested metrics.
+A candidate with no primary losses has an empty selection. To inspect
+particular cases regardless of rank, replace `--follow` with one or
+more `--case ID` options (1 to 200 distinct IDs). For example, inspect
+one scene across four outcomes in the JEPA study.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" test \
+  --metrics sharp ordinary sharp_change ordinary_change \
+  --arms objective direct jepa --case scene-8000032
+```
+
+Each row shows both scores and the signed change for that seed.
+Loss rank uses all cases on that metric, even beyond `--limit`.
+A tie or improvement has no loss rank. [Python and JSON](script-v1.md#follow-individual-cases)
+also expose the scores before display rounding. Treat a case chosen
+by its loss as an example for investigation.
 
 ##### Verify the inputs behind a seed comparison
 

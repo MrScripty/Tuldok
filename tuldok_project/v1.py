@@ -1011,11 +1011,12 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
 
 
 def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string',
-                        verify_inputs=False, expect_inventory=None, case_subset=None):
+                        verify_inputs=False, expect_inventory=None, case_ids=None, follow=False, case_subset=None):
     """Compare complete saved arms by committed seed and rank mean case losses, without a database."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seeds(project, Path(directory), benchmark, metric, arms=arms,
+                                              case_ids=case_ids, follow=follow,
                                               seed_key=seed_key, limit=limit, arm_type=arm_type,
                                               verify_inputs=verify_inputs, expect_inventory=expect_inventory,
                                               case_subset=case_subset)
@@ -1023,13 +1024,15 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
-def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, seed_key='seed', limit=20,
+def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, case_ids=None, follow=False,
+                               seed_key='seed', limit=20,
                                arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None,
                                metric_pairs=None, case_subset=None):
     """Compare up to eight saved outcomes and optional before/after pairs on the same matched seeds."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
+                                                     case_ids=case_ids, follow=follow,
                                                      seed_key=seed_key, limit=limit, arm_type=arm_type,
                                                      verify_inputs=verify_inputs, expect_inventory=expect_inventory,
                                                      paired_change=paired_change, metric_pairs=metric_pairs,
@@ -1099,10 +1102,11 @@ def compare_saved_weights(directory, run, path, other_run, other_path, *, other_
 
 def contamination(directory, training, benchmark, *, train_split=None, benchmark_split=None,
                   group_by=None, phrase_words=None, image_pixels=True, image_rmse=None, image_review=None,
-                  image_offset=0, limit=20, corpus_mib=None, dsn=None):
+                  image_offset=0, limit=20, corpus_mib=None, phrase_details=False, dsn=None):
     """Check overlap. corpus_mib bounds each manifest and each product's referenced text separately.
 
     Use 1 to 4096 MiB (default 32). Set image_rmse to review similar thumbnails separately.
+    With phrase_words, request phrase_details for normalized word coverage and example locations.
     """
     from . import builds, contamination as checks
     with builds.opened(directory, dsn) as project:
@@ -1110,7 +1114,7 @@ def contamination(directory, training, benchmark, *, train_split=None, benchmark
     return checks.compare(*products, train_split=train_split, benchmark_split=benchmark_split,
                           group_by=group_by, phrase_words=phrase_words, image_pixels=image_pixels,
                           image_rmse=image_rmse, image_review=image_review, image_offset=image_offset, limit=limit,
-                          corpus_mib=corpus_mib)
+                          corpus_mib=corpus_mib, phrase_details=phrase_details)
 
 
 def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False,
@@ -1123,6 +1127,11 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
 
 
 def _seed_verification_options(seeds):
+    seeds['arguments']['properties'].update(
+        follow=dict(type='boolean', description='Show each displayed primary regression by seed on every metric.'),
+        case_ids=dict(type='array', minItems=1, maxItems=200, uniqueItems=True, items=dict(type='string', minLength=1)))
+    seeds['arguments']['not'] = dict(required=['case_ids', 'follow'], properties=dict(follow=dict(const=True)))
+    seeds['optional_comparison_keys'] = ['case_details']
     seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
                                            expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
     seeds['arguments']['properties']['case_subset'] = dict(
@@ -1439,7 +1448,8 @@ def capabilities():
                                   'cli': 'tu compare-saved-weights', 'requires_database': False,
                                   'executes_project_code': False},
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
-                              'cli': 'tu contamination', 'requires_database': True, 'executes_project_code': False},
+                              'cli': 'tu contamination', 'phrase_details': True,
+                              'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
                             'compute_format': 'tuldok_compute_budget_v1', 'checkpoint_every': True,
                             'requires_database': True, 'executes_project_code': False},

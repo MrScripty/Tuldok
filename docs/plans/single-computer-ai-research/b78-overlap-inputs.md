@@ -77,6 +77,10 @@ threads, checking the pin before launching work and reading once.
 A future test should account for concurrent direct verification from
 the outset. Competing with serial reads alone would overstate gains.
 
+The [follow-up](b82-input-prefetch.md) checked two workers, a shared
+queue and nested checkpoints. It includes separate measurements for
+historical lookup, score reads, queue completion and input verification.
+
 ## Reproduction
 
 Use CPython 3.12 with Tuldok dependencies. The private archive

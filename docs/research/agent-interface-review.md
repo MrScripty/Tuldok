@@ -1,6 +1,6 @@
 # Tuldok’s API and workflow from an AI research agent’s perspective
 
-**Updated 30 December 2026** · [Current review at 00e8ab12](https://github.com/MrScripty/Tuldok/tree/00e8ab12f256027952c54f17827866df663485b3) · [Original interface, 28 December](https://github.com/MrScripty/Tuldok/tree/d79271bc92452983b0f899c1d9f29ca60ce83b2f) · [Previous review](https://github.com/MrScripty/Tuldok/tree/9f11f1947604827d7ea066a5c532658e7711fed3)
+**Checked 1 January 2027** · [Merged main at 071d3992](https://github.com/MrScripty/Tuldok/tree/071d399214298fd45e3fa9fef541c205e524a72d) · [30 December review at 00e8ab12](https://github.com/MrScripty/Tuldok/tree/00e8ab12f256027952c54f17827866df663485b3) · [Original interface, 28 December](https://github.com/MrScripty/Tuldok/tree/d79271bc92452983b0f899c1d9f29ca60ce83b2f) · [Previous review](https://github.com/MrScripty/Tuldok/tree/9f11f1947604827d7ea066a5c532658e7711fed3)
 
 ## Executive assessment
 
@@ -10,23 +10,23 @@ Keep tool discovery opt-in and retain the existing approval boundary. The next h
 
 ### Scope and evidence
 
-The December 29 assessment used `9f11f194` with a follow-up through `aca2a0b4`. This update compares that snapshot with merged main at `00e8ab12`. The working directory was on a separate JEPA branch. The review used isolated Git worktrees, a private PostgreSQL 16 cluster and CPU-only fixtures. It reproduced the old discovery counts, measured current definitions, ran both handoff routes and checked the current Python capability dictionary. Historical timings and agent scores below retain their original contexts. No new language model or human sessions were run.
+The December 30 review compared `9f11f194` with `00e8ab12`. The January 1 follow-up checked merged main at `071d3992` in an isolated worktree with private PostgreSQL 16 and CUDA hidden. It repeated the handoff and Python discovery checks below. The historical tool sizes, timings and agent scores retain their original contexts. No new language model or human sessions were run.
 
 ## Standards
 
 - **Permissions.** The [scoped selector](../../mcp_project_tools.py) filters negotiated operations by permission before accepting a named preload. A checkpoint stop requires cancellation authority. The scoped research profile still opens with 14 inspect tools.
-- **Discovery gap.** `v1.compare_saved_cases`, `v1.compare_saved_seeds` and `v1.compare_saved_switches` are callable but absent from `v1.capabilities()["offline_evidence"]`. The multi-metric `compare_saved_seed_metrics` entry is present. A generated client can miss useful comparisons. Document the supported subset or add and test descriptors. This is a usability finding. The catalog has no promise to cover every public function.
+- **Discovery fixed.** [PR 658](https://github.com/MrScripty/Tuldok/pull/658) added descriptors for cases, seeds, switches, products and weights. [A65](../plans/single-computer-ai-research/a65-comparison-discovery.md) checked ten readers at the time. At `071d3992` all eleven public `v1.compare_saved_*` functions appear in `v1.capabilities()["offline_evidence"]`. The [contract](../contracts/script-v1.md#choose-a-saved-comparison) helps clients choose by question.
 - **Maintenance.** [Receipt validation](../../agent_api.py) repeats checks on pending producers. Preserve older v2 compatibility if consolidating those checks. This review found no confirmed permission or contract violation in these paths.
 
 ## Spec
 
 - **Delivered.** The [typed findings](../../tuldok_project/study_findings.py), exact tool preload and [handoff regression](../../tests/test_agent_study_handoff.py) address the main gaps in the earlier review. All six changes previously under review in section 6 and exact-plan restoration have merged.
-- **Partly verified.** [A31](../plans/single-computer-ai-research/a31-study-findings.md) checked incomplete and mixed histories and stale selections across CLI, Python and MCP. The live test still guards its typed assertion with `hasattr(v1, 'StudyFindings')`. Require it for the current implementation while retaining explicit older-server fixtures.
+- **Regression covered.** [A31](../plans/single-computer-ai-research/a31-study-findings.md) checked incomplete and mixed histories and stale selections across CLI, Python and MCP. The [live test](../../tests/test_agent_study_handoff.py) now requires the full set of typed findings on both routes. A separate [older-response fixture](../../tests/test_study_findings.py) preserves compatibility coverage.
 - **Open.** Shared multi-outcome selection across surfaces, representative task costs and accurate interpretation by fresh agents. The recorded 0/12 handoff score in section 5 predates the current findings. It cannot measure the updated software.
 
 ## 1. How large is the interface now?
 
-The total vocabulary grew. The research menu stayed at 14 entries between the last two reviews. Measure both when assessing future changes.
+At `071d3992` the CLI has 98 top-level commands, Python v1 defines 77 public functions and `Project` still defines 24 public methods. The uncertainty parser still has 26 actions excluding help. The table and profile sizes below describe the three earlier snapshots.
 
 | Surface | Original | 9f11f194 | 00e8ab12 |
 |---|---:|---:|---:|
@@ -44,7 +44,7 @@ The total vocabulary grew. The research menu stayed at 14 entries between the la
 
 Between the original and December 29 snapshots, the CLI additions were `select-products` and `compare-saved-seeds`. Python gained `select_saved_products`, `verify_saved_files`, `compare_saved_seeds` and `recurring_cases`. The interfaces overlap. Command and reference counts describe maintenance and discovery costs, not the number of steps required for a task.
 
-### MCP discovery on the merged revision
+### MCP discovery through 00e8ab12
 
 Using the same compact, ASCII-escaped JSON arrays as the December 29 review reproduced the previous profile counts and sizes. Input-facing definitions contain only name, description and input schema. These numbers exclude transport framing.
 
@@ -119,22 +119,26 @@ The other groups are definitions, workspace, training, evaluation, data, models,
 
 [PR 463](https://github.com/MrScripty/Tuldok/pull/463) shipped named preloading. In the [retained study comparison](../plans/single-computer-ai-research/a33-handoff-regression.md), preloading `project_saved_case` used 30,136 response bytes through verification versus 78,267 for research followed by loading evidence. The default remains full discovery.
 
-### Fresh handoff check on 00e8ab12
+### Handoff checks on 00e8ab12 and 071d3992
 
 Run in the locked agent environment with a private database and the repository and tests on PYTHONPATH. Set CUDA_VISIBLE_DEVICES to the empty string.
 
 ```sh
 python -m unittest test_tuldok_project_cli.EntryGuide test_tuldok_project_cli.WithoutDatabase \
   test_decision_proposal_surface test_agent_study_handoff test_project_study_check \
-  test_mcp_stdio test_study_findings
+  test_mcp_stdio test_study_findings \
+  test_tuldok_project_offline_evidence_v1.PublicOfflineEvidence.test_saved_comparison_discovery_covers_the_public_signatures \
+  test_tuldok_project_offline_evidence_v1.PublicOfflineEvidence.test_saved_comparison_argument_bounds
 ```
 
-All 60 tests in the first six suites and four additional findings tests passed. The live inspect-only fixture used the same saved claim on both routes. The table includes response framing. Through receipt includes initialization, listing, summary and any loading and refresh messages.
+The original 64 checks passed at `00e8ab12`. The command above adds two Python discovery tests. All 66 passed at `071d3992`. The live inspect-only fixture used the same saved claim on both routes. Response bytes include framing. The total through receipt includes initialization, listing, summary and any loading and refresh messages.
 
-| Route | First listing | Through receipt | Additional detail | Stale refusal |
-|---|---:|---:|---:|---:|
-| Full | 205,930 | 210,370 | 19,309 | 370 |
-| Research then evidence | 21,736 | 77,925 | 19,309 | 370 |
+| Revision | Route | First listing | Through receipt | Additional detail | Stale refusal |
+|---|---|---:|---:|---:|---:|
+| 00e8ab12 | Full | 205,930 | 210,370 | 19,309 | 370 |
+| 00e8ab12 | Research then evidence | 21,736 | 77,925 | 19,309 | 370 |
+| 071d3992 | Full | 205,930 | 210,358 | 19,285 | 370 |
+| 071d3992 | Research then evidence | 21,736 | 77,913 | 19,285 | 370 |
 
 Each route performed one comparison through the receipt and one more for detailed expansion. A stale selection triggered no comparison and supplied no receipt or findings. The two routes reported matched evidence, two cited producers, two missed objectives and unchecked interpretation. This exercises software behavior. The fixture supplies the requests and checks the answers programmatically.
 
@@ -206,6 +210,8 @@ The original review identified a gap between local paired analysis and the serve
 | What if several readings share a source? | `fit-source` with the declared grouping |
 
 A paired summary on the command study used 2,475 MCP response bytes versus 34,023 for the corresponding detail. The 209,001-byte benchmark-wide case response could not answer the across-seed question. Always choose the unit from the design. A precise answer to the wrong question remains wrong.
+
+**A research task that now needs less custom code.** In the [steering study](../plans/single-computer-ai-research/b79-paired-change.md) an agent needed to ask which controller benefited more from a change. [Paired improvements](../contracts/script-v1.md#compare-paired-improvements) now let it request `paired_change="describe"` for two ordered outcomes on the same seed pairs. The optional sign test requires an explicit independence assumption. Counting thousands of starts as independent training runs would give a misleading answer. This example demonstrates a supported analysis. How often an unfamiliar agent chooses it correctly remains open.
 
 **Remaining limitation.** The local CLI and Python comparison set, the served paired interval report and the offline saved-evidence batch are separate capabilities. The [offline evidence batch](../contracts/script-v1.md#read-saved-evidence-without-a-database) still returns complete single-metric reports. The [plan impact view](https://github.com/MrScripty/Tuldok/blob/9f11f1947604827d7ea066a5c532658e7711fed3/docs/contracts/script-v1.md#preview-the-impact-of-an-edit) is local too. Before duplicating these features across interfaces, measure how often delegated agents need them and how much client-side assembly they perform.
 
@@ -365,7 +371,7 @@ Preserve meaningful boundaries around approval, changes to experimental design, 
 ## 10. Updated development priorities
 
 1. **Grade unfamiliar handoffs.** Keep the recorded sessions for regression evidence. Grade coverage, run attribution, statistical unit and conclusion separately, including refusal and recovery.
-2. **Close the discovery gaps.** Align advertised comparison routes with the Python contract. Keep the typed findings assertion mandatory in current-server tests.
+2. **Guard discovery as readers change.** Keep signature and argument checks alongside the mandatory typed findings regression. Test whether a fresh client can choose between case, seed and paired improvement reports.
 3. **Measure task cost.** Compare full, scoped and named preloads and ordinary files. Count requests, repeated verification, refusals and time to a grounded answer before changing defaults.
 4. **Reuse study selections where demonstrated.** Measure demand for bounded multi-outcome views and impact previews on delegated routes before adding operations.
 5. **Protect the release candidate.** Repeat the existing interface checks alongside research tasks. Keep human usability open until the independent walkthrough.

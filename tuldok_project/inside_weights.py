@@ -283,6 +283,13 @@ class _NumpyPieces:
         np.left_shift(np.frombuffer(raw, dtype='<u2'), 16, out=words, dtype=np.uint32)
         return words.view(np.float32)
 
+    def partial(self, *args):
+        # NumPy error handling is local to the helper thread.
+        with self.np.errstate(all='ignore'):
+            result = _Sums()
+            self.add(result, *args)
+            return result
+
     def add(self, sums, left, right, descr, other_descr, count):
         np = self.np
         here, there, difference = self.buffers[:, :count]
@@ -528,8 +535,28 @@ def _exact_tensors(compared, inputs):
                       changed_tensors=sum(not row['identical'] for row in rows))
 
 
+def _parallel_pieces(compared):
+    if sum(t.header.count for t, _ in compared if t.header.count >= 2 * _PIECE) < 8_000_000:
+        return False
+    try:
+        return len(os.sched_getaffinity(0)) >= 2
+    except (AttributeError, OSError):
+        return False
+
+
 def _compare_tensors(compared, path, other_path, inputs, cap, np):
+    if np is not None and _parallel_pieces(compared):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(1, thread_name_prefix='tuldok-weights') as pool:
+            return _measure_tensors(compared, path, other_path, inputs, cap, np, pool)
+    return _measure_tensors(compared, path, other_path, inputs, cap, np, None)
+
+
+def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
     rows, everything = [], _Sums()
+    pending = None
+    if pool is not None:
+        helper = _NumpyPieces(np, _PIECE)
     if np is not None:
         largest = max((t.header.count for t, _ in compared), default=0)
         pieces = _NumpyPieces(np, min(_PIECE, largest))
@@ -548,8 +575,24 @@ def _compare_tensors(compared, path, other_path, inputs, cap, np):
                     left, right = read_here(first, taken), read_there(first, taken)
                     if np is None:
                         sums.add(left, right)
+                        continue
+                    args = left, right, tensor.header.descr, match.header.descr, taken
+                    # Only the caller touches the file handles. Hand off the first
+                    # of two full pieces and merge in the original reduction order.
+                    if pool is not None and pending is None and end - first >= 2 * _PIECE:
+                        try:
+                            pending = pool.submit(helper.partial, *args)
+                            continue
+                        except RuntimeError:
+                            pool = None  # No worker available. Finish synchronously.
+                    if pending is None:
+                        pieces.add(sums, *args)
                     else:
-                        pieces.add(sums, left, right, tensor.header.descr, match.header.descr, taken)
+                        second = _Sums()
+                        pieces.add(second, *args)
+                        sums.merge(pending.result())
+                        pending = None
+                        sums.merge(second)
         row = {'array': tensor.name, **sums.result()}
         if sums.parameters < count:
             row.update(ranges=ranges, full_parameters=count)

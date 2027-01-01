@@ -929,6 +929,11 @@ def _parser(only=None):
     outcomes.add_argument('--metrics', nargs='+', action='append', metavar='METRIC',
                           help='compare 1 to 8 outcomes and count losses on every seed')
     seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
+    details = seeds.add_mutually_exclusive_group()
+    details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
+                         help='show both scores and differences by seed for a case on every metric, repeat for more')
+    details.add_argument('--follow', action='store_true',
+                         help='show each displayed primary regression by seed across all requested metrics')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
@@ -996,6 +1001,8 @@ def _parser(only=None):
     audit.add_argument('--benchmark-split', metavar='NAME', help='restrict benchmark records to this split')
     audit.add_argument('--group-by', action='append', metavar='FIELD',
                        help='also check source labels such as meta.speaker (repeat for more fields)')
+    audit.add_argument('--phrase-details', action='store_true',
+                       help='with --phrase-words, count covered words and locate example matches')
     audit.add_argument('--phrase-words', type=int, metavar='N', help='also check contiguous phrases of 2 to 64 words')
     audit.add_argument('--corpus-mib', type=int, metavar='N',
                        help='MiB per manifest and separately per product for text files (1 to 4096, default 32)')
@@ -3669,6 +3676,7 @@ def _compare_saved_seeds(arguments):
         report = compare(arguments.project, arguments.directory, arguments.benchmark,
                          arguments.metrics[0] if arguments.metrics else arguments.metric,
                          arms=arguments.arms, seed_key=arguments.seed_key,
+                         case_ids=arguments.case_ids, follow=arguments.follow,
                          limit=arguments.limit, arm_type=arguments.arm_type,
                          verify_inputs=arguments.verify_inputs,
                          expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
@@ -3745,6 +3753,14 @@ def _print_seed_comparison(report):
                   f"{overlap['tied']} tied · {overlap['unanimous_both']} worse on every seed for both")
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
+        for case in row.get('case_details', []):
+            rank = case['regression_rank']
+            position = 'no mean loss' if rank is None else f'loss rank {rank}'
+            print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
+            for run, base, candidate, gap in zip(report['runs'], case['baseline'], case['candidate'],
+                                                  case['by_seed'], strict=True):
+                print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
+                      f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
 
 
 def _switch_scores(report):
@@ -3988,7 +4004,7 @@ def _contamination(arguments, dsn):
         products = contamination.products(project, arguments.training, arguments.benchmark)
     result = contamination.compare(*products, train_split=arguments.train_split, benchmark_split=arguments.benchmark_split,
                                    group_by=arguments.group_by, phrase_words=arguments.phrase_words,
-                                   corpus_mib=arguments.corpus_mib,
+                                   corpus_mib=arguments.corpus_mib, phrase_details=arguments.phrase_details,
                                    image_pixels=not arguments.skip_image_pixels, image_rmse=arguments.image_rmse,
                                    image_review=arguments.image_review, image_offset=arguments.image_offset,
                                    limit=arguments.limit)
@@ -4012,9 +4028,17 @@ def _contamination(arguments, dsn):
                     print(f"  Compared oriented RGB pixels for {pixels['selected']} selected image records "
                           f"({pixels['records']} including unselected records).")
         print(f"{result['matched']} of {result['benchmark']['selected']} benchmark records matched training data.")
+        if coverage := result.get('phrase_coverage'):
+            print(f"Shared phrases cover {coverage['covered_words']} of {coverage['words']} normalized benchmark words "
+                  f"across {coverage['matched_windows']} matching windows. Word positions start at zero.")
         for example in result['examples']:
             matches = ', '.join(f'{reason} → {key}' for reason, key in sorted(example['training_by_reason'].items()))
             print(f"  {example['benchmark']}  {matches}")
+            if detail := example.get('phrase_detail'):
+                left, right = detail['benchmark'], detail['training']
+                print(f"    {detail['covered_words']} of {detail['words']} words covered. "
+                      f"Example starts in benchmark {left['passage']} at {left['start']} "
+                      f"and training {right['passage']} at {right['start']}.")
         if result['truncated']:
             print('More matches found. Raise --limit for additional examples.')
         if near := result.get('near_images'):

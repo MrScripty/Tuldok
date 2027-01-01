@@ -1,0 +1,448 @@
+[
+  {
+    "width": 5,
+    "coverage": {
+      "words": 446,
+      "covered_words": 15,
+      "matched_windows": 3
+    },
+    "examples": [
+      {
+        "benchmark": "asyncio.queues.py.521",
+        "training_by_reason": {
+          "phrase": "queue.py"
+        },
+        "phrase_detail": {
+          "words": 25,
+          "covered_words": 10,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 10
+          },
+          "training": {
+            "passage": "file",
+            "start": 78
+          }
+        }
+      },
+      {
+        "benchmark": "email._encoded_words.py.1372",
+        "training_by_reason": {
+          "phrase": "profile.py"
+        },
+        "phrase_detail": {
+          "words": 23,
+          "covered_words": 5,
+          "matched_windows": 1,
+          "benchmark": {
+            "passage": "inline",
+            "start": 5
+          },
+          "training": {
+            "passage": "file",
+            "start": 1894
+          }
+        }
+      }
+    ],
+    "warmup_ns": {
+      "previous": 650401959,
+      "default": 613484994,
+      "detailed": 635069808
+    },
+    "rounds_ns": [
+      {
+        "previous": 651486614,
+        "default": 637241553,
+        "detailed": 653648409
+      },
+      {
+        "previous": 667078910,
+        "detailed": 634207621,
+        "default": 627417154
+      },
+      {
+        "default": 642484510,
+        "previous": 665394163,
+        "detailed": 632118724
+      },
+      {
+        "default": 611631024,
+        "detailed": 658625473,
+        "previous": 677884427
+      },
+      {
+        "detailed": 662299836,
+        "previous": 675965005,
+        "default": 653641694
+      },
+      {
+        "detailed": 662275550,
+        "default": 654659234,
+        "previous": 696395316
+      }
+    ],
+    "median_ms": {
+      "previous": 671.5219575,
+      "default": 639.8630315,
+      "detailed": 656.136941
+    }
+  },
+  {
+    "width": 3,
+    "coverage": {
+      "words": 446,
+      "covered_words": 108,
+      "matched_windows": 51
+    },
+    "examples": [
+      {
+        "benchmark": "asyncio.proactor_events.py.29234",
+        "training_by_reason": {
+          "phrase": "argparse.py"
+        },
+        "phrase_detail": {
+          "words": 18,
+          "covered_words": 6,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 7
+          },
+          "training": {
+            "passage": "file",
+            "start": 1698
+          }
+        }
+      },
+      {
+        "benchmark": "asyncio.protocols.py.4561",
+        "training_by_reason": {
+          "phrase": "pickle.py"
+        },
+        "phrase_detail": {
+          "words": 17,
+          "covered_words": 6,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 2
+          },
+          "training": {
+            "passage": "file",
+            "start": 1335
+          }
+        }
+      },
+      {
+        "benchmark": "asyncio.queues.py.521",
+        "training_by_reason": {
+          "phrase": "_collections_abc.py"
+        },
+        "phrase_detail": {
+          "words": 25,
+          "covered_words": 19,
+          "matched_windows": 12,
+          "benchmark": {
+            "passage": "inline",
+            "start": 15
+          },
+          "training": {
+            "passage": "file",
+            "start": 2207
+          }
+        }
+      },
+      {
+        "benchmark": "asyncio.subprocess.py.679",
+        "training_by_reason": {
+          "phrase": "weakref.py"
+        },
+        "phrase_detail": {
+          "words": 11,
+          "covered_words": 4,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 6
+          },
+          "training": {
+            "passage": "file",
+            "start": 1993
+          }
+        }
+      },
+      {
+        "benchmark": "asyncio.taskgroups.py.7690",
+        "training_by_reason": {
+          "phrase": "_collections_abc.py"
+        },
+        "phrase_detail": {
+          "words": 23,
+          "covered_words": 7,
+          "matched_windows": 3,
+          "benchmark": {
+            "passage": "inline",
+            "start": 16
+          },
+          "training": {
+            "passage": "file",
+            "start": 327
+          }
+        }
+      },
+      {
+        "benchmark": "asyncio.transports.py.8268",
+        "training_by_reason": {
+          "phrase": "_collections_abc.py"
+        },
+        "phrase_detail": {
+          "words": 14,
+          "covered_words": 3,
+          "matched_windows": 1,
+          "benchmark": {
+            "passage": "inline",
+            "start": 10
+          },
+          "training": {
+            "passage": "file",
+            "start": 1216
+          }
+        }
+      },
+      {
+        "benchmark": "email._encoded_words.py.1372",
+        "training_by_reason": {
+          "phrase": "_pydatetime.py"
+        },
+        "phrase_detail": {
+          "words": 23,
+          "covered_words": 13,
+          "matched_windows": 7,
+          "benchmark": {
+            "passage": "inline",
+            "start": 20
+          },
+          "training": {
+            "passage": "file",
+            "start": 1644
+          }
+        }
+      },
+      {
+        "benchmark": "email.base64mime.py.2164",
+        "training_by_reason": {
+          "phrase": "base64.py"
+        },
+        "phrase_detail": {
+          "words": 18,
+          "covered_words": 6,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 8
+          },
+          "training": {
+            "passage": "file",
+            "start": 1589
+          }
+        }
+      },
+      {
+        "benchmark": "email.feedparser.py.1559",
+        "training_by_reason": {
+          "phrase": "_py_abc.py"
+        },
+        "phrase_detail": {
+          "words": 20,
+          "covered_words": 6,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 1
+          },
+          "training": {
+            "passage": "file",
+            "start": 75
+          }
+        }
+      },
+      {
+        "benchmark": "email.generator.py.5839",
+        "training_by_reason": {
+          "phrase": "_pydatetime.py"
+        },
+        "phrase_detail": {
+          "words": 17,
+          "covered_words": 10,
+          "matched_windows": 4,
+          "benchmark": {
+            "passage": "inline",
+            "start": 1
+          },
+          "training": {
+            "passage": "file",
+            "start": 3316
+          }
+        }
+      },
+      {
+        "benchmark": "email.headerregistry.py.8533",
+        "training_by_reason": {
+          "phrase": "_pydecimal.py"
+        },
+        "phrase_detail": {
+          "words": 16,
+          "covered_words": 5,
+          "matched_windows": 3,
+          "benchmark": {
+            "passage": "inline",
+            "start": 7
+          },
+          "training": {
+            "passage": "file",
+            "start": 4076
+          }
+        }
+      },
+      {
+        "benchmark": "email.policy.py.1431",
+        "training_by_reason": {
+          "phrase": "plistlib.py"
+        },
+        "phrase_detail": {
+          "words": 16,
+          "covered_words": 4,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 3
+          },
+          "training": {
+            "passage": "file",
+            "start": 2010
+          }
+        }
+      },
+      {
+        "benchmark": "email.quoprimime.py.4560",
+        "training_by_reason": {
+          "phrase": "enum.py"
+        },
+        "phrase_detail": {
+          "words": 13,
+          "covered_words": 3,
+          "matched_windows": 1,
+          "benchmark": {
+            "passage": "inline",
+            "start": 8
+          },
+          "training": {
+            "passage": "file",
+            "start": 1265
+          }
+        }
+      },
+      {
+        "benchmark": "unittest.__init__.py.196",
+        "training_by_reason": {
+          "phrase": "doctest.py"
+        },
+        "phrase_detail": {
+          "words": 21,
+          "covered_words": 6,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 3
+          },
+          "training": {
+            "passage": "file",
+            "start": 9664
+          }
+        }
+      },
+      {
+        "benchmark": "unittest.signals.py.474",
+        "training_by_reason": {
+          "phrase": "smtplib.py"
+        },
+        "phrase_detail": {
+          "words": 18,
+          "covered_words": 6,
+          "matched_windows": 4,
+          "benchmark": {
+            "passage": "inline",
+            "start": 6
+          },
+          "training": {
+            "passage": "file",
+            "start": 41
+          }
+        }
+      },
+      {
+        "benchmark": "unittest.suite.py.309",
+        "training_by_reason": {
+          "phrase": "_compression.py"
+        },
+        "phrase_detail": {
+          "words": 13,
+          "covered_words": 4,
+          "matched_windows": 2,
+          "benchmark": {
+            "passage": "inline",
+            "start": 2
+          },
+          "training": {
+            "passage": "file",
+            "start": 103
+          }
+        }
+      }
+    ],
+    "warmup_ns": {
+      "previous": 674830870,
+      "default": 626494453,
+      "detailed": 619356230
+    },
+    "rounds_ns": [
+      {
+        "previous": 674556955,
+        "default": 655227915,
+        "detailed": 671741771
+      },
+      {
+        "previous": 748453354,
+        "detailed": 645584244,
+        "default": 675308881
+      },
+      {
+        "default": 705532483,
+        "previous": 753876742,
+        "detailed": 667633760
+      },
+      {
+        "default": 679918442,
+        "detailed": 776122622,
+        "previous": 695893494
+      },
+      {
+        "detailed": 645616751,
+        "previous": 684027501,
+        "default": 646416820
+      },
+      {
+        "detailed": 646804399,
+        "default": 655019922,
+        "previous": 663315109
+      }
+    ],
+    "median_ms": {
+      "previous": 689.9604975,
+      "default": 665.268398,
+      "detailed": 657.2190795
+    }
+  }
+]

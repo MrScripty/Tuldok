@@ -100,7 +100,7 @@ def _verified(product, corpus_mib=None, coverage=None):
         if record['sha256'] is not None and record['sha256'] != actual:
             _invalid(f'Record {record["id"]!r} disagrees with its sha256. Rebuild the product.')
         record['hash'] = actual
-        passages = [record['text']] if record['text'] else []
+        passages = [('inline', record['text'])] if record['text'] else []
         if path and record['kind'] == 'text':
             try:
                 raw = folder.read_relative(root, path, min(TEXT_BYTES, remaining))
@@ -109,7 +109,7 @@ def _verified(product, corpus_mib=None, coverage=None):
                 remaining -= len(raw)
                 if coverage is not None:
                     coverage['file_text_bytes'] += len(raw)
-                passages.append(raw.decode('utf-8'))
+                passages.append(('file', raw.decode('utf-8')))
                 del raw
             except folder.Unsafe:
                 _invalid(f'Cannot read text for {record["id"]!r}. Check access and the 1 MiB file limit. '
@@ -133,20 +133,82 @@ def _remember(index, key, identifier):
     index[key] = min(identifier, index.get(key, identifier))
 
 
-def _text_keys(passages, coverage, width):
+class _PhraseIndex:
+    """Keep benchmark windows in passage order and only the first training witness for each key."""
+
+    def __init__(self, width, details):
+        self.width = width
+        self.details = details
+        self.cases = {}
+        self.witnesses = {}
+        self.windows = 0
+
+    def passage(self, identifier, training, source, words):
+        count = max(0, len(words) - self.width + 1)
+        if not count and (training or not self.details):
+            return 0
+        if training:
+            for start, key in enumerate(_phrases(words, self.width)):
+                if key not in self.witnesses:
+                    continue
+                previous = self.witnesses[key]
+                if previous is None or identifier < previous[0]:
+                    self.witnesses[key] = (identifier, source, start)
+        else:
+            self.windows += count
+            if self.windows > MAX_PHRASES:
+                _invalid(f'Exceeded {MAX_PHRASES:,} benchmark phrases. Use a smaller benchmark.')
+            keys = list(_phrases(words, self.width)) if count else []
+            for key in keys:
+                self.witnesses[key] = None
+            self.cases.setdefault(identifier, []).append((source, len(words), keys))
+        return count
+
+    def witness(self, identifier):
+        matches = (self.witnesses[key] for _, _, keys in self.cases.get(identifier, ()) for key in keys)
+        return min((match[0] for match in matches if match is not None), default=None)
+
+    def annotate(self, result):
+        totals = dict(words=0, covered_words=0, matched_windows=0)
+        shown = {item['benchmark']: item for item in result['examples']}
+        for identifier, passages in self.cases.items():
+            example = shown.get(identifier)
+            detail = dict(words=0, covered_words=0, matched_windows=0)
+            for source, size, keys in passages:
+                detail['words'] += size
+                end = 0
+                for start, key in enumerate(keys):
+                    match = self.witnesses[key]
+                    if match is None:
+                        continue
+                    if (example and 'benchmark' not in detail
+                            and match[0] == example['training_by_reason']['phrase']):
+                        detail['benchmark'] = dict(passage=source, start=start)
+                        detail['training'] = dict(passage=match[1], start=match[2])
+                    # Increasing starts give the union without a per-word bitmap.
+                    detail['matched_windows'] += 1
+                    detail['covered_words'] += start + self.width - max(start, end)
+                    end = start + self.width
+            for key in totals:
+                totals[key] += detail[key]
+            if example and detail['matched_windows']:
+                example['phrase_detail'] = detail
+        result['phrase_coverage'] = totals
+
+
+def _text_keys(passages, coverage, phrases, identifier, training):
     """Count eligible rows once, even with multiple text fields."""
     has_text = has_phrase = False
-    for passage in passages:
+    for source, passage in passages:
         words = unicodedata.normalize('NFKC', passage).casefold().split()
         if not words:
             continue
         has_text = True
         yield 'normalized_text', sha256(' '.join(words).encode()).digest()
-        if coverage is not None and width and len(words) >= width:
-            has_phrase = True
-            coverage['phrase_windows'] += len(words) - width + 1
-            for key in _phrases(words, width):
-                yield 'phrase', key
+        if coverage is not None and phrases is not None:
+            count = phrases.passage(identifier, training, source, words)
+            coverage['phrase_windows'] += count
+            has_phrase |= count > 0
     if coverage is not None:
         coverage['with_text'] += int(has_text)
         coverage['with_phrase'] += int(has_phrase)
@@ -155,7 +217,7 @@ def _text_keys(passages, coverage, width):
 class _Comparison:
     """Index benchmark keys first. Retain only one training witness per key."""
 
-    def __init__(self, fields, width, check_images, image_rmse, corpus_mib):
+    def __init__(self, fields, width, check_images, image_rmse, corpus_mib, phrase_details):
         self.fields, self.width = fields, width
         self.corpus_mib = corpus_mib
         self.check_images = check_images
@@ -165,7 +227,8 @@ class _Comparison:
         self.training = []
         self.witnesses = {}
         self.cases = {}
-        self.links = self.phrases = 0
+        self.links = 0
+        self.phrases = _PhraseIndex(width, phrase_details) if width else None
 
     def _edges(self, side, product, coverage):
         training = side == 'training'
@@ -186,23 +249,15 @@ class _Comparison:
             if self.near and selected and pixels is not None:
                 self.near.observe(training, identifier, pixels)
             keys = chain(freeze_groups.record_links(record, self.fields, pixels=pixels),
-                         _text_keys(passages, coverage if selected else None, self.width))
+                         _text_keys(passages, coverage if selected else None, self.phrases, identifier, training))
             for key in keys:
-                # Excerpts are direct evidence only. A common phrase should never
-                # merge unrelated documents into a single source family.
-                if key[0] != 'phrase':
-                    # Source names may dominate the manifest. Use a fixed-size
-                    # key for their NFC value and keep the field namespace.
-                    if key[0] in self.fields:
-                        key = key[0], sha256(key[1].encode()).digest()
-                    links.append(key)
-                    self.links += 1
-                    if self.links > MAX_LINKS:
-                        _invalid(f'Exceeded {MAX_LINKS:,} record links. Use smaller products.')
-                elif not training:
-                    self.phrases += 1
-                    if self.phrases > MAX_PHRASES:
-                        _invalid(f'Exceeded {MAX_PHRASES:,} benchmark phrases. Use a smaller benchmark.')
+                # Only whole passages and declared record links connect source groups.
+                if key[0] in self.fields:
+                    key = key[0], sha256(key[1].encode()).digest()
+                links.append(key)
+                self.links += 1
+                if self.links > MAX_LINKS:
+                    _invalid(f'Exceeded {MAX_LINKS:,} record links. Use smaller products.')
                 if not selected:
                     continue
                 if not training:
@@ -239,6 +294,10 @@ class _Comparison:
             for key in keys:
                 if self.witnesses[key] is not None:
                     _remember(hits, key[0], self.witnesses[key])
+            if self.phrases:
+                witness = self.phrases.witness(identifier)
+                if witness is not None:
+                    hits['phrase'] = witness
             group = roots['benchmark/' + identifier]
             if group in groups and not hits.keys() - {'phrase'}:
                 hits['connected'] = groups[group]
@@ -257,7 +316,7 @@ def _coverage(product, split):
 
 
 def compare(training, benchmark, *, train_split=None, benchmark_split=None, group_by=None, phrase_words=None,
-            image_pixels=True, image_rmse=None, image_review=None, image_offset=0, limit=20, corpus_mib=None):
+            image_pixels=True, image_rmse=None, image_review=None, image_offset=0, limit=20, corpus_mib=None, phrase_details=False):
     """Check all rows by default. Only matching examples are truncated, never the search."""
     if corpus_mib is not None and (type(corpus_mib) is not int or not 1 <= corpus_mib <= MAX_CORPUS_MIB):
         _invalid(f'Choose a corpus budget of 1 to {MAX_CORPUS_MIB} MiB.')
@@ -272,10 +331,12 @@ def compare(training, benchmark, *, train_split=None, benchmark_split=None, grou
         _invalid(freeze_groups.FIELDS_HELP)
     if phrase_words is not None and (type(phrase_words) is not int or not 2 <= phrase_words <= 64):
         _invalid('Choose a phrase length from 2 to 64 words.')
+    if type(phrase_details) is not bool or (phrase_details and phrase_words is None):
+        _invalid('Phrase details require a boolean selection and an explicit phrase length.')
     if type(limit) is not int or not 1 <= limit <= 1000:
         _invalid('Choose a limit from 1 to 1000 examples.')
     fields = sorted(group_by or [])
-    comparison = _Comparison(fields, phrase_words, image_pixels, image_rmse, corpus_mib)
+    comparison = _Comparison(fields, phrase_words, image_pixels, image_rmse, corpus_mib, phrase_details)
     left, right = _coverage(training, train_split), _coverage(benchmark, benchmark_split)
 
     def edges():
@@ -283,6 +344,8 @@ def compare(training, benchmark, *, train_split=None, benchmark_split=None, grou
         yield from comparison.read('training', training, left)
 
     results = comparison.results(connected_components(edges()), limit)
+    if phrase_details:
+        comparison.phrases.annotate(results)
     if comparison.near:
         results['near_images'] = comparison.near.report(limit, image_offset)
         if not results['matched'] and results['near_images']['candidates']:

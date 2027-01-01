@@ -415,13 +415,28 @@ def _regressions(cases, gaps, better, limit, primary):
     if primary is not None:
         overlap['unanimous_both'] = len(unanimous & primary[1])
         result['primary_overlap'] = overlap
-    return result, (worse, unanimous)
+    return result, (worse, unanimous), losses
+
+
+def _seed_case_details(positions, selected, losses, base, candidate, gaps):
+    ranks = {item['case']: rank for rank, item in enumerate(losses, 1)}
+    rows = []
+    for case in selected:
+        if case not in positions:
+            raise ValueError(f'No reading for case {case!r} in this benchmark.')
+        index = positions[case]
+        changes = [seed[index] for seed in gaps]
+        rows.append(dict(case=case, regression_rank=ranks.get(case), mean=_mean(changes),
+                         baseline=[seed[index] for seed in base],
+                         candidate=[seed[index] for seed in candidate], by_seed=changes))
+    return rows
 
 
 def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string',
+                  case_ids=None, follow=False,
                   verify_inputs=False, expect_inventory=None, case_subset=None):
     report = compare_seed_metrics(project, root, benchmark, [metric], arms=arms, seed_key=seed_key,
-                                  limit=limit, arm_type=arm_type, verify_inputs=verify_inputs,
+                                  limit=limit, arm_type=arm_type, case_ids=case_ids, follow=follow, verify_inputs=verify_inputs,
                                   expect_inventory=expect_inventory, case_subset=case_subset)
     single, = report.pop('metrics')
     for row in single['comparisons']:
@@ -511,9 +526,15 @@ def _paired_change(metrics, changes, mode):
 
 
 def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
-                         verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None,
-                         case_subset=None):
+                         case_ids=None, follow=False,
+                         verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None, case_subset=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
+    if type(follow) is not bool or (follow and case_ids is not None):
+        raise ValueError('Choose either named cases or follow the primary regressions.')
+    if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not 1 <= len(case_ids) <= 200
+                                 or not all(isinstance(k, str) and k for k in case_ids)
+                                 or len(set(case_ids)) != len(case_ids)):
+        raise ValueError('Choose 1 to 200 distinct case IDs.')
     if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
             or len(set(arms[1:])) != len(arms)-1):
@@ -536,6 +557,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
             _check_seed_fits(context, roster)
         labels, all_cases, readings = {}, None, {}
         levels = {key: {label: [] for label in arms[1:]} for key in metrics}
+        retained = {key: {label: [] for label in arms[1:]} for key in metrics} if follow or case_ids else None
         gaps = {key: {label: [] for label in candidates} for key in metrics}
         for group in roster.values():
             controls, candidate = {}, {}
@@ -558,7 +580,10 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                             if count != subset['count']:
                                 raise ValueError(f"Case prefix matched {count} cases. Expected {subset['count']}.")
                     readings[key] = len(panel)
-                    levels[key][label].append(_mean(_case_means(panel)))
+                    scores = _case_means(panel)
+                    levels[key][label].append(_mean(scores))
+                    if retained is not None:
+                        retained[key][label].append(scores)
                     if label == baseline:
                         controls[key] = panel
                     else:
@@ -585,10 +610,18 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         context['case_subset'] = dict(subset, declared_cases=context['cases'])
         context['cases'] = len(cases)
     reports, primary = [], {}
+    selected = {}
+    if retained is not None:
+        positions = {case: i for i, case in enumerate(cases)}
     for key, better in directions.items():
         comparisons = []
         for label, matrix in gaps[key].items():
-            losses, sets = _regressions(cases, matrix, better, limit, primary.get(label))
+            losses, sets, ranked = _regressions(cases, matrix, better, limit, primary.get(label))
+            if retained is not None:
+                if label not in primary:
+                    selected[label] = [item['case'] for item in losses['regressions']] if follow else case_ids
+                losses['case_details'] = _seed_case_details(positions, selected[label], ranked,
+                                                           retained[key][baseline], retained[key][label], matrix)
             primary.setdefault(label, sets)
             comparisons.append(dict(candidate=label, **_summary(matrix), **losses))
         reports.append(dict(metric=key, better=better, readings_per_run=readings[key],
