@@ -49,3 +49,28 @@ mixture. Use equal fit weights for gain. This is a modeled expectation
 over these measurements, with no dispatch overhead or guarantee on
 any individual panel. It cannot establish behavior on new starts or
 a different device.
+
+## Follow-up after seeing the two primary timing passes
+
+The saved policy missed both gates. In the first thread timing, five
+fits avoided no calls and saved 1–2% despite avoiding thousands of rows.
+Seed 305 avoided 14 calls but only 252 rows across four panels. It
+saved about 15%. Compare a direct intervention on the same starts
+before proposing a new validation study.
+
+Use three methods. Retain deep and close unchanged. The third rule
+extends every row if at least four decisions arrive together and none
+otherwise. Four is exactly where the quarter-allocation rule starts
+using any extra predictions. This removes the same calls as close and
+keeps all the rows of deep inside every remaining batch. Count both.
+Check the new actions, choices and costs against a per-start selection
+between the two saved policies using the first offer tick. Check mirror
+images separately. A disagreement or work mismatch rejects the test.
+
+Run two cycles of three rotations per panel, 24 paired times per fit.
+Keep all other clock, warmup, export and CPU controls. Compare paired
+ratios of the new rule against deep and close, with ranking excluded
+from the new rule. Report fraction of deep gain retained and per-fit
+wins and losses. Treat this as exploratory. Differences include
+allocation, simulation and batching. They cannot identify the cost
+of a network call in isolation. No new threshold or acceptance claim.
