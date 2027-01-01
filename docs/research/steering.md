@@ -108,7 +108,7 @@ the folder containing the Map, model-families Git repository and
 Reinforcement learning exports.
 
 ```sh
-PYTHONPATH=. python docs/plans/single-computer-ai-research/steering_lineage.py \\
+PYTHONPATH=. python docs/plans/single-computer-ai-research/steering_lineage.py \
   "$HOME/Documents/Tuldok Research"
 ```
 
