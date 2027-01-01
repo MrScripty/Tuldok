@@ -1143,6 +1143,13 @@ This returns the same `tuldok_restore_check_v1` report as the CLI's
 `restore_check` field. Require `status == "verified"` before relying
 on the selected files. An empty selection has status `empty`.
 
+Check `v1.capabilities()["verify_restores"].get("checks_confirmation_files")`
+when supporting older installations. New reports include
+`checks[].confirmation` for the retained trainer file, separate from
+`restoration` in history and `status` for the checkpoint bytes. Require
+`matched` on every selection for current confirmation evidence.
+Older reports omit the field and need a fresh check.
+
 A confirmed selection may have a `recovery` object with observations
 from the child that loaded the checkpoint. Read `staging_seconds`
 independently. When present, `last_logged_step` belongs to the parent
