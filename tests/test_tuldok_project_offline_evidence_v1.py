@@ -451,6 +451,8 @@ class PublicOfflineEvidence(unittest.TestCase):
              [dict(factors=['a', 'a']), dict(anchor=True), dict(majority='both')]),
             ('products', dict(directory='a', other_directory='b', check_weights='numpy'),
              [dict(check_weights='exact'), dict(limit=10001)]),
+            ('weights', dict(weights, engine='exact', select_layers=['w']),
+             [dict(select_layers=['w', 'w']), dict(engine='unknown')]),
             ('products', dict(directory='a', other_directory='b', expect_inventory='a'*64,
                               expect_other_inventory='b'*64),
              [dict(expect_inventory='bad'), dict(expect_other_inventory='b'*64+'\n')]),
@@ -460,8 +462,6 @@ class PublicOfflineEvidence(unittest.TestCase):
              [dict(expect_other_inventory='b'*64), dict(other_directory='b')]),
             ('weights', dict(weights, other_directory='b', expect_inventory='a'*64, expect_other_inventory='b'*64),
              [dict(expect_inventory='bad'), dict(expect_other_inventory='bad')]),
-            ('weights', dict(weights, engine='exact', select_layers=['w']),
-             [dict(select_layers=['w', 'w']), dict(engine='unknown')]),
         ):
             with self.subTest(reader=reader):
                 schema = offline['compare_saved_' + reader]['arguments']
