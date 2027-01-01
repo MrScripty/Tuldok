@@ -690,6 +690,31 @@ class StrayTests(LauncherCase):
         self.assertEqual(process.wait(5), -signal.SIGKILL)
         self.assertEqual(launcher.strays(self.run_id), [])
 
+    def test_read_only_check_filters_nonmembers_and_rechecks_live_matches(self):
+        me = os.getpid()
+        pids = [me + n for n in (7, 6, 5, 4, 3, 2, 1, 0)]
+        calls = []
+
+        def carries(pid, needle, uid):
+            self.assertEqual(needle, f'{launcher.RUN_ID_VARIABLE}={self.run_id}'.encode())
+            self.assertEqual(uid, os.getuid())
+            calls.append(pid)
+            return pid != me + 1 and (pid != me + 2 or calls.count(pid) == 1)
+
+        def status(pid):
+            self.assertIn(pid, calls)
+            if pid == me + 3:
+                return None
+            return ({me + 4: 'Z', me + 5: 'X'}.get(pid, 'S'), 0, 0, 0)
+
+        with mock.patch.object(launcher, '_pids', return_value=pids), \
+                mock.patch.object(launcher, '_stat', side_effect=status) as read, \
+                mock.patch.object(launcher, '_carries', side_effect=carries):
+            self.assertEqual(launcher.strays(self.run_id), [me + 6, me + 7])
+        self.assertNotIn(me, calls)
+        self.assertNotIn(mock.call(me + 1), read.call_args_list)
+        self.assertEqual(calls.count(me + 2), 2)
+
     def test_prefix_and_extension_do_not_match(self):
         longer = self.start_outside(self.run_id + 'c')
         self.addCleanup(_kill_run, self.run_id + 'c')

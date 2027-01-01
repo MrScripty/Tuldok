@@ -65,7 +65,7 @@ def selected(folder, score):
     return [report['run'], item['fit'], item['run'], item['commit'], item['step'], item['identity'], item['bytes']]
 
 
-def study(root, receipt):
+def study(root, receipt, *, methods=(recent, selected, direct)):
     name = receipt['study']
     folder = root/name/'project'
     runs = json.loads((root/(name+'-runs.json')).read_bytes())
@@ -78,7 +78,6 @@ def study(root, receipt):
     require(hashlib.sha256(raw).hexdigest() == resumed['checkpoint'], 'R21 receipt mismatch')
     expected = [score, resumed['run'], old['run'], receipt['revision'], resumed['restored_step'],
                 resumed['checkpoint'], json.loads(raw)['size']]
-    methods = (recent, selected, direct)
     timings = []
     for order in [methods, *permutations(methods), *permutations(methods)]:
         row = {}
