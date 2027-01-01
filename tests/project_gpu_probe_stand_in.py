@@ -9,6 +9,13 @@ sequence = json.loads((root / 'readings.json').read_text())
 index = 0
 while sys.stdin.buffer.read(1) == b'.':
     value = sequence[min(index, len(sequence) - 1)]
+    if isinstance(value, dict) and 'after_start' in value:
+        # Keep returning the initial healthy reading during admission and startup.
+        pid = root / 'pid'
+        if not pid.exists() or not pid.read_text().isdigit():
+            value = sequence[0]
+        else:
+            value = value['after_start']
     index += 1
     with (root / 'count').open('a') as log:
         print(index, file=log)
