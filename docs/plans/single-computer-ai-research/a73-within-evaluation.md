@@ -27,3 +27,20 @@ previously inspected trajectories. Make no new generalization claim.
 
 Run offline on CPU with hidden CUDA, one numerical thread, at most
 four logical CPUs and 4 GiB. Keep the study archives unchanged.
+
+## Mechanism check before replay
+
+The first CLI read of 228 returned 335 worse, 180 better and 1,533
+ties, matching the expected counts. The worst three cases had lower
+savings by about 0.011 each. Before inspecting commands, add a
+controlled replay. After the first differing command and its successor,
+make both trajectories follow the same remaining commands. Do this
+twice, once with each recorded suffix. Compare both contrasts with the
+actual one and count how often each removes the loss. A loss that
+survives both controls can arise from the states at the two-step
+boundary alone. A reversal under both controls implicates later action
+differences. Report mixed results separately. Use float64 simulation,
+check the original savings within 1e-5 of stored float32-derived values,
+and count contrasts within 1e-8 of zero separately. Include all affected
+starts and show the exact worst example. Crossed actions are simulator
+interventions, not outputs of a policy responding to the crossed state.
