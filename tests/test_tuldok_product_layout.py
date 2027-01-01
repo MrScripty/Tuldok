@@ -1,4 +1,5 @@
 """Git omits empty directories. Retain strict output verification across a fresh checkout."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -34,6 +35,82 @@ class Layout(unittest.TestCase):
         self.inventory = dict(format=saved_products.FORMAT, project_id='d'*32, products=rows)
         self.manifest = self.source/'products.json'
         self.manifest.write_text(json.dumps(self.inventory, indent=3)+'\n')
+
+        self.peer = self.home/'peer'
+        self.pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+
+    def recovery(self, **changes):
+        options = dict(recover_from=self.peer, expect_inventory=self.pin)
+        return v1.restore_products(self.source, self.target, **{**options, **changes})
+
+    def test_reassemble_incomplete_transfers_offline(self):
+        shutil.copytree(self.source, self.peer)
+        (self.peer/EMPTY).rmdir()
+        (self.fit/'weights').write_bytes(b'corrupt!')
+        args = ('restore-products', self.source, '--recover-from', self.peer, '--expect-inventory', self.pin)
+        for extra in (('--recover-from', self.peer), ('--expect-inventory', self.pin)):
+            self.assertNotEqual(run(*args, *extra, '--save-to', self.target, database=False).returncode, 0)
+            self.assertFalse(self.target.exists())
+        result = run(*args, '--save-to', self.target, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), self.inventory)
+        self.assertEqual(self.manifest.read_bytes(), (self.target/'products.json').read_bytes())
+        self.assertEqual(saved_products.verify(self.target), self.inventory)
+        self.assertEqual(self.target.stat().st_mode & 0o077, 0)
+        self.assertEqual((self.fit/'weights').read_bytes(), b'corrupt!')
+        self.assertFalse((self.peer/EMPTY).exists())
+        (self.peer/FIT/'weights').write_bytes(b'changed!')
+        self.assertEqual((self.target/FIT/'weights').read_bytes(), b'original')
+        with self.assertRaises(v1.Error):
+            self.recovery()
+
+    def test_recovery_refuses_conflicts_and_source_destinations(self):
+        shutil.copytree(self.source, self.peer)
+        for options in (dict(expect_inventory=None), dict(expect_inventory='0'*64),
+                        dict(recover_from=None), dict(recover_from=self.source)):
+            with self.subTest(options=options), self.assertRaises(v1.Error):
+                self.recovery(**options)
+        for folder in (self.source, self.peer):
+            with self.assertRaises(v1.Error):
+                v1.restore_products(self.source, folder/'nested', recover_from=self.peer, expect_inventory=self.pin)
+        meta = self.peer/'products.json'
+        for change in ('project_id', 'commit', 'content_sha256'):
+            data = json.loads(self.manifest.read_bytes())
+            row = data if change == 'project_id' else data['products'][0]
+            row[change] = 'e'*len(row[change])
+            meta.write_text(json.dumps(data))
+            with self.assertRaises(v1.Error):
+                self.recovery()
+        self.assertFalse(self.target.exists())
+
+    def test_recovery_fails_closed_on_races_and_malformed_peer(self):
+        shutil.copytree(self.source, self.peer)
+        shutil.rmtree(self.fit)
+        peer_file = self.peer/FIT/'weights'
+        original = saved_products._copy
+
+        def race(*args, **kwargs):
+            original(*args, **kwargs)
+            self.manifest.write_bytes(self.manifest.read_bytes() + b' ')
+
+        with patch.object(saved_products, '_copy', race), self.assertRaises(v1.Error):
+            self.recovery()
+        self.assertFalse((self.target/'products.json').exists())
+        self.manifest.write_text(json.dumps(self.inventory, indent=3)+'\n')
+        for case in ('changed', 'symlink', 'missing'):
+            self.target = self.home/case
+            if case == 'changed':
+                peer_file.write_bytes(b'corrupt!')
+            elif case == 'symlink':
+                peer_file.unlink()
+                source = self.home/'other'
+                source.write_bytes(b'original')
+                peer_file.symlink_to(source)
+            else:
+                peer_file.unlink()
+            with self.subTest(case=case), self.assertRaises(v1.Error):
+                self.recovery()
+            self.assertFalse((self.target/'products.json').exists())
 
     def test_git_round_trip_offline(self):
         written = run('verify-products', self.source, '--layout', '--json', database=False)

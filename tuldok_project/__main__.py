@@ -787,8 +787,12 @@ def _parser(only=None):
                          help='match committed analysis files by content against all declared exports')
     results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
     results.add_argument('--json', action='store_true')
-    restore = commands.add_parser('restore-products', help='restore outputs and layout after cloning')
-    restore.add_argument('directory', help='saved directory beside its DIRECTORY.layout.json')
+    restore = commands.add_parser('restore-products', help='restore a Git layout or recover from two incomplete transfers')
+    restore.add_argument('directory', help='original saved directory (default uses DIRECTORY.layout.json)')
+    restore.add_argument('--recover-from', action='append', metavar='COPY',
+                         help='recover missing or damaged runs from another transfer (requires --expect-inventory)')
+    restore.add_argument('--expect-inventory', action='append', metavar='SHA256',
+                         help='trusted SHA-256 of the original products.json for --recover-from')
     restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     restore.add_argument('--json', action='store_true', help='print the verified original inventory')
     subset = commands.add_parser('select-products', help='copy saved runs including private files')
@@ -2356,7 +2360,11 @@ def _saved_products(arguments, selection=None):
         if arguments.command == 'restore-products':
             from . import product_layout
             path = arguments.save_to
-            inventory = product_layout.restore(arguments.directory, path)
+            if any(len(value or []) > 1 for value in (arguments.recover_from, arguments.expect_inventory)):
+                raise ValueError('Supply --recover-from and --expect-inventory exactly once for recovery.')
+            inventory = product_layout.restore(arguments.directory, path,
+                                               recover_from=arguments.recover_from[0] if arguments.recover_from else None,
+                                               expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
         elif arguments.command == 'select-products':
             if arguments.link_runs:
                 return _link_saved_runs(arguments)

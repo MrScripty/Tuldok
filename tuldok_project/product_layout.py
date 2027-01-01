@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import documents, folder, saved_products
+from . import documents, folder, integrity, saved_products
 
 FORMAT = 'tuldok_product_layout_v1'
 MAX_EMPTY = 50_000
@@ -95,7 +95,73 @@ def _read_layout(side, raw, runs):
     return data
 
 
-def restore(directory, destination):
+def _transfer(directory):
+    """Read a partial copy whose inventory still describes the intended runs."""
+    root, _ = _source(directory)
+    raw, inventory, declared = _manifest(root)
+    present = set(os.listdir(root)) - {saved_products.MANIFEST}
+    if not present <= declared:
+        raise ValueError('Unexpected entries in the transfer. Inspect the copy with verify-products --diagnose.')
+    return root, raw, inventory, present
+
+
+def _recover(directory, destination, recover_from, expect_inventory):
+    """Assemble whole runs under the first transfer's pinned inventory."""
+    if not saved_products._hex(expect_inventory, 64):
+        raise ValueError('Supply the trusted SHA-256 of the original products.json with --expect-inventory.')
+    root, raw, inventory, present = _transfer(directory)
+    if hashlib.sha256(raw).hexdigest() != expect_inventory:
+        raise ValueError('Saved inventory differs from the expected SHA-256 of products.json.')
+    peer, other_raw, other, available = _transfer(recover_from)
+    if peer.is_relative_to(root) or root.is_relative_to(peer):
+        raise ValueError('Choose two separate saved directories.')
+    if inventory['project_id'] != other['project_id'] or inventory['format'] != other['format']:
+        raise ValueError('Both transfers must use the same project and saved product format.')
+
+    rows = inventory['products']
+    replacements = {row['run_id']: row for row in other['products']}
+    overlap = []
+    for row in rows:
+        run = row['run_id']
+        if run in replacements and (row != replacements[run] or
+                inventory.get('inputs', {}).get(run) != other.get('inputs', {}).get(run)):
+            raise ValueError(f'Conflicting records for run {run}.')
+        if run not in present and run not in available:
+            raise ValueError(f'Neither transfer contains run {run}.')
+        if run in present and run in available:
+            overlap.append(row)
+
+    # Only competing copies need a source choice. Verify all destination
+    # trees against the original inventory before making the copy visible.
+    states = saved_products._tree_conditions(root, overlap, present)
+    with saved_products._destination(destination, [root, peer], raw) as target:
+        for row in rows:
+            run = row['run_id']
+            source = root if run in present and states.get(run, 'verified') == 'verified' else peer
+            fd = os.open(source / run, folder.DIRECTORY_FLAGS)
+            try:
+                saved_products._copy(fd, target / run)
+            finally:
+                os.close(fd)
+        for start in range(0, len(rows), 16):
+            group = rows[start:start + 16]
+            ahead = integrity.ReadAhead([target / row['run_id'] for row in group])
+            for row in group:
+                saved_products._verify_run(target, row, ahead=ahead)
+        if set(os.listdir(target)) != {row['run_id'] for row in rows}:
+            raise ValueError('Restored run directories changed during recovery.')
+        for path, expected, names in ((root, raw, present), (peer, other_raw, available)):
+            if (folder.read_relative(path, saved_products.MANIFEST, saved_products.LIMIT) != expected
+                    or set(os.listdir(path)) != names | {saved_products.MANIFEST}):
+                raise ValueError('A transfer inventory or directory membership changed during recovery.')
+    return inventory
+
+
+def restore(directory, destination, *, recover_from=None, expect_inventory=None):
+    if recover_from is not None:
+        return _recover(directory, destination, recover_from, expect_inventory)
+    if expect_inventory is not None:
+        raise ValueError('Use --expect-inventory with --recover-from.')
     root, side = _source(directory)
     raw, inventory, runs = _manifest(root)
     if not os.path.lexists(side):

@@ -35,3 +35,24 @@ Report every timing. Require at least 10% less median time than the
 faster direct control per project for an advantage. Count unavoidable
 transfer bytes separately from computation. This scripted test
 cannot measure human recovery time.
+
+## First results and follow-up protocol
+
+All 117 copies including warmups passed the tree and four-root
+input checks. All nine unusable transfers failed. Adding the intact
+shared dataset restored all three projects. The [first timings](b90-initial.json)
+missed the competitive threshold on every project. The shared
+parallel control took 34.99, 59.24 and 78.25 ms by median versus
+38.98, 76.07 and 85.00 ms for Tuldok, respectively for the decoder,
+image and plume projects.
+
+Before another measurement, try scheduling independent whole runs
+together. Start datasets first. Limit active workers to the lesser
+of four and available CPUs. Recheck destination content before
+publication. Compare with a direct concurrent copy-and-verify control
+using the same priority and worker count, plus both earlier controls.
+Keep the same correctness and speed criteria, one warmup and each
+of the 24 orders once for four methods. Repeat in reverse project
+order. Keep both results. Do not attribute between-session differences
+to the scheduler alone. Recheck with the pending parallel export
+changes separately if practical.
