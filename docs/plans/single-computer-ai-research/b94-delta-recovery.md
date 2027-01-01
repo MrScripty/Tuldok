@@ -189,3 +189,19 @@ evidence, Python v1 and CLI passed. All 29 plume and field preparation
 tests also passed, including managed training and reuse. The guide's
 shell commands passed on disposable copies of each applicable export.
 The private archive is delta-recovery-2027-01-01.
+
+### Integration with saved comparison recovery
+
+The original protocol and private archive used B93. The merged
+[comparison guide](b93-comparison-guide.md) independently used the
+same number. The transfer study now uses B94. Its 185 measurements
+and transfer replay script are byte-identical to those at 85236bf4.
+The field control imports the renamed replay module.
+
+After merging main at 46c5e9a6, all 194 tests of diagnosis, product
+handling, plume, matrix studies and offline v1 passed at 29e9104b.
+With the one-arm reader in PR 720 also present, the saved design and
+pinned diagnosis commands both worked on the decoder, image and plume
+exports. For each, the direct comparison matched, all nine product
+trees verified and a deliberately wrong pin failed. The private
+comparison-integration-2027-01-01 archive holds the checks.
