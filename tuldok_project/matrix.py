@@ -21,7 +21,7 @@ def _require_built(target, steps):
         if changed:
             detail = f"{ref} output content changed since run {changed[1]}. Check the saved output before rebuilding."
         else:
-            detail = f"{ref} is {step['state']}. Inspect the plan for {target} before proceeding."
+            detail = f"{ref} is {step['state']}. Inspect the build plan for {target} before proceeding."
         raise ProjectError(f'Cannot analyse {target}. {detail}', 'not-ready',
                            references=[ref] if ref == target else [ref, target])
 
