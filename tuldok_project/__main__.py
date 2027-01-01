@@ -3797,23 +3797,6 @@ def _compare_saved_seeds(arguments):
     return 0
 
 
-def _print_case_counts(runs, counts):
-    rows = counts['by_seed']
-    wins = sum(row['improved'] for row in rows)
-    losses = sum(row['worsened'] for row in rows)
-    ties = sum(row['tied'] for row in rows)
-    gain = f" (mean gain {counts['mean_gain']:.6g})" if wins else ''
-    loss = f" (mean loss {counts['mean_loss']:.6g})" if losses else ''
-    print(f"  Case and seed pairs · {wins} improved{gain} · {losses} worsened{loss} · {ties} tied")
-    more = sum(row['improved'] > row['worsened'] for row in rows)
-    fewer = sum(row['improved'] < row['worsened'] for row in rows)
-    print(f"  By case count · {more} seeds improved more often · {fewer} worsened more often · "
-          f"{len(rows)-more-fewer} tied")
-    if counts['opposite_indices']:
-        names = ', '.join(str(runs[i]['seed']) for i in counts['opposite_indices'])
-        print(f"  Case count and mean point in opposite directions on seeds {names}")
-
-
 def _print_within_arm(report, change):
     counts = change['seed']
     print(f"{report['arms'][1]} · {change['before']} to {change['after']} · mean improvement {change['mean']:+.6g}")
@@ -3829,6 +3812,23 @@ def _print_within_arm(report, change):
         print(f"  Case {case['case']!r} · mean difference {case['mean']:+.6g}")
         for run, a, b in zip(report['runs'], case['baseline'], case['candidate'], strict=True):
             print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
+
+
+def _print_case_counts(runs, counts):
+    rows = counts['by_seed']
+    wins = sum(row['improved'] for row in rows)
+    losses = sum(row['worsened'] for row in rows)
+    ties = sum(row['tied'] for row in rows)
+    gain = f" (mean gain {counts['mean_gain']:.6g})" if wins else ''
+    loss = f" (mean loss {counts['mean_loss']:.6g})" if losses else ''
+    print(f"  Case and seed pairs · {wins} improved{gain} · {losses} worsened{loss} · {ties} tied")
+    more = sum(row['improved'] > row['worsened'] for row in rows)
+    fewer = sum(row['improved'] < row['worsened'] for row in rows)
+    print(f"  By case count · {more} seeds improved more often · {fewer} worsened more often · "
+          f"{len(rows)-more-fewer} tied")
+    if counts['opposite_indices']:
+        names = ', '.join(str(runs[i]['seed']) for i in counts['opposite_indices'])
+        print(f"  Case count and mean point in opposite directions on seeds {names}")
 
 
 def _print_seed_outcomes(report, row):
