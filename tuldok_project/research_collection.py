@@ -536,8 +536,10 @@ def review_study(collection, project, revision, *, exclude=None):
 
 
 def _save(path, fd, before, data, check):
-    encoded = documents.render_copy(data).encode()
-    if len(encoded) > MAP_LIMIT:
+    # A compact Map has one trailing newline. Avoid rebuilding a discarded indented copy.
+    compact = before and before.endswith(b'\n') and before.find(b'\n') == len(before) - 1
+    encoded = None if compact else documents.render_copy(data).encode()
+    if encoded is None or len(encoded) > MAP_LIMIT:
         encoded = documents.render_copy(data, indent=None).encode()
     if len(encoded) > MAP_LIMIT:
         raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
