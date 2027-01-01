@@ -29,7 +29,7 @@ def _recipe_budget(limit):
     return charge
 
 
-def _recipes(revision, manifest, subjects, *, charge=None):
+def _recipes(revision, manifest, subjects, *, charge=None, expected=None):
     paths = [s.get('recipe') for s in subjects]
     if (any(not documents.parse_reference(ref) or not ref.startswith('recipes/') for ref in paths)
             or len(set(paths)) != len(paths)):
@@ -37,6 +37,8 @@ def _recipes(revision, manifest, subjects, *, charge=None):
     files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in paths}, {})
     if files is None:
         raise ValueError('Restore all recipe definitions at the evaluation commit.')
+    if expected is not None:
+        files = _matching_files(paths, files, expected)
     base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
     charge = charge or _recipe_budget(study_limits.MAX_BYTES)
     for batch, size in _recipe_groups(subjects, files, base):
@@ -52,6 +54,13 @@ def _recipes(revision, manifest, subjects, *, charge=None):
                 except documents.DocumentError as exc:
                     raise ValueError(f'Check {path} at {revision.commit}. {exc}') from exc
             yield subject, run
+
+
+def _matching_files(paths, files, expected):
+    for ref, raw in zip(paths, files, strict=True):
+        if raw != expected[ref].encode():
+            raise ValueError(f'{ref} differs from the historical matrix.')
+        yield raw
 
 
 def _recipe_groups(subjects, files, base):
@@ -119,16 +128,15 @@ def _check_earlier_fits(project, project_id, earlier):
                                  f'from the evaluation of {subject["name"]}.')
 
 
-def _roster(revision, doc, manifest, rows, arms, keys, arm_type, *, project, trace):
-    """Use the benchmark roster, never infer pairings from subject names or run order."""
+def checked_recipes(project, revision, manifest, doc, rows, trace, *, expected=None):
+    """Consume the full roster to check earlier fit commits before using a comparison."""
     subjects = doc['subjects']
     by_name = {row['subject']: row for row in rows}
     if len(subjects) != len(rows) or {s['name'] for s in subjects} != by_name.keys():
         raise ValueError('Export every subject declared by this benchmark, including every arm of every seed.')
-    field, *labels = arms
-    pairs, signatures, earlier = {}, {}, {}
+    earlier = {}
     by_id = {item['run_id']: item for item in trace['products']} if trace else {}
-    for subject, run in _recipes(revision, manifest, subjects):
+    for subject, run in _recipes(revision, manifest, subjects, expected=expected):
         if trace:
             fit_id = by_name[subject['name']]['inputs'][documents.RECIPE_INPUT]['run_id']
             fit = by_id[fit_id]
@@ -138,6 +146,15 @@ def _roster(revision, doc, manifest, rows, arms, keys, arm_type, *, project, tra
                 raise ValueError(f'Fit {fit_id} has input links that disagree with {subject["recipe"]}.')
             if fit['commit'] != revision.commit:
                 earlier.setdefault(fit['commit'], {})[subject['name']] = (subject, fit_id, _execution(run))
+        yield subject, run, saved_products.product_identity(by_name[subject['name']])
+    _check_earlier_fits(project, manifest['id'], earlier)
+
+
+def _roster(revision, doc, manifest, rows, arms, keys, arm_type, *, project, trace):
+    """Use the benchmark roster, never infer pairings from subject names or run order."""
+    field, *labels = arms
+    pairs, signatures = {}, {}
+    for subject, run, identity in checked_recipes(project, revision, manifest, doc, rows, trace):
         settings = run.get('settings', {})
         if not isinstance(settings, dict):
             raise ValueError('Use an object for recipe settings.')
@@ -158,8 +175,7 @@ def _roster(revision, doc, manifest, rows, arms, keys, arm_type, *, project, tra
         signature = json.dumps([subject.get('argument'), run], sort_keys=True)
         if signature != signatures.setdefault(scope, signature):
             raise ValueError(f'Recipe execution or subject argument varies beyond the matched settings in {arm}.')
-        pair[arm] = saved_products.product_identity(by_name[subject['name']])
-    _check_earlier_fits(project, manifest['id'], earlier)
+        pair[arm] = identity
     for index, pair in pairs.items():
         if len(pair) != len(labels):
             raise ValueError(f'Missing a paired arm at {index}.')
@@ -365,6 +381,21 @@ def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type,
             raise ValueError(f'Declare cases.count and a better direction for metric {metric!r}.')
         directions[metric] = specs[0]['better']
     roster = _roster(revision, doc, manifest, rows, arms, keys, arm_type, project=project, trace=trace)
+    read = panel_scores(root, name, doc, path, metrics, reading_limit=reading_limit)
+    context = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path,
+                   arms=list(arms), cases=count,
+                   status='descriptive', fit_lineage_verified=False)
+    if len(keys) == 1:
+        context['seed_key'] = keys[0]
+    if arm_type != 'string':
+        context['arm_type'] = arm_type
+    if trace:
+        context['verified_inputs'] = trace
+        context['fit_inputs'] = _fit_summary(trace)
+    return context, roster, read, doc, directions
+
+
+def panel_scores(root, name, doc, path, metrics, *, reading_limit=None):
     remaining = study_limits.MAX_BYTES
     limit = study_limits.MAX_ROWS if reading_limit is None else reading_limit
     budget = limit
@@ -377,18 +408,7 @@ def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type,
         if budget < 0:
             raise ValueError(f'Choose at most {limit:,} readings across the selected metrics.')
         return values
-
-    context = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path,
-                   arms=list(arms), cases=count,
-                   status='descriptive', fit_lineage_verified=False)
-    if len(keys) == 1:
-        context['seed_key'] = keys[0]
-    if arm_type != 'string':
-        context['arm_type'] = arm_type
-    if trace:
-        context['verified_inputs'] = trace
-        context['fit_inputs'] = _fit_summary(trace)
-    return context, roster, read, doc, directions
+    return read
 
 
 def _case_means(right, left=None):

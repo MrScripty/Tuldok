@@ -4973,6 +4973,7 @@ run's build is alive; use `cancel` for that.
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-switches PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --factors FIRST SECOND --anchor VALUE` | [Separate paired changes and their interaction offline](#compare-saved-switches-offline). |
+| `compare-saved-seeds PROJECT DIRECTORY [BENCHMARK] --matrix DESIGN` | [Recover a validation comparison from its Git design](#recover-a-saved-matrix-comparison). |
 | `compare-saved-seeds PROJECT DIRECTORY BENCHMARK (METRIC or --metrics METRIC ...) --arms KEY BASELINE CANDIDATE ...` | [Compare all arms and rank case regressions offline](#compare-saved-seeds-offline). |
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
@@ -7402,6 +7403,41 @@ the complete export. An older v1 export has no recorded links to
 check. Neither check authenticates the inventory or proves which
 run the evaluator actually used. Preserve the original inventory
 and consult live run history before attributing a result to a fit.
+
+#### Recover a saved matrix comparison
+
+Start here if you received a matrix study and want to know which
+validation cases got worse across seeds. Keep the Git history and
+a complete `products --with-lineage` export together. Use the SHA-256
+of `products.json` from a trusted handoff when available.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" --matrix design.json \
+  --expect-inventory "$pin" --limit 5
+```
+
+Give the design path relative to the **repository root** at the
+evaluation commit. Current edits have no effect. When the export has
+several benchmarks ending in `-validation`, put the benchmark name
+after the export directory. For example, use `"$copy" span-validation
+--matrix design.json`. The command refuses ambiguity, incomplete
+panels and selections spanning several evaluation commits.
+
+The design supplies the primary metric, seed order and control
+(first arm). Tuldok expands it with the historical templates and
+checks the generated validation panel and all recipes byte for byte.
+It verifies scores, input trees and fit assignments even without a
+pin. A pin also checks that you received the intended inventory.
+No database or training environment is needed.
+
+The report ranks mean case regressions for each candidate. The
+display limit ranges from 1 to 200 and defaults to 20. Every case
+still counts. Use `--json` for [run identities and per-seed
+differences](script-v1.md#recover-a-saved-matrix-comparison).
+Use the [explicit comparison](#compare-saved-seeds-offline) for
+manual labels, other metrics or selected cases. Use the managed
+matrix report to check compute and uncertainty. This read uses
+the declared final template if present and leaves final scores alone.
 
 #### Compare saved seeds offline
 
