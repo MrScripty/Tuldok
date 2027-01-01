@@ -387,6 +387,70 @@ class Observations(unittest.TestCase):
             self.path.write_text(json.dumps(window | change))
             self.assertEqual(self.capture(), {'status': 'invalid'})
 
+    def test_outside_time_is_itemized_without_changing_the_projection(self):
+        self.path.write_text(json.dumps(self.window))
+        row = dict(state='succeeded', id='p', scratch=True, commit='', reference='steps/p', seconds=5,
+                   work_report=self.capture(), memory_report=None)
+        original = work_budget._project(row, 8, 120)
+        for total, unassigned, rounding in [(1_700_000_000, 300_000_000, 0), (2_000_500_000, 0, 500_000)]:
+            sections = dict(setup=total - 50, save=50)
+            payload = dict(format='tuldok_work_profile_v1', window=self.window, sections_ns=sections)
+            self.path.write_text(json.dumps(payload))
+            row['work_report'] = self.capture()
+            expected = dict(sections_ns=sections, unassigned_ns=unassigned, rounding_ns=rounding)
+            self.assertEqual(row['work_report']['overhead'], expected)
+            self.assertEqual(work_budget._project(row, 8, 120), dict(original, overhead=expected))
+        for bad in [None, [], {}, {'bad key': 3}, {'x': True}, {'x': 1.5}, {'x': -1},
+                    {str(i): 1 for i in range(9)}, {'a': 2_000_000_000, 'b': 500_001}]:
+            self.path.write_text(json.dumps(dict(payload, sections_ns=bad)))
+            self.assertEqual(self.capture(), {'status': 'invalid'})
+
+    def test_outside_sections_exclude_training_even_between_steps(self):
+        timer = tuldok_log.OverheadTimer()
+        meter = tuldok_log.WorkMeter('sound', 'frames')
+        with timer.measure('prep'):
+            pass
+        with meter.step() as step:
+            step.compute(3)
+        with timer.measure('gap'):
+            with self.assertRaises(ValueError):
+                meter.publish(overhead=timer)
+        with meter.step() as step:
+            step.compute(3)
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            meter.publish(overhead=timer)
+        with self.assertRaises(ValueError):
+            with timer.measure('prep'):
+                pass
+        broken = tuldok_log.OverheadTimer()
+        with self.assertRaises(RuntimeError):
+            with broken.measure('save'):
+                raise RuntimeError()
+        with self.assertRaises(ValueError):
+            meter.publish(overhead=broken)
+
+    def test_outside_sections_surround_a_growing_window(self):
+        timer = tuldok_log.OverheadTimer()
+        meter = tuldok_log.WorkMeter('sound', 'frames')
+        syncs = []
+        with patch('tuldok_log.work.time.perf_counter_ns', side_effect=[1, 21, 22, 23, 26, 30, 33]):
+            with timer.measure('load'):
+                with self.assertRaises(ValueError):
+                    with timer.measure('nested'):
+                        pass
+            with meter.step() as step:
+                step.compute(3)
+            with timer.measure('save', synchronize=lambda: syncs.append(True)):
+                pass
+        with patch.dict(os.environ, TULDOK_WORK_REPORT=str(self.path)):
+            profile = meter.publish(overhead=timer, step_output_bytes=0)
+        self.assertEqual(json.loads(self.path.read_text()), profile)
+        self.assertEqual(syncs, [True, True])
+        captured = self.capture()
+        self.assertEqual(captured['window']['format'], 'tuldok_work_v5')
+        self.assertEqual(captured['overhead']['sections_ns'], dict(load=20, save=3))
+        self.assertEqual(captured['overhead']['unassigned_ns'], 5_000_000_000 - 4 - 23)
+
     def test_step_output_without_phases_is_bounded(self):
         window = dict(self.window, format='tuldok_work_v5', phases={}, step_output_bytes=120)
         self.path.write_text(json.dumps(window))
@@ -746,6 +810,16 @@ out.joinpath('weights.bin').write_bytes(b'M' * 1024)
         check = v1.budget(self.folder, [pilot], units=1228800, actual=actual)
         self.assertEqual(forecast['runs'], check['runs'])
         self.assertEqual(check['runs'][0]['window']['units'], 122880)
+        for observation in (estimate, check['actual']):
+            profile = observation['overhead']
+            self.assertEqual(set(profile['sections_ns']), {'imports', 'setup', 'warmup', 'save'})
+            self.assertEqual(sum(profile['sections_ns'].values()) + profile['unassigned_ns'],
+                             round(observation['outside_seconds'] * 1e9))
+        detail = run('run', self.folder, pilot)
+        self.assertIn('outside training', detail.stdout)
+        display = run('budget', self.folder, pilot, '--actual', actual)
+        self.assertEqual(display.stdout.count('outside training'), 2, display.stdout + display.stderr)
+        self.assertEqual(display.stdout.count('unassigned'), 2)
         self.assertGreater(check['actual']['seconds'], 0)
         self.assertEqual(check['actual']['fixed_output_error_bytes'], 0)
         served = Service(self.folder)
