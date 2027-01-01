@@ -79,6 +79,22 @@ def _read_missing(project, ids):
             yield run, dict(reference=ref, subject=subject, commit=commit, inputs=inputs)
 
 
+def scored_fit(project, score):
+    """Resolve only the historical subject recipe. A recorded input ID is never a prefix."""
+    record = dict(_read_missing(project, [score['id']])).get(score['id'])
+    if (not record or not record['subject'] or record['reference'] != score['reference']
+            or record['commit'] != score['commit'] or not score['content_sha256']):
+        raise ValueError('Choose a successful committed benchmark run with intact recorded subject inputs.')
+    link = record['inputs'].get(documents.RECIPE_INPUT)
+    if not link:
+        raise ValueError('This benchmark subject has no recorded recipe. Choose a scored training run.')
+    fit = builds.inspection_product(project, link['run_id'])
+    if fit['id'] != link['run_id'] or fit['reference'] != link['reference']:
+        raise ValueError('The recorded subject recipe does not match the training run.')
+    return fit, dict(run=score['id'], reference=score['reference'], subject=record['subject'],
+                     commit=score['commit'], fit=fit['id'])
+
+
 def export_inputs(project, products):
     """Capture only the selected producers' direct edges while the project is open."""
     from .errors import ProjectError

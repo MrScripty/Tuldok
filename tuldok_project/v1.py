@@ -655,15 +655,17 @@ def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=No
 
 
 def check_restart_trace(directory, run, control, *, through, tolerances=None, dsn=None, rebind=False, on_conflict=None):
-    """Compare logged updates in a confirmed continuation chain with an uninterrupted JSONL control."""
+    """Compare a resumed fit or its recorded benchmark score with an uninterrupted JSONL control."""
     from . import builds, restart_trace
 
     try:
         with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
-            reference, chain = restart_trace.attempts(project, run)
+            reference, chain, score = restart_trace.attempts(project, run)
             project_id = project.project_id
-        return dict(restart_trace.compare(control, chain, through, tolerances),
-                    project_id=project_id, reference=reference)
+        report = restart_trace.compare(control, chain, through, tolerances)
+        if score is not None:
+            report['score'] = score
+        return dict(report, project_id=project_id, reference=reference)
     except (OSError, ValueError, TypeError, OverflowError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot compare restart traces. {exc}', 'invalid') from exc
 
@@ -1297,6 +1299,7 @@ def capabilities():
                                   'requires_database': True, 'executes_project_code': False},
             'check_restart_trace': {'format': 'tuldok_restart_trace_v1', 'python': 'check_restart_trace',
                                     'cli': 'tu run PROJECT RUN --check-trace CONTROL THROUGH',
+                                    'run_kinds': ['recipe', 'benchmark'], 'optional_result_keys': ['score'],
                                     'requires_database': True, 'executes_project_code': False},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,

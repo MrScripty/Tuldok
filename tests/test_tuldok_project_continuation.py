@@ -505,6 +505,52 @@ if step == 2:
         self.build_all()
         return middle['run_id'], later, last['run_id']
 
+    def test_score_trace_uses_the_original_subject_and_full_recipe_id(self):
+        middle, _, finished = self.score_after_two_stops()
+        first = self.selection['run']
+        scores = {r['subject']: r for r in self.runs('benchmarks/score')}
+        score = scores['fit-a']
+        control = self.temporary/'control.jsonl'
+        rows = [json.dumps(dict(step=i, sample=i*2))+'\n' for i in range(1, 11)]
+        control.write_text(''.join(rows))
+        traces = {row['id']: Path(row['directory'])/'output/trace.jsonl' for row in self.runs(FIT)}
+        for run, lines in [(first, rows[:3]), (middle, rows[2:8]), (finished, rows[6:])]:
+            traces[run].write_text(''.join(lines))
+        original = v1.check_restart_trace(self.folder, finished, control, through=10)
+        self.assertNotIn('score', original)
+        self.write_code('train.py', TRAINER.split("if '--resume-from'")[0] +
+                        """(out / 'weights.json').write_text('{"constant": 0}')""")
+        self.commit('Replace the scored model with a different fit.')
+        self.build_all()
+        self.assertNotEqual(self.runs(FIT)[0]['id'], finished)
+        before = self.runs()
+
+        def check(selector):
+            return v1.check_restart_trace(self.folder, selector, control, through=10)
+
+        expected = dict(original, score=dict(run=score['id'], reference='benchmarks/score', subject='fit-a',
+                                             commit=score['commit'], fit=finished))
+        self.assertEqual(check(score['id'][:12]), expected)
+        args = ('run', self.folder, score['id'], '--check-trace', control, '10')
+        self.assertEqual(json.loads(self.cli(*args, '--json').stdout), expected)
+        text = self.cli(*args).stdout
+        for word in (score['id'], 'fit-a', finished):
+            self.assertIn(word, text)
+        with self.assertRaisesRegex(ProjectError, 'recipe'):
+            check(scores['zero']['id'])
+        self.assertEqual(self.runs(), before)
+        for link in (None, finished[:12], first, scores['zero']['id']):
+            inputs = dict(score['inputs'])
+            if link:
+                inputs['{recipe}'] = dict(inputs['{recipe}'], run_id=link)
+            else:
+                del inputs['{recipe}']
+            with self.opened() as project:
+                project._execute('UPDATE {schema}.runs SET inputs = %s::jsonb WHERE id = %s',
+                                 (json.dumps(inputs), score['id']))
+            with self.subTest(link=link), self.assertRaises(ProjectError):
+                check(score['id'])
+
     def test_restart_trace_follows_both_selections_and_finds_superseded_work(self):
         middle, later, finished = self.score_after_two_stops()
         first = self.selection['run']
@@ -531,6 +577,10 @@ if step == 2:
         self.assertTrue(mismatch['retained_match'])
         self.assertEqual(mismatch['first_mismatch'], dict(run=middle, step=8, fields=['loss'], retained=False))
         self.assertIsNone(mismatch['first_retained_mismatch'])
+        score = next(r['id'] for r in self.runs('benchmarks/score') if r['subject'] == 'fit-a')
+        scored = v1.check_restart_trace(self.folder, score, control, through=10)
+        self.assertEqual(scored['first_mismatch'], mismatch['first_mismatch'])
+        self.assertTrue(scored['retained_match'])
         console = self.cli(*args).stdout
         self.assertIn(middle, console)
         self.assertIn('Retained steps agree', console)

@@ -8592,10 +8592,11 @@ comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect
 
 ### Find the first difference after a restart
 
-Use a successful resumed recipe run and a separate uninterrupted log
-from the same experiment. Choose the final step in advance. For a
-48-update decoder run, for example, keep the original control log
-outside every attempt's output directory.
+Start from the ID of a successful resumed recipe or a benchmark run
+that scored it. Supply a separate uninterrupted log from the same
+experiment. Choose the final step in advance. For a 48-update decoder
+run, keep the original control log outside every attempt's output
+directory.
 
 ```sh
 tu run FOLDER RUN --check-trace control.jsonl 48
@@ -8609,6 +8610,14 @@ report = v1.check_restart_trace(folder, run_id, "control.jsonl", through=48,
                                 tolerances={"loss": (1e-7, 1e-6)})
 print(report["first_retained_mismatch"])
 ```
+
+For a score, Tuldok follows only the recipe recorded for the original
+benchmark subject. A newer fit can occupy the same recipe. The optional
+`score` object identifies the benchmark run, reference, subject, commit
+and original `fit` run ID. The top-level `reference` still names the
+recipe. Constant subjects, missing links and inconsistent inputs cannot
+select a fit. This checks the recorded assignment and the logs. It does
+not verify evaluation results, weights or checkpoint payloads.
 
 Each trainer writes `trace.jsonl` under its own output. Log one JSON
 object per update starting at 1, or at the restored step plus one.

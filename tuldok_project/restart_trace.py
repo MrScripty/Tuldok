@@ -13,9 +13,12 @@ LINE_BYTES = 64 << 10
 
 def attempts(project, selector):
     """Resolve the completed recipe's recorded chain in the project read, oldest first."""
-    from . import builds
+    from . import builds, run_lineage
 
     fit = builds.inspection_product(project, selector)
+    score = None
+    if fit['reference'].startswith('benchmarks/'):
+        fit, score = run_lineage.scored_fit(project, fit)
     if (fit['scratch'] or fit['adopted'] or not fit['commit'] or not fit['content_sha256']
             or not fit['reference'].startswith('recipes/')):
         raise ValueError('Choose a successful, committed recipe run with a saved product.')
@@ -36,7 +39,7 @@ def attempts(project, selector):
         choice = {key: item[key] for key in ('run', 'step', 'identity')}
         chain.append((Path(locations[run])/builds.OUTPUT, dict(run=run, commit=item['commit'], selected=choice)))
     chain.append((Path(fit['directory']), dict(run=fit['id'], commit=fit['commit'], selected=None)))
-    return fit['reference'], chain
+    return fit['reference'], chain, score
 
 
 def _limits(tolerances):

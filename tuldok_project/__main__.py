@@ -811,7 +811,7 @@ def _parser(only=None):
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow original input runs and recorded checkpoint selections for successful fits')
     showing_run.add_argument('--check-trace', nargs=2, action='append', metavar=('CONTROL', 'THROUGH'),
-                             help='compare trace.jsonl across confirmed restarts through the final step')
+                             help='compare trace.jsonl for a resumed recipe or its benchmark run through the final step')
     showing_run.add_argument('--trace-tolerance', nargs=3, action='append', metavar=('FIELD', 'ABS', 'REL'),
                              help='allow a float field to differ in --check-trace (repeat for each field)')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
@@ -2734,6 +2734,9 @@ def _check_restart_trace(arguments, dsn, options):
     if arguments.json:
         _json(report)
     else:
+        if score := report.get('score'):
+            print(f"Score {score['run']} · {score['reference']} · {score['subject']} · "
+                  f"recorded fit {score['fit']} · {report['reference']}")
         print(f"Training trace · {report['status']} through step {report['through']} · "
               f"{report['repeated']} repeated updates")
         for row in report['attempts']:

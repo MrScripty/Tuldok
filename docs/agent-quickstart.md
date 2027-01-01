@@ -36,6 +36,11 @@ If restoration failed, inspect the earlier attempt shown by `tu run`.
 `tu run project SCORE_RUN --verify-restores --json` to
 [check the selected files](contracts/project-folder.md#verify-the-selected-checkpoints-behind-a-result).
 Look at `restore_check.status`. An empty history provides no checkpoint evidence.
+To [compare logged updates](contracts/project-folder.md#find-the-first-difference-after-a-restart)
+against an uninterrupted 48-step control, use
+`tu run project SCORE_RUN --check-trace control.jsonl 48 --json`.
+Read `score.fit` and `first_retained_mismatch`. A discarded update
+can differ even when all retained updates match.
 
 **Bringing a script?** [Choose between an exploratory trial and a committed build](#choose-the-route-before-the-next-run).
 
