@@ -79,3 +79,75 @@ blocked an extra veto altogether or only delayed it. Use the same
 full denominators. Report seed variation including whether a few
 fits dominate the mean. This analysis cannot select a policy and
 then establish its superiority on the same observations.
+
+## Findings on 1 January 2027
+
+**The combined rule passed the primary criteria on the countdown
+controllers.** The [worked examples](../../../examples/model-families/online/README.md)
+show both a successful extra skip and a costly one. In the
+[results](f17-results.json), primary includes all prespecified
+comparisons and exploratory covers the subsequent cost breakdown.
+All by_seed arrays follow seed order 201 through 232. Contributions
+average over all 512 starts per fit. Positive numbers mean lower cost.
+
+| Countdown comparison | Mean gain | Better / worse / tied seeds | Range dropping one seed |
+| --- | ---: | ---: | ---: |
+| Both minus intact | +0.00008566 | 17 / 3 / 12 | +0.00006480 to +0.00009187 |
+| Both minus matched random | +0.00043799 | 20 / 0 / 12 | +0.00040992 to +0.00045212 |
+| Both minus near | +0.00006611 | 22 / 0 / 10 | +0.00004734 to +0.00006825 |
+| Both minus cheap | −0.00073807 | 12 / 20 / 0 | −0.00076917 to −0.00062179 |
+| Both minus last | −0.00028802 | 13 / 15 / 4 | −0.00030765 to −0.00024038 |
+
+New coverage contributed +0.00005845. Of those 908 additional skips,
+498 helped and 410 hurt. Moving an existing veto earlier contributed
++0.00002721 across 845 starts. These decisions share training seeds.
+The constant-clock control also improved over its intact rule
+(+0.00017923, 11 positive, five negative, 16 ties).
+
+### Why did the simpler control do better?
+
+The cheap-only extension had the largest mean saving on both sets of
+fits. Its countdown gain over intact ranged from −0.000217 on seed
+224 to +0.004343 on seed 206. The mean was +0.000824 and the median
++0.000169. Dropping any one seed left the mean positive, but the
+difference in magnitudes matters. Ten seeds lost ground.
+
+Only 49 of its 6,539 extra or earlier skips were on step ten.
+Those contributed +0.00000259 to the mean. The other 6,490 contributed
++0.00082114. The extension still saved +0.00045005 over the rule
+restricted to the final step. Later feedback reduced immediate savings
+on 29 seeds and increased them on three. This decomposition uses
+the same fits that suggested the analysis. No new confirmation panel
+was used. The random rate was matched to the combined rule only.
+
+## Verification and retention
+
+Protocol eee38d58 preceded evaluator 5a9e6746. The exploratory check
+was specified at 990aa688 after reading the first report. Tuldok
+2e3a3654 recovered the two projects independently with PostgreSQL 16,
+Python 3.12.3, PyTorch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors 0.8.0.
+Both produced study 7d9d9d05, reused 64 fits, ran 64 evaluations,
+returned zero builds on replanning and verified 832-product backups.
+Each independent check replayed 10,485,760 physical commands across
+the unmodified, forced and online rollouts and checked all 196,608
+scores. Array hashes, decisions and reports agreed across 384 distinct
+producer IDs. The exploratory cost reports matched exactly. On each
+128-product selection the separate by-arm CLI at 536ba7b5 matched
+all counts and all 350 numerical comparisons to within 1e-12.
+
+The private archive is steering-online-2027-01-01. In the desktop
+library open **Reinforcement learning / Steering online**. The
+model-families branch study/steering-online follows study/steering-scale.
+The 341-study Map linked the parent and each score to its original
+fit, revision and recipe at 390 and 1440 pixels. Reload and logout
+passed. This check used a private loopback workspace, isolated profile,
+headless Chromium with GPU and sandbox disabled, no display session,
+a 32 GiB shared memory mount and a 230-second timeout. It measures
+automated navigation. Human usability remains open.
+
+All 98 steering and saved comparison tests passed. A fresh clone of
+the retained bundle, the retained backup verification and a replay
+of both analysis scripts reproduced the original reports. Refreshing
+a copy of the installed library preserved the index and offline page
+byte for byte. The index is now 7,922,155 bytes. The installed writer
+still lacks the [compact fallback](a68-map-capacity.md) on main.
