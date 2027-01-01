@@ -71,3 +71,71 @@ denominator. Report their respective contributions, opportunity and
 changed-decision mass. This is a sensitivity check added after the
 first build. It does not change the primary criteria. Agreement with
 the same actions cannot establish physically plausible observations.
+
+## Findings on 1 January 2027
+
+**Position** met the primary criterion on the countdown fits. Read
+the [worked example](../../../examples/model-families/cues/README.md)
+alongside the [measurements](f15-results.json). The seed order is
+201 through 232. Positive losses mean the controller saved less cost
+after the exchange.
+
+| Countdown comparison | Mean loss | Positive / negative / tied | Range dropping one seed |
+| --- | ---: | ---: | ---: |
+| Replace position | +0.000644931 | 25 / 1 / 6 | +0.000565903 to +0.000665760 |
+| Replace velocity | +0.000083717 | 22 / 4 / 6 | +0.000074417 to +0.000096817 |
+| Replace both | +0.000523224 | 21 / 0 / 11 | +0.000444527 to +0.000540102 |
+| Excess loss from position | +0.000561214 | 23 / 3 / 6 | +0.000486902 to +0.000584460 |
+
+The position and velocity exchanges had identical aggregate timing
+histograms. Reversing recipient and donor reproduces the same hybrid
+input and timing for the opposite exchange. The supplemental check
+verified that symmetry for every countdown pairing. Retiming accounted
+for about 78% of the loss after exchanging position. Different
+zero-clock proposals under the mixed states accounted for about 62%
+of the excess loss. Even the unchanged-proposal contribution was
+positive on 20 seeds and negative on one. These are diagnostic
+partitions of the same evidence.
+
+## Verification
+
+At Tuldok cbaf5222 the two restored copies produced identical study
+revision 26d73476. Protocol 32be66aa preceded evaluator 1a563801.
+The extra diagnostic c3c715ec followed the first build. Both copies
+used PostgreSQL 16, Python 3.12, CPU PyTorch 2.14.0, NumPy 2.3.5 and
+SafeTensors 0.8.0. Each ran 64 evaluations with all 64 fits reused,
+ended with zero pending builds and verified a 704-product backup.
+Each independently checked 7,864,320 physical commands and 131,072
+scores. The 353,196 countdown and 369,696 constant ordered pairs in
+each copy include self-pairs. Commands, times, weights, scores and
+summaries agreed across the two copies with 384 distinct current
+evaluation, fit and parent evaluation IDs.
+
+Both reports matched the independent reductions. The optional
+[per-arm reader](https://github.com/MrScripty/Tuldok/pull/696) at
+567bef04 also verified 128 trees per copy and reproduced the eight
+individual contrasts, all seed sign counts and 280 numerical checks
+per copy. Maximum discrepancy 4.34e-19. Use the CLI on the full
+export with the following selection.
+
+```sh
+tu compare-saved-seeds PROJECT OUTPUTS cues \\
+  --metrics intact position velocity joint --arms signal constant clock \\
+  --paired-change by-arm --pair position intact --pair velocity intact \\
+  --pair joint intact --pair position velocity --verify-inputs --limit 1 --json
+```
+
+All 67 focused tests passed. The retained bundle clone and export
+reproduced the full verification and diagnostic reports byte for byte.
+The private steering-cues-2027-01-01 archive contains both workspaces,
+backups, checks, logs and screens. The branch study/steering-cues
+descends from study/steering-schedule. Look under **Reinforcement
+learning / Steering cues** or search the Map for “steering veto use
+position”. All 64 score links opened the correct fit, revision and
+recipe at 390 and 1440 pixels in the staged 339-study Map. Reload
+and logout passed. The installed reader used a private loopback
+workspace, disposable profile, no display session and headless
+Chromium with the sandbox and GPU disabled for this local test.
+The shared memory mount was 32 GiB and the timeout 230 seconds.
+This checks navigation under those conditions. Human usability and
+GPU performance remain open.
