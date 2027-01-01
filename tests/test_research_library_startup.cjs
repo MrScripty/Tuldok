@@ -68,6 +68,25 @@ async function verifyLibraryStartup() {
         ? 'Search library · 1 matching study' : 'Research library · check saved map');
     }
   }
+  const dataId='2'.repeat(32), fitId='3'.repeat(32);
+  const source = {run_id:dataId,reference:'datasets/plumes',subject:'',commit:revision,
+    content_sha256:sha256,scratch:false,adopted:false};
+  const fit = {...source,run_id:fitId,reference:'recipes/fitted'};
+  const edge = {run_id:dataId,reference:source.reference,output:'train'};
+  const graph = {format:'tuldok_saved_products_v2',project_id:project,products:[source,fit],
+    inputs:{[dataId]:{},[fitId]:{data:edge}}};
+  const receipt = {...row,recipes:1,benchmarks:0,other:1};
+  for (const g of [graph,null,{...graph,path:'private'},{...graph,project_id:'1'.repeat(32)},
+      {...graph,products:[fit]},{...graph,inputs:{...graph.inputs,[dataId]:{cycle:{...edge,run_id:fitId,reference:fit.reference}}}},
+      {...graph,inputs:{...graph.inputs,[fitId]:{data:{...edge,run_id:'5'.repeat(32)}}}}]) {
+    const view = start('owner');
+    const study = {id:'one',title:'New study',links:{},models:[],project,revision,savedResults:[receipt],runGraphs:{[sha256]:g}};
+    view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
+    await new Promise(resolve=>setImmediate(resolve));
+    for (const query of ['recorded runs',fitId,source.reference,fit.reference]) {
+      assert.equal(view.label(query),g===graph ? 'Search library · 1 matching study' : 'Research library · check saved map');
+    }
+  }
   const {listeners,requests,label} = start('owner');
   assert.deepEqual(requests.map(r=>r.url),['/api/desktop/research-library']);
   const reply = {ok:true,json:async()=>({format:'tuldok_research_map_v1',

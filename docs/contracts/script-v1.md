@@ -372,6 +372,23 @@ Each entry's optional `savedResults` list holds `project`, `revision`,
 and `other` for that revision. It omits paths and training history.
 Search the library by digest to locate every matched revision.
 
+### Follow exact runs in the research library
+
+Pass `include_runs=True` to `v1.map_results` or `--include-runs` to
+`tu map-results`. Each matching study gains a `runGraphs` object keyed
+by the original products.json SHA-256. Each value contains the full
+decoded v2 inventory, including any upstream products from other
+commits. Match the digest against the original file bytes before reuse.
+The Map can reformat embedded JSON. Counts in `savedResults` remain
+specific to the matched revision. A later counts-only update retains
+the graphs. Preview with `check=True` before publishing.
+
+Each inventory must be complete on its own. Scratch runs, adopted
+products, conflicting identities or edges for one project and run ID,
+and references outside the copy fail the update. Keep the Map private.
+The graph cannot authenticate the records, supply missing checkpoints
+or identify which inputs the program actually used.
+
 ### Match committed analysis files to saved outputs
 
 Pass `match_inputs=(project_directory, full_commit_id)` to

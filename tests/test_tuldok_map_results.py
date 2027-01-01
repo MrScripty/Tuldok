@@ -121,3 +121,72 @@ class MapResults(unittest.TestCase):
         with self.assertRaises(v1.Error):
             v1.map_results(self.path, [pair], check='false')
         self.assertEqual(self.path.read_bytes(), self.before)
+
+    def graph(self):
+        root, _ = self.save('private', ('recipes/fit', self.first, ''), ('benchmarks/test', self.next, ''),
+                            ('datasets/source', self.first, ''))
+        path = root / 'products.json'
+        inventory = json.loads(path.read_bytes())
+        fit, score, data = inventory['products']
+        score['subject'] = 'probe'
+        inventory.update(format=saved_products.WITH_INPUTS, inputs={
+            fit['run_id']: {'data': dict(reference=data['reference'], run_id=data['run_id'], output='train')},
+            score['run_id']: {'{recipe}': dict(reference=fit['reference'], run_id=fit['run_id'], output=None)},
+            data['run_id']: {}})
+        path.write_text(json.dumps(inventory))
+        return (root, hashlib.sha256(path.read_bytes()).hexdigest()), inventory
+
+    def test_optional_graph_preserves_exact_run_edges_across_commits(self):
+        pair, inventory = self.graph()
+        v1.map_results(self.path, [pair])
+        counts = self.path.read_bytes()
+        self.assertNotIn(b'runGraphs', counts)
+        args = ('map-results', self.path, '--products', *pair, '--include-runs', '--json')
+        preview = run(*args, '--check', database=False)
+        self.assertEqual(preview.returncode, 3, preview.stderr)
+        self.assertEqual(self.path.read_bytes(), counts)
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['updated'], ['origin', 'variant'])
+        before = self.path.read_bytes()
+        self.assertNotIn(b'private', before)
+        data = maps._load(before)
+        for study in data['studies'][:2]:
+            self.assertEqual(study.pop('runGraphs'), {pair[1]: inventory})
+        self.assertEqual(data, json.loads(counts))
+        for flag in (False, True):
+            self.assertFalse(v1.map_results(self.path, [pair], include_runs=flag)['updated'])
+            self.assertEqual(self.path.read_bytes(), before)
+        self.assertTrue(v1.capabilities()['map_results']['include_runs'])
+
+    def test_graph_requires_complete_consistent_history(self):
+        plain = self.save('plain', ('recipes/fit', self.first, ''))
+        pair, inv = self.graph()
+        for copies, flag in (([plain], True), ([pair], 'true')):
+            with self.assertRaises(v1.Error):
+                v1.map_results(self.path, copies, include_runs=flag)
+        fit = inv['products'][0]['run_id']
+        (pair[0]/'products.json').write_text(json.dumps(dict(inv, inputs={**inv['inputs'], fit: {
+            'other': dict(reference='datasets/source', run_id='a'*32, output=None)}})))
+        broken = pair[0], hashlib.sha256((pair[0]/'products.json').read_bytes()).hexdigest()
+        with self.assertRaisesRegex(v1.Error, 'outside'):
+            v1.map_results(self.path, [broken], include_runs=True)
+        self.assertEqual(self.path.read_bytes(), self.before)
+
+    def test_saved_graph_conflicts_and_foreign_fields_fail_closed(self):
+        pair, inv = self.graph()
+        v1.map_results(self.path, [pair], include_runs=True)
+        before = self.path.read_bytes()
+        data = json.loads(before)
+        entry = data['studies'][0]
+        for invalid in (None, {'a'*64: inv}, {pair[1]: dict(inv, directory='private')},
+                        {pair[1]: dict(inv, project_id='a'*31+'b')}):
+            entry['runGraphs'] = invalid
+            with self.assertRaises(ValueError):
+                maps._load(json.dumps(data).encode())
+        inv['inputs'][inv['products'][0]['run_id']]['data']['output'] = 'test'
+        raw = json.dumps(inv).encode()
+        (pair[0]/'products.json').write_bytes(raw)
+        with self.assertRaisesRegex(v1.Error, 'Conflicting'):
+            v1.map_results(self.path, [(pair[0], hashlib.sha256(raw).hexdigest())], include_runs=True)
+        self.assertEqual(self.path.read_bytes(), before)

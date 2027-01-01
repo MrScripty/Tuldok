@@ -895,16 +895,19 @@ def verify_saved_files(directory, files):
         raise Error(f'Cannot verify saved files: {exc}', 'invalid') from exc
 
 
-def map_results(collection, products, *, check=False, match_inputs=None):
+def map_results(collection, products, *, check=False, match_inputs=None, include_runs=False):
     """Index verified exports and optionally match files for a (project, full revision) analysis."""
     from . import research_results, snapshot
+    if type(include_runs) is not bool:
+        raise Error('Choose true or false for include_runs.', 'invalid')
     if type(check) is not bool:
         raise Error('Choose true or false for check.', 'invalid')
     if not isinstance(products, (list, tuple)) or not all(
             isinstance(pair, (list, tuple)) and len(pair) == 2 for pair in products):
         raise Error('Supply a list of directory and products.json digest pairs.', 'invalid')
     try:
-        return research_results.record(collection, products, check=check, match_inputs=match_inputs)
+        return research_results.record(collection, products, check=check, match_inputs=match_inputs,
+                                       include_runs=include_runs)
     except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot record saved results. {exc}', 'invalid') from exc
 
@@ -1298,7 +1301,7 @@ def capabilities():
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
             'map_results': {'python': 'v1.map_results', 'cli': 'tu map-results', 'requires_database': False,
-                            'check': True, 'match_inputs': True, 'requires_expected_sha256': True,
+                            'check': True, 'match_inputs': True, 'include_runs': True, 'requires_expected_sha256': True,
                             'executes_project_code': False},
             'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
                                'requires_database': False, 'mutation': False, 'executes_project_code': False,
