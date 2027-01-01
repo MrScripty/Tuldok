@@ -1,0 +1,107 @@
+[
+  {
+    "study": "decoder",
+    "choice": "latest",
+    "step": 32,
+    "restored": "confirmed",
+    "repeated": 3,
+    "control": "02ee0ff722c2310215b48da0b11bbd80f48bec52be365c53aa9d8e9935a7bad4",
+    "edit_at": 33,
+    "progress": 33.56138899200596,
+    "observed": 36,
+    "exit": 60.32844131300226,
+    "monitor": {
+      "step": 36,
+      "seconds": 31.194967913004803
+    },
+    "logged": {
+      "step": 36,
+      "log_seconds": 18.236899
+    },
+    "status": "exact"
+  },
+  {
+    "study": "flow",
+    "choice": "earlier",
+    "step": 1000,
+    "restored": "confirmed",
+    "repeated": 314,
+    "control": "89fbc86d2004a7cf2ca0d2bd40e403d7d7ebd46e405211733457839d0352e4cb",
+    "edit_at": null,
+    "progress": 12.85966550197918,
+    "observed": 1315,
+    "exit": 18.745175643998664,
+    "monitor": {
+      "step": 1315,
+      "seconds": 11.628374406020157
+    },
+    "logged": {
+      "step": 1315,
+      "log_seconds": 7.452842
+    },
+    "status": "exact"
+  },
+  {
+    "study": "flow",
+    "choice": "latest",
+    "step": 1250,
+    "restored": "confirmed",
+    "repeated": 64,
+    "control": "89fbc86d2004a7cf2ca0d2bd40e403d7d7ebd46e405211733457839d0352e4cb",
+    "edit_at": 1251,
+    "progress": 12.087327116023516,
+    "observed": 1315,
+    "exit": 27.729975449998165,
+    "monitor": {
+      "step": 1316,
+      "seconds": 10.188898248015903
+    },
+    "logged": {
+      "step": 1315,
+      "log_seconds": 4.176589
+    },
+    "status": "exact"
+  },
+  {
+    "study": "plume",
+    "choice": "earlier",
+    "step": 800,
+    "restored": "confirmed",
+    "repeated": 287,
+    "control": "eaad9b0625ab880fcbfa5c3791768a871ea3e7aef85effeb4d921cdd5f9b847a",
+    "edit_at": null,
+    "progress": 12.09795414598193,
+    "observed": 1088,
+    "exit": 14.42983072498464,
+    "monitor": {
+      "step": 1114,
+      "seconds": 11.085560173989506
+    },
+    "logged": {
+      "step": 1088,
+      "log_seconds": 6.377378
+    },
+    "status": "exact"
+  },
+  {
+    "study": "plume",
+    "choice": "latest",
+    "step": 1000,
+    "restored": "confirmed",
+    "repeated": 87,
+    "control": "eaad9b0625ab880fcbfa5c3791768a871ea3e7aef85effeb4d921cdd5f9b847a",
+    "edit_at": 1020,
+    "progress": 13.374608607002301,
+    "observed": 1088,
+    "exit": 19.519351988012204,
+    "monitor": {
+      "step": 1089,
+      "seconds": 11.128431268996792
+    },
+    "logged": {
+      "step": 1088,
+      "log_seconds": 4.166804
+    },
+    "status": "exact"
+  }
+]

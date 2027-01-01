@@ -7480,6 +7480,26 @@ the results files to fit within the byte limit.
 
 See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
 
+##### Restrict the comparison to a known set of cases
+
+When a benchmark contains both fresh and historical cases, compute
+the statistics for just the fresh cases by giving their literal ID
+prefix and expected count. For example, the steering lottery study
+contains 512 of each.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" lottery \
+  --metrics lottery learned --arms signal constant clock \
+  --paired-change describe --case-prefix fresh- 512 --verify-inputs
+```
+
+The reader checks all 1,024 cases and refuses the comparison unless
+exactly 512 match. The report names the selection and uses these 512
+cases for the means, paired changes and rankings. The display limit
+only changes the length of the ranked list. Repeating the comparison
+for another prefix reuses the fits. Separate requests share no
+multiple-testing correction. See the [Python contract](script-v1.md#separate-fresh-and-historical-cases).
+
 ##### Which arm benefits more from a change?
 
 When two metrics measure the **same outcome** before and after an
