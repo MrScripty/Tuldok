@@ -473,8 +473,8 @@ def _relative_gain(before, after, control_before, control_after, direction):
 def _change_pairs(arms, metrics, mode, pairs):
     if pairs is None and mode is None:
         return []
-    if mode not in ('describe', 'independent-seeds'):
-        raise ValueError('Choose describe or independent-seeds for a paired change.')
+    if mode not in ('describe', 'by-arm', 'independent-seeds'):
+        raise ValueError('Choose describe, by-arm or independent-seeds for a paired change.')
     if len(arms) != 3:
         raise ValueError('A paired change needs exactly two arms.')
     if not isinstance(metrics, (list, tuple)) or not 2 <= len(metrics) <= 8 or (pairs is None and len(metrics) != 2):
@@ -517,9 +517,15 @@ def _check_seed_fits(context, roster):
                 raise ValueError('Identical fit output trees across seeds. Check the fits or use describe.')
 
 
-def _paired_change(metrics, changes, mode):
+def _seed_change(values):
+    return dict(by_seed=values, mean=_mean(values), seed=_direction(values))
+
+
+def _paired_change(metrics, changes, mode, within):
     result = dict(before=metrics[0], after=metrics[1], positive_means='candidate-improved-more',
-                  by_seed=changes, mean=_mean(changes), seed=_direction(changes))
+                  **_seed_change(changes))
+    if within:
+        result['by_arm'] = {label: _seed_change(values) for label, values in within.items()}
     if mode == 'independent-seeds':
         result['sign_test'] = _sign_test(changes)
     return result
@@ -568,6 +574,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         context, roster, read, doc, directions = result
         _check_seed_metric_budget(len(roster) * (len(arms)-1), context['cases'], len(metrics))
         changes = {pair: [] for pair in pairs}
+        within = {pair: {label: [] for label in arms[1:]} for pair in pairs} if paired_change == 'by-arm' else {}
         signs = {pair: _change_direction(doc, pair, directions) for pair in pairs}
         if paired_change == 'independent-seeds':
             _check_seed_fits(context, roster)
@@ -612,14 +619,19 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                     raise ValueError('A paired change needs the same cases and group labels across both metrics.')
                 changes[pair].append(_relative_gain(candidate[before], candidate[after],
                                                     controls[before], controls[after], direction))
+                if within:
+                    for label, panel in zip(arms[1:], (controls, candidate), strict=True):
+                        delta = _case_means(panel[after], panel[before])
+                        within[pair][label].append(direction*_mean(delta))
 
-    if metric_pairs is not None:
-        results = [_paired_change(pair, changes[pair], paired_change) for pair in pairs]
-        if paired_change == 'independent-seeds':
-            _adjust_holm([result['sign_test'] for result in results])
-        context['paired_changes'] = results
-    elif paired_change:
-        context['paired_change'] = _paired_change(metrics, changes[pairs[0]], paired_change)
+    if pairs:
+        results = [_paired_change(pair, changes[pair], paired_change, within.get(pair)) for pair in pairs]
+        if metric_pairs is None:
+            context['paired_change'] = results[0]
+        else:
+            if paired_change == 'independent-seeds':
+                _adjust_holm([result['sign_test'] for result in results])
+            context['paired_changes'] = results
     cases = all_cases
     if subset:
         cases = [case for case in all_cases if case.startswith(subset['prefix'])]

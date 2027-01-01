@@ -389,7 +389,7 @@ rounding. The `mean` weights seeds equally.
 
 For [two measurements of the same outcome](project-folder.md#which-arm-benefits-more-from-a-change)
 use the existing multi-metric reader. The optional `paired_change`
-argument accepts `"describe"` or `"independent-seeds"`. Omitting
+argument accepts `"describe"`, `"by-arm"` or `"independent-seeds"`. Omitting
 it preserves the original ranking and response shape.
 
 ```python
@@ -408,6 +408,29 @@ to `candidate-improved-more`, and gives the equal-seed `mean` and
 tied changes and reports the range of means after dropping one pair
 (`omit_one_range`, null for one pair). The ordinary rankings keep
 their original candidate minus baseline convention.
+
+Use `paired_change="by-arm"` to see which arms improved in their own
+right. Each change also gets a `by_arm` mapping keyed by the two arm
+labels. Positive individual values mean improvement in that arm.
+The top-level difference still measures how much more the candidate
+improved. Each individual summary has `mean`, `by_seed` in run order
+and `seed` with positive, negative and tied counts and `omit_one_range`.
+These descriptive results work with explicit metric pairs too.
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "schedule", ["best", "learned"],
+    arms=["signal", "constant", "clock"], paired_change="by-arm",
+    verify_inputs=True,
+)
+for label, gain in report["paired_change"]["by_arm"].items():
+    print(label, gain["mean"], gain["seed"])
+```
+
+The reader subtracts paired readings before averaging. Subtracting
+the two displayed levels can lose small effects. The between-arm
+difference uses all four original readings and can also differ from
+subtracting two rounded individual gains.
 
 With `paired_change="independent-seeds"` the reader verifies the
 input trees and adds `change["sign_test"]`. It records the assumed

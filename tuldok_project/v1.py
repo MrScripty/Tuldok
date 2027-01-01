@@ -1207,7 +1207,7 @@ def _saved_comparison_capabilities(operation):
 
 def _with_paired_change(spec):
     args = spec['arguments']
-    args['properties']['paired_change'] = dict(type='string', enum=['describe', 'independent-seeds'])
+    args['properties']['paired_change'] = dict(type='string', enum=['describe', 'by-arm', 'independent-seeds'])
     pair = dict(type='array', minItems=2, maxItems=2, uniqueItems=True, items=dict(type='string'))
     args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=pair)
     args['dependentRequired'] = dict(metric_pairs=['paired_change'])
