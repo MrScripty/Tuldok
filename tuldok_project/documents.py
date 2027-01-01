@@ -155,19 +155,23 @@ def decode_value(raw, *, preserve_numbers=False):
 
 
 def render_copy(value, *, indent='  '):
-    """Pretty JSON for a copied definition. Only numbers from the strict parser can supply raw tokens."""
+    """Copy JSON with original number tokens from the strict parser. Use indent=None for compact output."""
+    colon = ':' if indent is None else ': '
+
     def render(item, prefix):
         if isinstance(item, _Number):
             return item.token
         if not item or not isinstance(item, (list, dict)):
             return json.dumps(item, ensure_ascii=False, allow_nan=False)
-        inner = prefix + indent
+        inner = prefix + (indent or '')
         if isinstance(item, dict):
             left, right = '{', '}'
-            parts = (json.dumps(key, ensure_ascii=False) + ': ' + render(child, inner) for key, child in item.items())
+            parts = (json.dumps(key, ensure_ascii=False) + colon + render(child, inner) for key, child in item.items())
         else:
             left, right = '[', ']'
             parts = (render(child, inner) for child in item)
+        if indent is None:
+            return left + ','.join(parts) + right
         return left + '\n' + ',\n'.join(inner + part for part in parts) + '\n' + prefix + right
 
     return render(value, '') + '\n'

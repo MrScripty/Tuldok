@@ -746,8 +746,14 @@ Several runs can use the same recipe, so check the full ID.
 This option keeps complete private inventories in the Map, including
 references, run IDs, subjects, commits, output digests and input roles
 across revisions. Exports must contain every recorded input and only
-committed runs. The library still has an 8 MiB limit. These records
-describe saved products. Confirm checkpoint ancestry separately.
+committed runs. These records describe saved products. Confirm checkpoint
+ancestry separately.
+
+The library has an 8 MiB limit. When a Map update would exceed it,
+Tuldok tries compact JSON before refusing the update. This drops
+formatting whitespace and keeps all studies, runs and links. A preview
+with `--check` applies the same size test without rewriting your file.
+If the compact Map still exceeds the limit, the original stays intact.
 
 To keep a growing Map smaller, select the benchmark and its recorded
 inputs from a trusted lineage export. This includes the full private
@@ -1367,8 +1373,8 @@ Design parents come from `derived_from`. Recipe inputs show which output
 a child expects to use. Comparisons are recorded separately. Refresh preserves
 existing import evidence and never infers weight transfers. It includes
 titles, references, project and commit IDs, recipe hashes and integer
-seeds. Keep the file private. If it exceeds the 8 MiB library limit, split
-the checkouts into smaller collections.
+seeds. Keep the file private. If even the compact JSON exceeds the 8 MiB
+library limit, split the checkouts into smaller collections.
 
 Search for `seed 17` to find recipes with a top-level integer `seed`
 in their settings. For `run.settings_file` the scanner uses the committed
