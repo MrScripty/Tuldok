@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from . import documents, folder, research_inputs, saved_products, snapshot
+from . import documents, folder, research_inputs, research_sources, saved_products, snapshot
 
 
 def validate(study):
@@ -57,6 +57,8 @@ def check_graphs(studies):
             if any(counts[digest][k] != local[k] for k in ('recipes', 'benchmarks', 'other')):
                 raise ValueError('Run graph counts disagree with the saved revision.')
 
+    research_sources.validate(studies)
+
 
 def _category(item):
     kind = item['reference'].split('/')[0]
@@ -79,7 +81,7 @@ def _read(number, root, expected, matching):
                          'digest and run verify-products on that directory.') from exc
 
 
-def record(destination, products, *, check=False, match_inputs=None, include_runs=False):
+def record(destination, products, *, check=False, match_inputs=None, include_runs=False, source_links=None):
     """Verify all supplied copies before publishing a single update. Never save local paths."""
     from . import research_collection as maps
 
@@ -95,6 +97,9 @@ def record(destination, products, *, check=False, match_inputs=None, include_run
     for s in data['studies']:
         if isinstance(s.get('revision'), str):
             targets[s.get('project'), s['revision']].append(s)
+    if source_links is not None and not include_runs:
+        raise ValueError('Include runs to add source links.')
+    supplied = []
     changed, inventories = set(), set()
     runs = {}
     matched = unmapped = unpinned = 0
@@ -107,6 +112,8 @@ def record(destination, products, *, check=False, match_inputs=None, include_run
             continue
         if include_runs:
             _complete(inventory)
+            if source_links is not None:
+                supplied.append(inventory)
         inventories.add(expected)
         project = inventory['project_id']
         counts = defaultdict(Counter)
@@ -138,9 +145,11 @@ def record(destination, products, *, check=False, match_inputs=None, include_run
                         changed.add(s['id'])
                     elif graphs[expected] != inventory:
                         raise ValueError('Conflicting saved run graph for this digest.')
+    details = {}
+    if supplied:
+        details['source_links'] = research_sources.attach(source_links, supplied, targets, changed)
     if include_runs:
         check_graphs(data['studies'])
-    details = {}
     if matching:
         report = matching.report()
         details['input_matches'] = report
