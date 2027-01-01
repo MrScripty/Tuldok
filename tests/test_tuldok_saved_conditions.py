@@ -1165,17 +1165,28 @@ class Conditions(unittest.TestCase):
             with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
                 self.assertEqual(expected, self.paired_metrics(reading_limit=40, follow=True))
                 self.assertEqual(reads.call_count, 4)
-            self.files[-1]['values'][-1]['case'] = '3'
+            subset = dict(prefix='1', count=1)
+            with self.assertRaisesRegex(v1.Error, '39'):
+                self.paired_metrics(reading_limit=39, case_subset=subset)
+            self.assertEqual(self.paired_metrics(reading_limit=40, case_subset=subset)['cases'], 1)
+            # Seed 9, candidate y is consumed last. Damage a case outside the requested subset.
+            self.files[0]['values'][-1]['case'] = '3'
             self.save()
             with self.assertRaisesRegex(v1.Error, 'case|Case'):
-                self.paired_metrics(reading_limit=40)
+                self.paired_metrics(reading_limit=40, case_subset=subset)
 
     def test_larger_total_does_not_remove_per_seed_or_byte_ceiling(self):
         self.with_second_metric()
         with patch.object(study_limits, 'MAX_ROWS', 19), self.assertRaisesRegex(v1.Error, '19.*seed'):
             self.paired_metrics(reading_limit=40)
-        with patch.object(study_limits, 'MAX_BYTES', 1), self.assertRaises(v1.Error):
+        total = sum(p.stat().st_size for p in self.outputs.glob('*/values.json'))
+        with patch.object(study_limits, 'MAX_BYTES', total):
             self.paired_metrics(reading_limit=40)
+        with (patch.object(study_limits, 'MAX_BYTES', total-1),
+              patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as captures,
+              self.assertRaises(v1.Error)):
+            self.paired_metrics(reading_limit=40)
+        self.assertEqual(captures.call_count, 4)
         with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
             with patch.object(study_limits, 'MAX_ROWS', 7), self.assertRaisesRegex(v1.Error, '8.*seed'):
                 self.paired_metrics(reading_limit=40)

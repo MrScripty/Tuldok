@@ -1192,10 +1192,7 @@ def _saved_comparison_capabilities(operation):
 
 
 def _with_paired_change(spec):
-    from . import study_limits
     args = spec['arguments']
-    args['properties']['reading_limit'] = dict(type='integer', minimum=1, maximum=study_limits.MAX_SEED_REPORT_ROWS,
-                                               default=study_limits.MAX_ROWS)
     args['properties']['paired_change'] = dict(type='string', enum=['describe', 'independent-seeds'])
     pair = dict(type='array', minItems=2, maxItems=2, uniqueItems=True, items=dict(type='string'))
     args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=pair)
@@ -1209,6 +1206,8 @@ def _with_paired_change(spec):
 
 
 def _offline_evidence_capabilities(actions):
+    from . import study_limits
+
     def operation(name, cli, fields, result_format, result_keys):
         return {'python': 'v1.' + name, 'cli': cli,
                 'arguments': {'type': 'object', 'additionalProperties': False,
@@ -1240,6 +1239,8 @@ def _offline_evidence_capabilities(actions):
                       ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path', 'arms',
                        'cases', 'status', 'fit_lineage_verified', 'seed_key', 'metrics', 'runs'])
     seeds['arguments']['properties'].update(
+        reading_limit=dict(type='integer', minimum=1, maximum=study_limits.MAX_SEED_REPORT_ROWS,
+                           default=study_limits.MAX_ROWS),
         metrics=dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=dict(type='string')),
         arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
         seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),

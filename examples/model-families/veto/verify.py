@@ -150,18 +150,11 @@ def check_subject(outputs, old, states, trace_data, weights, arm, index, report)
 
 def inspect(project, outputs):
     torch.set_num_threads(1)
-    # Each four-metric history has 131,072 readings. Keep both members of each
-    # pair together and verify the same inventory and run roster on both reads.
     pin = sha256((outputs/'products.json').read_bytes()).hexdigest()
-    batches = [v1.compare_saved_seed_metrics(
-        project, outputs, 'veto', METRICS[i:i+4], arms=['signal', *ARMS.values()],
-        limit=1, verify_inputs=True, expect_inventory=pin,
-        paired_change='describe', metric_pairs=PAIRS[i//2:i//2+2]) for i in (0, 4)]
-    for key in ('runs', 'verified_inputs', 'fit_inputs', 'definition_sha256'):
-        assert batches[0][key] == batches[1][key]
-    report = dict(batches[0])
-    for key in ('metrics', 'paired_changes'):
-        report[key] = batches[0][key]+batches[1][key]
+    report = v1.compare_saved_seed_metrics(
+        project, outputs, 'veto', METRICS, arms=['signal', *ARMS.values()],
+        limit=1, verify_inputs=True, expect_inventory=pin, reading_limit=64*512*len(METRICS),
+        paired_change='describe', metric_pairs=PAIRS)
     parent = v1.verify_saved_benchmark_inputs(outputs, 'swap')
     old = {r['subject']: r for r in parent['products'] if r['run_id'] in parent['roots']}
     assert len(old) == len(parent['roots']) == len(report['verified_inputs']['roots']) == 64
