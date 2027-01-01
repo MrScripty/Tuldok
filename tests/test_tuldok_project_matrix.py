@@ -496,6 +496,120 @@ class Managed(BuildCase):
         self.assertTrue(done['ok'], self.ran(done))
         return target
 
+    def test_saved_matrix_uses_historical_design_and_refuses_changed_inputs(self):
+        import hashlib
+        import subprocess
+        import sys
+
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        inventory = output/'products.json'
+        raw = inventory.read_bytes()
+        pin = hashlib.sha256(raw).hexdigest()
+        self.file.write_text('not the historical design')
+        self.write_code('settings/fit-a.json', '{}')
+        self.commit('Leave newer settings in the checkout.')
+        command = ['compare-saved-seeds', str(self.folder), str(output), '--matrix', 'study.json']
+        script = ("import sys; sys.modules['psycopg'] = None; from tuldok_project.__main__ import main; "
+                  "status = main(sys.argv[1:]); assert 'tuldok_project.builds' not in sys.modules; sys.exit(status)")
+        done = subprocess.run([sys.executable, '-c', script, *command, '--expect-inventory', pin, '--json'],
+                              capture_output=True, text=True, timeout=60, cwd=REPOSITORY)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        read = v1.compare_saved_matrix
+        report = read(self.folder, output, 'study.json', expect_inventory=pin)
+        self.assertEqual(report, json.loads(done.stdout))
+        self.assertEqual(report['arms'], ['base', 'wide'])
+        self.assertEqual(report['metric'], 'error')
+        self.assertEqual(report['benchmark'], 'benchmarks/study-validation')
+        self.assertEqual([row['seed'] for row in report['runs']], [2, 5])
+        self.assertEqual(report['verified_inputs']['inventory_sha256'], pin)
+        self.assertEqual(len(report['fit_inputs']['by_evaluation']), 4)
+        self.assertEqual(report['status'], 'descriptive')
+        self.assertAlmostEqual(report['comparisons'][0]['mean'], 3.5)
+        self.assertEqual(report, read(self.folder, output, 'study.json', benchmark='study-validation'))
+        self.assertEqual(set(report), set(v1.capabilities()['offline_evidence']['compare_saved_matrix']['result_keys']))
+        text = run(*command, database=False)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('wide minus base', text.stdout)
+        for suffix in [('--arms', 'variant', 'base', 'wide'), ('--follow',), ('--matrix', 'other.json')]:
+            self.assertNotEqual(run(*command, *suffix, database=False).returncode, 0)
+        for path in ('../study.json', '/study.json', 'missing.json', 'project/tuldok.json'):
+            with self.assertRaises(v1.Error):
+                read(self.folder, output, path)
+        for kwargs in (dict(expect_inventory='0'*64), dict(limit=0), dict(benchmark='test')):
+            with self.assertRaises(v1.Error):
+                read(self.folder, output, 'study.json', **kwargs)
+        fit = next(iter(report['fit_inputs']['by_evaluation'].values()))
+        (output/fit['run_id']/'weights.json').write_text('damaged')
+        with self.assertRaises(v1.Error):
+            read(self.folder, output, 'study.json')
+
+    def test_saved_matrix_refuses_incomplete_or_relabelled_panels(self):
+        import subprocess
+
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        path = output/'products.json'
+        raw = path.read_bytes()
+
+        def read():
+            return v1.compare_saved_matrix(self.folder, output, 'study.json')
+
+        data = json.loads(raw)
+        item = next(r for r in data['products'] if r['subject'])
+        data['products'].remove(item)
+        del data['inputs'][item['run_id']]
+        missing = self.temporary/'missing'
+        (output/item['run_id']).rename(missing)
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(v1.Error, 'every subject'):
+            read()
+        missing.rename(output/item['run_id'])
+
+        data = json.loads(raw)
+        item = next(r for r in data['products'] if r['subject'])
+        item['reference'] = 'benchmarks/second-validation'
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(v1.Error, 'explicitly'):
+            read()
+        data = json.loads(raw)
+        del data['inputs']
+        data['format'] = 'tuldok_saved_products_v1'
+        path.write_text(json.dumps(data))
+        with self.assertRaises(v1.Error):
+            read()
+
+        def repoint():
+            commit = subprocess.check_output(['git', '-C', self.root, 'rev-parse', 'HEAD'], text=True).strip()
+            data = json.loads(raw)
+            for row in data['products']:
+                if row['subject']:
+                    row['commit'] = commit
+            path.write_text(json.dumps(data))
+
+        recipe = self.folder/'recipes/study-base-s2.json'
+        recipe.write_bytes(recipe.read_bytes()+b' ')
+        self.commit('Change one historical definition byte.')
+        repoint()
+        with self.assertRaisesRegex(v1.Error, 'recipes/study-base-s2 differs'):
+            read()
+        self.file.write_text(json.dumps(dict(self.design, arms=self.design['arms'][::-1])))
+        self.commit('Change the declared control.')
+        repoint()
+        with self.assertRaisesRegex(v1.Error, 'validation definition differs'):
+            read()
+        (self.folder/'benchmarks/dev.json').write_text('{"kind":"benchmark","run":42}')
+        self.commit('Supply a malformed historical template.')
+        repoint()
+        with self.assertRaisesRegex(v1.Error, 'Invalid historical template benchmarks/dev'):
+            read()
+        path.write_bytes(raw)
+        self.assertEqual(read()['arms'], ['base', 'wide'])
+
     def recover_twice(self, trainer=INTERRUPTED, steps=(2, 4)):
         self.write_code('train.py', trainer)
         self.commit('Interrupt one fit twice.')
@@ -976,7 +1090,8 @@ doc = dict"""))
 
     def test_legacy_validation_remains_readable_when_only_the_final_panel_is_too_large(self):
         self.edit('benchmarks/test', lambda doc: doc['cases'].update(count=50_001))
-        with patch.object(study_runs, 'MAX_ROWS', 200_004):
+        # Expansion shares the offline bound. Temporarily recreate the older capacity.
+        with patch.object(matrix_design.study_limits, 'MAX_ROWS', 200_004):
             self.build_matrix()
         with self.opened() as project:
             project.save()

@@ -6,7 +6,7 @@ import os
 import re
 
 from tuldok_log import work
-from . import dependencies, documents, folder, study_runs, sweep_definition, uncertainty, work_budget
+from . import dependencies, documents, folder, study_limits, sweep_definition, uncertainty, work_budget
 from .errors import ProjectError
 
 FORMAT = 'tuldok_matrix_v1'
@@ -77,13 +77,14 @@ def _placeholders(run):
             for name in documents.placeholders(word)}
 
 
-def _template(project, ref):
+def _template(project, ref, settings_reader):
     doc = documents.decode(_current(project, ref, 'recipes'), preserve_numbers=True)
     run = doc.get('run', {})
     if 'settings' not in _placeholders(run):
         _invalid('Choose a recipe that reads {settings}.')
     if 'settings_file' in run:
-        run['settings'] = _settings_file(project, run.pop('settings_file'))
+        path = run.pop('settings_file')
+        run['settings'] = _settings_file(project, path) if settings_reader is None else settings_reader(path)
     if not isinstance(run.get('settings'), dict) or type(run['settings'].get('seed')) is not int:
         _invalid('Use JSON recipe settings with an integer seed.')
     return {key: doc[key] for key in ('format', 'kind', 'model', 'group', 'generations', 'run') if key in doc}
@@ -274,10 +275,10 @@ class Matrix:
         return additions
 
 
-def expand(project, design, *, validation_report=False):
+def expand(project, design, *, validation_report=False, settings_reader=None):
     try:
         _validate(design)
-        template = _template(project, design['recipe'])
+        template = _template(project, design['recipe'], settings_reader)
         metric = design['metric']
         validation = _benchmark(project, design['validation'], 'validation', metric)
         final = None
@@ -301,10 +302,10 @@ def expand(project, design, *, validation_report=False):
                 _invalid(f'Choose at most {uncertainty.MAX_UNITS:,} cases for fit-case.')
             # Older designs could reserve an oversized final panel. Keep validation readable.
             minimum = count * rows_per_case
-            if minimum > study_runs.MAX_ROWS and not (validation_report and stage == 'final'):
+            if minimum > study_limits.MAX_ROWS and not (validation_report and stage == 'final'):
                 _invalid(f'The {stage} panel needs at least {minimum:,} rows per comparison, '
-                         f'above the {study_runs.MAX_ROWS:,} row analysis limit. '
-                         f'Use at most {study_runs.MAX_ROWS // rows_per_case:,} cases with these seeds '
+                         f'above the {study_limits.MAX_ROWS:,} row analysis limit. '
+                         f'Use at most {study_limits.MAX_ROWS // rows_per_case:,} cases with these seeds '
                          'and one reading per case, or reduce the number of seeds.')
             if not set(analysis.get('group_by', [])) <= set(panel.get('summary', {}).get('group_by', [])):
                 _invalid('Declare all uncertainty groups in summary.group_by on each benchmark.')

@@ -1025,6 +1025,16 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
 
+def compare_saved_matrix(project, directory, design, *, benchmark=None, limit=20, expect_inventory=None):
+    """Read a complete, verified validation panel using its committed matrix design."""
+    from . import saved_matrix, snapshot
+    try:
+        return saved_matrix.compare(project, Path(directory), design, benchmark=benchmark,
+                                    limit=limit, expect_inventory=expect_inventory)
+    except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare the saved matrix: {exc}', 'invalid') from exc
+
+
 def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string',
                         verify_inputs=False, expect_inventory=None, case_ids=None, follow=False, case_subset=None):
     """Compare complete saved arms by committed seed and rank mean case losses, without a database."""
@@ -1226,6 +1236,16 @@ def _offline_evidence_capabilities(actions):
                               'required': fields,
                               'properties': {field: {'type': 'string'} for field in fields}},
                 'result_format': result_format, 'result_keys': list(result_keys)}
+    matrix = operation('compare_saved_matrix', 'tu compare-saved-seeds --matrix',
+                       ['project', 'directory', 'design'], 'tuldok_saved_matrix_v1',
+                       ['format', 'project_id', 'benchmark', 'design_path', 'design_sha256', 'matrix_id',
+                        'commit', 'definition_sha256', 'metric', 'better', 'status', 'arms', 'cases', 'runs',
+                        'fit_lineage_verified', 'verified_inputs', 'fit_inputs', 'levels', 'comparisons'])
+    matrix['arguments']['properties'].update(
+        design=dict(type='string', minLength=1), benchmark=dict(type='string', minLength=1),
+        limit=dict(type='integer', minimum=1, maximum=200),
+        expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
+    matrix['atomic'] = True
     comparison_keys = ['format', 'revision', 'project_path', 'manifest', 'metric',
                        'baseline', 'candidate', 'factors', 'pairing']
     selectors = ['directory', 'revision', 'baseline_benchmark', 'baseline_subject',
@@ -1322,6 +1342,7 @@ def _offline_evidence_capabilities(actions):
             'diagnose_saved_products': operation('diagnose_saved_products', 'tu verify-products --diagnose',
                 ['directory'], 'tuldok_saved_diagnosis_v1',
                 ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
+            'compare_saved_matrix': matrix,
             'compare_saved_seed_metrics': _with_paired_change(seeds),
             'compare_saved_conditions': conditions,
             'compare_saved_grid': grid,

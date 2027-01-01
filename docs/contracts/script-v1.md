@@ -238,6 +238,7 @@ Choose the unit before comparing. A case can appear in several fits.
 | Question | Reader | Selection |
 | --- | --- | --- |
 | Where did one fitted model regress? | `compare_saved_cases` | Candidate subject, baseline subject and metric. Use `also` for other metrics on the same pair. |
+| What did the matrix change on validation? | [`compare_saved_matrix`](#recover-a-saved-matrix-comparison) | The committed design path and a complete export with input links. |
 | Which candidate wins across matched fits? | `compare_saved_seeds` | A metric and `arms` in setting, baseline, candidate order. Use `compare_saved_seed_metrics` to check multiple outcomes together. |
 | How does an arm gap move when two settings change? | `compare_saved_switches` | Two arms, two integer factors and their common anchor. |
 | Did replay change the exported files? | `compare_saved_products` | Two export directories. Check shared run IDs before interpreting identical files as replication. |
@@ -276,6 +277,40 @@ Use `all_cases=True` in place of `case_ids` to include every case.
 Each gap is the candidate score minus the baseline score. Check
 `better` for the direction of improvement. A failure raises `v1.Error`
 without returning partial results.
+
+## Recover a saved matrix comparison
+
+```python
+from tuldok_project import v1
+
+result = v1.compare_saved_matrix(project, directory, "design.json",
+                                 expect_inventory=pin, limit=5)
+print(result["commit"], result["metric"], result["better"])
+control = result["arms"][0]
+for change in result["comparisons"]:
+    print(change["candidate"], control, change["mean"], change["regressions"])
+```
+
+Pass a repository-relative `design` string. Optional keywords are
+`benchmark=None`, `limit=20` and `expect_inventory=None`. The
+[CLI selection rules](project-folder.md#recover-a-saved-matrix-comparison)
+apply. The export must include input links. Supply the trusted
+inventory digest to detect replacement of the entire export.
+
+In `tuldok_saved_matrix_v1`, `arms` contains just the ordered arm
+names, starting with the control. Each `runs` entry pairs its seed
+with an `arms` dictionary of evaluation identities. Look up the fit
+by evaluation run ID in `fit_inputs.by_evaluation`. The
+`design_sha256` covers the exact design file. The `matrix_id`
+identifies the design with its expanded template inputs.
+
+The `by_seed` differences follow `runs` order and subtract the
+control from each candidate. Matched readings are averaged within
+case and cases receive equal weight. This descriptive summary
+does not estimate source-weighted effects or confidence intervals.
+`verified_inputs` records the checked output trees. The report
+keeps `fit_lineage_verified` false because matching those files and
+settings cannot establish independent training or budget compliance.
 
 ## Compare seed agreement in a saved export
 
