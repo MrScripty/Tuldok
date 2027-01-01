@@ -1025,15 +1025,16 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
 
 def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, case_ids=None, follow=False,
                                seed_key='seed', limit=20,
-                               arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None):
-    """Compare one to eight saved outcomes on matched seeds and count joint losses before truncation."""
+                               arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None,
+                               metric_pairs=None):
+    """Compare up to eight saved outcomes and optional before/after pairs on the same matched seeds."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
                                                      case_ids=case_ids, follow=follow,
                                                      seed_key=seed_key, limit=limit, arm_type=arm_type,
                                                      verify_inputs=verify_inputs, expect_inventory=expect_inventory,
-                                                     paired_change=paired_change)
+                                                     paired_change=paired_change, metric_pairs=metric_pairs)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
 
@@ -1191,9 +1192,14 @@ def _saved_comparison_capabilities(operation):
 def _with_paired_change(spec):
     args = spec['arguments']
     args['properties']['paired_change'] = dict(type='string', enum=['describe', 'independent-seeds'])
+    pair = dict(type='array', minItems=2, maxItems=2, uniqueItems=True, items=dict(type='string'))
+    args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=pair)
+    args['dependentRequired'] = dict(metric_pairs=['paired_change'])
     args['if'] = dict(required=['paired_change'])
-    args['then'] = dict(properties=dict(metrics=dict(minItems=2, maxItems=2), arms=dict(minItems=3, maxItems=3)))
-    spec['optional_result_keys'].append('paired_change')
+    args['then'] = dict(properties=dict(metrics=dict(minItems=2), arms=dict(maxItems=3)))
+    args['then']['if'] = dict(required=['metric_pairs'])
+    args['then']['else'] = dict(properties=dict(metrics=dict(maxItems=2)))
+    spec['optional_result_keys'].extend(['paired_change', 'paired_changes'])
     return spec
 
 

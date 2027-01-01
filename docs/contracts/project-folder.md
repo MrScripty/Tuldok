@@ -7463,6 +7463,31 @@ and mean of the change open. Replays add no independent observations.
 Preselect the contrast or account for testing multiple hypotheses.
 For details see [the Python report](script-v1.md#compare-paired-improvements).
 
+#### Check several changes on the same seeds
+
+To ask whether steering benefits from an immediate response and
+whether a one-step delay matters, request both comparisons together.
+
+```bash
+tu compare-saved-seeds "$PROJECT" "$copy" feedback \
+  --metrics zero once delay1 delay3 frozen --arms signal constant clock \
+  --paired-change describe --pair zero once --pair delay1 once
+```
+
+This ranks all five outcomes and computes two paired improvements
+using one read of each evaluation. The first metric still determines
+the primary case ranking. Specify one to eight pairs in the order you
+want them reported. Both names must appear in `--metrics`. Reversing
+a pair counts as repeating it. Units, direction and group labels
+must agree within each pair. One incompatible pair stops the request.
+
+With `--paired-change independent-seeds`, each test also reports a
+Holm-adjusted p-value accounting for all the requested pairs. Choose
+the family before inspecting the results. Splitting a family across
+requests or picking pairs after seeing the rankings can give misleading
+evidence. The tests share data. The order of the options sets display
+order only. Apply any prespecified stopping rule separately.
+
 #### Compare saved switches offline
 
 Did changing the encoder or the predictor alter the gap between two
@@ -8648,6 +8673,11 @@ means the evidence was insufficient. Only `verified` exits zero.
 A truncated or unavailable history prevents all file checks.
 Inspect `lineage_state` and `issues` first. The bounds are 64 input
 runs, 64 checkpoint selections and 8 GiB of state across all selections.
+Tuldok charges this budget in the order shown. With multiple CPUs
+available it can check two states of at least 64 MiB each at once.
+It rechecks the selected files after both readers finish. Changing a
+file during verification can invalidate that selection. Always verify
+again before continuing training.
 
 Each check identifies the successful `fit`, the restoring `child`
 and the interrupted `run` that supplied the state. The child can

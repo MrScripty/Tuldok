@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -67,6 +68,91 @@ class PayloadAudit(unittest.TestCase):
         result = cp.verify_recent(self.out, self.run_id)
         self.assertNotIn('private-key', json.dumps(result))
         return result
+
+    def selections(self, sizes):
+        return [dict(output=self.out, run=self.run_id, step=step, identity=self.save(step, b'x'*size).identity)
+                for step, size in enumerate(sizes, 1)]
+
+    @patch.object(cp, '_PARALLEL_BYTES', 4)
+    @patch.object(os, 'sched_getaffinity', return_value={0, 1})
+    def test_selected_readers_overlap_and_recheck_after_both_finish(self, affinity):
+        choices = self.selections([5, 6, 7])
+        both = threading.Barrier(2, timeout=4)
+        first_done = threading.Event()
+        audit = cp._audit_state
+        calls = []
+
+        def read(root, item):
+            calls.append(item.step)
+            both.wait()
+            stamp = audit(root, item)
+            if item.step == 1:
+                first_done.set()
+            else:
+                self.assertTrue(first_done.wait(4))
+                first = self.out / 'checkpoints-v1/step-1/state'
+                copy = self.out / 'other'
+                copy.write_bytes(first.read_bytes())
+                copy.replace(first)
+            return stamp
+
+        with patch.object(cp, '_AUDIT_BYTES', 11), patch.object(cp, '_audit_state', read):
+            rows = checkpoint_selections.verify_selections(choices)['checks']
+        self.assertCountEqual(calls, [1, 2])
+        self.assertEqual(rows, [dict(status='invalid'), dict(status='verified', bytes=6, manifest_parent=None),
+                                dict(status='over-budget')])
+
+    @patch.object(cp, '_PARALLEL_BYTES', 4)
+    @patch.object(os, 'sched_getaffinity', return_value={0, 1})
+    def test_queued_selection_rechecks_the_path_before_hashing(self, affinity):
+        choices = self.selections([4, 5])
+        inspect = cp._inspect
+
+        def change(root, step):
+            if step == 2:
+                first = self.out / 'checkpoints-v1/step-1/state'
+                copy = self.out / 'replacement'
+                copy.write_bytes(first.read_bytes())
+                copy.replace(first)
+            return inspect(root, step)
+
+        with patch.object(cp, '_inspect', change), patch.object(cp, '_audit_state', wraps=cp._audit_state) as read:
+            rows = checkpoint_selections.verify_selections(choices)['checks']
+        self.assertEqual([r['status'] for r in rows], ['invalid', 'verified'])
+        self.assertEqual([c.args[1].step for c in read.call_args_list], [2])
+
+    @patch.object(cp, '_PARALLEL_BYTES', 4)
+    def test_selected_fallbacks_duplicates_and_independent_errors(self):
+        a, b, small = self.selections([4, 5, 1])
+        check = checkpoint_selections.verify_selections
+        with patch.object(os, 'sched_getaffinity', return_value={0}), \
+                patch('concurrent.futures.ThreadPoolExecutor', side_effect=AssertionError):
+            expected = check([a, b, a, small])
+        self.assertEqual([r['bytes'] for r in expected['checks']], [4, 5, 4, 1])
+        with patch.object(os, 'sched_getaffinity', return_value={0, 1}):
+            with patch('concurrent.futures.ThreadPoolExecutor', side_effect=AssertionError):
+                self.assertEqual(check([a, small])['checks'], expected['checks'][2:])
+            with patch('threading.Thread.start', side_effect=RuntimeError):
+                self.assertEqual(check([a, b, a, small]), expected)
+            self.assertEqual(check([a, b, a, small]), expected)
+            original = os.pread
+            with patch.object(os, 'pread', lambda fd, n, offset: original(fd, 1, offset)):
+                self.assertEqual(check([a, b]), dict(expected, checks=expected['checks'][:2]))
+            (self.out / 'checkpoints-v1/step-1/state').write_bytes(b'yyyy')
+            with (self.out / 'checkpoints-v1/step-2/state').open('rb') as locked:
+                fcntl.flock(locked, fcntl.LOCK_EX)
+                self.assertEqual(check([a, b, a])['checks'],
+                                 [dict(status='invalid'), dict(status='unavailable'), dict(status='invalid')])
+            with patch.object(cp, '_audit_state', side_effect=OSError):
+                self.assertEqual(check([a, b])['checks'], [dict(status='unavailable')]*2)
+
+            def unexpected(root, item):
+                if item.step == 1:
+                    raise RuntimeError('read failed')
+                raise OSError()
+
+            with patch.object(cp, '_audit_state', unexpected), self.assertRaisesRegex(RuntimeError, 'read failed'):
+                check([a, b])
 
     def test_unpublished_write_entries_are_counted_without_opening_or_selecting_them(self):
         root = self.out / 'checkpoints-v1'
