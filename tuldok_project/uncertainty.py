@@ -10,7 +10,7 @@ import re
 import statistics
 import sys
 
-from . import comparing, study_runs
+from . import study_limits
 from .errors import ProjectError
 
 FORMAT = 'tuldok_uncertainty_v1'
@@ -68,6 +68,8 @@ def _nested(rows):
 def _interval(deltas):
     # One draw for the entire unit on both sides. The mean of paired differences
     # equals the difference of means, without subtracting two large rounded means.
+    from . import comparing
+
     rng = random.Random(comparing.SEED)
     population = sorted(deltas)
     draws = [_mean(rng.choices(population, k=len(population))) for _ in range(comparing.RESAMPLES)]
@@ -114,6 +116,8 @@ def _paired_t(deltas, mean):
 
 def _crossed_interval(pairs, rows):
     """Resample seed pairs and panel units independently, keeping their intersections paired."""
+    from . import comparing
+
     rng = random.Random(comparing.SEED)
     order = sorted(range(len(rows)), key=lambda i: pairs[i][0].evidence['fit']['seed'])
     population = [rows[i] for i in order]
@@ -201,7 +205,7 @@ def tradeoff(study, *, fields, limit, interval_method, unit='fit', margins=None)
     def report(panel):
         if panel.benchmark['metric'].get('better') not in ('lower', 'higher'):
             _invalid('Declare a better direction (higher or lower) for both metrics.')
-        result = analyse(panel, unit=unit, group_by=fields, limit=study_runs.MAX_PAIRS,
+        result = analyse(panel, unit=unit, group_by=fields, limit=study_limits.MAX_PAIRS,
                          interval_method=interval_method)
         if result['status'] == 'incomplete':
             _invalid(' '.join(result['issues']))
@@ -478,7 +482,7 @@ def seed_sensitivity(seeds, deltas, mean):
 
 def fit_sensitivity(pairs):
     """Describe user-supplied contrasts without making claims about their design."""
-    maximum = study_runs.MAX_PAIRS
+    maximum = study_limits.MAX_PAIRS
     if not isinstance(pairs, (list, tuple)) or not 2 <= len(pairs) <= maximum:
         _invalid(f'Supply 2 to {maximum} pairs of (seed, difference).')
     seeds, deltas = [], []
@@ -618,6 +622,7 @@ def _changes(panel, field, before, after):
             rows[key] = None, ', '.join(missing)
         else:
             rows[key] = _Change(values[before][0], values[after][0]), None
+    from . import study_runs
     return study_runs.Panel(panel.evidence, rows)
 
 
@@ -629,6 +634,7 @@ def _condition_study(study, fields, change):
     if change[0] in fields:
         _invalid('Remove the condition key from group_by. Each change already pairs both labels.')
     pairs = [tuple(_changes(panel, *change) for panel in pair) for pair in study.pairs]
+    from . import study_runs
     return study_runs.Study(study.benchmark, pairs)
 
 
