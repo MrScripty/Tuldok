@@ -5,12 +5,13 @@ from statistics import mean, median
 import sys
 
 METHODS = ('short', 'rank', 'close', 'deep')
+GROUPS = ('deep', 'group', 'close')
 
 
-def orders(number, reverse):
-    for offset in range(8):
-        i = (number+offset) % len(METHODS)
-        row = METHODS[i:]+METHODS[:i]
+def orders(number, reverse, methods=METHODS):
+    for offset in range(2*len(methods)):
+        i = (number+offset) % len(methods)
+        row = methods[i:]+methods[:i]
         yield row[::-1] if reverse else row
 
 
@@ -77,8 +78,58 @@ def compare(first, second):
                 efficient=all(r['close_over_mixture'] <= .95 for r in clocks.values()))
 
 
+def groups(primary, sessions):
+    """Compare the exploratory policy with both measured policies on the same panels."""
+    main = compare(*primary)
+    clocks = {}
+    for label, original, session in zip(('forward', 'reverse'), primary, sessions, strict=True):
+        assert all(session[k] == original[k] for k in ('pin', 'reverse', 'torch'))
+        assert set(session['records']) == set(original['records'])
+        work = [0, 0]
+        gains, ratios, digests = [], {}, []
+        for name in sorted(original['records']):
+            before, now = original['records'][name], session['records'][name]
+            assert all(before[k] == now[k] for k in ('run', 'fit'))
+            changes = []
+            for p, q in zip(before['panels'], now['panels'], strict=True):
+                assert p['number'] == q['number']
+                assert [tuple(row) for row in q['times']] == list(orders(p['number'], session['reverse'], GROUPS))
+                for k in ('close', 'deep'):
+                    assert all(p[f][k] == q[f][k] for f in ('costs', 'work'))
+                calls, rows = q['work']['group']
+                assert calls == p['work']['close'][0] and p['work']['close'][1] <= rows <= p['work']['deep'][1]
+                work[0] += calls
+                work[1] += rows
+                digests.append(q['digest'])
+                changes.append(p['costs']['short']-q['costs']['group'])
+            gains.append(mean(changes))
+            times = [row for p in now['panels'] for row in p['times']]
+            for i, clock_name in enumerate(('elapsed', 'thread')):
+                assert all(len(t[k]) == 2 and type(t[k][i]) is int and t[k][i] > 0 for t in times for k in GROUPS)
+                for k in ('deep', 'close'):
+                    key = clock_name+'_group/'+k
+                    ratios.setdefault(key, []).append(median(t['group'][i]/t[k][i] for t in times))
+        clocks[label] = {key: contrast(values) for key, values in ratios.items()}
+        if label == 'forward':
+            reference = (digests, work, gains)
+        else:
+            assert (digests, work, gains) == reference
+
+    comparisons = {}
+    for name, baseline in main['gains'].items():
+        differences = [a-b for a, b in zip(gains, baseline, strict=True)]
+        comparisons[name] = dict(wins=sum(d > 0 for d in differences), ties=differences.count(0),
+                                 losses=sum(d < 0 for d in differences), mean=mean(differences))
+    return dict(work=work, gains=gains, retained=mean(gains)/mean(main['gains']['deep']),
+                comparisons=comparisons, clocks=clocks)
+
+
 if __name__ == '__main__':
     if not __debug__ or len(sys.argv) not in (2, 3):
-        raise SystemExit('Enable assertions and pass a session pair or two reports.')
+        raise SystemExit('Enable assertions and pass the primary pair, both pairs or two primary reports.')
     data = [json.loads(Path(p).read_bytes()) for p in sys.argv[1:]]
-    print(json.dumps(compare(*(data[0] if len(data) == 1 else data)), indent=2, allow_nan=False))
+    if len(data) == 2 and isinstance(data[0], list):
+        result = groups(*data)
+    else:
+        result = compare(*(data[0] if len(data) == 1 else data))
+    print(json.dumps(result, indent=2, allow_nan=False))

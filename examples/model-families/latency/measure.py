@@ -10,7 +10,7 @@ import numpy as np
 from safetensors import safe_open
 import torch
 
-from compare import METHODS, orders
+from compare import METHODS, GROUPS, orders
 from tuldok_project import v1
 import margin_eval as policy
 
@@ -40,24 +40,53 @@ def rank_only(gap, rule, draw):
 control = FunctionType(policy.drive.__code__, dict(vars(policy), allocate=rank_only))
 
 
-def panel(net, data, number, reverse):
+def skip_small(gap, rule, draw):
+    return torch.arange(len(gap) if len(gap) >= 4 else 0)
+
+
+group = FunctionType(policy.drive.__code__, dict(vars(policy), allocate=skip_small))
+
+
+def group_expected(data, prefix):
+    # A start gets at most one offer. Its first opportunity precedes the intervention.
+    ticks = data[prefix+'offer']
+    counts = np.bincount(ticks, minlength=11)
+    take = (ticks < 8) & (counts[ticks] >= 4)
+    expected = {}
+    for key in ('actions', 'first', 'extended', 'cost'):
+        expected[key] = np.where(take[:, None] if key == 'actions' else take,
+                                 data[prefix+'deep_'+key], data[prefix+'short_'+key])
+    np.testing.assert_array_equal(expected['extended'], take)
+    calls = int(data[prefix+'close_work'][0])
+    rows = int(data[prefix+'short_work'][1]) + 6*sum(min(2, 8-t)*int(counts[t])
+                                                    for t in range(8) if counts[t] >= 4)
+    return expected, [calls, rows]
+
+
+def panel(net, data, number, reverse, methods):
     prefix = str(number)+'_'
     states = torch.from_numpy(data[prefix+'states'])
     assert states.shape == (1024, 2) and torch.equal(states, policy.panel(number))
     batch = states[:512]
     work, digest, costs, routes = {}, sha256(), {}, {}
-    for name in METHODS:
+    for name in methods:
         saved = 'short' if name == 'rank' else name
         drive, rule = (control, 'close') if name == 'rank' else (policy.drive, name)
+        overrides = {}
+        if name == 'group':
+            drive, rule = group, 'deep'
+            overrides, expected_work = group_expected(data, prefix)
+        else:
+            expected_work = data[prefix+saved+'_work']
         routes[name] = drive, rule
         sizes = []
         with net.register_forward_pre_hook(lambda _, args: sizes.append(len(args[0]))):
             actual = drive(net, batch, rule, number)
         work[name] = [len(sizes), sum(sizes)]
-        np.testing.assert_array_equal(work[name], data[prefix+saved+'_work'])
+        np.testing.assert_array_equal(work[name], expected_work)
         reflected = drive(net, states[512:], rule, number)
         for key in ('actions', 'first', 'gap', 'offer', 'extended', 'cost'):
-            expected = data[prefix+(key if key in ('gap', 'offer') else saved+'_'+key)]
+            expected = overrides[key] if key in overrides else data[prefix+(key if key in ('gap', 'offer') else saved+'_'+key)]
             np.testing.assert_array_equal(actual[key].numpy(), expected, strict=True)
             np.testing.assert_array_equal(reflected[key].numpy(), -expected if key == 'actions' else expected, strict=True)
             digest.update(expected.tobytes())
@@ -66,7 +95,7 @@ def panel(net, data, number, reverse):
     for drive, rule in routes.values():
         drive(net, batch, rule, number)
     times = []
-    for order in orders(number, reverse):
+    for order in orders(number, reverse, methods):
         row = {}
         for name in order:
             drive, rule = routes[name]
@@ -80,7 +109,7 @@ def panel(net, data, number, reverse):
 
 
 @torch.inference_mode()
-def measure(directory, pin, reverse):
+def measure(directory, pin, reverse, methods):
     torch.set_num_threads(1)
     pairs = roster(directory, pin)
     records = {}
@@ -92,7 +121,7 @@ def measure(directory, pin, reverse):
             net.load_state_dict({k: f.get_tensor(k) for k in f.keys()})
         net.eval()
         with np.load(directory/run/'episodes.npz') as data:
-            panels = [panel(net, data, n, reverse) for n in range(719301, 719305)]
+            panels = [panel(net, data, n, reverse, methods) for n in range(719301, 719305)]
         records[name] = dict(run=run, fit=fit, panels=panels)
         print(name, file=sys.stderr, flush=True)
     assert roster(directory, pin) == pairs
@@ -100,6 +129,8 @@ def measure(directory, pin, reverse):
 
 
 if __name__ == '__main__':
-    if not __debug__ or len(sys.argv) != 4 or sys.argv[3] not in ('forward', 'reverse'):
-        raise SystemExit('Enable assertions and pass directory, inventory SHA-256 and forward or reverse.')
-    print(json.dumps(measure(Path(sys.argv[1]), sys.argv[2], sys.argv[3]=='reverse'), allow_nan=False))
+    if (not __debug__ or len(sys.argv) < 4 or sys.argv[3] not in ('forward', 'reverse')
+            or sys.argv[4:] not in ([], ['--groups'])):
+        raise SystemExit('Enable assertions. Usage: measure.py DIRECTORY PIN forward|reverse [--groups]')
+    methods = GROUPS if sys.argv[4:] else METHODS
+    print(json.dumps(measure(Path(sys.argv[1]), sys.argv[2], sys.argv[3]=='reverse', methods), allow_nan=False))
