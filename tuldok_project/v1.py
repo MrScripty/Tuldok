@@ -1015,12 +1015,13 @@ def compare_saved_products(directory, other_directory, *, limit=50, check_weight
 
 
 def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20, also=(),
-                        average_over=None, trace_over=None):
-    """Rank saved evaluations offline. Use trace_over for ordered groups and average_over for equal means."""
+                        average_over=None, trace_over=None, baseline_metric=None):
+    """Rank cases offline. For one evaluation use baseline=None and a comparable baseline_metric."""
     from . import saved_cases, snapshot
     try:
         return saved_cases.compare(project, Path(directory), benchmark, subject, baseline, metric, limit,
-                                   also=also, average_over=average_over, trace_over=trace_over)
+                                   also=also, average_over=average_over, trace_over=trace_over,
+                                   baseline_metric=baseline_metric)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
@@ -1050,7 +1051,7 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
 
 
 def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, case_ids=None, follow=False,
-                               seed_key='seed', limit=20,
+                               seed_key='seed', limit=20, reading_limit=None,
                                arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None,
                                metric_pairs=None, case_subset=None):
     """Compare up to eight saved outcomes and optional before/after pairs on the same matched seeds."""
@@ -1060,6 +1061,7 @@ def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, 
                                                      case_ids=case_ids, follow=follow,
                                                      seed_key=seed_key, limit=limit, arm_type=arm_type,
                                                      verify_inputs=verify_inputs, expect_inventory=expect_inventory,
+                                                     reading_limit=reading_limit,
                                                      paired_change=paired_change, metric_pairs=metric_pairs,
                                                      case_subset=case_subset)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
@@ -1138,12 +1140,13 @@ def contamination(directory, training, benchmark, *, train_split=None, benchmark
 
 
 def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False,
-           checkpoint_every=None, dsn=None):
-    """Project work, summarize repeated pilots or match estimated FLOPs and check observations."""
+           checkpoint_every=None, evaluation_jobs=None, dsn=None):
+    """Forecast training or a complete evaluation repeat and check observed results."""
     from . import builds, work_budget
     with builds.opened(directory, dsn) as project:
         return work_budget.budget(project, runs, hours=hours, units=units, actual=actual, flops=flops, verify=verify,
-                                  repeats=repeats, checkpoint_every=checkpoint_every)
+                                  repeats=repeats, checkpoint_every=checkpoint_every,
+                                  evaluation_jobs=evaluation_jobs)
 
 
 def _seed_verification_options(seeds):
@@ -1174,7 +1177,15 @@ def _saved_comparison_capabilities(operation):
     cases['arguments']['properties'].update(
         limit=dict(type='integer', minimum=1, maximum=200), also=dict(names(0, 15), uniqueItems=True),
         average_over=names(3, 65), trace_over=names(3, 65))
+    cases['arguments']['properties'].update(
+        baseline=dict(type=['string', 'null'], description='Use null only for a pair within one evaluation.'),
+        baseline_metric=dict(type='string', minLength=1, description='Same outcome and units, before the change.'))
+    cases['arguments']['if'] = dict(required=['baseline_metric'])
+    cases['arguments']['then'] = dict(properties=dict(baseline=dict(type='null'), also=dict(maxItems=0)))
+    cases['arguments']['else'] = dict(properties=dict(baseline=dict(type='string')))
     cases['result_variants'] = {
+        'tuldok_saved_case_pair_v1': header + ['evaluation', 'fit_lineage_verified', 'metric', 'baseline_metric',
+                                               'units', 'better', 'trace_over', 'average_over', 'ranking'],
         'tuldok_saved_case_metrics_v1': pair + ['metrics'],
         'tuldok_saved_case_means_v1': pair + ['metrics', 'average_over'],
         'tuldok_saved_case_traces_v1': pair + ['metrics', 'average_over', 'trace_over']}
@@ -1230,6 +1241,8 @@ def _with_paired_change(spec):
 
 
 def _offline_evidence_capabilities(actions):
+    from . import study_limits
+
     def operation(name, cli, fields, result_format, result_keys):
         return {'python': 'v1.' + name, 'cli': cli,
                 'arguments': {'type': 'object', 'additionalProperties': False,
@@ -1271,6 +1284,8 @@ def _offline_evidence_capabilities(actions):
                       ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path', 'arms',
                        'cases', 'status', 'fit_lineage_verified', 'seed_key', 'metrics', 'runs'])
     seeds['arguments']['properties'].update(
+        reading_limit=dict(type='integer', minimum=1, maximum=study_limits.MAX_SEED_REPORT_ROWS,
+                           default=study_limits.MAX_ROWS),
         metrics=dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=dict(type='string')),
         arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
         seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),
@@ -1488,6 +1503,7 @@ def capabilities():
                               'cli': 'tu contamination', 'phrase_details': True,
                               'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
+                            'evaluation_format': 'tuldok_evaluation_budget_v1',
                             'compute_format': 'tuldok_compute_budget_v1', 'checkpoint_every': True,
                             'requires_database': True, 'executes_project_code': False},
             'local_trial': {'devices': ['cpu', 'cuda'], 'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,

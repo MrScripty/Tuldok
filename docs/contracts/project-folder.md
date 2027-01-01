@@ -5758,6 +5758,47 @@ Missing data omits the field. Inspect `tu run PROJECT RUN --json`,
 choose a phase in the workspace run drawer, or compare reports alongside
 [training budgets](#measured-training-budgets) for timed pilots.
 
+### Budget a complete benchmark repeat
+
+Choose a run ID from any subject of a completed benchmark. To
+forecast the cost of repeating every subject with two CPU workers
+and later compare that estimate with a separate build, use
+
+```sh
+tu budget PROJECT PILOT_RUN --evaluation-jobs 2 --hours 1
+tu budget PROJECT PILOT_RUN --evaluation-jobs 2 --hours 1 --actual REPEAT_RUN --json
+```
+
+This reads local history, including superseded runs. It does not
+inspect the current plan, run code, authorize work or decide which
+subjects need rebuilding. Supply one pilot, 1 to 4 workers (1 for
+a GPU benchmark), optional hours and an optional actual run. Omit
+training options. Both panels must include exactly one successful
+committed run for each declared subject in the same respective
+build, with saved timing, source records, environment and byte
+counts. The limit is 4,096 subjects.
+
+The estimate groups subjects in their original definition order.
+Each group waits for its slowest member. The forecast sums these
+maxima using pilot start-to-finish durations. Compare the median
+and slowest group before trusting a single pilot. The repeat count
+rounds down and considers time alone. Check free disk separately.
+Bytes cover recorded outputs of one evaluation panel, excluding
+reused fits, temporary files, database and backups.
+
+An actual panel must match the benchmark, definition, recorded
+environment (apart from the snapshot commit) and per-subject input
+links. Its recorded intervals must overlap within each parallel group
+and stay separate between groups. Observed time spans first start to
+last finish, including gaps. Both measures exclude outer build setup.
+Forecast minus actual is positive for an overestimate. Review any
+source changes before attributing a difference to performance.
+
+The [Python report](script-v1.md#budget-a-complete-benchmark-repeat)
+estimates one scenario. Machine load, device, changed code and
+contention at different worker counts can change the answer.
+See the [steering measurements](../plans/single-computer-ai-research/g43-evaluation-budget.md).
+
 ### Measured training budgets
 
 Use `tu budget PROJECT RUN... --hours 8 --units 1000000 --json` or
@@ -7575,19 +7616,33 @@ two readouts per future for error and one reading per future for
 the change between readouts. Group means can conceal differences.
 Inspect individual groups before attributing a finding to one readout.
 
-The request shares the 64 MiB results and 200,000 selected reading
-limits across all outcomes. Any failed check stops the entire request.
-Multiply evaluations by declared cases by selected metrics for a
-lower bound. A panel of 64 evaluations × 512 cases × 8 metrics needs
-at least 262,144 readings. Tuldok can refuse it before parsing scores.
-Grouped readings may still exceed the budget during parsing. Reducing
-`--limit` only shortens the displayed rankings.
+The reader allows 200,000 selected readings by default. For a
+larger joint comparison use `--reading-limit N` once with `--metrics`.
+Choose 1 to 1,000,000 readings across all selected outcomes, arms and
+seeds. Each matched seed must fit within 200,000 readings and all
+results files together must fit within 64 MiB. The default and
+single-metric positional command keep their existing limits.
 
-For separate descriptive questions, select fewer outcomes per request
-and pin the same inventory. Keep each before/after pair together.
-Separate requests cannot establish joint regression counts or provide
-a common correction for multiple tests. Each request still needs
-the results files to fit within the byte limit.
+Multiply evaluations by declared cases by selected metrics for a
+lower bound. Grouped outcomes can cost more. For example, Steering
+veto has 64 evaluations × 512 cases × 8 outcomes with one reading
+per case and outcome. Keep all four changes in the same request.
+
+```sh
+tu compare-saved-seeds project outputs veto --arms signal constant clock \
+  --metrics cc_deliver cc_omit ck_deliver ck_omit kc_deliver kc_omit kk_deliver kk_omit \
+  --reading-limit 262144 --verify-inputs --paired-change describe \
+  --pair cc_deliver cc_omit --pair ck_deliver ck_omit \
+  --pair kc_deliver kc_omit --pair kk_deliver kk_omit
+```
+
+Every selected group counts before case filtering. The reader checks
+the declared minimum before parsing scores and the actual rows as
+it reads each evaluation. A failed check stops the whole request.
+`--limit` only shortens the rankings. Separate requests can answer
+separate descriptive questions, but changing the first metric changes
+the reference for overlap. Splitting a test family across requests
+also loses the common multiple-testing correction.
 
 See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
 
@@ -7938,7 +7993,8 @@ history or unsupported panels exit 1 without a partial report.
 #### Compare saved cases offline
 
 Use a trusted Git project and its [saved outputs](#saving-current-products).
-Choose one benchmark and two distinct subject names from `products.json`.
+Choose one benchmark and two distinct subject names from `products.json`
+when comparing models.
 
 ```bash
 tu compare-saved-cases "$PROJECT" "$copy" plume-final \
@@ -7958,10 +8014,24 @@ The reader captures each declared results file (up to 64 MiB) while
 checking that evaluation's full output tree against the inventory.
 Protect the inventory separately. For a lineage export the reader
 also [checks input declarations](#check-which-inputs-a-saved-score-names).
-The report identifies both saved
+The report identifies the selected
 evaluations and the committed definition. It cannot establish the
 identity of upstream fits, datasets or the training environment.
 Check the live lineage before attributing a change to a model.
+
+For two policies scored in **one evaluation**, omit the baseline
+subject and give its metric instead. This ranks lookahead minus cheap.
+
+```bash
+tu compare-saved-cases "$PROJECT" "$copy" lookahead timing-clock-228 \
+  lookahead --baseline-metric cheap --limit 3
+```
+
+Use two distinct metrics for the same outcome, with matching units
+and better direction. Check the scale yourself if units are undeclared.
+Omit `--also`. You can still average or trace grouped observations.
+The [single evaluation report](script-v1.md#compare-two-readings-in-one-evaluation)
+puts the counts and rows or trace under `ranking`.
 
 The `tuldok_saved_cases_v1` report counts every distinct case and
 full group key for the chosen metric. It ranks finite matched pairs
@@ -8641,6 +8711,13 @@ in-progress saves. The check never opens them. Cancellation during
 a save may leave such an entry. It has no verified step or identity
 and cannot be selected. Only published slots affect `count`, `omitted`
 and the verification status.
+
+The reader checks the published step numbers and the number of
+in-progress saves again before returning. If they change during the
+check, wait for the transfer or restore to finish and retry. This
+also applies to steps outside the selected range. A result describes
+the saves at inspection time. Continuation still has to verify the
+selected identity during staging.
 
 | Status | Meaning |
 | --- | --- |

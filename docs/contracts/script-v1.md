@@ -238,6 +238,7 @@ Choose the unit before comparing. A case can appear in several fits.
 | Question | Reader | Selection |
 | --- | --- | --- |
 | Where did one fitted model regress? | `compare_saved_cases` | Candidate subject, baseline subject and metric. Use `also` for other metrics on the same pair. |
+| Which starts got worse after changing policy on one fit? | `compare_saved_cases` | Use `baseline=None` and `baseline_metric` for [two readings from one evaluation](#compare-two-readings-in-one-evaluation). |
 | What did the matrix change on validation? | [`compare_saved_matrix`](#recover-a-saved-matrix-comparison) | The committed design path and a complete export with input links. |
 | Which candidate wins across matched fits? | `compare_saved_seeds` | A metric and `arms` in setting, baseline, candidate order. Use `compare_saved_seed_metrics` to check multiple outcomes together. |
 | How does an arm gap move when two settings change? | `compare_saved_switches` | Two arms, two integer factors and their common anchor. |
@@ -246,12 +247,40 @@ Choose the unit before comparing. A case can appear in several fits.
 
 For readers with several output shapes, `result_format` and `result_keys`
 describe the default. `result_variants` maps each additional format to its
-full list of required keys. Dispatch on the returned `format`. For cases,
+full list of required keys. Dispatch on the returned `format`. For two subjects,
 `trace_over` selects traces even when averaging, then `average_over`
 selects means, then a nonempty `also` selects a multi-metric report.
 For weights, `engine="exact"` selects the identity report. Omit unused
 options. The schemas describe JSON arguments. The reader also checks
 the requested names, historical settings and available data.
+
+## Compare two readings in one evaluation
+
+If an evaluator scores two policies on each start, keep the same
+subject and select two metrics. Both must measure the same outcome.
+
+```python
+report = v1.compare_saved_cases(
+    project, directory, "lookahead", "timing-clock-228",
+    baseline=None, metric="lookahead", baseline_metric="cheap", limit=3,
+)
+if report["ranking"]["complete"]:
+    print(report["evaluation"]["run_id"], report["ranking"]["rows"])
+```
+
+The `tuldok_saved_case_pair_v1` report carries one evaluation identity,
+the historical benchmark digest, the two metric IDs, `better`, `units`
+and a `ranking`. Differences subtract the baseline metric. The reader
+requires matching direction and units. When neither metric declares
+units the result has `units=None`. Confirm the scale and meaning from
+the evaluator. Matching labels alone cannot prove comparability.
+
+The [case ranking rules](project-folder.md#compare-saved-cases-offline)
+apply inside `ranking`. With `trace_over`, read the trace there instead.
+Unused `average_over` and `trace_over` fields are null. Omit `also`.
+The reader checks the saved score tree. For a lineage export, check
+`verify_saved_benchmark_inputs` separately before attributing changes
+to a fit.
 
 ## Inspect both arms of a paired case
 
@@ -329,6 +358,15 @@ for metric in report["metrics"]:
         print(metric["metric"], pair["candidate"], pair["regressed_cases"],
               pair["unanimous_regressions"], pair.get("primary_overlap"))
 ```
+
+Use `reading_limit` on `compare_saved_seed_metrics` to set the total
+number of selected readings allowed. The default is 200,000. Use an
+integer from 1 to 1,000,000. The [Steering veto example](project-folder.md#compare-mean-losses-with-losses-on-every-seed)
+uses `reading_limit=262144` for eight outcomes. A matched seed still
+has a 200,000-reading ceiling across its arms. The 64 MiB results
+budget applies to the complete request. All groups count before case
+selection, even with `limit=1`. A larger budget changes neither the
+report format nor the statistical assumptions.
 
 For a complete export saved with `--with-lineage`, request the
 [recorded input checks](project-folder.md#verify-the-inputs-behind-a-seed-comparison)
@@ -3719,6 +3757,29 @@ reads JSON files up to 1 MiB. For larger previews use Python.
   still match its pin. No private variable values, working files
   or approvals are copied. Keep the data, source list and private
   bindings under review when changing behavior.
+
+## Budget a complete benchmark repeat
+
+```python
+estimate = v1.budget(directory, [pilot], evaluation_jobs=2, hours=1)
+checked = v1.budget(directory, [pilot], evaluation_jobs=2, hours=1, actual=repeat)
+```
+
+This local reader requires the project database. Find its format under
+`v1.capabilities()["work_budget"]["evaluation_format"]`. The
+[CLI and Python rules](project-folder.md#budget-a-complete-benchmark-repeat)
+are identical. Without `evaluation_jobs`, training budgets are unchanged.
+
+In `tuldok_evaluation_budget_v1`, `reference`, `subjects`, `hours` and
+`evaluation_jobs` identify the scenario. `pilot` and optional `actual`
+give the selected full run ID, plan ID, commit, elapsed seconds and
+output bytes across the panel. `forecast` gives seconds, bytes and
+whole repeats. `group_seconds` gives count, minimum, median and
+maximum after regrouping pilot durations. `pilot_matches_schedule`
+indicates whether recorded overlaps fit that grouping. It cannot
+prove how many workers were requested. `actual` also includes
+`sources_changed` for recorded source dependencies, and signed
+`seconds_error` and `bytes_error` (forecast minus observed).
 
 ## Check a local trial
 

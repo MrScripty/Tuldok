@@ -41,6 +41,37 @@ class Recover(BuildCase):
                 'SELECT 1 FROM pg_namespace WHERE nspname LIKE %s',
                 ('recover_' + self.project_id + '%',)).fetchone())
 
+    def test_recovery_connection_failure_before_import_is_actionable_and_private(self):
+        self.save()
+        dsn = 'host=/missing-private-socket port=55411 dbname=private_test user=private_user'
+        with self.assertRaises(v1.Error) as caught:
+            v1.recover_project(self.archive, self.destination, expect=self.digest, dsn=dsn)
+        self.assertEqual(caught.exception.code, 'unavailable')
+        result = subprocess.run([sys.executable, '-m', 'tuldok_project', 'recover-project', self.archive,
+                                 self.destination, '--expect', self.digest, '--json'],
+                                env=dict(os.environ, TULDOK_DATABASE_URL=dsn),
+                                capture_output=True, text=True, timeout=90)
+        self.assertNotEqual(result.returncode, 0)
+        for message in (str(caught.exception), result.stderr + result.stdout):
+            self.assertIn('PostgreSQL', message)
+            self.assertIn('port', message)
+            self.assertNotIn('private', message)
+            self.assertNotIn('55411', message)
+            self.assertNotIn('free space', message)
+        self.absent()
+        self.assertEqual(self.restore()['backup'], self.digest)
+
+    def test_database_error_after_lock_keeps_import_guidance(self):
+        import psycopg
+        self.save()
+        with patch.object(store.Project, '_schema_exists', side_effect=psycopg.OperationalError('private diagnostic')):
+            with self.assertRaises(v1.Error) as caught:
+                self.restore()
+        self.assertEqual(caught.exception.code, 'unavailable')
+        self.assertIn('available space', str(caught.exception))
+        self.assertNotIn('private diagnostic', str(caught.exception))
+        self.absent()
+
     def test_next_edit_advances_only_the_original_active_branch(self):
         self.git('branch', '-M', 'study')
         self.git('checkout', '-qb', 'trial/評価')

@@ -922,7 +922,9 @@ def _parser(only=None):
     cases.add_argument('directory', help='directory from products --save-to')
     cases.add_argument('benchmark', help='benchmark name or reference')
     cases.add_argument('candidate', help='candidate subject name')
-    cases.add_argument('baseline', help='baseline subject name')
+    cases.add_argument('baseline', nargs='?', help='baseline subject name, omit with --baseline-metric')
+    cases.add_argument('--baseline-metric', action='append', metavar='METRIC',
+                       help='rank two metrics in one evaluation with matching units and direction')
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--also', action='append', metavar='METRIC', default=[],
                        help='rank another metric on this pair (repeat for up to 16 total)')
@@ -931,7 +933,7 @@ def _parser(only=None):
     cases.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
                        help='name a group field and all its levels to average within each case before ranking')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs per metric, default 20')
-    cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
+    cases.add_argument('--json', action='store_true', help='include evaluation identities and output digests')
     seeds = commands.add_parser('compare-saved-seeds', help='compare matched seeds and case regressions offline')
     seeds.add_argument('project', help='project folder with the evaluation commit in Git')
     seeds.add_argument('directory', help='directory from products --save-to')
@@ -949,6 +951,9 @@ def _parser(only=None):
     details.add_argument('--follow', action='store_true',
                          help='show each displayed primary regression by seed across all requested metrics')
     seeds.add_argument('--seed-key', help='integer recipe setting to match on')
+    seeds.add_argument('--reading-limit', type=int, action='append', metavar='N',
+                       help='bound selected readings with --metrics (default 200,000, up to 1,000,000 total, '
+                            '200,000 per matched seed)')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
@@ -1033,9 +1038,11 @@ def _parser(only=None):
     audit.add_argument('--limit', type=int, default=20, help='show 1 to 1000 matching benchmark cases (default 20)')
     audit.add_argument('--fail-on-overlap', action='store_true',
                        help='exit with status 3 for overlap or requested image review candidates')
-    budget = add('budget', [reading], 'forecast training time, work and storage from completed runs')
+    budget = add('budget', [reading], 'forecast training or evaluation costs from completed runs')
     budget.add_argument('runs', nargs='+', metavar='RUN', help='one to sixteen measured run IDs or prefixes')
     budget.add_argument('--hours', type=float, default=8, help='time available in hours (default 8)')
+    budget.add_argument('--evaluation-jobs', type=int, action='append', metavar='N',
+                        help='forecast a complete benchmark repeat from one run with 1 to 4 jobs')
     budget.add_argument('--units', type=int, help='total work target in the measured unit')
     budget.add_argument('--checkpoint-every', type=int, action='append', metavar='STEPS',
                         help='compare save intervals for one counted pilot with --units (repeatable)')
@@ -3587,6 +3594,12 @@ def _compare_products(arguments):
 def _compare_saved_cases(arguments):
     from . import v1
 
+    if arguments.baseline_metric and len(arguments.baseline_metric) > 1:
+        print('Give --baseline-metric once.', file=sys.stderr)
+        return 2
+    if (arguments.baseline is None) == (arguments.baseline_metric is None):
+        print('Give a baseline subject or use --baseline-metric for one evaluation.', file=sys.stderr)
+        return 2
     if arguments.trace_over and len(arguments.trace_over) > 1:
         print('Use --trace-over once with a group field and all its levels in order.', file=sys.stderr)
         return 2
@@ -3597,28 +3610,37 @@ def _compare_saved_cases(arguments):
         report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.candidate, arguments.baseline, arguments.metric,
                                         limit=arguments.limit, also=arguments.also,
+                                        baseline_metric=arguments.baseline_metric[0] if arguments.baseline_metric else None,
                                         trace_over=arguments.trace_over[0] if arguments.trace_over else None,
                                         average_over=arguments.average_over[0] if arguments.average_over else None)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
-    metrics = report.get('metrics', [report])
+    within = 'baseline_metric' in report
+    metrics = [report['ranking']] if within else report.get('metrics', [report])
     if arguments.json:
         _json(report)
     else:
-        print(report['benchmark'] if 'metrics' in report else
-              f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-        for role in ('candidate', 'baseline'):
-            row = report[role]
-            print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
-        print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
+        if within:
+            row = report['evaluation']
+            print(f"{report['benchmark']} · {report['metric']} minus {report['baseline_metric']} · "
+                  f"{report['better']} is better · {report['units'] or 'units undeclared'}")
+            print(f"{row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
+            print('Checked one saved evaluation. Training inputs and fit lineage remain unverified.')
+        else:
+            print(report['benchmark'] if 'metrics' in report else
+                  f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
+            for role in ('candidate', 'baseline'):
+                row = report[role]
+                print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
+            print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
         if report.get('average_over'):
             spec = report['average_over']
             print(f"Equal-weight means over {spec['field']} · {spec['levels']!r} within each case and remaining group")
         for result in metrics:
             if 'metrics' in report:
                 print(f"{result['metric']} · {result['better']} is better")
-            if 'trace_over' in report:
+            if report.get('trace_over'):
                 _print_saved_traces(result, report['trace_over'])
             else:
                 _print_saved_case_ranking(result)
@@ -3704,6 +3726,11 @@ def _compare_saved_seeds(arguments):
             print('Use --paired-change once with --metrics BEFORE AFTER or selected pairs.', file=sys.stderr)
             return 1
         options['paired_change'] = arguments.paired_change[0]
+    if arguments.reading_limit:
+        if not arguments.metrics or len(arguments.reading_limit) != 1:
+            print('Use --reading-limit once with --metrics.', file=sys.stderr)
+            return 1
+        options['reading_limit'] = arguments.reading_limit[0]
     try:
         if arguments.matrix:
             report = v1.compare_saved_matrix(
@@ -4114,13 +4141,34 @@ def _contamination(arguments, dsn):
 def _budget(arguments, dsn):
     from . import builds, work_budget
 
+    if arguments.evaluation_jobs and len(arguments.evaluation_jobs) != 1:
+        raise UsageError('Supply --evaluation-jobs once.')
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
         result = work_budget.budget(project, arguments.runs, hours=arguments.hours,
                                     units=arguments.units, actual=arguments.actual,
                                     flops=arguments.flops, verify=arguments.verify, repeats=arguments.repeats,
-                                    checkpoint_every=arguments.checkpoint_every)
+                                    checkpoint_every=arguments.checkpoint_every,
+                                    evaluation_jobs=arguments.evaluation_jobs[0] if arguments.evaluation_jobs else None)
     if arguments.json:
         _json(result)
+        return 0
+    if 'evaluation_jobs' in result:
+        estimate = result['forecast']
+        print(f"{result['reference']} · {result['subjects']} subjects · {result['evaluation_jobs']} jobs")
+        print(f"Estimated {_duration(estimate['seconds'])} and {_size(estimate['bytes'])} output per panel, "
+              f"{estimate['repeats']} complete repeats in {result['hours']:g} h.")
+        groups = result['group_seconds']
+        print(f"Pilot grouped into {groups['count']} batches of jobs. Median {_duration(groups['median'])}, "
+              f"slowest {_duration(groups['maximum'])}.")
+        print('One pilot only. Assumes unchanged durations and excludes gaps between groups and build setup.')
+        if not result['pilot_matches_schedule']:
+            print('Pilot timing differs from this schedule. Parallel contention may change.')
+        if 'actual' in result:
+            seen = result['actual']
+            print(f"Observed {_duration(seen['seconds'])} and {_size(seen['bytes'])} output. "
+                  f"Forecast minus actual {seen['seconds_error']:+.3g} s and {seen['bytes_error']:+d} bytes.")
+            if seen['sources_changed']:
+                print('Recorded source files changed between evaluations.')
         return 0
     unit = result['unit']
     compute = 'target_flops' in result

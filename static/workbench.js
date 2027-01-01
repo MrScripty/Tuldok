@@ -22,7 +22,12 @@ function action(id, fn, event = 'click') {
   });
 }
 function selection(intent = false) { if(intent) ++selectionEpoch; $('selection').textContent = selected.size + ' selected'; syncReleaseSelection(); if(typeof savedSelectionChanged === 'function') savedSelectionChanged(intent); if(typeof curationChanged === 'function') curationChanged(); }
-function pagination() { $('previous').disabled = offset === 0; $('next').disabled = offset + page.items.length >= page.total; }
+function pagination() {
+  // The editor can restore before the collection. Only a rendered page enables its actions.
+  $('select-page').disabled = !!$('select-page').dataset.busy || !page.items.length;
+  $('previous').disabled = !!$('previous').dataset.busy || offset === 0;
+  $('next').disabled = !!$('next').dataset.busy || offset + page.items.length >= page.total;
+}
 const exactFilters = [['label','Target label',80], ['group','Protected source/group',120], ['rights','Rights note',1000]];
 let exactFilterFormat = 'text';
 function exactFilterValue(key, name, format = $('exact-filter-format').value) {

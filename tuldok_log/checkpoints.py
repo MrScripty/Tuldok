@@ -215,37 +215,51 @@ def inspect_checkpoint(output, step):
         return _inspect(root, step)
 
 
+def _slots(root):
+    steps = []
+    unpublished = 0
+    with os.scandir(root) as entries:
+        for index, entry in enumerate(entries):
+            if index >= _MAX_ENTRIES:
+                raise CheckpointError('Too many checkpoint entries. Inspect a specific step instead.')
+            name = entry.name
+            if private := re.fullmatch(r'\.(writing|retiring)-[0-9a-f]{32}', name):
+                if private[1] == 'writing':
+                    unpublished += 1
+                continue
+            if not re.fullmatch('step-(0|[1-9][0-9]{0,18})', name):
+                raise CheckpointError(f'Unrecognized checkpoint slot {name!r}.')
+            step = int(name[5:])
+            _slot(step)
+            steps.append(step)
+    return sorted(steps), unpublished
+
+
 @contextmanager
 def _inventory(output):
     """Hold a shared root lock while inspecting a bounded set of published slots."""
-    steps = []
-    unpublished = 0
     with _directory(output) as parent:
         try:
             os.stat(_ROOT, dir_fd=parent, follow_symlinks=False)
         except FileNotFoundError:
-            yield None, steps, unpublished
-            return
-        with _directory(_ROOT, parent) as root, os.scandir(root) as entries:
+            yield None, [], 0
+            with _directory(output) as current:
+                try:
+                    os.stat(_ROOT, dir_fd=current, follow_symlinks=False)
+                except FileNotFoundError:
+                    return
+                raise CheckpointError('Checkpoint inventory changed during inspection.')
+        with _directory(_ROOT, parent) as root:
             fcntl.flock(root, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            for index, entry in enumerate(entries):
-                if index >= _MAX_ENTRIES:
-                    raise CheckpointError('Too many checkpoint entries. Inspect a specific step instead.')
-                name = entry.name
-                if private := re.fullmatch(r'\.(writing|retiring)-[0-9a-f]{32}', name):
-                    if private[1] == 'writing':
-                        unpublished += 1
-                    continue
-                if not re.fullmatch('step-(0|[1-9][0-9]{0,18})', name):
-                    raise CheckpointError(f'Unrecognized checkpoint slot {name!r}.')
-                step = int(name[5:])
-                _slot(step)
-                steps.append(step)
-            yield root, sorted(steps), unpublished
-            # A rename can leave the locked directory intact but detached from the run.
+            steps, unpublished = _slots(root)
+            yield root, steps, unpublished
+            # A manual transfer need not honor the writer lock. Check both the
+            # directory identity and the listing, including steps outside the audit.
             with _directory(output) as current, _directory(_ROOT, current) as live:
                 if not os.path.samestat(os.fstat(root), os.fstat(live)):
                     raise CheckpointError('Checkpoint directory replaced during inspection.')
+                if _slots(live) != (steps, unpublished):
+                    raise CheckpointError('Checkpoint inventory changed during inspection.')
 
 
 def discover(output):

@@ -1,0 +1,142 @@
+diff --git a/tests/test_tuldok_diagnose_products.py b/tests/test_tuldok_diagnose_products.py
+index c36e14a1..87e9c8b5 100644
+--- a/tests/test_tuldok_diagnose_products.py
++++ b/tests/test_tuldok_diagnose_products.py
+@@ -118,3 +118,63 @@ class DiagnoseProducts(unittest.TestCase):
+         self.assertEqual(result.returncode, 1)
+         self.assertEqual(result.stdout, '')
+         self.assertIn('cycle', result.stderr)
++
++    def large_data(self):
++        path = self.root/self.data/'output'
++        path.write_bytes(b'd'*integrity.PARALLEL_BYTES)
++        self.meta['products'][-1]['content_sha256'] = integrity.tree_digest(path.parent)
++        self.save()
++        integrity._files.close()
++        return path
++
++    def test_verify_another_run_while_reading_dataset_and_recheck_changed_file(self):
++        from threading import Event
++
++        path = self.large_data()
++        started, walked = Event(), Event()
++        read, digest = integrity.ReadAhead._read, integrity.tree_digest
++
++        def mutate(item):
++            if item[0] == str(path):
++                read(item)
++                started.set()
++                self.assertTrue(walked.wait(5))
++                path.write_bytes(b'x'*integrity.PARALLEL_BYTES)
++            else:
++                read(item)
++
++        def visit(root, **kwargs):
++            if root.name != self.data:
++                self.assertTrue(started.wait(5))
++                walked.set()
++            return digest(root, **kwargs)
++
++        with patch('os.sched_getaffinity', return_value={0, 1}), \
++                patch.object(integrity.ReadAhead, '_read', staticmethod(mutate)), \
++                patch.object(integrity, 'tree_digest', visit):
++            rows = v1.diagnose_saved_products(self.root)['products']
++        self.assertEqual([r['run_id'] for r in rows], [self.other, self.score, self.fit, self.data])
++        self.assertEqual(rows[-1]['tree'], 'changed')
++        self.assertEqual(rows[0]['inputs'], 'incomplete')
++
++    def test_no_worker_or_unavailable_worker_checks_all_files(self):
++        path = self.large_data()
++        with patch('os.sched_getaffinity', return_value={1}), \
++                patch('concurrent.futures.ThreadPoolExecutor.submit') as submit:
++            self.assertTrue(v1.diagnose_saved_products(self.root)['complete'])
++            submit.assert_not_called()
++        path.write_bytes(b'x'*integrity.PARALLEL_BYTES)
++        with patch('os.sched_getaffinity', return_value={1, 2}), \
++                patch('concurrent.futures.ThreadPoolExecutor.submit', side_effect=RuntimeError) as submit:
++            rows = v1.diagnose_saved_products(self.root)['products']
++            self.assertEqual(rows[-1]['tree'], 'changed')
++            submit.assert_called_once()
++
++    def test_failed_verification_joins_started_work(self):
++        import threading
++        self.large_data()
++        with patch('os.sched_getaffinity', return_value={0, 1}), \
++                patch.object(integrity, 'tree_digest', side_effect=ValueError('walk interrupted')):
++            with self.assertRaisesRegex(v1.Error, 'walk interrupted'):
++                v1.diagnose_saved_products(self.root)
++        self.assertFalse(any(t.name.startswith('tuldok-diagnose') for t in threading.enumerate()))
+diff --git a/tuldok_project/integrity.py b/tuldok_project/integrity.py
+index 004fc6ae..5792522f 100644
+--- a/tuldok_project/integrity.py
++++ b/tuldok_project/integrity.py
+@@ -202,6 +202,35 @@ class ReadAhead:
+             for _ in results:
+                 pass
+
++    def ready(self, pool):
++        """Yield roots for a serial verification walk while other trees are being prefetched."""
++        roots, self._roots = list(self._roots), ()
++        if pool is None or not _files.writable:
++            yield from roots
++            return
++
++        # Bound futures and leave small leaves to the verification walk.
++        candidates = ((item[1][2], root, item) for root in roots for item in self._unread(os.fspath(root))
++                      if item[1][2] >= CHUNK//4)
++        pending = list(islice(candidates, 256))
++        candidates.close()
++        if sum(size for size, _, _ in pending) < PARALLEL_BYTES:
++            yield from roots
++            return
++
++        jobs = {root: [] for root in roots}
++        largest = dict.fromkeys(roots, 0)
++        for size, root, item in sorted(pending, reverse=True, key=lambda entry: entry[0]):
++            try:
++                jobs[root].append(pool.submit(self._read, item))
++            except RuntimeError:
++                break  # The final walk will read any unscheduled files.
++            largest[root] = max(largest[root], size)
++        for root in sorted(roots, key=largest.get):
++            for job in jobs[root]:
++                job.result()
++            yield root
++
+     def _unread(self, root):
+         directories = [(root, '')]
+         while directories:
+diff --git a/tuldok_project/saved_products.py b/tuldok_project/saved_products.py
+index f1511d33..4c6b2439 100644
+--- a/tuldok_project/saved_products.py
++++ b/tuldok_project/saved_products.py
+@@ -663,6 +663,19 @@ def paired_trees(left, right):
+
+ def _tree_conditions(root, products, names):
+     """Missing or unreadable trees must not suppress the other observations."""
++    from concurrent.futures import ThreadPoolExecutor
++    from contextlib import nullcontext
++
++    try:
++        workers = min(3, len(os.sched_getaffinity(0))-1)
++    except OSError:
++        workers = 0
++    manager = ThreadPoolExecutor(workers, thread_name_prefix='tuldok-diagnose') if workers > 0 else nullcontext()
++    with manager as pool:
++        return _scan_trees(root, products, names, pool)
++
++
++def _scan_trees(root, products, names, pool):
+     states = {}
+     for start in range(0, len(products), 16):
+         paths = {}
+@@ -680,7 +693,8 @@ def _tree_conditions(root, products, names):
+             except OSError:
+                 states[run] = 'unreadable'
+         ahead = integrity.ReadAhead(paths)
+-        for path, row in paths.items():
++        for path in ahead.ready(pool):
++            row = paths[path]
+             try:
+                 digest = integrity.tree_digest(path, ahead=ahead)
+             except OSError:

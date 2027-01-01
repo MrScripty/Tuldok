@@ -1193,6 +1193,68 @@ class Conditions(unittest.TestCase):
         self.assertIn(self.rows[0]['run_id'], failed.stderr)
         self.assertIn(self.rows[0]['subject'], failed.stderr)
 
+    def test_joint_budget_keeps_every_case_and_charges_each_group(self):
+        self.with_second_metric()
+        expected = self.paired_metrics(follow=True)
+        with patch.object(study_limits, 'MAX_ROWS', 20):
+            with self.assertRaisesRegex(v1.Error, 'readings'):
+                self.paired_metrics(follow=True)
+            with self.assertRaisesRegex(v1.Error, '39'):
+                self.paired_metrics(reading_limit=39, follow=True)
+            with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
+                self.assertEqual(expected, self.paired_metrics(reading_limit=40, follow=True))
+                self.assertEqual(reads.call_count, 4)
+            subset = dict(prefix='1', count=1)
+            with self.assertRaisesRegex(v1.Error, '39'):
+                self.paired_metrics(reading_limit=39, case_subset=subset)
+            self.assertEqual(self.paired_metrics(reading_limit=40, case_subset=subset)['cases'], 1)
+            # Seed 9, candidate y is consumed last. Damage a case outside the requested subset.
+            self.files[0]['values'][-1]['case'] = '3'
+            self.save()
+            with self.assertRaisesRegex(v1.Error, 'case|Case'):
+                self.paired_metrics(reading_limit=40, case_subset=subset)
+
+    def test_larger_total_does_not_remove_per_seed_or_byte_ceiling(self):
+        self.with_second_metric()
+        with patch.object(study_limits, 'MAX_ROWS', 19), self.assertRaisesRegex(v1.Error, '19.*seed'):
+            self.paired_metrics(reading_limit=40)
+        total = sum(p.stat().st_size for p in self.outputs.glob('*/values.json'))
+        with patch.object(study_limits, 'MAX_BYTES', total):
+            self.paired_metrics(reading_limit=40)
+        with (patch.object(study_limits, 'MAX_BYTES', total-1),
+              patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as captures,
+              self.assertRaises(v1.Error)):
+            self.paired_metrics(reading_limit=40)
+        self.assertEqual(captures.call_count, 4)
+        with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
+            with patch.object(study_limits, 'MAX_ROWS', 7), self.assertRaisesRegex(v1.Error, '8.*seed'):
+                self.paired_metrics(reading_limit=40)
+            with self.assertRaisesRegex(v1.Error, 'at least 16.*--reading-limit 16.*reading_limit=16'):
+                self.paired_metrics(reading_limit=15)
+            for bad in (True, 0, -1, 1.5, '40', 1_000_001):
+                with self.subTest(bad=bad), self.assertRaisesRegex(v1.Error, 'reading_limit'):
+                    self.paired_metrics(reading_limit=bad)
+            reads.assert_not_called()
+
+    def test_reading_limit_discovery_cli_and_joint_pairs(self):
+        metrics, pairs = self.metric_pair_fixture()
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--arms', 'arm', 'x', 'y')
+        opts = ('--metrics', *metrics, '--paired-change', 'describe', '--pair', *pairs[0], '--pair', *pairs[1])
+        expected = self.paired_metrics(metrics, paired_change='describe', metric_pairs=pairs[:2])
+        result = run(*args, *opts, '--reading-limit', '1000000', '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), expected)
+        for invalid in ((*args, *opts, '--reading-limit', '1'),
+                        (*args, *opts, '--reading-limit', '1000000', '--reading-limit', '99'),
+                        (*args[:4], 'error', *args[4:], '--reading-limit', '1000000')):
+            result = run(*invalid, '--json', database=False)
+            self.assertEqual((result.returncode, result.stdout), (1, ''), result.stderr)
+            self.assertIn('--reading-limit', result.stderr)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
+        prop = spec['arguments']['properties']['reading_limit']
+        self.assertEqual((prop['type'], prop['minimum'], prop['maximum'], prop['default']),
+                         ('integer', 1, 1_000_000, 200_000))
+
     def test_seed_metric_budget_checks_declared_minimum_before_parsing_then_counts_groups(self):
         self.with_second_metric()
         with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:

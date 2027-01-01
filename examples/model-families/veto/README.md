@@ -81,9 +81,12 @@ tu products "$root/project" --save-to "$base/outputs" --with-lineage
 python "$d/verify.py" "$root/project" "$base/outputs" > "$base/report.json"
 ```
 
-The verifier reads two sets of four metrics against one pinned
-inventory. All eight would exceed the 200,000-reading limit. It
-checks the producer of every fit and both branches of every decision.
+The verifier reads all eight metrics in one pinned comparison. It
+requests exactly 262,144 readings (64 evaluations × 512 cases × 8
+outcomes), checks each fit and replays both branches of every
+decision. The [earlier two-call check](../../../docs/plans/single-computer-ai-research/b91-joint-outcomes.md)
+gave the same four descriptive changes. The joint report also uses
+one primary outcome for all case overlap counts.
 For the retained **Steering veto** copy, clone the bundle and use the
 last command directly with its full outputs. The scores subset alone
 omits the previous evaluations. To compare the two independent copies

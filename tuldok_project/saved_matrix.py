@@ -97,7 +97,10 @@ def compare(project, root, design, *, benchmark, limit, expect_inventory):
     with saved_products.comparison_inputs(root, reference, verify_inputs=True, expect_inventory=pin) as selection:
         doc, path, report = _historical_matrix(project, design, reference, selection)
         metric, arms = report['metric'], report['arms']
-        seeds._check_seed_metric_budget(len(report['runs'])*len(arms), report['cases'], 1)
+        minimum = len(report['runs']) * len(arms) * report['cases']
+        if minimum > study_limits.MAX_ROWS:
+            raise ValueError(f'The full matrix needs at least {minimum:,} readings. '
+                             f'Choose a smaller complete panel within {study_limits.MAX_ROWS:,} readings.')
         read = seeds.panel_scores(root, reference.split('/')[1], doc, path, [metric])
         levels = {arm: [] for arm in arms}
         gaps = {arm: [] for arm in arms[1:]}

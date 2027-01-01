@@ -533,7 +533,8 @@ class Managed(BuildCase):
         text = run(*command, database=False)
         self.assertEqual(text.returncode, 0, text.stderr)
         self.assertIn('wide minus base', text.stdout)
-        for suffix in [('--arms', 'variant', 'base', 'wide'), ('--follow',), ('--matrix', 'other.json')]:
+        for suffix in [('--arms', 'variant', 'base', 'wide'), ('--follow',), ('--matrix', 'other.json'),
+                       ('--reading-limit', '300000'), ('--seed-key', 'seed')]:
             self.assertNotEqual(run(*command, *suffix, database=False).returncode, 0)
         for path in ('../study.json', '/study.json', 'missing.json', 'project/tuldok.json'):
             with self.assertRaises(v1.Error):
@@ -545,6 +546,25 @@ class Managed(BuildCase):
         (output/fit['run_id']/'weights.json').write_text('damaged')
         with self.assertRaises(v1.Error):
             read(self.folder, output, 'study.json')
+
+    def test_saved_matrix_keeps_all_candidates_and_charges_the_complete_panel(self):
+        self.design['arms'].append(dict(name='thin', settings=dict(width=1, variant='thin'), flops_per_step=100))
+        self.design['seeds'].reverse()
+        self.file.write_text(json.dumps(self.design))
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        report = v1.compare_saved_matrix(self.folder, output, 'study.json', limit=1)
+        self.assertEqual(report['arms'], ['base', 'wide', 'thin'])
+        self.assertEqual([row['seed'] for row in report['runs']], [5, 2])
+        wide, thin = report['comparisons']
+        self.assertEqual(wide['by_seed'], [5, 2])
+        self.assertEqual(thin['by_seed'], [-5, -2])
+        self.assertEqual((len(wide['regressions']), wide['regressed_cases'], thin['regressed_cases']), (1, 6, 0))
+        with patch.object(matrix_design.study_limits, 'MAX_ROWS', 35):
+            with self.assertRaisesRegex(v1.Error, 'at least 36 readings'):
+                v1.compare_saved_matrix(self.folder, output, 'study.json', limit=1)
 
     def test_saved_matrix_refuses_incomplete_or_relabelled_panels(self):
         import subprocess

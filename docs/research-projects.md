@@ -1182,6 +1182,12 @@ Choose a new checkout outside both the project home and the backup.
 tu recover-project "$BACKUP" "$CHECKOUT" --expect "$SAVED_SHA256"
 ```
 
+If Tuldok cannot open PostgreSQL, check that the server is running.
+Compare the host or socket, port, database and login with the selected
+local profile. Check for an override in `TULDOK_DATABASE_URL` or
+`--database-url`. Keep credentials out of shared logs. Correct the
+connection and retry with the original backup and digest.
+
 Open the printed folder in the same profile. The operation keeps
 local Git branches, tags, recorded runs, saved products and interrupted
 checkpoints. It refuses an existing project schema, project storage

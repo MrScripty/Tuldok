@@ -100,6 +100,91 @@ class SavedCases(unittest.TestCase):
         self.record()
         return [inputs[row['run_id']] for row in self.rows]
 
+    def duration_scores(self, direction='lower', units='s'):
+        self.doc['metrics'][0].update(title='Timing error', better=direction, units=units)
+        self.definition.write_text(json.dumps(self.doc))
+        self.rows[0]['commit'] = self.commit()
+        times = [(str(i), view, i if view == 'l' else 5-i) for i in range(6) for view in ('l', 'r')]
+        self.save(0, times, [(case, view, 2) for case, view, _ in reversed(times)])
+
+    def within(self, **options):
+        return v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', None, 'error',
+                                      baseline_metric='seconds', **options)
+
+    def test_rank_two_outcomes_of_one_verified_evaluation(self):
+        from jsonschema import Draft202012Validator
+        self.duration_scores()
+        (self.root / self.rows.pop()['run_id']).rename(self.root.parent / 'unrelated')
+        self.record()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as verify:
+            report = self.within(limit=1)
+            self.assertEqual(verify.call_count, 1)
+        self.assertEqual(report['evaluation']['run_id'], self.rows[0]['run_id'])
+        self.assertFalse(report['fit_lineage_verified'])
+        self.assertEqual(report['units'], 's')
+        ranking = report['ranking']
+        self.assertTrue(ranking['complete'])
+        self.assertEqual(ranking['rows'], [dict(case='0', group='view=r', candidate=5, baseline=2, difference=3)])
+        self.assertEqual(ranking['omitted'], 11)
+        self.assertEqual(ranking['counts']['regressed'], 6)
+        self.assertEqual(ranking['counts']['tied'], 2)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_cases']
+        self.assertEqual(set(report), set(spec['result_variants'][report['format']]))
+        check = Draft202012Validator(spec['arguments'])
+        call = dict(project='x', directory='y', benchmark='score', subject='fit-a', baseline=None, metric='error')
+        self.assertFalse(check.is_valid(call))
+        call['baseline_metric'] = 'seconds'
+        check.validate(call)
+        self.assertFalse(check.is_valid(dict(call, baseline='zero')))
+        self.assertFalse(check.is_valid(dict(call, also=['time'])))
+        args = ('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'error',
+                '--baseline-metric', 'seconds', '--limit', '1')
+        cli = run(*args, '--json', database=False)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), report)
+        text = run(*args, database=False)
+        self.assertIn('error minus seconds', text.stdout)
+        self.assertIn('one saved evaluation', text.stdout)
+        for extra in (['--baseline-metric', 'other'], ['--also', 'other']):
+            invalid = run(*args, *extra, '--json', database=False)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertEqual(invalid.stdout, '')
+        (self.root / self.rows[0]['run_id'] / 'unexpected').touch()
+        with self.assertRaisesRegex(v1.Error, 'identity'):
+            self.within()
+
+    def test_within_pair_keeps_the_same_groups_and_levels(self):
+        self.duration_scores()
+        axis = ['view', 'l', 'r']
+        averaged = self.within(average_over=axis)['ranking']
+        self.assertEqual(averaged['counts']['regressed'], 6)
+        self.assertEqual(averaged['rows'][0]['difference'], 0.5)
+        traced = self.within(trace_over=axis, limit=1)['ranking']
+        self.assertEqual([p['difference'] for p in traced['rows'][0]['trace']], [-2, 3])
+        self.save(0, [('0', 'l', 1), ('1', 'l', None)], [('0', 'r', 1), ('1', 'l', 1)])
+        ranking = self.within()['ranking']
+        self.assertFalse(ranking['complete'])
+        self.assertEqual(ranking['counts'], dict(regressed=0, improved=0, tied=0, unavailable=1,
+                                                 candidate_only=1, baseline_only=1))
+        cli = run('compare-saved-cases', self.project, self.root, 'score', 'fit-a', 'error',
+                  '--baseline-metric', 'seconds', database=False)
+        self.assertEqual(cli.returncode, 3, cli.stderr)
+        with self.assertRaisesRegex(v1.Error, 'matching'):
+            self.within(trace_over=axis)
+
+    def test_within_pair_refuses_ambiguous_requests_and_incompatible_scales(self):
+        self.duration_scores(direction='higher')
+        with self.assertRaisesRegex(v1.Error, 'direction'):
+            self.within()
+        self.duration_scores(units='ms')
+        with self.assertRaisesRegex(v1.Error, 'units'):
+            self.within()
+        for baseline, other, also in [('zero', 'seconds', []), (None, None, []), (None, 'error', []),
+                                      (None, 'seconds', ['extra']), (None, 4, [])]:
+            with self.subTest(baseline=baseline, metric=other), self.assertRaises(v1.Error):
+                v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', baseline, 'error',
+                                       baseline_metric=other, also=also)
+
     def test_only_historical_links_apply_to_a_subset_including_a_constant(self):
         expected = self.read()
         self.links()
