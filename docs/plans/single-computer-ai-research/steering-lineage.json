@@ -135,6 +135,42 @@
       "evaluations": 64,
       "used_fits": 64,
       "cohort": 7
+    },
+    {
+      "name": "depth",
+      "revision": "56af89e0043ef79f891e8dd713cd07fa36ea0903",
+      "inventory": "716b48a62eed80d7996fdd6af7e8db65be8cd091f41e245f2f8a4a0c1511d39e",
+      "replay_inventory": "1a7b59149bdc80a6d18c95ca9d25d65055da3aa5f8143161f05c2dc65881248b",
+      "evaluations": 24,
+      "used_fits": 24,
+      "cohort": 20
+    },
+    {
+      "name": "packing",
+      "revision": "9e5aa888c2d1cbe71d7e6614bc421e57641443a6",
+      "inventory": "716b48a62eed80d7996fdd6af7e8db65be8cd091f41e245f2f8a4a0c1511d39e",
+      "replay_inventory": "1a7b59149bdc80a6d18c95ca9d25d65055da3aa5f8143161f05c2dc65881248b",
+      "evaluations": 24,
+      "used_fits": 24,
+      "cohort": 20
+    },
+    {
+      "name": "margin",
+      "revision": "a5594a877672910901b27ef17aa439de9ec2b71b",
+      "inventory": "af9f936258f2db93c76020cccdcff7413f2230527ccc28ba4d883860e9e2ac32",
+      "replay_inventory": "c3be5ff46115cd77650ade8c66e09b95d6d848725401f5c51a2202a585c8a8c1",
+      "evaluations": 24,
+      "used_fits": 24,
+      "cohort": 20
+    },
+    {
+      "name": "latency",
+      "revision": "f6c1a0cb32a2a087c16de864b565acacdad18ad3",
+      "inventory": "af9f936258f2db93c76020cccdcff7413f2230527ccc28ba4d883860e9e2ac32",
+      "replay_inventory": "c3be5ff46115cd77650ade8c66e09b95d6d848725401f5c51a2202a585c8a8c1",
+      "evaluations": 24,
+      "used_fits": 24,
+      "cohort": 20
     }
   ],
   "replay_inventory": "4e27ce3ec342253bda57d0a428aa20354fb0cccbc07828352abaf310dbaf77f1"

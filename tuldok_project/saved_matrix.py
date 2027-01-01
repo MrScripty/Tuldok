@@ -9,9 +9,8 @@ from . import study_limits
 class _Historical:
     """Only regular documents at the evaluation commit can supply matrix inputs."""
 
-    def __init__(self, revision, manifest, design, reference, rows):
+    def __init__(self, revision, project_id, design, reference, rows):
         self.revision = revision
-        self.base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
         names = [design.get('recipe'), design.get('validation')]
         if 'final' in design:
             names.append(design['final'])
@@ -19,11 +18,14 @@ class _Historical:
                    for i, name in enumerate(names)):
             raise ValueError('Choose recipe and benchmark templates in the committed design.')
         refs = dict.fromkeys([reference, *names])
-        files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in refs}, {},
-                                  following=saved_cases._recipe_hints(rows))
-        if files is None:
-            raise ValueError(f'Restore the matrix templates at {revision.commit}.')
-        self.definitions = {ref: raw.decode('utf-8') for ref, raw in zip(refs, files, strict=True)}
+        limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
+        limits.update({ref+'.json': folder.DEFINITION_LIMIT for ref in refs})
+        files = revision.required(limits, {}, following=saved_cases._recipe_hints(rows), report_missing=True)
+        self.manifest = saved_cases.checked_manifest(next(files), project_id)
+        self.base = snapshot.committed_code_root(revision.prefix, self.manifest.get('code_root', '.'))
+        definitions = dict(zip(refs, files, strict=True))
+        self.panel = saved_cases.checked_benchmark(definitions[reference], reference, rows)
+        self.definitions = {ref: raw.decode('utf-8') for ref, raw in definitions.items()}
         for ref in names:
             kind = documents.KINDS[ref.split('/')[0]]
             doc = documents.decode(self.definitions[ref])
@@ -62,11 +64,11 @@ def _historical_matrix(project, design, reference, selection):
         raise ValueError('Choose a repository-relative matrix design filename.')
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at one commit.')
-    doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
-    revision, manifest = projects[rows[0]['commit']]
+    revision = snapshot.ProjectDocuments(project, commit=rows[0]['commit'], exact=True)
     raw, = revision.required_regular([design], folder.DEFINITION_LIMIT)
     spec = documents.decode(raw)
-    source = _Historical(revision, manifest, spec, reference, rows)
+    source = _Historical(revision, project_id, spec, reference, rows)
+    doc, path, digest = source.panel
     matrix = matrix_design.expand(source, spec, validation_report=True, settings_reader=source.settings)
     if matrix.target() != reference:
         raise ValueError('The design does not select this validation benchmark.')
@@ -77,7 +79,7 @@ def _historical_matrix(project, design, reference, selection):
     directions = [m.get('better') for m in doc['metrics'] if m['id'] == metric]
     if directions not in (['higher'], ['lower']):
         raise ValueError('Declare a better direction for the primary matrix metric.')
-    checked = seeds.checked_recipes(project, revision, manifest, doc, rows, trace, expected=expected)
+    checked = seeds.checked_recipes(project, revision, source.manifest, doc, rows, trace, expected=expected)
     by_subject = {subject['name']: identity for subject, _, identity in checked}
     arms = matrix.panel()
     roster = [dict(seed=seed, arms={arm: by_subject[matrix.subject(arm, seed)] for arm in arms})
@@ -90,7 +92,8 @@ def _historical_matrix(project, design, reference, selection):
     return doc, path, report
 
 
-def compare(project, root, design, *, benchmark, limit, expect_inventory):
+def compare(project, root, design, *, benchmark, limit, expect_inventory, case_ids=None, follow=False):
+    seeds.check_case_selection(case_ids, follow)
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
     reference, pin = _selection(root, benchmark, expect_inventory)
@@ -104,6 +107,7 @@ def compare(project, root, design, *, benchmark, limit, expect_inventory):
         read = seeds.panel_scores(root, reference.split('/')[1], doc, path, [metric])
         levels = {arm: [] for arm in arms}
         gaps = {arm: [] for arm in arms[1:]}
+        retained = {arm: [] for arm in arms} if case_ids is not None or follow else None
         labels = None
         for pair in report['runs']:
             for arm, row in pair['arms'].items():
@@ -113,14 +117,23 @@ def compare(project, root, design, *, benchmark, limit, expect_inventory):
                     cases = sorted({case for case, _ in labels})
                     if len(cases) != report['cases']:
                         raise ValueError('Case count differs from the benchmark declaration.')
-                levels[arm].append(seeds._mean(seeds._case_means(panel)))
+                scores = seeds._case_means(panel)
+                levels[arm].append(seeds._mean(scores))
+                if retained is not None:
+                    retained[arm].append(scores)
                 if arm == arms[0]:
                     control = panel
                 else:
                     gaps[arm].append(seeds._case_means(panel, control))
     report['levels'] = {arm: dict(mean=seeds._mean(scores), by_seed=scores) for arm, scores in levels.items()}
     report['comparisons'] = []
+    if retained is not None:
+        positions = {case: i for i, case in enumerate(cases)}
     for arm, values in gaps.items():
-        losses, _, _ = seeds._regressions(cases, values, report['better'], limit, None)
+        losses, _, ranked = seeds._regressions(cases, values, report['better'], limit, None)
+        if retained is not None:
+            selected = [row['case'] for row in losses['regressions']] if follow else case_ids
+            losses['case_details'] = seeds._seed_case_details(positions, selected, ranked, retained[arms[0]],
+                                                             retained[arm], values)
         report['comparisons'].append(dict(candidate=arm, **seeds._summary(values), **losses))
     return report

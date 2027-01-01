@@ -944,7 +944,8 @@ def _parser(only=None):
                           help='compare 1 to 8 outcomes and count losses on every seed')
     outcomes.add_argument('--matrix', action='append', metavar='DESIGN',
                           help='use the repository-relative validation design at the saved commit and verify inputs')
-    seeds.add_argument('--arms', nargs='+', help='setting name, baseline and every candidate label')
+    seeds.add_argument('--arms', nargs='+',
+                       help='setting name, baseline and candidate labels, or just setting and value for within-arm')
     details = seeds.add_mutually_exclusive_group()
     details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
                          help='show both scores and differences by seed for a case on every metric, repeat for more')
@@ -957,8 +958,9 @@ def _parser(only=None):
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
-    seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds'], action='append',
+    seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds', 'within-arm'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
+                            'within-arm compares outcomes on one arm (--arms SETTING VALUE). '
                             'by-arm also shows each arm’s own improvement. '
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
@@ -3713,9 +3715,8 @@ def _compare_saved_seeds(arguments, pin):
         return 1
     if arguments.matrix:
         if (len(arguments.matrix) != 1 or arguments.arms or arguments.seed_key is not None or arguments.arm_type
-                or arguments.pair or arguments.paired_change or arguments.case_prefix or arguments.case_ids
-                or arguments.follow):
-            print('Use one --matrix design without manual settings, case or metric selections.', file=sys.stderr)
+                or arguments.pair or arguments.paired_change or arguments.case_prefix):
+            print('Use one --matrix design without manual settings, subsets or metric selections.', file=sys.stderr)
             return 1
     elif not arguments.benchmark or not arguments.arms:
         print('Give a benchmark and --arms, or use --matrix DESIGN.', file=sys.stderr)
@@ -3733,7 +3734,7 @@ def _compare_saved_seeds(arguments, pin):
             return 1
     if arguments.pair:
         if not arguments.paired_change:
-            print('Use --pair with --paired-change describe, by-arm or independent-seeds.', file=sys.stderr)
+            print('Use --pair with --paired-change describe, by-arm, within-arm or independent-seeds.', file=sys.stderr)
             return 1
         options['metric_pairs'] = arguments.pair
     if arguments.paired_change:
@@ -3751,7 +3752,7 @@ def _compare_saved_seeds(arguments, pin):
             report = v1.compare_saved_matrix(
                 arguments.project, arguments.directory, arguments.matrix[0],
                 benchmark=arguments.benchmark, limit=arguments.limit,
-                expect_inventory=pin)
+                case_ids=arguments.case_ids, follow=arguments.follow, expect_inventory=pin)
         else:
             compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
             report = compare(arguments.project, arguments.directory, arguments.benchmark,
@@ -3774,6 +3775,9 @@ def _compare_saved_seeds(arguments, pin):
               f"with prefix {selection['prefix']!r}")
     changes = [report['paired_change']] if 'paired_change' in report else report.get('paired_changes', [])
     for change in changes:
+        if change['positive_means'] == 'improvement':
+            _print_within_arm(report, change)
+            continue
         _, base, candidate = report['arms']
         counts = change['seed']
         print(f"Paired change · {change['before']} to {change['after']} · "
@@ -3798,6 +3802,22 @@ def _compare_saved_seeds(arguments, pin):
     return 0
 
 
+def _print_within_arm(report, change):
+    counts = change['seed']
+    print(f"{report['arms'][1]} · {change['before']} to {change['after']} · mean improvement {change['mean']:+.6g}")
+    print(f"  {counts['positive']} improved · {counts['negative']} worsened · {counts['tied']} tied")
+    if bounds := counts['omit_one_range']:
+        print(f"  Omit one seed · [{bounds[0]:+.6g}, {bounds[1]:+.6g}]")
+    ranking = change['ranking']
+    print(f"  {ranking['regressed_cases']} cases worse on average · after minus before, {change['better']} is better")
+    for row in ranking['regressions']:
+        print(f"  {row['case']!r} · {row['mean']:+.6g} · worse on {row['worse']} of {len(report['runs'])} seeds")
+    for case in ranking.get('case_details', []):
+        print(f"  Case {case['case']!r} · mean difference {case['mean']:+.6g}")
+        for run, a, b in zip(report['runs'], case['baseline'], case['candidate'], strict=True):
+            print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
+
+
 def _print_seed_outcomes(report, row):
     higher = report['better'] == 'higher'
     counts = row['seed']
@@ -3820,6 +3840,12 @@ def _print_seed_comparison(report):
     if matrix:
         print(f"Validation design {report['design_path']} at {report['commit']} · compute compliance unchecked")
     baseline = report['arms'][0 if matrix else 1]
+    if matrix and any(row.get('case_details') for row in report['comparisons']):
+        fits = report['fit_inputs']['by_evaluation']
+        for run in report['runs']:
+            for arm, item in run['arms'].items():
+                key = item['run_id']
+                print(f"  seed {run['seed']} · {arm} · evaluation {key} · fit {fits[key]['run_id']}")
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
@@ -3838,14 +3864,15 @@ def _print_seed_comparison(report):
                   f"{overlap['tied']} tied · {overlap['unanimous_both']} worse on every seed for both")
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
+        prefix = '' if matrix else report['arms'][0]+'='
         for case in row.get('case_details', []):
             rank = case['regression_rank']
             position = 'no mean loss' if rank is None else f'loss rank {rank}'
             print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
             for run, base, candidate, gap in zip(report['runs'], case['baseline'], case['candidate'],
                                                   case['by_seed'], strict=True):
-                print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
-                      f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+                print(f"    seed {run['seed']} · {prefix}{baseline} {base:.6g} · "
+                      f"{prefix}{row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
 
 
 def _switch_scores(report):

@@ -4855,8 +4855,9 @@ A current product is **out of date** when:
   benchmark recipes. Whole-project status checks all current products. Each
   check walks the relevant trees again. Hashing streams in 1 MiB chunks.
   A process reuses a file hash only while the path, device, inode, size,
-  modification time and change time match. Its temporary SQLite index has a
-  2 MiB page cache and a 64 MiB size limit. If full or unavailable, Tuldok
+  modification time and change time match. The first 16,384 paths stay in
+  memory. Additional paths use a temporary SQLite index with a 2 MiB
+  page cache and a 64 MiB size limit. If full or unavailable, Tuldok
   hashes uncached files on demand and retains any usable entries. A new
   process starts cold. The index never travels with a project.
   Use a local filesystem with reliable nanosecond change times. Keep products
@@ -5740,9 +5741,14 @@ Only dense strided CPU and CUDA tensors with accessible
 storage are supported. Unsupported tensors such as sparse, nested,
 uninitialized or meta tensors increment `skipped_tensors` for the phase.
 The counts then describe only the measurable subset. The traversal
-visits dictionary values and list or tuple items, ignoring scalar
-metadata. Pass tensors from custom objects explicitly. It stops with
-an error above 200,000 visited nodes or depth 64.
+visits mapping values and list or tuple items, ignoring scalar
+metadata. It keeps visited containers alive until it finishes the
+current category. This prevents [temporary wrappers around different
+tensors](../plans/single-computer-ai-research/g44-phase-inspection.md)
+from being mistaken for a cycle. Keep the tensors themselves live
+throughout the snapshot. Pass tensors from other custom objects
+explicitly. The walk stops with an error above 200,000 visited nodes
+or depth 64.
 
 For CUDA tensors the helper can read the existing
 [PyTorch allocator counters](https://docs.pytorch.org/docs/2.12/generated/torch.cuda.memory.memory_stats.html).
@@ -7453,6 +7459,13 @@ after the export directory. For example, use `"$copy" span-validation
 --matrix design.json`. The command refuses ambiguity, incomplete
 panels and selections spanning several evaluation commits.
 
+If the reader asks for a regular file at a commit, check the named
+path in that revision of the original repository. A symlink cannot
+stand in for a template. Confirm that the project folder has the same
+repository-relative path as it did during evaluation. If the template
+was absent at that commit, request the matching study and export.
+Editing the current checkout cannot repair the historical evidence.
+
 The design supplies the primary metric, seed order and control
 (first arm). Tuldok expands it with the historical templates and
 checks the generated validation panel and all recipes byte for byte.
@@ -7464,8 +7477,17 @@ The report ranks mean case regressions for each candidate. The
 display limit ranges from 1 to 200 and defaults to 20. Every case
 still counts. Use `--json` for [run identities and per-seed
 differences](script-v1.md#recover-a-saved-matrix-comparison).
+
+Add `--case ID` for a particular validation case. Repeat it for up to
+200 distinct IDs, including cases that improved. Alternatively, add
+`--follow` to inspect each candidate's displayed regressions. A
+candidate with no losses has an empty selection. Both options show
+each seed's scores and signed difference, with evaluation and fit
+IDs for the arms in the design. A named case keeps its full rank
+even outside the displayed list.
+
 Use the [explicit comparison](#compare-saved-seeds-offline) for
-manual labels, other metrics or selected cases. Use the managed
+manual labels or other metrics. Use the managed
 matrix report to check compute and uncertainty. This read uses
 the declared final template if present and leaves final scores alone.
 
@@ -7695,6 +7717,35 @@ cases for the means, paired changes and rankings. The display limit
 only changes the length of the ranked list. Repeating the comparison
 for another prefix reuses the fits. Separate requests share no
 multiple-testing correction. See the [Python contract](script-v1.md#separate-fresh-and-historical-cases).
+
+##### Did the same trained models do better under a different policy?
+
+Use `within-arm` for two or more comparable outcomes recorded in
+each evaluation on one set of training seeds. For example, a steering
+study scores several policies on each starting state. Compare
+four-step feedback against two-step feedback and passive drift on
+the same countdown fits. Set `pin` to the separately recorded inventory
+SHA-256 for the trusted export.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" depth --arms signal clock \
+  --metrics lookahead feedback drift --paired-change within-arm \
+  --pair lookahead feedback --pair drift feedback --expect-inventory "$pin" \
+  --limit 3 --follow
+```
+
+This requires all subjects in the committed benchmark to use that
+one setting value. It cannot select one arm out of a larger study.
+For two training arms use `by-arm`. With only two outcomes, list them
+in before and after order and omit `--pair`.
+
+Positive mean improvement always favors the second policy. Individual
+case differences are raw after minus before. Check the printed better
+direction when interpreting them. The worst cases can regress even
+when every fit improves overall. Use `--follow` to see the first pair's
+displayed losses for every requested pair, or `--case ID` to inspect
+a particular start. Cases from the same fit do not increase the
+training seed count. This mode reports descriptive results only.
 
 ##### Which arm benefits more from a change?
 

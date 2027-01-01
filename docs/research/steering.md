@@ -65,17 +65,49 @@ persisted, yet most of the mean disadvantage disappeared. A count alone
 would hide how much room remained to reduce the cost. Choosing the path
 with the cheapest possible finish then handing control back to the
 learned policy made the average result worse on all four countdown
-panels. A question for fresh fits is whether predicting how well that
-particular policy can finish helps it choose a better path.
+panels.
+
+## Is the controller worth simulating for two more commands?
+
+**Predicting the controller's response helped.** In
+[F20 · Steering depth](https://github.com/MrScripty/Tuldok/pull/719),
+all 24 newly trained countdown policies reduced mean cost when the
+forecast grew from two commands to four. Giving the simulator the
+same horizon but assuming the controller would simply coast for
+the extra two commands made mean cost worse. That control suggests
+that predicting the next corrective actions mattered.
+
+[F21 · Steering packing](https://github.com/MrScripty/Tuldok/pull/724)
+ran the same forecasts with fewer network calls. Batching kept
+every command and cut four-step CPU time by about 29%. Four steps
+still took 41–42% longer than two with both implementations batched.
+
+We then asked which decisions deserved extra work. On fresh starts,
+[F22 · Steering margin](https://github.com/MrScripty/Tuldok/pull/725)
+extended the closest quarter of decisions at each tick, rounded down.
+These were decisions where the predicted costs of coasting and applying
+thrust were similar. This recovered 49.29% of the full improvement,
+just short of the 50% target, on 24.28% of the extra network inputs.
+
+**Counting inputs overstated the time saved.** In
+[F23 · Steering latency](https://github.com/MrScripty/Tuldok/pull/727)
+the same rule still made 79% of the additional calls. It saved 7–8%
+of elapsed CPU time against full depth, missing the 10% target.
+Extending every decision in batches of four or more and skipping
+smaller batches retained 99.41% of the mean benefit at a 6% time
+saving. Eight controllers lost ground against full depth. We chose
+that rule after seeing the timings. It needs new validation starts.
 
 ## Which studies trained new policies?
 
 Open **Research library** in the Map and search for **Reinforcement
-learning**. Follow **Study family** back from “Could better steering have
-rescued the early choice?” to “Does one more steering prediction prevent
-costly coasts?”. Open an evaluation in that earlier study to find the fit.
-A follow-up link records how questions evolved. The evaluation's recorded
-recipe input identifies the training run.
+learning**. Search for “forecasts actually save time” to find the latest
+timing analysis. Follow **Study family** to “Which steering decisions
+deserve extra predictions?” and select a recorded evaluation. Its
+**Subject model** leads to the training run in Steering depth.
+Steering packing sits between those studies in the family tree
+because it changed how we computed a forecast, without training a
+new controller.
 
 | Study | Training runs used | What changed |
 | --- | ---: | --- |
@@ -85,18 +117,28 @@ recipe input identifies the training run.
 | F7 | 96 | Trained countdown, zero and shuffled inputs at 32 fresh seeds. |
 | F8 through F18 | 64 from F7 | Reused the same 32 countdown and zero pairs. Each study added 64 evaluations. |
 | F19 | 64 from F7 | Analyzed the existing F18 scores and added no training or evaluation runs. |
+| F20 | 24 | Trained fresh countdown policies and compared forecasts on the same starts. |
+| F21 | 24 from F20 | Timed implementations against F20's existing evaluations. |
+| F22 | 24 from F20 | Kept the original fits and added 24 evaluations on new starts. |
+| F23 | 24 from F20 | Timed policies using F22's exports and recorded an exploratory comparison. |
 
-F3 through F19 are **17 follow-ups**. On January 1 we checked all 17 Git
-parents and Map links. Across the original exports we found 1,352 distinct
-product run IDs including 258 fit IDs. The F18 folder alone contained
+F3 through F23 are **21 follow-ups**. On January 1 we checked all 21 Git
+parents and Map links. Across the original exports we found 1,424 distinct
+product run IDs including 282 fit IDs. The F18 folder alone contained
 896 products because it also carried earlier work. Counting those files
 as independent fits would overstate the evidence.
 
-The separate replay had 128 different run IDs. All 64 evaluation trees
+The F19 replay of F18 had 128 different run IDs. All 64 evaluation trees
 matched their originals byte for byte. The 64 fits matched on model
 weights, training trace and step-180 checkpoint state. Their full
 directories differed, including timing and resource records. The replay
 checks reproduction and contributes no new independent seeds.
+
+The F20 replay trained 24 new copies with matching weights, traces and
+checkpoint states. The F22 replay used the original F20 run IDs with
+24 distinct score IDs. Both sets of scores matched their originals
+byte for byte. The F21 and F23 timing records point to the exact fit
+and evaluation IDs for each export. Timing repetitions add no fits.
 
 ### Verify the retained collection
 

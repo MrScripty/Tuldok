@@ -331,7 +331,8 @@ for change in result["comparisons"]:
 ```
 
 Pass a repository-relative `design` string. Optional keywords are
-`benchmark=None`, `limit=20` and `expect_inventory=None`. The
+`benchmark=None`, `limit=20`, `expect_inventory=None`, `case_ids=None`
+and `follow=False`. The
 [CLI selection rules](project-folder.md#recover-a-saved-matrix-comparison)
 apply. The export must include input links. Supply the trusted
 inventory digest to detect replacement of the entire export.
@@ -342,6 +343,13 @@ with an `arms` dictionary of evaluation identities. Look up the fit
 by evaluation run ID in `fit_inputs.by_evaluation`. The
 `design_sha256` covers the exact design file. The `matrix_id`
 identifies the design with its expanded template inputs.
+
+Pass `case_ids=["validation-4"]` for named cases in request order
+or `follow=True` for the first `limit` regressions per candidate.
+Either adds `case_details` to each comparison. Each row gives the
+case, its one-based `regression_rank` across all losses (`None` if
+it did not regress), the `mean` change and three arrays in seed
+order, `baseline`, `candidate` and `by_seed`.
 
 The `by_seed` differences follow `runs` order and subtract the
 control from each candidate. Matched readings are averaged within
@@ -468,11 +476,45 @@ candidate minus baseline over paired readings within each seed.
 Subtracting displayed means can give a different result through
 rounding. The `mean` weights seeds equally.
 
+## Compare policies within the same fits
+
+When a benchmark covers one training arm and scores several policies
+per fit, set `paired_change="within-arm"` and give the arm setting and
+its only value. For a trusted steering export use
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "depth", ["lookahead", "feedback"],
+    arms=["signal", "clock"], paired_change="within-arm",
+    expect_inventory=pin, limit=3, follow=True,
+)
+change = report["paired_change"]
+print(change["mean"], change["seed"]["omit_one_range"])
+for row in change["ranking"]["case_details"]:
+    print(row["case"], row["by_seed"])
+```
+
+The metrics keep their levels and have empty between-arm
+`comparisons`. The change has `positive_means="improvement"`, the
+common `better` direction, `mean`, `by_seed` and a `seed` sign and
+omission summary. Differences are paired before averaging groups
+within a case, cases within a seed and seeds equally. Both metrics
+must have matching units, direction, cases and group labels, including
+outside a selected case prefix. No sign test is implied.
+
+The nested `ranking` has `regressed_cases`, `unanimous_regressions`
+and limited `regressions`. Its differences use raw after minus before,
+including when lower is better. With `case_ids` or `follow=True` the
+ranking also includes `case_details` where baseline means before and
+candidate means after. Explicit `metric_pairs` return `paired_changes`
+in request order. Follow uses the same cases from the first pair for
+every pair. See [the command example](project-folder.md#did-the-same-trained-models-do-better-under-a-different-policy).
+
 ## Compare paired improvements
 
 For [two measurements of the same outcome](project-folder.md#which-arm-benefits-more-from-a-change)
 use the existing multi-metric reader. The optional `paired_change`
-argument accepts `"describe"`, `"by-arm"` or `"independent-seeds"`. Omitting
+argument for two arms accepts `"describe"`, `"by-arm"` or `"independent-seeds"`. Omitting
 it preserves the original ranking and response shape.
 
 ```python
