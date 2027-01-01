@@ -474,9 +474,9 @@ def _relative_gain(before, after, control_before, control_after, direction):
 def _change_pairs(arms, metrics, mode, pairs):
     if pairs is None and mode is None:
         return []
-    if mode not in ('describe', 'by-arm', 'independent-seeds'):
-        raise ValueError('Choose describe, by-arm or independent-seeds for a paired change.')
-    if len(arms) != 3:
+    if mode not in ('describe', 'by-arm', 'independent-seeds', 'within-arm'):
+        raise ValueError('Choose describe, by-arm, within-arm or independent-seeds for a paired change.')
+    if mode != 'within-arm' and len(arms) != 3:
         raise ValueError('A paired change needs exactly two arms.')
     if not isinstance(metrics, (list, tuple)) or not 2 <= len(metrics) <= 8 or (pairs is None and len(metrics) != 2):
         raise ValueError('Choose two metrics in before, after order or specify pairs within 2 to 8 metrics.')
@@ -532,6 +532,25 @@ def _paired_change(metrics, changes, mode, within):
     return result
 
 
+def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids, follow):
+    """Rank raw after-minus-before gaps. Orient the fit means so positive always means improvement."""
+    positions = {case: i for i, case in enumerate(cases)} if retained is not None else None
+    selected = case_ids
+    results = []
+    for (before, after), gaps in changes.items():
+        sign = signs[before, after]
+        better = 'higher' if sign == 1 else 'lower'
+        ranking, _, ranked = _regressions(cases, gaps, better, limit, None)
+        if retained is not None:
+            if follow and selected is None:
+                selected = [row['case'] for row in ranking['regressions']]
+            ranking['case_details'] = _seed_case_details(positions, selected, ranked,
+                                                         retained[before][label], retained[after][label], gaps)
+        results.append(dict(before=before, after=after, positive_means='improvement', better=better,
+                            ranking=ranking, **_seed_change([sign*_mean(row) for row in gaps])))
+    return results
+
+
 def _check_seed_metric_budget(seeds, arms, cases, metrics, limit):
     # Count the full panel even when only selected cases will be displayed.
     evaluations = seeds * arms
@@ -568,7 +587,12 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                                  or not all(isinstance(k, str) and k for k in case_ids)
                                  or len(set(case_ids)) != len(case_ids)):
         raise ValueError('Choose 1 to 200 distinct case IDs.')
-    if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
+    single = paired_change == 'within-arm'
+    if single and (not isinstance(arms, (list, tuple)) or len(arms) != 2):
+        raise ValueError('For within-arm give the arm setting and its single value.')
+    if not single and isinstance(arms, (list, tuple)) and len(arms) == 2:
+        raise ValueError('For one training arm use --metrics with --paired-change within-arm.')
+    if (not isinstance(arms, (list, tuple)) or not 2 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
             or len(set(arms[1:])) != len(arms)-1):
         raise ValueError('Give the arm setting, baseline and distinct candidate values in order.')
@@ -632,8 +656,11 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                             candidate[key] = panel
             for pair, direction in signs.items():
                 before, after = pair
-                if subset and labels[before] != labels[after]:
+                if (single or subset) and labels[before] != labels[after]:
                     raise ValueError('A paired change needs the same cases and group labels across both metrics.')
+                if single:
+                    changes[pair].append(_case_means(controls[after], controls[before]))
+                    continue
                 changes[pair].append(_relative_gain(candidate[before], candidate[after],
                                                     controls[before], controls[after], direction))
                 if within:
@@ -641,19 +668,22 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                         delta = _case_means(panel[after], panel[before])
                         within[pair][label].append(direction*_mean(delta))
 
+    cases = all_cases
+    if subset:
+        cases = [case for case in all_cases if case.startswith(subset['prefix'])]
+        context['case_subset'] = dict(subset, declared_cases=context['cases'])
+        context['cases'] = len(cases)
     if pairs:
-        results = [_paired_change(pair, changes[pair], paired_change, within.get(pair)) for pair in pairs]
+        if single:
+            results = _single_arm_changes(changes, signs, cases, limit, retained, baseline, case_ids, follow)
+        else:
+            results = [_paired_change(pair, changes[pair], paired_change, within.get(pair)) for pair in pairs]
         if metric_pairs is None:
             context['paired_change'] = results[0]
         else:
             if paired_change == 'independent-seeds':
                 _adjust_holm([result['sign_test'] for result in results])
             context['paired_changes'] = results
-    cases = all_cases
-    if subset:
-        cases = [case for case in all_cases if case.startswith(subset['prefix'])]
-        context['case_subset'] = dict(subset, declared_cases=context['cases'])
-        context['cases'] = len(cases)
     reports, primary = [], {}
     selected = {}
     if retained is not None:
