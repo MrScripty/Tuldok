@@ -4413,6 +4413,16 @@ wait for the current job. For `external`, check for competing work
 before considering a small background allowance. For `driver` or
 `timeout`, check device health before another attempt.
 
+For a `background` refusal, `background_check` explains the reading
+that exceeded the allowance. It gives `client_count`, the largest
+single allocation in `largest_client_bytes` and the combined excess
+in `excess_bytes`. For example, a 44 MiB client and a 646 MiB client
+together exceed a 128 MiB allowance by 562 MiB. In this example the
+larger client would block sharing on its own. Memory totals cannot
+tell you which client was using the GPU most heavily. Wait for other
+work to finish, then run `tu gpu-status` again. On older reports
+without this field the split between clients is unknown.
+
 For an `external` refusal with a driver allocation, `refused_compute`
 gives `bytes` for that client and a `reason`. The cause can be `disabled`
 (sharing is off), `new` (arrival after the first reading), `replaced`

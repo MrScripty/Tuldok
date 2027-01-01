@@ -102,6 +102,44 @@ class Status(unittest.TestCase):
             self.assertEqual(__main__.main(['gpu-status', *options]), code)
         return out.getvalue()
 
+    def test_background_refusal_identifies_the_dominant_allocation_without_a_pid(self):
+        small, large = 44 * gpu_guard.MIB, 646 * gpu_guard.MIB
+        clients = [[os.getpid(), small], [os.getppid(), large]]
+        self.readings(reading(compute=clients, utilization=91))
+        report = v1.gpu_status()
+        self.assertEqual(report['status'], 'background')
+        self.assertEqual(report['memory_check']['shortfall_bytes'], 0)
+        self.assertEqual(report['background_check'], dict(client_count=2, largest_client_bytes=large,
+                                                          excess_bytes=562 * gpu_guard.MIB))
+        self.assertEqual(json.loads(self.cli(3, '--json')), report)
+        text = self.cli(3)
+        self.assertIn('2 compute clients', text)
+        self.assertIn('largest 646 MiB', text)
+        self.assertIn('562 MiB over', text)
+        self.assertIn('One client alone', text)
+        self.assertNotIn('refused_compute', report)
+
+    def test_combined_excess_uses_only_the_failing_observation(self):
+        def sample(size):
+            return reading(utilization=1, compute=[[os.getpid(), 64 * gpu_guard.MIB], [os.getppid(), size]])
+
+        self.readings(sample(64 * gpu_guard.MIB), sample(64 * gpu_guard.MIB + 1))
+        with mock.patch.object(gpu_guard.time, 'sleep'):
+            report = v1.gpu_status(observe_seconds=10)
+            text = self.cli(3, '--observe', '10')
+        self.assertEqual(report['status'], 'background')
+        self.assertEqual(report['observation']['checks_passed'], 1)
+        self.assertEqual(report['background_check'], dict(client_count=2, largest_client_bytes=64 * gpu_guard.MIB + 1,
+                                                          excess_bytes=1))
+        self.assertIn('1 byte over', text)
+        self.assertIn('Each client fits', text)
+        self.readings(sample(64 * gpu_guard.MIB))
+        self.assertNotIn('background_check', v1.gpu_status())
+        self.readings(reading(compute=[[os.getpid(), 129 * gpu_guard.MIB]]))
+        self.assertIn('1 compute client ·', self.cli(3))
+        with mock.patch.object(gpu_guard.launcher, 'process_status', return_value=None):
+            self.assertNotIn('background_check', v1.gpu_status())
+
     def test_aggregate_readings_and_cli_agree_without_a_launch(self):
         self.readings(*(reading(compute=self.client, utilization=busy) for busy in (13, 9, 6)))
         with mock.patch.object(gpu_guard.time, 'sleep'):
