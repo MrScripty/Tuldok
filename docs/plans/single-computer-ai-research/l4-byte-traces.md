@@ -33,3 +33,27 @@ to distant keys or support inference from thousands of independent bytes.
 Use private PostgreSQL 16, Python 3.12 CPU PyTorch and CUDA hidden.
 Keep the original and child projects and evidence. Check the inspector,
 including the paired control. No training speed claim.
+
+## Follow-up before changing the inference mask
+
+The new traces show that the worst mean validation case was
+`asyncio/transports.py@8268`. Both local models lost at position 39.
+All four decoders chose token 32 when the recorded answer was 108.
+Dropping that position left the direction unchanged on both seeds.
+The two seeds disagreed on the mean across all validation cases,
+including in the initial segment where both masks allow the same keys.
+
+Can the loss on this case be attributed to blocking distant keys
+during inference? For each seed evaluate all four combinations of
+weights (trained full or local) and inference masks (full or local).
+Keep the same validation windows, batch order, CPU FP32 and position
+indices. Use the deployed model in evaluation mode. Require each
+original loss to agree with the recorded byte loss within 1e-5.
+Require at most 1e-5 absolute change for positions 1–32 with weights
+fixed. Report the change from imposing a local mask on each set
+of weights and from replacing weights under each mask. Check both
+paths sum to the observed difference within 1e-5. Inspect the
+selected byte, selected case, tail and full panel. This is exploratory,
+on the same two pairs. A trained weight difference can include noise
+and optimization effects. Do not interpret it as evidence of why a
+particular weight was learned or which mechanism generalizes.
