@@ -44,3 +44,86 @@ nanoseconds, including misses. Require 10% lower median elapsed time
 on both copies for a speed claim per task. No direct framework or
 human advantage follows. Run CPU only with CUDA hidden, four logical
 CPUs, one math thread, 4 GiB without swap and no training.
+
+## What changed
+
+The [condition, switch and grid readers](../../contracts/script-v1.md#choose-a-saved-comparison)
+now accept the same input checks as saved seed comparisons. Use
+`--verify-inputs` to follow recorded links or `--expect-inventory` to
+require a particular inventory. Check the evaluation-to-fit mapping
+and groups of identical output trees before interpreting the result.
+A trusted legacy export with an original run history can be linked
+into a new directory. We used this separately for each JEPA copy
+after checking the archived checksums for both inventories, both
+project bundles and both run lists.
+
+```python
+from tuldok_project import v1
+
+receipt = v1.link_saved_runs(project, source / "outputs", source / "runs.json", linked)
+report = v1.compare_saved_conditions(
+    project, linked, "test", "sharp", arms=["objective", "direct", "jepa"],
+    change=["method", "magnitude", "density"], split=["future", "continue", "turn"],
+    expect_inventory=receipt["inventory_sha256"],
+)
+```
+
+## What the original models tell us
+
+All 48 JEPA study and replay evaluation links matched the original
+run histories. There were 48 distinct fit IDs. No complete fit tree
+matched across copies, yet **all 24 corresponding probe.safetensors
+files matched byte for byte** by SHA-256. Each copy had 24 distinct
+probe digests. Counting runs or whole-tree digests as independent
+models would double the evidence. Keep 12 seed pairs.
+
+For each copy, direct arithmetic on 24 × 64 × 2 × 2 sharpness scores
+reproduced every per-seed difference and change to within 1e-12.
+JEPA minus direct was −0.042768 on magnitude and +0.049339 on
+density, with lower scores better. The mean winner changed from
+JEPA to direct in 57 of 64 cases. A strict majority of paired seeds
+showed this reversal in 35 cases. The same fits produced both
+readouts. Comparing different fit rosters cannot explain the reversal
+here. This check cannot separate a property of the data from the
+model or measurement.
+
+The [initialization switches](w65-paired-switches.md) and steering
+grid also reproduced their effects exactly. Each copy checked
+24 evaluations + 24 fits + 1 dataset, 32 + 32 + 1 and 128 + 128 + 0
+respectively for replication, switches and grid. All six verified CLI
+reports matched Python. One score capture per evaluation and one
+check per upstream tree sufficed. On disposable copies all 14 faults
+failed closed. Each study rejected a wrong digest, changed score,
+changed fit and inventory replacement during capture. The two with
+shared data also rejected a changed dataset. Restoring the files
+restored the original reports.
+
+## Cost on this CPU
+
+[Raw times](a80-times.jsonl) give elapsed and process CPU nanoseconds,
+warm-up first. Median elapsed milliseconds over six measured reads
+follow. Each cell compares the two separate reads at 848d19df with
+the combined read at a55bc4af, in that order.
+
+| Task | Study | Replay |
+| --- | ---: | ---: |
+| JEPA readouts | 221.2 → 215.6 | 216.7 → 207.3 |
+| Initialization switches | 318.2 → 318.1 | 348.1 → 329.2 |
+| Steering grid | 838.5 → 804.3 | 791.9 → 746.8 |
+
+None met the 10% timing target. The benefit is one request with a
+consistent inventory and historical fit checks. This is a warm
+filesystem comparison on a shared workstation.
+
+Run [the driver](a80_replay.py) with this checkout on PYTHONPATH
+and arguments for the old checkout, project clones, linked JEPA
+root, switch root and grid root. The clone directory holds
+`jepa/project`, `parts/project` and `grid/project` at 5d24de06,
+36f9d398 and afb5edc3. Each archive has study and replay subfolders
+containing `linked` for JEPA or `outputs` for the others. Use trusted
+copies matching the six embedded pins. The private archive
+`verified-conditions-2027-01-01` retains both new linked exports,
+receipts, fault and probe checks, reports and test logs.
+
+The final targeted suite passed 290 tests across 13 modules with an
+isolated PostgreSQL 16 cluster. No new training or GPU work ran.

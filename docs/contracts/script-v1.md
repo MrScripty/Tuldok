@@ -245,6 +245,16 @@ Choose the unit before comparing. A case can appear in several fits.
 | Did replay change the exported files? | `compare_saved_products` | Two export directories. Check shared run IDs before interpreting identical files as replication. |
 | Which tensors changed? | `compare_saved_weights` | Two runs and their SafeTensors paths. The `exact` engine checks stored bytes. |
 
+For `compare_saved_conditions`, `compare_saved_switches` and
+`compare_saved_grid`, pass `verify_inputs=True` to check the recorded
+training inputs alongside the scores. Pass `expect_inventory=digest`
+to also require a trusted SHA-256 of `products.json`. Either option
+adds `verified_inputs` and `fit_inputs` under the [same rules as saved
+seeds](project-folder.md#verify-the-inputs-behind-a-seed-comparison).
+Inspect `fit_inputs["by_evaluation"]` for the fit behind each evaluation
+and `fit_inputs["identical_fit_trees"]` for matching output trees.
+Matching files and settings cannot establish independent training.
+
 For readers with several output shapes, `result_format` and `result_keys`
 describe the default. `result_variants` maps each additional format to its
 full list of required keys. Dispatch on the returned `format`. For two subjects,
@@ -559,7 +569,7 @@ be present at every combination of levels. In the steering example
 `seed` controls action sampling. See [complete grids](project-folder.md#separate-variation-across-a-complete-grid)
 for the calculation, group handling, limits and omissions. The
 descriptive report checks historical declarations and saved scores.
-Verify fit ancestry separately. A failed check raises `v1.Error`.
+Add `verify_inputs=True` to include saved fits. A failed check raises `v1.Error`.
 
 ## Diagnose a saved export
 
