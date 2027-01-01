@@ -519,6 +519,8 @@ def review_study(collection, project, revision, *, exclude=None):
 def _save(path, fd, before, data, check):
     encoded = documents.render_copy(data).encode()
     if len(encoded) > MAP_LIMIT:
+        encoded = documents.render_copy(data, indent=None).encode()
+    if len(encoded) > MAP_LIMIT:
         raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
     if not check:
         _publish(path, fd, before, encoded)

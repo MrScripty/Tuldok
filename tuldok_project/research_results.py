@@ -157,10 +157,6 @@ def record(destination, products, *, check=False, match_inputs=None, include_run
         if maps._read(fd, path.name) != before:
             raise ValueError('The research Map changed during verification. Check it and retry.')
         if updated:
-            encoded = documents.render_copy(data).encode()
-            if len(encoded) > maps.MAP_LIMIT:
-                raise ValueError('Map exceeds 8 MiB. Choose a separate collection for these projects.')
-            if not check:
-                maps._publish(path, fd, before, encoded)
+            maps._save(path, fd, before, data, check)
     return dict(inventories=len(inventories), matched=matched, unmapped=unmapped, unpinned=unpinned,
                 updated=updated, check=check, **details)

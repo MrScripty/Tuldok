@@ -63,6 +63,36 @@ class MapResults(unittest.TestCase):
         self.assertEqual(run(*args, '--check', database=False).returncode, 0)
         self.assertEqual(self.path.read_bytes(), after)
 
+    def test_compact_only_when_needed_and_check_exact_byte_limit(self):
+        pair = self.save('data', ('datasets/data', self.first, ''))
+        title = '  Δ:  "quoted"\n\u2028  '
+        data = json.loads(self.before)
+        data['studies'][0].update(title=title, models=[
+            dict(id='recipe', title='Fit', links={}, fields={'values': 'numbers'})])
+        tokens = b'[1.00,1e+01,-0]'
+        before = json.dumps(data, ensure_ascii=False).encode().replace(b'"numbers"', tokens)
+        self.path.write_bytes(before)
+        result = research_results.record(self.path, [pair])
+        pretty = self.path.read_bytes()
+        self.assertIn(b'\n  "studies": [', pretty)
+        expected = json.dumps(json.loads(pretty), ensure_ascii=False, separators=(',', ':')).encode()
+        expected = expected.replace(b'[1.0,10.0,0]', tokens) + b'\n'
+        self.assertIn(tokens, expected)
+        self.path.write_bytes(before)
+        with patch.object(maps, 'MAP_LIMIT', len(expected) - 1):
+            for check in (True, False):
+                with self.assertRaisesRegex(ValueError, '8 MiB'):
+                    research_results.record(self.path, [pair], check=check)
+                self.assertEqual(self.path.read_bytes(), before)
+        with patch.object(maps, 'MAP_LIMIT', len(expected)):
+            self.assertEqual(research_results.record(self.path, [pair], check=True), dict(result, check=True))
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual(research_results.record(self.path, [pair]), result)
+            self.assertEqual(self.path.read_bytes(), expected)
+        self.assertEqual(maps._load(expected)['studies'][0]['title'], title)
+        self.assertFalse(research_results.record(self.path, [pair])['updated'])
+        self.assertEqual(self.path.read_bytes(), expected)
+
     def test_verify_every_copy_and_reject_conflicting_run_identity(self):
         first = self.save('original', ('recipes/fit', self.first, ''))
         other = self.save('other', ('steps/analysis', self.next, ''))
