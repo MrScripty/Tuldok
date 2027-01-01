@@ -313,6 +313,38 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+## Compare paired improvements
+
+For [two measurements of the same outcome](project-folder.md#which-arm-benefits-more-from-a-change)
+use the existing multi-metric reader. The optional `paired_change`
+argument accepts `"describe"` or `"independent-seeds"`. Omitting
+it preserves the original ranking and response shape.
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "reflection", ["zero", "symmetric"],
+    arms=["signal", "constant", "clock"], paired_change="describe",
+)
+change = report["paired_change"]
+for run, value in zip(report["runs"], change["by_seed"], strict=True):
+    print(run["seed"], value)
+```
+
+The added object names `before` and `after`, sets `positive_means`
+to `candidate-improved-more`, and gives the equal-seed `mean` and
+`by_seed` changes. Its `seed` summary counts positive, negative and
+tied changes and reports the range of means after dropping one pair
+(`omit_one_range`, null for one pair). The ordinary rankings keep
+their original candidate minus baseline convention.
+
+With `paired_change="independent-seeds"` the reader verifies the
+input trees and adds `change["sign_test"]`. It records the assumed
+independence, the conditional null, `non_ties` and `p_two_sided`.
+The p-value is twice the smaller inclusive binomial tail capped at
+one, or null when all pairs tie. The report keeps its descriptive
+status. Tuldok cannot certify the assumption or decide whether the
+scientific objective passed.
+
 ## Separate variation in matched evaluations
 
 ```python
