@@ -44,3 +44,70 @@ unchanged fit IDs and weights, distinct evaluation IDs, identical
 numeric results and agreement with Tuldok's paired reader within
 1e-12 cost units. Reuse all 24 fits. Commit an analysis child with
 a note, preserve the parent links and check for zero rebuilds.
+
+## Result on 1 January 2027
+
+**The rule contributed more at both speeds.** See the
+[study](../../../examples/model-families/cross/README.md) for the
+four crossed costs and [numeric results](f29-results.json) for all
+ranges. On fast trips the rule contribution ranged from 12.48 to
+16.08 millionths of cost per start across all 29 checks. Group
+contributions ranged from 8.07 to 11.88. The interaction ranged
+from 13.30 to 21.57. It is a difference of effects, so adding it
+to the two contributions would overstate the gap.
+
+With reverse fixed, the eight replaced more forecasts and gained
+more per replacement than the sixteen. With near fixed they replaced
+fewer and still gained more per replacement. The cost data alone
+cannot explain how training produced the underlying requests.
+A future comparison can use competing request counts measured on
+earlier trips to separate predictable opportunity from realized value.
+
+## Replay and checks
+
+Use the retained Steering cross directory. The inputs are trusted
+local copies of the Steering priority exports, parent totals and the
+original choices in the Git project. Restore into a new location.
+Use the CPU environment with Tuldok importable and assertions enabled.
+
+```sh
+git clone project.bundle workspace
+export CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python analysis/read_priority.py workspace/project study-scores 4e4be966d7040e200f1dfbf3d0c3f7f985b25a36b49cfa01e4a02f0ee97b9867 > checked-study.json
+python analysis/read_priority.py workspace/project replay-scores 1fbb26c858e5d9acf76997e77bc86cad5b8ba4f3a56b1ee36f2d8a5bf9de4f5a > checked-replay.json
+python analysis/check_priority.py checked-study.json checked-replay.json priority.json > checked-summary.json
+cmp checked-summary.json results.json
+```
+
+Protocol 1996a7f1 preceded the analysis at ce081839 on Tuldok
+56a88a66. Python 3.12 and NumPy ran on four logical CPUs under
+a 4 GiB cap without swap. The saved-input checks used independent
+inventory pins, 48 distinct evaluations and 24 shared fits. Each
+copy matched 589,824 readings across six policies with their traces
+and agreed on 96 within-fit contrasts with Tuldok. The remaining
+two far-priority policies were outside this question. A separate
+calculation from the parent totals matched all sensitivity bounds
+and both exhaustive rankings. The 101 steering tests passed.
+
+The analysis lives at 2ec8dd60 in the retained model-families
+repository with parent ad7432bf. Both plans reused all 25 built
+items with zero new jobs. The verified backup retained 1,088
+products and 120 output checkpoints. Both desktop replays reproduced
+the source reports byte for byte.
+
+## Library
+
+The Map now links **Why did eight controllers supply most steering
+gains?** to Steering priority and keeps the evaluation links on the
+parent. All 354 previous entries matched. The installed launcher
+refreshed a private copy from 122 repositories and 187 project
+snapshots without changing either Map file. An isolated Chromium
+check on loopback with browser sandbox and GPU disabled followed
+the family in both directions and all 24 evaluation-to-fit links
+at 390 and 1440 pixels. This verifies navigation on the fixture.
+It leaves human discovery time open.
+
+The installed refresh took approximately 100 seconds in this session,
+even though no entries changed. Measure directory traversal and Git
+reads separately before choosing how to reduce that delay.
+The private archive is steering-cross-2027-01-01.
