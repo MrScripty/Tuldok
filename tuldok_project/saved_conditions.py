@@ -438,7 +438,7 @@ def _sign_test(values):
 
 
 def _change_direction(doc, metrics, directions):
-    if len(set(directions.values())) != 1:
+    if directions[metrics[0]] != directions[metrics[1]]:
         raise ValueError('Use the same better direction for both readings of the outcome.')
     units = {item.get('units') for item in doc['metrics'] if item['id'] in metrics}
     if len(units) != 1:
@@ -455,23 +455,63 @@ def _relative_gain(before, after, control_before, control_after, direction):
     return _mean(_case_means(gains))
 
 
-def _paired_change(context, roster, metrics, changes, mode):
+def _change_pairs(arms, metrics, mode, pairs):
+    if pairs is None and mode is None:
+        return []
+    if mode not in ('describe', 'independent-seeds'):
+        raise ValueError('Choose describe or independent-seeds for a paired change.')
+    if len(arms) != 3:
+        raise ValueError('A paired change needs exactly two arms.')
+    if not isinstance(metrics, (list, tuple)) or not 2 <= len(metrics) <= 8 or (pairs is None and len(metrics) != 2):
+        raise ValueError('Choose two metrics in before, after order or specify pairs within 2 to 8 metrics.')
+    if pairs is None:
+        return [tuple(metrics)]
+    if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= 8:
+        raise ValueError('Give 1 to 8 metric pairs in before, after order.')
+    result = []
+    for pair in pairs:
+        if (not isinstance(pair, (list, tuple)) or len(pair) != 2 or pair[0] == pair[1]
+                or any(not isinstance(key, str) or key not in metrics for key in pair)):
+            raise ValueError('Choose two distinct selected metrics for each before, after pair.')
+        if tuple(pair) in result or tuple(reversed(pair)) in result:
+            raise ValueError('Give each metric pair once. Reversing a pair repeats the same comparison.')
+        result.append(tuple(pair))
+    return result
+
+
+def _adjust_holm(tests):
+    # An all-tie comparison stays in the family but has no p-value to report.
+    ordered = sorted(tests, key=lambda t: t['p_two_sided'] if t['p_two_sided'] is not None else 1.)
+    adjusted = 0.
+    for index, test in enumerate(ordered):
+        p = test['p_two_sided']
+        if p is None:
+            test['p_holm'] = None
+        else:
+            adjusted = max(adjusted, min(1., (len(tests)-index)*p))
+            test['p_holm'] = adjusted
+
+
+def _check_seed_fits(context, roster):
+    fits = context['fit_inputs']['by_evaluation']
+    seen = {}
+    for seed, group in roster.items():
+        for evaluation in group.values():
+            fit = fits[evaluation['run_id']]
+            if seen.setdefault(fit['content_sha256'], seed) != seed:
+                raise ValueError('Identical fit output trees across seeds. Check the fits or use describe.')
+
+
+def _paired_change(metrics, changes, mode):
     result = dict(before=metrics[0], after=metrics[1], positive_means='candidate-improved-more',
                   by_seed=changes, mean=_mean(changes), seed=_direction(changes))
     if mode == 'independent-seeds':
-        fits = context['fit_inputs']['by_evaluation']
-        seen = {}
-        for seed, group in roster.items():
-            for evaluation in group.values():
-                fit = fits[evaluation['run_id']]
-                if seen.setdefault(fit['content_sha256'], seed) != seed:
-                    raise ValueError('Identical fit output trees across seeds. Check the fits or use describe.')
         result['sign_test'] = _sign_test(changes)
     return result
 
 
 def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
-                         verify_inputs=False, expect_inventory=None, paired_change=None):
+                         verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
     if (not isinstance(arms, (list, tuple)) or not 3 <= len(arms) <= 2*study_limits.MAX_PAIRS+1
             or any(not isinstance(x, str) or not x or x.strip() != x or not x.isprintable() for x in arms)
@@ -481,20 +521,17 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         raise ValueError('Choose different settings for the seed and arm.')
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
-    if paired_change is not None:
-        if paired_change not in ('describe', 'independent-seeds'):
-            raise ValueError('Choose describe or independent-seeds for a paired change.')
-        if len(arms) != 3 or not isinstance(metrics, (list, tuple)) or len(metrics) != 2:
-            raise ValueError('A paired change needs exactly two metrics in before, after order and two arms.')
-        if paired_change == 'independent-seeds' and verify_inputs is False:
-            verify_inputs = True
+    pairs = _change_pairs(arms, metrics, paired_change, metric_pairs)
+    if paired_change == 'independent-seeds' and verify_inputs is False:
+        verify_inputs = True
     _, baseline, *candidates = arms
     with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type,
                 verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, doc, directions = result
-        changes = []
-        if paired_change:
-            direction = _change_direction(doc, metrics, directions)
+        changes = {pair: [] for pair in pairs}
+        signs = {pair: _change_direction(doc, pair, directions) for pair in pairs}
+        if paired_change == 'independent-seeds':
+            _check_seed_fits(context, roster)
         labels, cases = {}, None
         levels = {key: {label: [] for label in arms[1:]} for key in metrics}
         gaps = {key: {label: [] for label in candidates} for key in metrics}
@@ -519,13 +556,18 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                         gaps[key][label].append(_case_means(panel, controls[key]))
                         if paired_change:
                             candidate[key] = panel
-            if paired_change:
-                before, after = metrics
-                changes.append(_relative_gain(candidate[before], candidate[after],
-                                              controls[before], controls[after], direction))
+            for pair, direction in signs.items():
+                before, after = pair
+                changes[pair].append(_relative_gain(candidate[before], candidate[after],
+                                                    controls[before], controls[after], direction))
 
-    if paired_change:
-        context['paired_change'] = _paired_change(context, roster, metrics, changes, paired_change)
+    if metric_pairs is not None:
+        results = [_paired_change(pair, changes[pair], paired_change) for pair in pairs]
+        if paired_change == 'independent-seeds':
+            _adjust_holm([result['sign_test'] for result in results])
+        context['paired_changes'] = results
+    elif paired_change:
+        context['paired_change'] = _paired_change(metrics, changes[pairs[0]], paired_change)
     reports, primary = [], {}
     for key, better in directions.items():
         comparisons = []
