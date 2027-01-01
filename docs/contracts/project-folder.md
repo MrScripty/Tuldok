@@ -7856,7 +7856,8 @@ history or unsupported panels exit 1 without a partial report.
 #### Compare saved cases offline
 
 Use a trusted Git project and its [saved outputs](#saving-current-products).
-Choose one benchmark and two distinct subject names from `products.json`.
+Choose one benchmark and two distinct subject names from `products.json`
+when comparing models.
 
 ```bash
 tu compare-saved-cases "$PROJECT" "$copy" plume-final \
@@ -7876,10 +7877,24 @@ The reader captures each declared results file (up to 64 MiB) while
 checking that evaluation's full output tree against the inventory.
 Protect the inventory separately. For a lineage export the reader
 also [checks input declarations](#check-which-inputs-a-saved-score-names).
-The report identifies both saved
+The report identifies the selected
 evaluations and the committed definition. It cannot establish the
 identity of upstream fits, datasets or the training environment.
 Check the live lineage before attributing a change to a model.
+
+For two policies scored in **one evaluation**, omit the baseline
+subject and give its metric instead. This ranks lookahead minus cheap.
+
+```bash
+tu compare-saved-cases "$PROJECT" "$copy" lookahead timing-clock-228 \
+  lookahead --baseline-metric cheap --limit 3
+```
+
+Use two distinct metrics for the same outcome, with matching units
+and better direction. Check the scale yourself if units are undeclared.
+Omit `--also`. You can still average or trace grouped observations.
+The [single evaluation report](script-v1.md#compare-two-readings-in-one-evaluation)
+puts the counts and rows or trace under `ranking`.
 
 The `tuldok_saved_cases_v1` report counts every distinct case and
 full group key for the chosen metric. It ranks finite matched pairs

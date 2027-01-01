@@ -222,6 +222,7 @@ Choose the unit before comparing. A case can appear in several fits.
 | Question | Reader | Selection |
 | --- | --- | --- |
 | Where did one fitted model regress? | `compare_saved_cases` | Candidate subject, baseline subject and metric. Use `also` for other metrics on the same pair. |
+| Which starts got worse after changing policy on one fit? | `compare_saved_cases` | Use `baseline=None` and `baseline_metric` for [two readings from one evaluation](#compare-two-readings-in-one-evaluation). |
 | Which candidate wins across matched fits? | `compare_saved_seeds` | A metric and `arms` in setting, baseline, candidate order. Use `compare_saved_seed_metrics` to check multiple outcomes together. |
 | How does an arm gap move when two settings change? | `compare_saved_switches` | Two arms, two integer factors and their common anchor. |
 | Did replay change the exported files? | `compare_saved_products` | Two export directories. Check shared run IDs before interpreting identical files as replication. |
@@ -229,12 +230,40 @@ Choose the unit before comparing. A case can appear in several fits.
 
 For readers with several output shapes, `result_format` and `result_keys`
 describe the default. `result_variants` maps each additional format to its
-full list of required keys. Dispatch on the returned `format`. For cases,
+full list of required keys. Dispatch on the returned `format`. For two subjects,
 `trace_over` selects traces even when averaging, then `average_over`
 selects means, then a nonempty `also` selects a multi-metric report.
 For weights, `engine="exact"` selects the identity report. Omit unused
 options. The schemas describe JSON arguments. The reader also checks
 the requested names, historical settings and available data.
+
+## Compare two readings in one evaluation
+
+If an evaluator scores two policies on each start, keep the same
+subject and select two metrics. Both must measure the same outcome.
+
+```python
+report = v1.compare_saved_cases(
+    project, directory, "lookahead", "timing-clock-228",
+    baseline=None, metric="lookahead", baseline_metric="cheap", limit=3,
+)
+if report["ranking"]["complete"]:
+    print(report["evaluation"]["run_id"], report["ranking"]["rows"])
+```
+
+The `tuldok_saved_case_pair_v1` report carries one evaluation identity,
+the historical benchmark digest, the two metric IDs, `better`, `units`
+and a `ranking`. Differences subtract the baseline metric. The reader
+requires matching direction and units. When neither metric declares
+units the result has `units=None`. Confirm the scale and meaning from
+the evaluator. Matching labels alone cannot prove comparability.
+
+The [case ranking rules](project-folder.md#compare-saved-cases-offline)
+apply inside `ranking`. With `trace_over`, read the trace there instead.
+Unused `average_over` and `trace_over` fields are null. Omit `also`.
+The reader checks the saved score tree. For a lineage export, check
+`verify_saved_benchmark_inputs` separately before attributing changes
+to a fit.
 
 ## Inspect both arms of a paired case
 
