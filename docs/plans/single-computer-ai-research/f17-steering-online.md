@@ -63,3 +63,19 @@ expectations and scores within 1e-12 from the stored cost table.
 Compare Tuldok's paired changes with direct reductions. Require
 identical numeric reports with distinct producers, two verified
 backups and the research Map parent and all 64 score-to-fit links.
+
+## Exploratory analysis after the first report
+
+The cheap-only extension saved more on average than both. Check why.
+Compare cheap to intact, both and last by seed. Partition the change
+against intact by the first extra skip (steps 1–9 or step 10).
+For changed paths split the total cost difference into the immediate
+saving at the first disagreement and the later change after feedback.
+Reconstruct all costs independently from commands. Require agreement
+with recorded total differences within 1e-5 per start, an immediate
+benefit on every change and no later change on step 10. Check the
+gap against both separately on paths where the proximity requirement
+blocked an extra veto altogether or only delayed it. Use the same
+full denominators. Report seed variation including whether a few
+fits dominate the mean. This analysis cannot select a policy and
+then establish its superiority on the same observations.
