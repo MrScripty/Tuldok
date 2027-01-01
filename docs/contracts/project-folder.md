@@ -8718,6 +8718,11 @@ Use strings, booleans, integers, finite floats or flat arrays of
 these values. Each UTF-8 line including its final newline must fit
 in 64 KiB. All traces together must fit in 512 MiB. Use distinct
 regular files. Keep each attempt and its restoration confirmation.
+Tuldok reads each restoring run's `continuation.json` before comparing
+the logs and checks its contents and file identity again at the end.
+If a confirmation is missing, invalid or replaced, the check names
+the affected run and returns no verdict. Restore that run's original
+confirmation and retry. Keep the files stationary throughout the check.
 The check requires a complete confirmed history with increasing
 positive checkpoint steps before the final update. Missing or extra
 control steps, incomplete retained steps and malformed logs fail
