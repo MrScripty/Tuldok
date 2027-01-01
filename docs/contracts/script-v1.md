@@ -538,6 +538,13 @@ for row in report["products"]:
               row["tree"], row["inputs"], row["blocked_by"])
 ```
 
+If you have a trusted inventory digest, use
+`v1.diagnose_saved_products("study", expect=trusted_sha256)`. The
+optional argument must match the lowercase SHA-256 of the original
+`products.json` bytes. A mismatch raises `v1.Error` before reading
+runs. A match adds `inventory_sha256` to the report even when a run
+is missing or damaged. Check `complete` separately.
+
 The [offline check](project-folder.md#diagnose-an-incomplete-transfer)
 returns `tuldok_saved_diagnosis_v1` in `format`, with `project_id`,
 `scope`, `products` in inventory order, an `unexpected_entries`
@@ -567,7 +574,7 @@ from tuldok_project import v1
 inventory = v1.restore_products(
     "study", "restored", recover_from="patch", expect_inventory=trusted_sha256,
 )
-report = v1.diagnose_saved_products("restored")
+report = v1.diagnose_saved_products("restored", expect=trusted_sha256)
 ```
 
 Find both keywords under `v1.capabilities()["product_layout"]["recovery_arguments"]`.

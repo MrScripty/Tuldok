@@ -5177,6 +5177,10 @@ Run `tu verify-products study --diagnose` on a stable private copy
 with a trusted products.json. Add `--json` for the
 [Python report fields](script-v1.md#diagnose-a-saved-export).
 The command reads every declared run, even if one is missing.
+If you retained the original SHA-256 of `products.json`, supply it
+with `--expect-inventory "$SHA256"`. A mismatch exits 1 before any
+tree is checked. A matching digest pins the inventory only. Check
+the exit status and each reported tree and input chain.
 
 For example, a benchmark can have verified output and incomplete
 inputs. Follow **Check input runs** by exact ID until you find a
@@ -5193,12 +5197,38 @@ inventory digest. A changed inventory can misrepresent the data.
 The command leaves files untouched. Recheck a fresh transfer before
 using it.
 
+#### Reuse unchanged bytes from a damaged copy
+
+If a trusted complete export is available as a directory, rsync can
+reuse matching blocks when a large model file differs by a few bytes.
+Use two stable, private local directories containing ordinary files.
+Set `intact` and `damaged` to their absolute paths. Set `scratch` to a
+private parent outside both directories with room for a full copy.
+Keep the original inventory digest in `SHA256` separately.
+
+```bash
+set -eu
+stage=$(mktemp -d "$scratch/transfer.XXXXXXXX")
+rsync --recursive --times --checksum --no-whole-file --stats \
+  --copy-dest="$damaged" -- "$intact/" "$stage/"
+tu verify-products "$stage" --diagnose --expect-inventory "$SHA256"
+```
+
+Use the staged directory only if both commands succeed. A quick
+size and timestamp check can reuse damaged bytes. The checksum
+option detects those differences, and Tuldok verifies the assembled
+copy independently. No project code runs. On a local disk delta mode
+can take longer than a whole-file copy. For [plume validation](../../examples/plume-world/README.md#reuse-validation-fields-when-recovering-a-transfer)
+the recipient may also have the original reference fields in a
+different layout. See [the transfer measurements](../plans/single-computer-ai-research/b93-delta-recovery.md).
+
 #### Recover an incomplete transfer
 
 If you kept the trusted SHA-256 of the original `products.json`,
 you can restore the exact export using whole runs from a second
 transfer. Both inventories must still be readable. Start with
-`tu verify-products study --diagnose`. Use the run IDs with missing,
+`tu verify-products study --diagnose --expect-inventory "$SHA256"`.
+Use the run IDs with missing,
 changed or unreadable trees. A score with a verified tree and a
 missing upstream fit needs the fit restored.
 
@@ -5217,7 +5247,7 @@ receipt. Calculating it from the damaged copy cannot establish trust.
 
 ```sh
 tu restore-products study --recover-from patch --expect-inventory "$SHA256" --save-to restored
-tu verify-products restored --diagnose
+tu verify-products restored --diagnose --expect-inventory "$SHA256"
 ```
 
 The two sources must be separate, stationary directories from the
