@@ -1274,15 +1274,49 @@ def products(project, reference=None):
     return _products(project, reference, with_digest=False)
 
 
-def products_for_copy(project, reference, *, matching=False, from_plan=None, with_lineage=False):
+def run_products(project, run, *, with_inputs=False, with_digest=False):
+    """Start at a specific product, independent of which runs are current."""
+    from . import run_lineage
+
+    rid = find_run(project, run)
+    rows = _products(project, None, with_digest=with_digest, run_ids=[rid])
+    if not rows:
+        raise store.ProjectError(f'Run {rid} has no saved product. Inspect its state with tu run.', 'not-found')
+    if not with_inputs:
+        return rows
+    history = run_lineage.recorded_lineage(project, dict(rows[0], id=rid))
+    if history['state'] != 'complete':
+        raise store.ProjectError(history['description'], 'unavailable')
+    sources = history['runs'][1:]
+    if not sources:
+        return rows
+    by_id = {p['run_id']: p for p in _products(project, None, with_digest=with_digest,
+                                               run_ids=[r['run'] for r in sources])}
+    seen = {(rows[0]['reference'], rows[0]['subject'])}
+    for source in sources:
+        item = by_id.get(source['run'])
+        if not item or any(item[k] != source[k] for k in ('reference', 'subject', 'commit')):
+            raise store.ProjectError(f"Cannot find the recorded product of {source['run']}.", 'unavailable')
+        key = item['reference'], item['subject']
+        if key in seen:
+            raise store.ProjectError(f"Multiple runs of {item['reference']} need separate exports.", 'invalid')
+        seen.add(key)
+        rows.append(item)
+    return rows
+
+
+def products_for_copy(project, reference, *, matching=False, from_plan=None, with_lineage=False,
+                      from_run=None, with_inputs=False):
     """Capture the run IDs, locations and expected digests together before releasing the project."""
-    if matching or from_plan is not None:
+    if from_run is not None:
+        products = run_products(project, from_run, with_inputs=with_inputs, with_digest=True)
+    elif matching or from_plan is not None:
         from . import replay
         products = replay.matching_evaluations(project, reference, from_plan=from_plan)['products']
     else:
         products = _products(project, reference, with_digest=True)
     selection = project.project_id, _code_root(project), products
-    if with_lineage:
+    if with_lineage or with_inputs:
         from . import run_lineage
         return *selection, run_lineage.export_inputs(project, products)
     return selection

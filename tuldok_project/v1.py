@@ -866,6 +866,20 @@ def verify_backup(directory, *, expect=None, checkpoints=False):
     return project_backup.verify(directory, expect, include_checkpoints=checkpoints)
 
 
+def save_run_products(directory, run, destination, *, with_inputs=False, with_lineage=False, dsn=None):
+    """Save a specific run and optionally its recorded input trees without changing current products."""
+    from . import builds, saved_products
+    if not isinstance(run, str) or type(with_inputs) is not bool or type(with_lineage) is not bool:
+        raise Error('Choose one run ID and boolean input and lineage options.', 'invalid')
+    with builds.opened(directory, dsn) as project:
+        selection = builds.products_for_copy(project, None, from_run=run, with_inputs=with_inputs,
+                                             with_lineage=with_lineage)
+    try:
+        return saved_products.save(destination, directory, *selection)
+    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot save products: {exc}', 'invalid') from exc
+
+
 def diagnose_saved_products(directory):
     """Report every declared output condition and input chain on a stable offline copy."""
     from . import saved_products
@@ -1441,6 +1455,9 @@ def capabilities():
             'weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
                             'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
                             'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
+            'run_export': {'python': 'save_run_products', 'cli': 'tu products --from-run',
+                           'with_inputs': True, 'with_lineage': True, 'requires_database': True,
+                           'executes_project_code': False},
             'saved_weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
                                   'format': 'tuldok_weight_scan_v1', 'python': 'compare_saved_weights',
                                   'cli': 'tu compare-saved-weights', 'requires_database': False,
