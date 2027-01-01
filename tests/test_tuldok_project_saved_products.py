@@ -217,6 +217,79 @@ class SaveFromProject(AdoptionCase):
         other = by_ref['benchmarks/score', 'zero']
         return target, inventory, score, fit, data, other
 
+    def test_save_an_earlier_score_with_its_original_fit_and_dataset(self):
+        _, inventory, score, fit, data, _ = self.trace_export()
+        self.write_code('make_data.py', (self.code / 'make_data.py').read_text() + '# changed\n')
+        self.commit('Rebuild the whole panel.')
+        self.assertTrue(self.build('benchmarks/score')['ok'])
+        before = self.products()
+        expected = [score, fit, data]
+        ids = [p['run_id'] for p in expected]
+        self.assertFalse(set(ids).intersection(p['run_id'] for p in before))
+        args = ('products', self.folder, '--from-run', ids[0][:12], '--with-inputs', '--json')
+        preview = run(*args)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        preview_ids = [p['run_id'] for p in json.loads(preview.stdout)]
+        self.assertEqual(preview_ids[0], ids[0])
+        self.assertCountEqual(preview_ids, ids)
+        target = self.temporary / 'earlier'
+        result = run(*args, '--save-to', target)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = saved_products.verify(target)
+        self.assertEqual(json.loads(result.stdout), saved)
+        self.assertCountEqual(saved['products'], expected)
+        self.assertEqual([p['run_id'] for p in saved['products']], preview_ids)
+        self.assertEqual(saved['inputs'], {rid: inventory['inputs'][rid] for rid in ids})
+        self.assertEqual(v1.save_run_products(self.folder, ids[0], self.temporary/'python',
+                                              with_inputs=True), saved)
+        direct = v1.save_run_products(self.folder, ids[1], self.temporary/'fit', with_lineage=True)
+        self.assertEqual(direct['products'], [fit])
+        self.assertEqual(direct['inputs'], {ids[1]: inventory['inputs'][ids[1]]})
+        self.assertEqual(self.products(), before)
+        self.assertEqual(v1.capabilities()['run_export']['python'], 'save_run_products')
+        # Damage an earlier input only. The newer dataset must never stand in for it.
+        original = self.home / self.project_id / 'runs' / ids[2] / 'output'
+        original.chmod(0o700)
+        (original / 'damage').touch()
+        refused = self.temporary/'refused'
+        with self.assertRaisesRegex(v1.Error, ids[2]):
+            v1.save_run_products(self.folder, ids[0], refused, with_inputs=True)
+        self.assertFalse((refused/'products.json').exists())
+
+    def test_incomplete_input_history_prevents_a_pinned_export(self):
+        _, _, score, _, data, _ = self.trace_export()
+        target = self.temporary / 'incomplete'
+        rid = score['run_id']
+        with patch('tuldok_project.run_lineage.MAX_RUNS', 2), self.assertRaisesRegex(v1.Error, 'exceeds'):
+            v1.save_run_products(self.folder, rid, target, with_inputs=True)
+        self.assertFalse(target.exists())
+        products = builds._products
+
+        def missing_data(*args, **kwargs):
+            return [p for p in products(*args, **kwargs) if p['run_id'] != data['run_id']]
+
+        with patch.object(builds, '_products', missing_data), self.assertRaisesRegex(v1.Error, data['run_id']):
+            v1.save_run_products(self.folder, rid, target, with_inputs=True)
+        self.assertFalse(target.exists())
+
+    def test_pinned_export_never_guesses_a_run_or_combines_selectors(self):
+        pair = self.adopt(self.numbers_entry(), copy=True)
+        rid = pair['entries'][0]['run_id']
+        target = self.temporary/'adopted'
+        saved = v1.save_run_products(self.folder, rid, target)
+        self.assertTrue(saved['products'][0]['adopted'])
+        for options in (dict(with_inputs=True), dict(with_inputs=1), dict(with_lineage='yes')):
+            with self.subTest(options=options), self.assertRaises(v1.Error):
+                v1.save_run_products(self.folder, rid, self.temporary/'refused', **options)
+        for extra in (['--matching'], ['--from-plan', rid], ['--from-run', rid], ['datasets/numbers']):
+            result = run('products', self.folder, *extra, '--from-run', rid, '--json')
+            self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(run('products', self.folder, '--with-inputs').returncode, 2)
+        for bad in ('', None, rid[:4], '0'*32):
+            with self.subTest(bad=bad), self.assertRaises(v1.Error):
+                v1.save_run_products(self.folder, bad, self.temporary/'refused')
+        self.assertFalse((self.temporary/'refused').exists())
+
     def test_recovered_links_match_live_export_after_store_becomes_unavailable(self):
         target, expected, *_ = self.trace_export()
         old, history, linked = (self.temporary / name for name in ('v1-copy', 'runs.json', 'v2-linked'))

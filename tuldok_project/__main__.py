@@ -82,10 +82,10 @@ class UsageError(Exception):
 
 # ------------------------------------------------------------- arguments
 
-class _OnePlan(argparse.Action):
+class _OneIdentity(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         if getattr(namespace, self.dest, None) is not None:
-            raise argparse.ArgumentError(self, 'choose one plan ID')
+            raise argparse.ArgumentError(self, 'choose one run ID' if self.dest == 'from_run' else 'choose one plan ID')
         setattr(namespace, self.dest, values)
 
 
@@ -695,19 +695,23 @@ def _parser(only=None):
     restore = add('restore-evaluation', [reading], 'make a matching earlier evaluation current without running it')
     restore.add_argument('benchmark', help='benchmark name or reference')
     selection = restore.add_mutually_exclusive_group()
-    selection.add_argument('--expect-plan', action=_OnePlan, metavar='ID',
+    selection.add_argument('--expect-plan', action=_OneIdentity, metavar='ID',
                            help='require the newest match to have this full plan ID')
-    selection.add_argument('--from-plan', action=_OnePlan, metavar='ID',
+    selection.add_argument('--from-plan', action=_OneIdentity, metavar='ID',
                            help='restore only this exact matching plan, even if older')
     listing_runs = add('runs', [reading], 'list runs with their Git revisions, newest first')
     listing_help = 'full reference or unique name among current definitions'
     listing_runs.add_argument('reference', nargs='?', help=listing_help)
-    listing_products = add('products', [reading], 'list the current products')
+    listing_products = add('products', [reading], 'list or save current products or an earlier run')
     listing_products.add_argument('reference', nargs='?', help=listing_help)
     listing_products.add_argument('--matching', action='store_true',
                                   help='find a complete benchmark matching committed code and current inputs')
-    listing_products.add_argument('--from-plan', action=_OnePlan, metavar='ID',
+    listing_products.add_argument('--from-plan', action=_OneIdentity, metavar='ID',
                                   help='check only this benchmark plan from runs --json, even beyond the last 16')
+    listing_products.add_argument('--from-run', action=_OneIdentity, metavar='RUN',
+                                  help='select one product by run ID, even when another run is current')
+    listing_products.add_argument('--with-inputs', action='store_true',
+                                  help='with --from-run, include the original input products and their links')
     listing_products.add_argument('--with-lineage', action='store_true',
                                   help='with --save-to, include recorded input run IDs for an offline guide')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
@@ -2305,7 +2309,10 @@ def _products(project, arguments):
                       *((item['subject'], item['run_id'], item['commit'], 'current' if item['current'] else 'earlier',
                          item['directory']) for item in result['products'])])
         return 0
-    rows = builds.products(project, arguments.reference)
+    if arguments.from_run is not None:
+        rows = builds.run_products(project, arguments.from_run, with_inputs=arguments.with_inputs)
+    else:
+        rows = builds.products(project, arguments.reference)
     if arguments.json:
         _json(rows)
         return 0
@@ -5571,8 +5578,14 @@ def _forget(arguments, dsn):
 def _run_store(arguments, dsn):
     from . import builds
 
-    if arguments.command == 'products' and arguments.with_lineage and arguments.save_to is None:
-        raise UsageError('Use --with-lineage with --save-to DIRECTORY to preserve recorded inputs.')
+    if arguments.command == 'products':
+        if arguments.with_lineage and arguments.save_to is None:
+            raise UsageError('Use --with-lineage with --save-to DIRECTORY to preserve recorded inputs.')
+        if arguments.with_inputs and arguments.from_run is None:
+            raise UsageError('Use --with-inputs with --from-run RUN.')
+        if arguments.from_run is not None and (arguments.reference is not None or arguments.matching
+                                               or arguments.from_plan is not None):
+            raise UsageError('Use --from-run without a reference, --matching or --from-plan.')
     if arguments.command == 'set':
         try:
             with open(arguments.file, 'rb') as handle:
@@ -5632,7 +5645,8 @@ def _run_store(arguments, dsn):
         if arguments.command != 'products' or arguments.save_to is None:
             return _STORE_COMMANDS[arguments.command](project, arguments)
         selection = builds.products_for_copy(project, arguments.reference, matching=arguments.matching,
-                                             from_plan=arguments.from_plan, with_lineage=arguments.with_lineage)
+                                             from_plan=arguments.from_plan, with_lineage=arguments.with_lineage,
+                                             from_run=arguments.from_run, with_inputs=arguments.with_inputs)
     # A large copy must not keep the project locked.
     return _saved_products(arguments, selection)
 
