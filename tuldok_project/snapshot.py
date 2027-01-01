@@ -980,7 +980,7 @@ class ProjectDocuments:
             entries[path] = entry
         return _required_contents(self.top, [entries[path] for path in paths])
 
-    def required(self, local, root, *, following=None):
+    def required(self, local, root, *, following=None, report_missing=False):
         """Read required files in order. Optional hints describe the next local request only."""
         limits = {self._local(name): size for name, size in local.items()}
         limits.update(root)
@@ -997,6 +997,9 @@ class ProjectDocuments:
         entries = list(_file_entries(self.top, self.commit, paths, regular_only=True))
         required, extra = entries[:len(limits)], entries[len(limits):]
         if None in required:
+            if report_missing:
+                path = list(limits)[required.index(None)]
+                raise SnapshotError(f'Restore {path} as a regular file at {self.commit}.', 'invalid')
             return None
         if (not extra or None in extra or sum(size for _, size, _ in entries) > 1 << 20
                 or any(size > limit for (_, size, _), limit in zip(extra, hints.values(), strict=True))):

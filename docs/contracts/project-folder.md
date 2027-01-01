@@ -7423,6 +7423,13 @@ after the export directory. For example, use `"$copy" span-validation
 --matrix design.json`. The command refuses ambiguity, incomplete
 panels and selections spanning several evaluation commits.
 
+If the reader asks for a regular file at a commit, check the named
+path in that revision of the original repository. A symlink cannot
+stand in for a template. Confirm that the project folder has the same
+repository-relative path as it did during evaluation. If the template
+was absent at that commit, request the matching study and export.
+Editing the current checkout cannot repair the historical evidence.
+
 The design supplies the primary metric, seed order and control
 (first arm). Tuldok expands it with the historical templates and
 checks the generated validation panel and all recipes byte for byte.

@@ -502,6 +502,7 @@ class Managed(BuildCase):
         import sys
         from tuldok_project import folder, snapshot
 
+        (self.root/'missing-template.json').write_text(json.dumps(dict(self.design, recipe='recipes/absent')))
         (self.root/'alias.json').symlink_to('study.json')
         (self.root/'oversize.json').write_bytes(self.file.read_bytes() + b' '*folder.DEFINITION_LIMIT)
         self.commit('Keep invalid design copies outside the project.')
@@ -546,6 +547,8 @@ class Managed(BuildCase):
         for suffix in [('--arms', 'variant', 'base', 'wide'), ('--follow',), ('--matrix', 'other.json'),
                        ('--reading-limit', '300000'), ('--seed-key', 'seed')]:
             self.assertNotEqual(run(*command, *suffix, database=False).returncode, 0)
+        with self.assertRaisesRegex(v1.Error, 'project/recipes/absent.json as a regular file at '+report['commit']):
+            read(self.folder, output, 'missing-template.json')
         for path in ('../study.json', '/study.json', 'missing.json', 'project/tuldok.json',
                      'alias.json', 'oversize.json'):
             with self.assertRaises(v1.Error):

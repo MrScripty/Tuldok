@@ -20,9 +20,7 @@ class _Historical:
         refs = dict.fromkeys([reference, *names])
         limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
         limits.update({ref+'.json': folder.DEFINITION_LIMIT for ref in refs})
-        files = revision.required(limits, {}, following=saved_cases._recipe_hints(rows))
-        if files is None:
-            raise ValueError(f'Restore the matrix manifest, validation panel and templates at {revision.commit}.')
+        files = revision.required(limits, {}, following=saved_cases._recipe_hints(rows), report_missing=True)
         self.manifest = saved_cases.checked_manifest(next(files), project_id)
         self.base = snapshot.committed_code_root(revision.prefix, self.manifest.get('code_root', '.'))
         definitions = dict(zip(refs, files, strict=True))
