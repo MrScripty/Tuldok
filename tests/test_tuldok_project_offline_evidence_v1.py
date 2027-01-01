@@ -430,7 +430,9 @@ class PublicOfflineEvidence(unittest.TestCase):
         weights = dict(directory='outputs', run='a', other_run='b', path='a.safetensors', other_path='b.safetensors')
         for reader, valid, invalid in (
             ('matrix', dict(project='project', directory='outputs', design='design.json'),
-             [dict(limit=0), dict(limit=201), dict(expect_inventory='short'), dict(design='')]),
+             [dict(limit=0), dict(limit=201), dict(expect_inventory='short'), dict(design=''),
+              dict(case_ids=['a'], follow=True), dict(case_ids=[]), dict(case_ids=['a', 'a']),
+              dict(case_ids=list(map(str, range(201))))]),
             ('cases', dict(pair, subject='x', baseline='y', also=['time'], trace_over=['view', 'l', 'r']),
              [dict(also=['a']*2), dict(trace_over=['view', 'l']), dict(limit=201)]),
             ('seeds', dict(pair, arms=['arm', 'x', 'y', 'z'], case_ids=['a']),

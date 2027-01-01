@@ -3698,9 +3698,8 @@ def _compare_saved_seeds(arguments):
         return 1
     if arguments.matrix:
         if (len(arguments.matrix) != 1 or arguments.arms or arguments.seed_key is not None or arguments.arm_type
-                or arguments.pair or arguments.paired_change or arguments.case_prefix or arguments.case_ids
-                or arguments.follow):
-            print('Use one --matrix design without manual settings, case or metric selections.', file=sys.stderr)
+                or arguments.pair or arguments.paired_change or arguments.case_prefix):
+            print('Use one --matrix design without manual settings, subsets or metric selections.', file=sys.stderr)
             return 1
     elif not arguments.benchmark or not arguments.arms:
         print('Give a benchmark and --arms, or use --matrix DESIGN.', file=sys.stderr)
@@ -3736,6 +3735,7 @@ def _compare_saved_seeds(arguments):
             report = v1.compare_saved_matrix(
                 arguments.project, arguments.directory, arguments.matrix[0],
                 benchmark=arguments.benchmark, limit=arguments.limit,
+                case_ids=arguments.case_ids, follow=arguments.follow,
                 expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
         else:
             compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
@@ -3809,6 +3809,12 @@ def _print_seed_comparison(report):
     if matrix:
         print(f"Validation design {report['design_path']} at {report['commit']} · compute compliance unchecked")
     baseline = report['arms'][0 if matrix else 1]
+    if matrix and any(row.get('case_details') for row in report['comparisons']):
+        fits = report['fit_inputs']['by_evaluation']
+        for run in report['runs']:
+            for arm, item in run['arms'].items():
+                key = item['run_id']
+                print(f"  seed {run['seed']} · {arm} · evaluation {key} · fit {fits[key]['run_id']}")
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
@@ -3827,14 +3833,15 @@ def _print_seed_comparison(report):
                   f"{overlap['tied']} tied · {overlap['unanimous_both']} worse on every seed for both")
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
+        prefix = '' if matrix else report['arms'][0]+'='
         for case in row.get('case_details', []):
             rank = case['regression_rank']
             position = 'no mean loss' if rank is None else f'loss rank {rank}'
             print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
             for run, base, candidate, gap in zip(report['runs'], case['baseline'], case['candidate'],
                                                   case['by_seed'], strict=True):
-                print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
-                      f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+                print(f"    seed {run['seed']} · {prefix}{baseline} {base:.6g} · "
+                      f"{prefix}{row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
 
 
 def _switch_scores(report):
