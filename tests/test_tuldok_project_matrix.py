@@ -500,7 +500,11 @@ class Managed(BuildCase):
         import hashlib
         import subprocess
         import sys
+        from tuldok_project import folder, snapshot
 
+        (self.root/'alias.json').symlink_to('study.json')
+        (self.root/'oversize.json').write_bytes(self.file.read_bytes() + b' '*folder.DEFINITION_LIMIT)
+        self.commit('Keep invalid design copies outside the project.')
         self.build_matrix()
         output = self.temporary/'saved'
         exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
@@ -518,7 +522,13 @@ class Managed(BuildCase):
                               capture_output=True, text=True, timeout=60, cwd=REPOSITORY)
         self.assertEqual(done.returncode, 0, done.stderr)
         read = v1.compare_saved_matrix
-        report = read(self.folder, output, 'study.json', expect_inventory=pin)
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            report = read(self.folder, output, 'study.json', expect_inventory=pin)
+        listings = [call.args for call in git.call_args_list if call.args[2] == 'ls-tree']
+        panel = 'project/benchmarks/study-validation.json'
+        self.assertEqual(sum(panel in args for args in listings), 1)
+        self.assertTrue(any(panel in args and 'project/tuldok.json' in args
+                            and 'project/recipes/fit-a.json' in args for args in listings))
         self.assertEqual(report, json.loads(done.stdout))
         self.assertEqual(report['arms'], ['base', 'wide'])
         self.assertEqual(report['metric'], 'error')
@@ -536,7 +546,8 @@ class Managed(BuildCase):
         for suffix in [('--arms', 'variant', 'base', 'wide'), ('--follow',), ('--matrix', 'other.json'),
                        ('--reading-limit', '300000'), ('--seed-key', 'seed')]:
             self.assertNotEqual(run(*command, *suffix, database=False).returncode, 0)
-        for path in ('../study.json', '/study.json', 'missing.json', 'project/tuldok.json'):
+        for path in ('../study.json', '/study.json', 'missing.json', 'project/tuldok.json',
+                     'alias.json', 'oversize.json'):
             with self.assertRaises(v1.Error):
                 read(self.folder, output, path)
         for kwargs in (dict(expect_inventory='0'*64), dict(limit=0), dict(benchmark='test')):

@@ -9,9 +9,8 @@ from . import study_limits
 class _Historical:
     """Only regular documents at the evaluation commit can supply matrix inputs."""
 
-    def __init__(self, revision, manifest, design, reference, rows):
+    def __init__(self, revision, project_id, design, reference, rows):
         self.revision = revision
-        self.base = snapshot.committed_code_root(revision.prefix, manifest.get('code_root', '.'))
         names = [design.get('recipe'), design.get('validation')]
         if 'final' in design:
             names.append(design['final'])
@@ -19,11 +18,16 @@ class _Historical:
                    for i, name in enumerate(names)):
             raise ValueError('Choose recipe and benchmark templates in the committed design.')
         refs = dict.fromkeys([reference, *names])
-        files = revision.required({ref+'.json': folder.DEFINITION_LIMIT for ref in refs}, {},
-                                  following=saved_cases._recipe_hints(rows))
+        limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
+        limits.update({ref+'.json': folder.DEFINITION_LIMIT for ref in refs})
+        files = revision.required(limits, {}, following=saved_cases._recipe_hints(rows))
         if files is None:
-            raise ValueError(f'Restore the matrix templates at {revision.commit}.')
-        self.definitions = {ref: raw.decode('utf-8') for ref, raw in zip(refs, files, strict=True)}
+            raise ValueError(f'Restore the matrix manifest, validation panel and templates at {revision.commit}.')
+        self.manifest = saved_cases.checked_manifest(next(files), project_id)
+        self.base = snapshot.committed_code_root(revision.prefix, self.manifest.get('code_root', '.'))
+        definitions = dict(zip(refs, files, strict=True))
+        self.panel = saved_cases.checked_benchmark(definitions[reference], reference, rows)
+        self.definitions = {ref: raw.decode('utf-8') for ref, raw in definitions.items()}
         for ref in names:
             kind = documents.KINDS[ref.split('/')[0]]
             doc = documents.decode(self.definitions[ref])
@@ -62,11 +66,11 @@ def _historical_matrix(project, design, reference, selection):
         raise ValueError('Choose a repository-relative matrix design filename.')
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at one commit.')
-    doc, path, digest, projects = saved_cases.benchmark_definition(project, project_id, reference, rows)
-    revision, manifest = projects[rows[0]['commit']]
+    revision = snapshot.ProjectDocuments(project, commit=rows[0]['commit'], exact=True)
     raw, = revision.required_regular([design], folder.DEFINITION_LIMIT)
     spec = documents.decode(raw)
-    source = _Historical(revision, manifest, spec, reference, rows)
+    source = _Historical(revision, project_id, spec, reference, rows)
+    doc, path, digest = source.panel
     matrix = matrix_design.expand(source, spec, validation_report=True, settings_reader=source.settings)
     if matrix.target() != reference:
         raise ValueError('The design does not select this validation benchmark.')
@@ -77,7 +81,7 @@ def _historical_matrix(project, design, reference, selection):
     directions = [m.get('better') for m in doc['metrics'] if m['id'] == metric]
     if directions not in (['higher'], ['lower']):
         raise ValueError('Declare a better direction for the primary matrix metric.')
-    checked = seeds.checked_recipes(project, revision, manifest, doc, rows, trace, expected=expected)
+    checked = seeds.checked_recipes(project, revision, source.manifest, doc, rows, trace, expected=expected)
     by_subject = {subject['name']: identity for subject, _, identity in checked}
     arms = matrix.panel()
     roster = [dict(seed=seed, arms={arm: by_subject[matrix.subject(arm, seed)] for arm in arms})
