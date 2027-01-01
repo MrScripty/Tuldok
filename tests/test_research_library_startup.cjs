@@ -75,12 +75,12 @@ async function verifyLibraryStartup() {
   const edge = {run_id:dataId,reference:source.reference,output:'train'};
   const graph = {format:'tuldok_saved_products_v2',project_id:project,products:[source,fit],
     inputs:{[dataId]:{},[fitId]:{data:edge}}};
-  const receipt = {...row,recipes:1,benchmarks:0,other:1};
+  const graphReceipt = {...row,recipes:1,benchmarks:0,other:1};
   for (const g of [graph,null,{...graph,path:'private'},{...graph,project_id:'1'.repeat(32)},
       {...graph,products:[fit]},{...graph,inputs:{...graph.inputs,[dataId]:{cycle:{...edge,run_id:fitId,reference:fit.reference}}}},
       {...graph,inputs:{...graph.inputs,[fitId]:{data:{...edge,run_id:'5'.repeat(32)}}}}]) {
     const view = start('owner');
-    const study = {id:'one',title:'New study',links:{},models:[],project,revision,savedResults:[receipt],runGraphs:{[sha256]:g}};
+    const study = {id:'one',title:'New study',links:{},models:[],project,revision,savedResults:[graphReceipt],runGraphs:{[sha256]:g}};
     view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
     await new Promise(resolve=>setImmediate(resolve));
     for (const query of ['recorded runs',fitId,source.reference,fit.reference]) {
