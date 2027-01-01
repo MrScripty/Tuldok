@@ -851,6 +851,85 @@ class Conditions(unittest.TestCase):
         with self.assertRaises(v1.Error):
             self.change('independent-seeds')
 
+    def metric_pair_fixture(self):
+        self.change_fixture()
+        doc = json.loads(self.definition.read_bytes())
+        doc['metrics'].extend([dict(doc['metrics'][0], id='repeat'),
+                               dict(id='speed', title='Speed', units='m/s', better='higher')])
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            rows = [r for r in data['values'] if r['metric'] == 'error']
+            data['values'].extend(dict(r, metric='repeat') for r in rows)
+            data['values'].extend(dict(r, metric='speed') for r in rows)
+        self.save()
+        return ['repeat', 'speed', 'error', 'after'], [('after', 'repeat'), ('error', 'after'), ('error', 'repeat')]
+
+    def test_metric_pairs_share_verification_and_preserve_standalone_results(self):
+        metrics, pairs = self.metric_pair_fixture()
+        options = dict(metric_pairs=pairs, paired_change='independent-seeds')
+        inventory = self.complete_copy()
+        with self.assertRaisesRegex(v1.Error, 'across seeds'):
+            self.paired_metrics(metrics, **options)
+        for product in inventory['products']:
+            if product['reference'].startswith('recipes/'):
+                tree = self.outputs/product['run_id']
+                (tree/'payload').write_text(product['reference'])
+                product['content_sha256'] = integrity.tree_digest(tree)
+        self.manifest.write_text(json.dumps(inventory))
+        with (patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture,
+              patch.object(saved_products, '_verify_run', wraps=saved_products._verify_run) as verify):
+            result = self.paired_metrics(metrics, **options)
+        self.assertEqual((capture.call_count, verify.call_count), (4, 5))
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', *metrics,
+                '--arms', 'arm', 'x', 'y', '--paired-change', 'independent-seeds',
+                *(arg for pair in pairs for arg in ('--pair', *pair)))
+        cli = run(*args, '--json', database=False)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), result)
+        text = run(*args, database=False).stdout
+        self.assertEqual(text.count('Paired change ·'), 3)
+        self.assertIn('Holm', text)
+        changes = result.pop('paired_changes')
+        self.assertEqual(result, self.paired_metrics(metrics, verify_inputs=True))
+        self.assertEqual([c['by_seed'] for c in changes], [[-3., 1.], [3., -1.], [0., 0.]])
+        for pair, change, expected in zip(pairs, changes, [1., 1., None], strict=True):
+            self.assertEqual(change['sign_test'].pop('p_holm'), expected)
+            self.assertEqual(change, self.paired_metrics(pair, paired_change='independent-seeds')['paired_change'])
+        (tree/'payload').write_text('damaged')
+        with self.assertRaises(v1.Error):
+            self.paired_metrics(metrics, **options)
+
+    def test_metric_pairs_reject_invalid_requests_and_fail_together(self):
+        metrics, pairs = self.metric_pair_fixture()
+        for invalid in ([], True, 'ab', [1], [['error']], [['error', 'error']], [['error', []]],
+                        [['error', 'other']], pairs*3, [pairs[0], pairs[0][::-1]], pairs[:1]*2):
+            with self.subTest(invalid=invalid), self.assertRaises(v1.Error):
+                self.paired_metrics(metrics, metric_pairs=invalid, paired_change='describe')
+        with self.assertRaises(v1.Error):
+            self.paired_metrics(metrics, metric_pairs=pairs)
+        report = self.paired_metrics(metrics, paired_change='describe', metric_pairs=pairs)
+        self.assertTrue(all('sign_test' not in c for c in report['paired_changes']))
+        self.assertNotIn('verified_inputs', report)
+        failure = run('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', *metrics,
+                      '--arms', 'arm', 'x', 'y', '--paired-change', 'describe', '--pair', *pairs[0],
+                      '--pair', 'error', 'speed', '--json', database=False)
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn('direction', failure.stderr)
+        self.assertEqual(failure.stdout, '')
+        for data in self.files:
+            for row in data['values']:
+                if row['metric'] == 'error':
+                    row['group'] = dict(row['group'], read=row['group']['read'] + '-extra')
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'group'):
+            self.paired_metrics(metrics, paired_change='describe', metric_pairs=pairs)
+
+    def test_holm_adjustment_counts_ties_and_preserves_input_order(self):
+        tests = [dict(p_two_sided=p) for p in (.04, None, .01, .012, .04, .8)]
+        saved_conditions._adjust_holm(tests)
+        self.assertEqual([test['p_holm'] for test in tests], [.16, None, .06, .06, .16, 1.])
+
     def test_paired_change_reverses_direction_and_rejects_misalignment(self):
         self.change_fixture('higher')
         self.assertEqual(self.change()['paired_change']['by_seed'], [-3., 1.])

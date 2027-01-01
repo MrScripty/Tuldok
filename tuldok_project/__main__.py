@@ -932,8 +932,10 @@ def _parser(only=None):
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--paired-change', choices=['describe', 'independent-seeds'], action='append',
-                       help='compare improvement on --metrics BEFORE AFTER with matching units. '
+                       help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
+    seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
+                       help='select a change within --metrics for --paired-change. Repeat for up to 8 pairs')
     seeds.add_argument('--verify-inputs', action='store_true', help='verify all recorded input trees and fit settings')
     seeds.add_argument('--expect-inventory', metavar='SHA256', action='append',
                        help='verify inputs and require this products.json digest')
@@ -3640,9 +3642,14 @@ def _compare_saved_seeds(arguments):
         print('Give --expect-inventory once.', file=sys.stderr)
         return 1
     options = {}
+    if arguments.pair:
+        if not arguments.paired_change:
+            print('Use --pair with --paired-change describe or independent-seeds.', file=sys.stderr)
+            return 1
+        options['metric_pairs'] = arguments.pair
     if arguments.paired_change:
         if not arguments.metrics or len(arguments.paired_change) != 1:
-            print('Use --paired-change once with --metrics BEFORE AFTER.', file=sys.stderr)
+            print('Use --paired-change once with --metrics BEFORE AFTER or selected pairs.', file=sys.stderr)
             return 1
         options['paired_change'] = arguments.paired_change[0]
     try:
@@ -3665,7 +3672,8 @@ def _compare_saved_seeds(arguments):
               f"products.json SHA-256 {trace['inventory_sha256']}")
         for group in report['fit_inputs']['identical_fit_trees']:
             print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
-    if change := report.get('paired_change'):
+    changes = [report['paired_change']] if 'paired_change' in report else report.get('paired_changes', [])
+    for change in changes:
         _, base, candidate = report['arms']
         counts = change['seed']
         print(f"Paired change · {change['before']} to {change['after']} · "
@@ -3675,6 +3683,8 @@ def _compare_saved_seeds(arguments):
         if test := change.get('sign_test'):
             p = test['p_two_sided']
             result = 'no non-ties' if p is None else f"two-sided p = {p:.6g}"
+            if test.get('p_holm') is not None:
+                result += f" · Holm p = {test['p_holm']:.6g} over {len(changes)} requested pairs"
             print(f"  Assuming independent seed pairs · exact sign test on {test['non_ties']} non-ties · {result}")
     if 'metrics' in report:
         for metric in report['metrics']:

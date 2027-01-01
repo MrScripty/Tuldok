@@ -345,6 +345,34 @@ one, or null when all pairs tie. The report keeps its descriptive
 status. Tuldok cannot certify the assumption or decide whether the
 scientific objective passed.
 
+### Check several paired improvements at once
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "feedback", ["zero", "once", "delay1", "delay3", "frozen"],
+    arms=["signal", "constant", "clock"], paired_change="describe",
+    metric_pairs=[("zero", "once"), ("delay1", "once")],
+)
+for change in report["paired_changes"]:
+    print(change["before"], change["after"], change["mean"])
+```
+
+Supply `metric_pairs` with an explicit `paired_change` mode and two
+arms. Each of the one to eight pairs must name two distinct selected
+outcomes. Each combination is allowed once in either order. Results
+follow request order under `paired_changes`, even for one explicit
+pair. Omitting `metric_pairs` keeps the original two-outcome
+`paired_change` result. All pairs use the same historical selection,
+verification and reading limits. A failure returns no partial report.
+
+In `independent-seeds` mode each listed change also has
+`sign_test["p_holm"]`. For a family of m pairs, sort the raw p-values
+from smallest to largest. Multiply each by the number of hypotheses
+remaining including itself, take the running maximum and cap at one.
+An all-tie pair counts toward m and sorts last with both values null.
+This adjustment covers only the requested family and allows dependence
+between comparisons. It still requires valid individual tests.
+
 ## Separate variation in matched evaluations
 
 ```python
