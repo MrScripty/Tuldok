@@ -1,4 +1,5 @@
 """Compare independent copies without contacting a project or database."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -114,6 +115,35 @@ class ProductDiff(unittest.TestCase):
         root.symlink_to(self.left / 'a'.zfill(32))
         with self.assertRaisesRegex(v1.Error, 'links'):
             v1.compare_saved_products(*self.args)
+
+    def test_inventory_pins_cover_both_exports_and_reversed_scan_order(self):
+        for root, key in zip(self.args, ('1', '2')):
+            self.add(root, key, {'w.safetensors': tensor(int(key))})
+        left, right = [hashlib.sha256((p/'products.json').read_bytes()).hexdigest() for p in self.args]
+        flags = ('--expect-inventory', left, '--expect-other-inventory', right)
+        expected = v1.compare_saved_products(*self.args, check_weights='python')
+        self.assertEqual(expected['weight_scans'], 1)
+        result = self.cli('--json', '--check-weights', 'python', *flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), expected)
+        for bad in (flags[:2], flags[2:], flags+flags[:2], flags+flags[2:], (flags[0], right, flags[2], left)):
+            result = self.cli('--json', *bad)
+            self.assertEqual((result.returncode, result.stdout), (1, ''))
+        with patch.object(saved_products, '_read_ahead', side_effect=AssertionError):
+            for a, b in ((left, None), (None, right), (left, left), (False, right), (left, right+'\n')):
+                with self.subTest(a=a, b=b), self.assertRaises(v1.Error):
+                    v1.compare_saved_products(*self.args, expect_inventory=a, expect_other_inventory=b)
+        # Equivalent JSON with different bytes cannot satisfy the original digest.
+        original = saved_products._verify_run
+
+        def rewrite(root, item, **options):
+            original(root, item, **options)
+            if root == self.right:
+                with (root/'products.json').open('ab') as handle:
+                    handle.write(b' ')
+
+        with patch.object(saved_products, '_verify_run', rewrite), self.assertRaisesRegex(v1.Error, 'digest'):
+            v1.compare_saved_products(*self.args, expect_inventory=left, expect_other_inventory=right)
 
     def test_final_metadata_check(self):
         self.add(self.left, '1', {})

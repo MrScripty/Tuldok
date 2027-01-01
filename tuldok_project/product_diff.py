@@ -4,10 +4,11 @@ from pathlib import Path
 from . import saved_products
 
 
-def _weights(left, right, project_id, before, after, path, engine):
+def _weights(left, right, project_id, before, after, path, engine, pins):
     from . import v1
     report = v1.compare_saved_weights(right, after['run_id'], path, before['run_id'], path,
-                                      other_directory=left, engine=engine)
+                                      other_directory=left, engine=engine,
+                                      expect_inventory=pins[1], expect_other_inventory=pins[0])
     for role, row in (('baseline', before), ('candidate', after)):
         origin = report['saved_products'][role]
         if origin['project_id'] != project_id or any(origin[k] != value for k, value in row.items()):
@@ -20,7 +21,7 @@ def _weights(left, right, project_id, before, after, path, engine):
                 values_equal=total['largest_change'] == 0 if valid else None)
 
 
-def compare(directory, other_directory, *, limit, check_weights):
+def compare(directory, other_directory, *, limit, check_weights, pins=(None, None)):
     if type(limit) is not int or not 1 <= limit <= 10_000:
         raise ValueError('Choose a difference limit from 1 to 10000.')
     if check_weights not in (None, 'python', 'numpy'):
@@ -28,7 +29,7 @@ def compare(directory, other_directory, *, limit, check_weights):
     left, right = Path(directory), Path(other_directory)
     products = []
     changed = shared = paths = differences = scans = 0
-    for project_id, (before, a), (after, b) in saved_products.paired_trees(left, right):
+    for project_id, (before, a), (after, b) in saved_products.paired_trees(left, right, pins=pins):
         row = before or after
         same_run = bool(before and after and before['run_id'] == after['run_id'])
         shared += same_run
@@ -42,7 +43,7 @@ def compare(directory, other_directory, *, limit, check_weights):
             if differences + count <= limit:
                 item = dict(path=name, before=x, after=y)
                 if check_weights and name.lower().endswith('.safetensors') and x and y and 'directory' not in (x, y):
-                    item['weights'] = _weights(left, right, project_id, before, after, name, check_weights)
+                    item['weights'] = _weights(left, right, project_id, before, after, name, check_weights, pins)
                     scans += 1
                 changes.append(item)
         state = 'added' if not before else 'removed' if not after else 'changed' if count else 'unchanged'

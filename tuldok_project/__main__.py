@@ -160,6 +160,12 @@ def _parse(argv):
     return _parser().parse_args(argv)
 
 
+def _add_comparison_pins(parser, first, second):
+    for flag, side in (('--expect-inventory', first), ('--expect-other-inventory', second)):
+        parser.add_argument(flag, metavar='SHA256', action='append',
+                            help=f'require this SHA-256 for {side} products.json (one per supplied directory)')
+
+
 def _parser(only=None):
     discover = ('Inspect a script before a trial  tu sources . -- python fit.py\n'
                 'Preview work before a build      tu plan PROJECT steps/NAME\n'
@@ -815,6 +821,7 @@ def _parser(only=None):
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
     diff = commands.add_parser('compare-products', help='verify and compare saved outputs')
+    _add_comparison_pins(diff, 'before', 'after')
     diff.add_argument('before')
     diff.add_argument('after')
     diff.add_argument('--limit', type=int, default=50, help='show up to 1–10000 path differences (default 50)')
@@ -1005,6 +1012,7 @@ def _parser(only=None):
     conditions.add_argument('--json', action='store_true', help='include evaluation identities and per-seed results')
     live_scan = add('compare-weights', [reading], 'compare SafeTensors across runs')
     saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors offline')
+    _add_comparison_pins(saved_scan, 'candidate', 'separate baseline')
     saved_scan.add_argument('directory', help='directory from products --save-to')
     saved_scan.add_argument('--other-directory', help='separate saved directory for the baseline')
     saved_scan.add_argument('--json', action='store_true', help='print the full report and saved run identities')
@@ -3574,12 +3582,23 @@ def _audit_benchmark(arguments):
     return 0
 
 
+def _comparison_pins(arguments):
+    options = {}
+    for key in ('expect_inventory', 'expect_other_inventory'):
+        values = getattr(arguments, key)
+        if values:
+            if len(values) != 1:
+                raise ValueError(f"Supply --{key.replace('_', '-')} only once.")
+            options[key] = values[0]
+    return options
+
+
 def _compare_products(arguments):
     from . import v1
     try:
         report = v1.compare_saved_products(arguments.before, arguments.after, limit=arguments.limit,
-                                           check_weights=arguments.check_weights)
-    except v1.Error as exc:
+                                           check_weights=arguments.check_weights, **_comparison_pins(arguments))
+    except (ValueError, v1.Error) as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
@@ -4057,8 +4076,9 @@ def _compare_saved_weights(arguments):
         result = v1.compare_saved_weights(arguments.directory, arguments.run, arguments.path,
                                           arguments.other_run, arguments.other_path,
                                           other_directory=arguments.other_directory,
-                                          select_layers=arguments.layer, engine=arguments.engine)
-    except v1.Error as exc:
+                                          select_layers=arguments.layer, engine=arguments.engine,
+                                          **_comparison_pins(arguments))
+    except (ValueError, v1.Error) as exc:
         print(exc, file=sys.stderr)
         return 1
     return _weight_report(arguments, result)
