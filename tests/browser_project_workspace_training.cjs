@@ -475,6 +475,16 @@ with open("gpu.lock", "a") as slot:
     assert.match(await readAside(), /Measured window .*Outside window /);
     assert.match(await readAside(), /% of observed time/);
     await fits();
+    const breakdown = byKey('budget-breakdown');
+    await click(breakdown + ' summary');
+    const details = await readAside();
+    for (const label of ['Compute', 'Data wait', 'Other inside window', 'Phase checkpoint']) {
+      assert.ok(details.includes(label + ' · '), details);
+    }
+    assert.doesNotMatch(details, /NaN|undefined/);
+    await fits();
+    await intoView(breakdown);
+    await shot('budget-breakdown-' + width);
     // An earlier service can return only the total error.
     await evaluate(`(() => {
       const p = window.TuldokProject, call = p.call;
@@ -483,6 +493,7 @@ with open("gpu.lock", "a") as slot:
         p.call = call;
         const result = await call(name, args);
         const actual = result.forecast.actual;
+        delete actual.window_breakdown;
         delete actual.time_error_fraction;
         delete actual.window_error_seconds;
         delete actual.outside_error_seconds;
@@ -493,7 +504,7 @@ with open("gpu.lock", "a") as slot:
     await slide(byKey('budget-hours'), 3);
     await update(1);
     assert.ok((await readAside()).includes(observed));
-    assert.doesNotMatch(await readAside(), /Outside window|% of observed time|NaN/);
+    assert.doesNotMatch(await readAside(), /Where the time estimate differed|Outside window|% of observed time|NaN/);
     await evaluate(`(() => {
       const p = window.TuldokProject, call = p.call;
       p.call = (name, args) => {

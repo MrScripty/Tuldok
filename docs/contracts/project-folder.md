@@ -6013,6 +6013,30 @@ queueing, environment checks and any time beyond the managed command.
   The two terms add to `time_error_seconds`. A positive error in one
   can cancel a negative error in the other. Older reports can lack
   these three fields.
+
+  To see where a forecast missed, open **Where the time estimate
+  differed** in Train after checking against a run. In JSON, look
+  under `actual.window_breakdown` or the `window_breakdown` of each
+  `verified` run in a FLOP comparison. Each row gives a `component`,
+  `estimated_seconds`, `observed_seconds` and signed `error_seconds`.
+  Older reports may omit the list.
+
+  | Component | Measured interval |
+  | --- | --- |
+  | `data_wait` | From entering a step to the trainer calling `step.compute` |
+  | `compute` | From that call through the end of the step, including requested synchronization |
+  | `phase` | One row per scheduled task, identified by `phase` |
+  | `other` | Time inside the window outside those intervals, including gaps between steps |
+
+  The forecast scales each phase by its scheduled occurrences and
+  other components by the ratio of work units. Repeat checks use the
+  same middle total times and tie weights as the total error. The
+  component errors sum to `window_error_seconds` up to floating-point
+  rounding. Add `outside_error_seconds` once to recover the total.
+  These are elapsed intervals. For example, a longer compute interval
+  can include waiting for a busy CPU. The [decoder replay](../plans/single-computer-ai-research/g49-forecast-errors.md)
+  shows how two large errors can cancel.
+
 - With `--repeats`, Python `repeats=True` or JSON `"repeats": true`,
   supply 3 to 16 distinct fresh pilots and a work target or an observation.
   This mode excludes FLOP ceilings. Repeat the same command and run definition,
