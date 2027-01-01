@@ -65,3 +65,62 @@ network work from the saved states, weights and actions. Compare
 every result with a fresh replay and check the effects with the
 pinned Tuldok reader. Retain both copies of scores, a project backup
 and Git history. Verify parent and model links in the desktop Map.
+
+## Results on 1 January 2027
+
+**Close priority passed on the fresh panels.** See the
+[study and cost decomposition](../../../examples/model-families/priority/README.md).
+At higher speed the frozen allocation saved 9.03 millionths of trip
+cost versus order. The smallest saving after omitting one controller
+was 7.19 and after omitting one panel 7.22. The corresponding
+advantages against far priority were 16.04, 13.63 and 14.18.
+All six matched policies used 5,180 calls and 2,221,506 input rows
+at higher speed, and 5,063 calls and 2,196,228 rows at original speed.
+
+The exact expectation over uniformly selected exclusive slots
+saved 123.35 per million against the two-command rule on faster
+starts, compared with 132.99 for close. The hindsight calculation
+keeps every shared forecast and selects exactly the prescribed
+number of exclusive requests per gate and tick. It can include
+harmful choices. This is a bound on that allocation alone.
+
+In the [per-controller table](f28-outcomes.csv), a positive saving
+means that the originally assigned gate had lower mean trip cost
+than its alternative on 2,048 paired starts. Values are in ordinary
+cost units. The four panels, two speeds and two cohorts reuse the
+same controllers. Earlier rows are retrospective. On earlier fast
+starts, close priority raised average savings despite reducing the
+number of correct choices from 17 to 15. The direction of the
+mean cost improvement repeated. The prediction criterion did not.
+
+## Acceptance evidence
+
+The original study commit is `ad7432bf368b7d86453c307672cb2b99ef7ad041`
+with parent `be278ef522642f874d6f41c48b51d7af258aaf61`.
+Tuldok at b4df54c9 scheduled exactly 24 new CPU evaluations and
+reused 24 fits at 56af89e0 on each of two separate recoveries.
+Both subsequent plans had zero work. Python 3.12, CPU PyTorch 2.14.0,
+SafeTensors 0.8.0 and NumPy 2.3.5 ran under a four-CPU, 4 GiB cap
+without swap. There were no model updates.
+
+All 786,432 readings per export matched independent reconstruction
+and each other. Per-fit differences agreed with all eight requested
+comparisons per speed in the Tuldok reader within 1e-12. The replay
+verified distinct evaluation IDs, identical fits, raw array hashes,
+costs and batch sequences. Both copies of the earlier score set
+reproduced the retrospective calculation. The fresh retrospective
+method agreed with the executed decisions. All 98 steering tests
+passed. The 1,088-product backup contained 120 output checkpoints
+verified separately. Browser checks at widths 390 and 1440 visited
+the parent and child and followed all 24 fits to each evaluation.
+The local library then contained 352 studies and analyses.
+
+The private steering-priority-2027-01-01 archive retains both
+exports and their independent checks, reviews, protocol, receipts
+and browser logs. Use the commands in the study to repeat.
+The following SHA-256 values cover each products.json, in order.
+
+```text
+4e4be966d7040e200f1dfbf3d0c3f7f985b25a36b49cfa01e4a02f0ee97b9867  study-scores/products.json
+1fbb26c858e5d9acf76997e77bc86cad5b8ba4f3a56b1ee36f2d8a5bf9de4f5a  replay-scores/products.json
+```

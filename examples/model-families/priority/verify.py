@@ -156,7 +156,11 @@ def inspect(directory, pin, choices):
     torch.set_num_threads(1)
     numbers = [first+i for first in (720401, 720501, 720601, 720701) for i in range(4)]
     starts = np.concatenate([two.lottery.coast.panel(i)[:512] for i in numbers])
-    assert len(np.unique(starts, axis=0)) == len(starts) == 8192
+    # Only the last two validation sets include the paired velocity shift.
+    faster = starts[4096:].copy()
+    faster[:, 1] *= 1.5
+    all_starts = np.concatenate((starts, faster))
+    assert len(np.unique(all_starts, axis=0)) == len(all_starts) == 12288
     report = v1.verify_saved_benchmark_inputs(directory, 'priority', expect=pin)
     products = {r['run_id']: r for r in report['products']}
     assert len(products) == 48 and len(report['roots']) == len(choices) == 24
