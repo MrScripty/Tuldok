@@ -941,7 +941,7 @@ def _parser(only=None):
     outcomes = seeds.add_mutually_exclusive_group(required=True)
     outcomes.add_argument('metric', nargs='?', help='metric with a better direction')
     outcomes.add_argument('--metrics', nargs='+', action='append', metavar='METRIC',
-                          help='compare 1 to 8 outcomes and count losses on every seed')
+                          help='compare 1 to 16 outcomes and count losses on every seed')
     outcomes.add_argument('--matrix', action='append', metavar='DESIGN',
                           help='use the repository-relative validation design at the saved commit and verify inputs')
     seeds.add_argument('--arms', nargs='+', help='setting name, baseline and every candidate label')
@@ -962,7 +962,7 @@ def _parser(only=None):
                             'by-arm also shows each arm’s own improvement. '
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
-                       help='select a change within --metrics for --paired-change. Repeat for up to 8 pairs')
+                       help='select a change within --metrics for --paired-change. Repeat for up to 16 pairs')
     seeds.add_argument('--verify-inputs', action='store_true', help='verify all recorded input trees and fit settings')
     seeds.add_argument('--expect-inventory', metavar='SHA256', action='append',
                        help='verify inputs and require this products.json digest')

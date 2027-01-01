@@ -341,9 +341,9 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
 def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_inputs=False, expect_inventory=None,
            reading_limit=None):
     """Capture each tree once and bound selected readings across the whole request."""
-    if (not isinstance(metrics, (tuple, list)) or not 1 <= len(metrics) <= 8
+    if (not isinstance(metrics, (tuple, list)) or not 1 <= len(metrics) <= study_limits.MAX_SEED_METRICS
             or not all(isinstance(m, str) and m for m in metrics) or len(set(metrics)) != len(metrics)):
-        raise ValueError('Choose a list of 1 to 8 distinct metrics.')
+        raise ValueError(f'Choose a list of 1 to {study_limits.MAX_SEED_METRICS} distinct metrics.')
     if arm_type not in ('string', 'integer', 'boolean'):
         raise ValueError('Choose string, integer or boolean for the arm type.')
     name = documents.bare_name(benchmark, 'benchmarks')
@@ -498,12 +498,14 @@ def _change_pairs(arms, metrics, mode, pairs):
         raise ValueError('Choose describe, by-arm or independent-seeds for a paired change.')
     if len(arms) != 3:
         raise ValueError('A paired change needs exactly two arms.')
-    if not isinstance(metrics, (list, tuple)) or not 2 <= len(metrics) <= 8 or (pairs is None and len(metrics) != 2):
-        raise ValueError('Choose two metrics in before, after order or specify pairs within 2 to 8 metrics.')
+    if (not isinstance(metrics, (list, tuple)) or not 2 <= len(metrics) <= study_limits.MAX_SEED_METRICS
+            or (pairs is None and len(metrics) != 2)):
+        raise ValueError('Choose two metrics in before, after order or specify pairs within '
+                         f'2 to {study_limits.MAX_SEED_METRICS} metrics.')
     if pairs is None:
         return [tuple(metrics)]
-    if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= 8:
-        raise ValueError('Give 1 to 8 metric pairs in before, after order.')
+    if not isinstance(pairs, (list, tuple)) or not 1 <= len(pairs) <= study_limits.MAX_METRIC_PAIRS:
+        raise ValueError(f'Give 1 to {study_limits.MAX_METRIC_PAIRS} metric pairs in before, after order.')
     result = []
     for pair in pairs:
         if (not isinstance(pair, (list, tuple)) or len(pair) != 2 or pair[0] == pair[1]

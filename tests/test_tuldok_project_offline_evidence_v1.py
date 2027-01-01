@@ -426,6 +426,8 @@ class PublicOfflineEvidence(unittest.TestCase):
     def test_saved_comparison_argument_bounds(self):
         from jsonschema import Draft202012Validator
         offline = v1.capabilities()['offline_evidence']
+        metrics = offline['compare_saved_seed_metrics']['arguments']['properties']
+        self.assertEqual([metrics[k]['maxItems'] for k in ('metrics', 'metric_pairs')], [16, 16])
         pair = dict(project='project', directory='outputs', benchmark='score', metric='error')
         weights = dict(directory='outputs', run='a', other_run='b', path='a.safetensors', other_path='b.safetensors')
         for reader, valid, invalid in (
@@ -443,7 +445,8 @@ class PublicOfflineEvidence(unittest.TestCase):
                                   metrics=['a', 'b', 'c'], arms=['arm', 'x', 'y'], paired_change='describe',
                                   metric_pairs=[['a', 'b'], ['c', 'b']]),
              [dict(metric_pairs=[]), dict(metric_pairs=[['a', 'a']]), dict(metric_pairs=[['b']]),
-              dict(metric_pairs=[['a', 'b']]*2), dict(metric_pairs=[['a', str(i)] for i in range(9)])]),
+              dict(metric_pairs=[['a', 'b']]*2), dict(metrics=list(map(str, range(17)))),
+              dict(metric_pairs=[['a', str(i)] for i in range(17)])]),
             ('switches', dict(pair, arms=['arm', 'x', 'y'], factors=['a', 'b'], anchor=0, majority='increase'),
              [dict(factors=['a', 'a']), dict(anchor=True), dict(majority='both')]),
             ('products', dict(directory='a', other_directory='b', check_weights='numpy'),

@@ -1054,7 +1054,7 @@ def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, 
                                seed_key='seed', limit=20, reading_limit=None,
                                arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None,
                                metric_pairs=None, case_subset=None):
-    """Compare up to eight saved outcomes and optional before/after pairs on the same matched seeds."""
+    """Compare up to 16 saved outcomes and optional before/after pairs on the same matched seeds."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
@@ -1227,10 +1227,12 @@ def _saved_comparison_capabilities(operation):
 
 
 def _with_paired_change(spec):
+    from . import study_limits
     args = spec['arguments']
     args['properties']['paired_change'] = dict(type='string', enum=['describe', 'by-arm', 'independent-seeds'])
     pair = dict(type='array', minItems=2, maxItems=2, uniqueItems=True, items=dict(type='string'))
-    args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=pair)
+    args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=study_limits.MAX_METRIC_PAIRS,
+                                               uniqueItems=True, items=pair)
     args['dependentRequired'] = dict(metric_pairs=['paired_change'])
     args['if'] = dict(required=['paired_change'])
     args['then'] = dict(properties=dict(metrics=dict(minItems=2), arms=dict(maxItems=3)))
@@ -1286,7 +1288,8 @@ def _offline_evidence_capabilities(actions):
     seeds['arguments']['properties'].update(
         reading_limit=dict(type='integer', minimum=1, maximum=study_limits.MAX_SEED_REPORT_ROWS,
                            default=study_limits.MAX_ROWS),
-        metrics=dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=dict(type='string')),
+        metrics=dict(type='array', minItems=1, maxItems=study_limits.MAX_SEED_METRICS,
+                     uniqueItems=True, items=dict(type='string')),
         arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
         seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
