@@ -1,6 +1,9 @@
 """An offline subset retains the identity and complete bytes of just the selected products."""
+import errno
 import hashlib
 import json
+import os
+import threading
 from pathlib import Path
 import tempfile
 import unittest
@@ -28,6 +31,150 @@ class SelectProducts(unittest.TestCase):
         self.inventory = dict(format=saved_products.FORMAT, project_id='d'*32, products=self.rows)
         self.manifest = self.root/'products.json'
         self.manifest.write_text(json.dumps(self.inventory))
+
+    def large_recipes(self):
+        for i, row in enumerate(self.rows[:2]):
+            root = self.root/row['run_id']
+            (root/'empty'/'large').write_bytes(bytes([i])*integrity.CHUNK)
+            row['content_sha256'] = integrity.tree_digest(root)
+        self.manifest.write_text(json.dumps(self.inventory))
+
+    def test_large_copies_overlap_and_are_verified_again_before_publication(self):
+        self.large_recipes()
+        both = threading.Barrier(2, timeout=5)
+        copies = set()
+        original = saved_products.copy_file
+
+        def overlap(fd, name, path, size):
+            if name == 'large':
+                copies.add(threading.get_ident())
+                both.wait()
+            original(fd, name, path, size)
+
+        with patch.object(os, 'sched_getaffinity', return_value={0, 1, 2}), \
+                patch.object(saved_products, 'copy_file', overlap):
+            result = v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertEqual(len(copies), 2)
+        self.assertEqual(result['products'], self.rows[:2])
+        integrity._files.close()
+        self.assertEqual(saved_products.verify(self.out), result)
+
+    def test_changed_destination_after_worker_read_cannot_publish(self):
+        self.large_recipes()
+        original = integrity.file_digest
+        changed = []
+
+        def mutate(path, **kwargs):
+            digest = original(path, **kwargs)
+            if not changed and Path(path).name == 'large' and threading.current_thread() is not threading.main_thread():
+                changed.append(path)
+                with open(path, 'r+b') as stream:
+                    stream.write(b'bad')
+            return digest
+
+        with patch.object(os, 'sched_getaffinity', return_value={0, 1, 2}), \
+                patch.object(integrity, 'file_digest', mutate), self.assertRaisesRegex(v1.Error, 'differs'):
+            v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertTrue(changed)
+        self.assertFalse((self.out/'products.json').exists())
+
+    def test_failed_parallel_copy_joins_workers_and_closes_directory_handles(self):
+        self.large_recipes()
+        original = saved_products.copy_file
+        handles = []
+        finished = threading.Event()
+
+        def fail(fd, name, target, size):
+            if name != 'large':
+                return original(fd, name, target, size)
+            handles.append(fd)
+            if self.rows[0]['run_id'] in target.parts:
+                raise OSError('copy interrupted')
+            original(fd, name, target, size)
+            finished.set()
+
+        with patch.object(os, 'sched_getaffinity', return_value={0, 1, 2}), \
+                patch.object(saved_products, 'copy_file', fail), self.assertRaisesRegex(v1.Error, 'copy interrupted'):
+            v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertTrue(finished.is_set())
+        self.assertFalse((self.out/'products.json').exists())
+        for fd in handles:
+            with self.assertRaises(OSError):
+                os.fstat(fd)
+
+    def test_slow_first_transfer_does_not_hold_up_a_free_worker(self):
+        self.large_recipes()
+        original = saved_products.copy_file
+        first = self.rows[0]['run_id']
+        second = self.rows[1]['run_id']
+        path = self.root/second
+        (path/'third').write_bytes(b'x'*integrity.CHUNK)
+        self.rows[1]['content_sha256'] = integrity.tree_digest(path)
+        self.manifest.write_text(json.dumps(self.inventory))
+        done = threading.Event()
+        seen = []
+
+        def hold(fd, name, target, size):
+            if size >= integrity.CHUNK:
+                if first in target.parts:
+                    self.assertTrue(done.wait(5), 'A free worker never received the next file.')
+                else:
+                    seen.append(name)
+                    if len(seen) == 2:
+                        done.set()
+            original(fd, name, target, size)
+
+        with (patch.object(os, 'sched_getaffinity', return_value={0, 1, 2}),
+              patch.object(saved_products, 'copy_file', hold)):
+            result = v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertEqual(saved_products.verify(self.out), result)
+
+    def test_worker_start_failure_closes_handle_without_publishing(self):
+        self.large_recipes()
+        handles = []
+
+        def fail(fn, fd, *args):
+            handles.append(fd)
+            raise RuntimeError('no threads')
+
+        with (patch.object(os, 'sched_getaffinity', return_value={0, 1}),
+              patch('concurrent.futures.ThreadPoolExecutor.submit', side_effect=fail),
+              self.assertRaisesRegex(v1.Error, 'worker')):
+            v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertFalse((self.out/'products.json').exists())
+        with self.assertRaises(OSError):
+            os.fstat(handles[0])
+
+    def test_one_cpu_and_zero_kernel_progress_use_serial_readback(self):
+        self.large_recipes()
+        with (patch.object(os, 'sched_getaffinity', return_value={0}),
+              patch.object(os, 'copy_file_range', return_value=0),
+              patch('concurrent.futures.ThreadPoolExecutor.submit', side_effect=AssertionError)):
+            result = v1.select_saved_products(self.root, self.out, recipes=True)
+        integrity._files.close()
+        self.assertEqual(saved_products.verify(self.out), result)
+
+    def test_short_kernel_transfer_can_fall_back_without_repeating_bytes(self):
+        self.large_recipes()
+        calls = []
+
+        def short(source, target, count):
+            calls.append(count)
+            if len(calls) == 1:
+                return os.write(target, os.read(source, 71))
+            raise OSError(errno.EXDEV, 'cross-device')
+
+        with patch.object(os, 'copy_file_range', short):
+            result = v1.select_saved_products(self.root, self.out, runs=['recipes/right'])
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertEqual(saved_products.verify(self.out), result)
+
+    def test_disk_failure_during_kernel_transfer_cannot_publish(self):
+        self.large_recipes()
+        with patch.object(os, 'copy_file_range', side_effect=OSError(errno.ENOSPC, 'no space')), \
+                self.assertRaisesRegex(v1.Error, 'no space'):
+            v1.select_saved_products(self.root, self.out, runs=['recipes/right'])
+        self.assertFalse((self.out/'products.json').exists())
 
     def test_cli_all_recipes_copies_complete_trees_and_skips_other_bytes(self):
         (self.root/('2'*32)/'.hidden').unlink()
