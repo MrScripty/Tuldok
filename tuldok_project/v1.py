@@ -880,11 +880,11 @@ def save_run_products(directory, run, destination, *, with_inputs=False, with_li
         raise Error(f'Cannot save products: {exc}', 'invalid') from exc
 
 
-def diagnose_saved_products(directory):
+def diagnose_saved_products(directory, *, expect=None):
     """Report every declared output condition and input chain on a stable offline copy."""
     from . import saved_products
     try:
-        return saved_products.diagnose(directory)
+        return saved_products.diagnose(directory, expect=expect)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot diagnose saved products: {exc}', 'invalid') from exc
 
@@ -1054,7 +1054,7 @@ def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, 
                                seed_key='seed', limit=20, reading_limit=None,
                                arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None,
                                metric_pairs=None, case_subset=None):
-    """Compare up to 16 saved outcomes and optional before/after pairs on the same matched seeds."""
+    """Compare up to 16 outcomes. Use paired_change="within-arm" and arms=[setting, value] for one arm."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
@@ -1229,10 +1229,16 @@ def _saved_comparison_capabilities(operation):
 def _with_paired_change(spec):
     from . import study_limits
     args = spec['arguments']
-    args['properties']['paired_change'] = dict(type='string', enum=['describe', 'by-arm', 'independent-seeds'])
+    args['properties']['paired_change'] = dict(type='string', enum=['describe', 'by-arm', 'independent-seeds', 'within-arm'])
     pair = dict(type='array', minItems=2, maxItems=2, uniqueItems=True, items=dict(type='string'))
     args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=study_limits.MAX_METRIC_PAIRS,
                                                uniqueItems=True, items=pair)
+    args['properties']['arms']['minItems'] = 2
+    args['allOf'] = [{
+        'if': dict(required=['paired_change'], properties=dict(paired_change=dict(const='within-arm'))),
+        'then': dict(properties=dict(arms=dict(maxItems=2))),
+        'else': dict(properties=dict(arms=dict(minItems=3))),
+    }]
     args['dependentRequired'] = dict(metric_pairs=['paired_change'])
     args['if'] = dict(required=['paired_change'])
     args['then'] = dict(properties=dict(metrics=dict(minItems=2), arms=dict(maxItems=3)))
@@ -1337,6 +1343,11 @@ def _offline_evidence_capabilities(actions):
                           ['directory', 'benchmark'], traces['result_format'], traces['result_keys'])
     benchmark['arguments']['properties']['expect'] = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
     benchmark['atomic'] = True
+    diagnosis = operation('diagnose_saved_products', 'tu verify-products --diagnose', ['directory'],
+                          'tuldok_saved_diagnosis_v1',
+                          ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products'])
+    diagnosis['arguments']['properties']['expect'] = dict(benchmark['arguments']['properties']['expect'])
+    diagnosis['optional_result_keys'] = ['inventory_sha256']
     origins = operation('audit_saved_benchmark', 'tu audit-benchmark', ['directory', 'benchmark'],
                         'tuldok_benchmark_origins_v1',
                         ['format', 'project_id', 'benchmark', 'inventories', 'subjects', 'products',
@@ -1357,9 +1368,7 @@ def _offline_evidence_capabilities(actions):
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
-            'diagnose_saved_products': operation('diagnose_saved_products', 'tu verify-products --diagnose',
-                ['directory'], 'tuldok_saved_diagnosis_v1',
-                ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
+            'diagnose_saved_products': diagnosis,
             'compare_saved_matrix': matrix,
             'compare_saved_seed_metrics': _with_paired_change(seeds),
             'compare_saved_conditions': conditions,

@@ -166,7 +166,7 @@ Each `paired_ns` row in `cost.json` gives synchronized nanoseconds
 for the bare and monitored paths in that order. Execution order
 alternates, starting with the bare path. Divide the sum of column
 two by the sum of column one to compare total training time. To see
-what sampling itself costs, use the one-based `sampled_steps` rows
+the difference on sampled steps, use the one-based `sampled_steps` rows
 and take the median of their within-row differences. Use `--every 1`
 and a different trial name to measure continuous sampling.
 
@@ -178,8 +178,33 @@ with one or more cost.json paths to see the medians in both execution
 orders. These calls add no GPU barriers. Kernels can overlap the host
 measurements. Compare the synchronized update pairs for overall cost.
 
-The final report covers one monitored update. It attributes selected
-tensors to one fit. The allocator and process peaks include **both**
+The summary also splits the total time difference into sampled and
+unsampled updates, and identifies the timed step with the largest
+gap. A large difference on unsampled steps makes it hard to attribute
+the overall result to memory logging.
+
+To check timing variation, repeat the same trial under a fresh name
+with `--bare-pair` after the probe arguments. This is a separate
+training job with the same two fits, resource limits and device checks.
+For example, replace the last line of the trial command above with
+
+```bash
+  project fifth-control -- python probe_cost.py '{output}' --device cuda --every 5 --bare-pair
+```
+
+Both fits skip memory logging through warmup and measurement. The
+control writes `cost.json` with `bare_pair` set to true, empty
+`sampled_steps` and `snapshot_times`, and no memory report. The
+summary uses `--every` to compare the same positions in each run.
+All signed differences are second fit minus first fit. If the control
+varies as much as the proposed overhead limit, repeat on a quieter
+host before choosing a cadence. Keep each run separate. Subtracting
+one session's noise from another can give a misleading result.
+The [CPU experiment](../../docs/plans/single-computer-ai-research/g46-decoder-control.md)
+includes both cadences.
+
+For a monitored run, the final memory report covers one sampled update.
+It attributes selected tensors to one fit. The allocator and process peaks include **both**
 fits. The trial fails if training traces, RNG states, weights, gradients,
 learning rate schedules or AdamW tensors differ. See the
 [paired measurements](../../docs/plans/single-computer-ai-research/g31-decoder-probes.md)

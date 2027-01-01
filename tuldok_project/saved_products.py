@@ -272,11 +272,16 @@ def _destination(destination, protected, raw):
         raise OSError(f'{exc} Incomplete copy at {target}. Inspect it and retry in a new directory.') from exc
 
 
-def _read_inventory(root, *, checked=None, expect=None):
-    """A trace may reuse validation only for identical bytes within that request."""
+def _manifest_bytes(root, expect):
     raw = folder.read_relative(root, MANIFEST, LIMIT)
     if expect is not None and (not _hex(expect, 64) or hashlib.sha256(raw).hexdigest() != expect):
         raise ValueError('Saved inventory digest differs from the expected SHA-256 of products.json.')
+    return raw
+
+
+def _read_inventory(root, *, checked=None, expect=None):
+    """A trace may reuse validation only for identical bytes within that request."""
+    raw = _manifest_bytes(root, expect)
     if checked is not None and raw in checked:
         inventory, names = checked[raw]
     else:
@@ -695,12 +700,12 @@ def _tree_conditions(root, products, names):
     return states
 
 
-def diagnose(directory):
+def diagnose(directory, *, expect=None):
     """Assess every declared tree and its recorded chain without authorizing use or repair."""
     from graphlib import TopologicalSorter
 
     root = Path(directory)
-    raw = folder.read_relative(root, MANIFEST, LIMIT)
+    raw = _manifest_bytes(root, expect)
     inventory = documents.decode(raw)
     expected = _check(inventory)
     names = set(os.listdir(root))
@@ -727,8 +732,12 @@ def diagnose(directory):
             complete.add(run)
         results[run].update(inputs=history, blocked_by=blocked)
     extra = len(names - expected - {MANIFEST})
-    return dict(format='tuldok_saved_diagnosis_v1', project_id=inventory['project_id'],
-                scope='Checks declared outputs and recorded inputs against an unauthenticated inventory. '
-                      'A verified output can still have incomplete input history.',
-                complete=not extra and complete == expected, unexpected_entries=extra,
-                products=list(results.values()))
+    scope = ('Checks declared outputs and recorded inputs against an unauthenticated inventory.'
+             if expect is None else 'Checked the inventory against the supplied SHA-256 before diagnosis.')
+    report = dict(format='tuldok_saved_diagnosis_v1', project_id=inventory['project_id'],
+                  scope=scope+' A verified output can still have incomplete input history.',
+                  complete=not extra and complete == expected, unexpected_entries=extra,
+                  products=list(results.values()))
+    if expect is not None:
+        report['inventory_sha256'] = expect
+    return report
