@@ -41,3 +41,9 @@ PYTHONPATH=.:tests python -m unittest test_recipe_process test_run_concurrency
 ```
 
 Private evidence is in launch-cancel-2027-01-01 under Tuldok Research.
+
+The 41 process and concurrency tests passed in 86.8 seconds on
+CPUs 8 and 12 with a 4 GiB memory limit, no swap and CUDA hidden.
+An initial 2 GiB limit left the two real CPU attempts queued.
+The default reservations require 1 GiB per job plus 1 GiB spare.
+Only the test scope's memory limit changed for the rerun.
