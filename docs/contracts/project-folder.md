@@ -7464,19 +7464,33 @@ two readouts per future for error and one reading per future for
 the change between readouts. Group means can conceal differences.
 Inspect individual groups before attributing a finding to one readout.
 
-The request shares the 64 MiB results and 200,000 selected reading
-limits across all outcomes. Any failed check stops the entire request.
-Multiply evaluations by declared cases by selected metrics for a
-lower bound. A panel of 64 evaluations × 512 cases × 8 metrics needs
-at least 262,144 readings. Tuldok can refuse it before parsing scores.
-Grouped readings may still exceed the budget during parsing. Reducing
-`--limit` only shortens the displayed rankings.
+The reader allows 200,000 selected readings by default. For a
+larger joint comparison use `--reading-limit N` once with `--metrics`.
+Choose 1 to 1,000,000 readings across all selected outcomes, arms and
+seeds. Each matched seed must fit within 200,000 readings and all
+results files together must fit within 64 MiB. The default and
+single-metric positional command keep their existing limits.
 
-For separate descriptive questions, select fewer outcomes per request
-and pin the same inventory. Keep each before/after pair together.
-Separate requests cannot establish joint regression counts or provide
-a common correction for multiple tests. Each request still needs
-the results files to fit within the byte limit.
+Multiply evaluations by declared cases by selected metrics for a
+lower bound. Grouped outcomes can cost more. For example, Steering
+veto has 64 evaluations × 512 cases × 8 outcomes with one reading
+per case and outcome. Keep all four changes in the same request.
+
+```sh
+tu compare-saved-seeds project outputs veto --arms signal constant clock \
+  --metrics cc_deliver cc_omit ck_deliver ck_omit kc_deliver kc_omit kk_deliver kk_omit \
+  --reading-limit 262144 --verify-inputs --paired-change describe \
+  --pair cc_deliver cc_omit --pair ck_deliver ck_omit \
+  --pair kc_deliver kc_omit --pair kk_deliver kk_omit
+```
+
+Every selected group counts before case filtering. The reader checks
+the declared minimum before parsing scores and the actual rows as
+it reads each evaluation. A failed check stops the whole request.
+`--limit` only shortens the rankings. Separate requests can answer
+separate descriptive questions, but changing the first metric changes
+the reference for overlap. Splitting a test family across requests
+also loses the common multiple-testing correction.
 
 See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
 

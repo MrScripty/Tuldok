@@ -1190,7 +1190,7 @@ class Conditions(unittest.TestCase):
         with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
             with patch.object(study_limits, 'MAX_ROWS', 7), self.assertRaisesRegex(v1.Error, '8.*seed'):
                 self.paired_metrics(reading_limit=40)
-            with self.assertRaisesRegex(v1.Error, 'at least 16'):
+            with self.assertRaisesRegex(v1.Error, 'at least 16.*--reading-limit 16.*reading_limit=16'):
                 self.paired_metrics(reading_limit=15)
             for bad in (True, 0, -1, 1.5, '40', 1_000_001):
                 with self.subTest(bad=bad), self.assertRaisesRegex(v1.Error, 'reading_limit'):

@@ -543,7 +543,8 @@ def _check_seed_metric_budget(seeds, arms, cases, metrics, limit):
     detail = (f"{evaluations:,} evaluations × {cases:,} cases × {metrics} metric{'s' if metrics > 1 else ''} "
               f"require at least {minimum:,} readings. The limit is {limit:,}. ")
     if minimum <= study_limits.MAX_SEED_REPORT_ROWS and per_seed <= study_limits.MAX_ROWS:
-        detail += f'For one joint report raise reading_limit (--reading-limit) to at least {minimum:,}. '
+        detail += (f'For one joint report try --reading-limit {minimum} or reading_limit={minimum}. '
+                   'Grouped results may need more.')
     elif evaluations * cases <= limit:
         detail += 'Choose fewer metrics. Keep paired outcomes and any joint tests together.'
     else:
