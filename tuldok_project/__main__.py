@@ -3801,6 +3801,18 @@ def _print_seed_outcomes(report, row):
             print(f"  Largest {label} · seed {run['seed']} · {delta:+.6g}")
 
 
+def _print_seed_disagreement(runs, row, better):
+    evidence = row.get('seed_disagreement')
+    if not evidence or not evidence['losses_without_mean_regression']:
+        return
+    print(f"  {evidence['worse_on_any_seed']} cases worse on at least one seed · "
+          f"{evidence['losses_without_mean_regression']} without a mean loss")
+    case = evidence['largest_hidden_loss']
+    worst = max if better == 'lower' else min
+    delta, run = worst(zip(case['by_seed'], runs, strict=True), key=lambda item: item[0])
+    print(f"  Case {case['case']!r} · seed {run['seed']} · {delta:+.6g} · case mean {case['mean']:+.6g}")
+
+
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
     scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
@@ -3821,6 +3833,7 @@ def _print_seed_comparison(report):
         print(f"  {row['regressed_cases']} cases worse on average")
         if 'unanimous_regressions' in row:
             print(f"  {row['unanimous_regressions']} cases worse on every seed")
+        _print_seed_disagreement(report['runs'], row, report['better'])
         if overlap := row.get('primary_overlap'):
             first = report['metrics'][0]['metric']
             print(f"  On mean losses for {first} · {overlap['worse']} worse · {overlap['better']} better · "

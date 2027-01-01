@@ -528,6 +528,8 @@ class Managed(BuildCase):
         self.assertEqual(len(report['fit_inputs']['by_evaluation']), 4)
         self.assertEqual(report['status'], 'descriptive')
         self.assertAlmostEqual(report['comparisons'][0]['mean'], 3.5)
+        self.assertEqual(report['comparisons'][0]['seed_disagreement']['worse_on_any_seed'],
+                         report['comparisons'][0]['regressed_cases'])
         self.assertEqual(report, read(self.folder, output, 'study.json', benchmark='study-validation'))
         self.assertEqual(set(report), set(v1.capabilities()['offline_evidence']['compare_saved_matrix']['result_keys']))
         text = run(*command, database=False)

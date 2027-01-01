@@ -678,6 +678,42 @@ class Conditions(unittest.TestCase):
         self.assertEqual(row['regressed_cases'], 2)
         self.assertEqual(self.seeds(arms=['arm', 'y', 'x'])['comparisons'][0]['regressions'], [])
 
+    def test_losing_seed_is_visible_when_the_case_mean_improves_or_ties(self):
+        for i, gaps in [(0, (-7, -2)), (3, (3, 2))]:
+            for row in self.files[i]['values']:
+                case = int(row['case'])
+                row['value'] = 100*case+gaps[case-1]
+        self.save()
+        report = self.seeds(limit=1)
+        row, = report['comparisons']
+        self.assertEqual(row['regressions'], [])
+        self.assertEqual(row['seed_disagreement'], dict(
+            worse_on_any_seed=2, mixed_cases=2, losses_without_mean_regression=2,
+            largest_hidden_loss=dict(case='1', mean=-2, by_seed=[3, -7])))
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error', '--arms', 'arm', 'x', 'y')
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('2 cases worse on at least one seed', result.stdout)
+        self.assertIn("Case '1' · seed 2 · +3", result.stdout)
+        reverse, = self.seeds(arms=['arm', 'y', 'x'])['comparisons']
+        self.assertEqual(reverse['regressed_cases'], 1)
+        self.assertEqual(reverse['seed_disagreement']['largest_hidden_loss'],
+                         dict(case='2', mean=0, by_seed=[-2, 2]))
+
+    def test_hidden_loss_uses_direction_case_id_and_all_seeds_before_limiting(self):
+        rank = saved_conditions._regressions
+        cases = ['z', 'a', 'tie', 'won', 'loss', 'mixed', 'other']
+        gaps = [[-3, 3, 0, 0, -1, -2, -2], [3, -3, 0, 1, 0, 1, -1]]
+        result, _, _ = rank(cases, gaps, 'higher', 1, None)
+        self.assertEqual(result['regressed_cases'], 3)
+        self.assertEqual(len(result['regressions']), 1)
+        self.assertEqual(result['seed_disagreement'], dict(
+            worse_on_any_seed=5, mixed_cases=3, losses_without_mean_regression=2,
+            largest_hidden_loss=dict(case='a', mean=0, by_seed=[3, -3])))
+        one, _, _ = rank(cases, gaps[:1], 'higher', 1, None)
+        self.assertEqual(one['seed_disagreement'], dict(
+            worse_on_any_seed=4, mixed_cases=0, losses_without_mean_regression=0, largest_hidden_loss=None))
+
     def test_saved_seed_three_arms_require_every_cell(self):
         doc = json.loads(self.definition.read_bytes())
         for i, seed in enumerate([9, 2], 4):
@@ -1168,6 +1204,12 @@ class Conditions(unittest.TestCase):
         self.assertEqual(a['regressions'][0]['case'], '2')
         self.assertEqual(b['regressions'][0]['case'], '1')
         self.assertEqual(b['unanimous_regressions'], 0)
+        self.assertEqual(b['seed_disagreement'], dict(
+            worse_on_any_seed=2, mixed_cases=2, losses_without_mean_regression=1,
+            largest_hidden_loss=dict(case='2', mean=0, by_seed=[-2, 2])))
+        selected = self.paired_metrics(case_ids=['2'])['metrics'][1]['comparisons'][0]
+        self.assertEqual(selected['seed_disagreement'], b['seed_disagreement'])
+        self.assertEqual(selected['case_details'][0]['by_seed'], [-2, 2])
         self.assertEqual(b['primary_overlap'], dict(worse=1, tied=1, better=0, unanimous_both=0))
         self.assertNotIn('primary_overlap', a)
         self.assertEqual(self.paired_metrics(['error'], limit=1)['metrics'], [primary])
