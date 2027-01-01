@@ -4958,6 +4958,7 @@ run's build is alive; use `cancel` for that.
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY [--with-lineage]]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
+| `products --from-run RUN [--with-inputs] [--save-to DIRECTORY [--with-lineage]]` | [List or save an exact run](#saving-an-earlier-run) and optionally its recorded inputs, even after replacement. |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
 | `select-products DIRECTORY (--benchmark NAME or --recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
@@ -5083,6 +5084,35 @@ With `--json`, the response contains the matching inventory with
 `current` set to true and a `previous` object mapping subjects to
 their prior run IDs. Subjects without a prior selection are absent
 from that object.
+
+#### Saving an earlier run
+
+For example, a continued fit can finish successfully while a previously
+accepted fit remains current. Copy the new result and the dataset it
+actually used for an independent check.
+
+```sh
+tu products "$PROJECT" --from-run "$RUN" --with-inputs --json
+tu products "$PROJECT" --from-run "$RUN" --with-inputs --save-to earlier
+tu verify-products earlier --trace "$RUN" --json
+```
+
+Prefer a full run ID. A unique prefix of at least six characters also
+works for selection. Omit the reference, `--matching` and `--from-plan`.
+The preview lists the chosen product first and skips file verification.
+Saving checks the output trees as described below. Neither step runs
+project code or changes the current selection.
+
+By default only the selected product is copied (v1). Add `--with-lineage`
+to record its direct input links (v2). Use `--with-inputs` for the full
+recorded chain including links (v2). This requires complete committed
+input history with at most 64 runs including the selected run. Two runs
+for the same reference and subject cannot share an inventory. Missing
+products stop the selection. A newer product cannot fill a gap.
+
+Keep the trusted source revision separately for reevaluation. The export
+contains output trees. Use a project backup to preserve interrupted
+attempts and checkpoints.
 
 #### Saving current products
 
@@ -8491,6 +8521,8 @@ Inspect the new attempt with `tu run FOLDER NEW_RUN --json`. Its
 `product.current` is false. If there was no current product, the new
 product becomes current. Status still evaluates it against today's
 checkout and can report it as out of date.
+Use [products --from-run](#saving-an-earlier-run) to copy the new
+result without changing the selection.
 
 In the workspace, open the interrupted recipe run under **Train**.
 Under **Continue training**, choose a checkpoint and select **Review

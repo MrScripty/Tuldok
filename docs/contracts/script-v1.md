@@ -6,6 +6,22 @@ authority rule and required result keys. Use bare names with Project.call.
 Prefer project_folder credentials when different people need distinct
 identities. Inspect the grants before using them.
 
+## Save a specific run from a local project
+
+```python
+inventory = v1.save_run_products(project_directory, run_id, destination, with_inputs=True)
+checked = v1.verify_saved_inputs(destination, run_id)
+```
+
+`save_run_products(directory, run, destination, *, with_inputs=False,
+with_lineage=False, dsn=None)` requires the local project database.
+Discover it through `v1.capabilities()["run_export"]`. Supply a new
+destination outside the project, checkout and product home. The call
+returns the inventory and leaves current products unchanged. The
+[CLI selection rules](project-folder.md#saving-an-earlier-run) apply.
+Use `with_lineage=True` for links alone or `with_inputs=True` for links
+and their recorded products. The verification call works offline.
+
 ## Read saved evidence without a database
 
 `v1.VERSION` remains 1. Discover these additive local Python readers through
