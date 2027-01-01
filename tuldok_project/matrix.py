@@ -9,6 +9,23 @@ from . import builds, dependencies, matrix_design, plan, precision, result_rows,
 from .errors import ProjectError
 
 
+def _require_built(target, steps):
+    for step in steps:
+        if step['kind'] == 'environment' or step['action'] == 'built':
+            continue
+        ref = step['reference']
+        # Plan reasons can include private filenames, trainer errors or working paths.
+        # Only reproduce the run prefix from a recognized integrity check.
+        reason = next(iter(step['reasons']), '')
+        changed = re.fullmatch(r'its output content changed since run ([0-9a-f]{12})', reason)
+        if changed:
+            detail = f"{ref} output content changed since run {changed[1]}. Check the saved output before rebuilding."
+        else:
+            detail = f"{ref} is {step['state']}. Inspect the build plan for {target} before proceeding."
+        raise ProjectError(f'Cannot analyse {target}. {detail}', 'not-ready',
+                           references=[ref] if ref == target else [ref, target])
+
+
 def _runs(project, matrix, finalist, selection):
     target = matrix.target(finalist)
     panel = project.definition_record(target)
@@ -18,8 +35,7 @@ def _runs(project, matrix, finalist, selection):
         if row['removed'] or row['unsaved'] or row['text'] != expected:
             raise ProjectError(f'{ref} differs from the matrix. Restore it or start a new design.', 'conflict')
     steps = plan.build_plan(project, [target])['steps']
-    if any(step['kind'] != 'environment' and step['action'] != 'built' for step in steps):
-        raise ProjectError(f'Review and build {target} before analysing it.', 'not-ready')
+    _require_built(target, steps)
     runs = {p['subject']: p['run_id'] for p in builds.products(project, target)}
     if runs.keys() != {matrix.subject(a, s) for a in matrix.panel(finalist) for s in matrix.seeds}:
         raise ProjectError(f'Expected every subject in {target}. Check skipped or outdated products.', 'not-ready')
