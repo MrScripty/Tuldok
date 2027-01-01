@@ -15,6 +15,11 @@ core registration is needed.
 | [Packed LoRA](code/vision.py) | Inspect signed 4-bit weights, stored scales and dequantized predictions | Frozen tensor bytes fell from 6,284 to 1,700 |
 | [Control](code/control.py) | On-policy sampling, policy gradients and a custom optimizer | Mean episode costs 1.16 and 1.14, versus 15.53 coasting |
 
+The [reinforcement learning guide](../../docs/research/steering.md)
+traces the steering studies from the first two policies through
+the later experiments on coasting and correcting mistakes. It
+shows which studies trained new policies and which reused fits.
+
 The [online steering study](online/) tests whether the controller
 can recognize useful extra skips before seeing the next command.
 

@@ -117,6 +117,10 @@ The result concerns twelve validation families from one trajectory.
   work](../plans/single-computer-ai-research/plan.md#s5-results), direct
   prediction had lower endpoint error across six paired seeds on average
   (14.48% versus 20.56% for JEPA).
+* [Why did a frozen countdown help steering?](steering.md) Giving a
+  fixed late reading control over when to coast cut mean cost by
+  22.93% on the countdown-trained policies. The guide follows 17
+  studies and identifies where they reused the same 64 training runs.
 * [Where do the steering policies lose ground?](../../examples/model-families/steering/)
   A controller with knowledge of the simulator beat both policies on
   average. On 256 fresh starts, the first ten decisions accounted for
