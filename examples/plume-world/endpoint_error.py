@@ -2,6 +2,7 @@
 import torch
 
 from verify import require
+from simulate import FORK, STEPS
 from transport import DIRECTIONS
 
 
@@ -16,6 +17,32 @@ def _move(field, weights, scatter, *, transpose=False):
         else:
             result += weight * field.roll(offset, axis)
     return result
+
+
+@torch.inference_mode()
+def guided_routes(model, truth, commands, free):
+    """Reuse the teacher's routing weights but transport each rollout's own density."""
+    require(truth.ndim == 4 and truth.shape[1] == STEPS + 1 and truth[:, 1:].shape == free.shape
+            and commands.shape == free.shape + (2,), 'Expected a complete forecast and commands.')
+    require(all(torch.isfinite(t).all() for t in (truth, commands, free)), 'Expected finite routing inputs.')
+    full = truth[:, 0]
+    suffix = free[:, FORK - 1]
+    forced, captured = [], []
+    with model.net.register_forward_hook(lambda net, inputs, logits: captured.append(logits)):
+        for k, action in enumerate(commands.unbind(1)):
+            forced.append(model(truth[:, k], action))
+            weights = captured.pop().float().softmax(-1)
+            full = _move(full, weights, model.scatter)
+            if k + 1 == FORK:
+                prefix = full
+            if k >= FORK:
+                suffix = _move(suffix, weights, model.scatter)
+    # Resume ordinary feedback at the fork from the guided prefix.
+    for action in commands[:, FORK:].unbind(1):
+        prefix = model(prefix, action)
+    endpoints = dict(prefix=prefix, suffix=suffix, full=full)
+    require(all(torch.isfinite(t).all() for t in endpoints.values()), 'Nonfinite guided endpoint.')
+    return torch.stack(forced, dim=1), endpoints
 
 
 @torch.inference_mode()

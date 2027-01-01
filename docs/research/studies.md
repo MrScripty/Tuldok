@@ -70,6 +70,14 @@ families at update 3,500, yet average error remained 56.57%. The
 model also put density in the wrong places. This is a diagnostic
 on one seed. The original test result above is unchanged.
 
+Why did a later checkpoint make worse forecasts? In a
+[routing experiment](../plans/single-computer-ai-research/s9-plume-routing.md),
+we let the model use the previous true density to decide how to move
+its own prediction. The later checkpoint's disadvantage fell from
+0.788 to 0.155 percentage points. The earlier model relied more on
+its own feedback. Taking it away **increased error at both checkpoints**.
+The result concerns twelve validation families from one trajectory.
+
 ## Smaller experiments and negative findings
 
 * [Why does lowering mass increase JEPA’s lead?](jepa-empty-response.md)

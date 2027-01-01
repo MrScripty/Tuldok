@@ -128,6 +128,73 @@ class PlumeWorld(unittest.TestCase):
                     self.compare.endpoint_trace(model, frames, broken, actions)
             self.assertFalse(model.net._forward_hooks)
 
+    def test_guidance_moves_the_forecast_without_resetting_it_at_the_fork(self):
+        torch = self.torch
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        model = self.transport.Transport(4, False)
+        frames, actions = self.sim.simulate([33])
+        x, commands = [torch.from_numpy(a).flatten(0, 1) for a in (frames, actions)]
+        with torch.inference_mode():
+            for parameter in model.parameters():
+                parameter.zero_()
+            free = model.rollout(x[:, 0], commands)
+            forced, endpoints = self.diagnose.guided_routes(model, x, commands, free)
+            self.assertEqual(set(endpoints), {'prefix', 'suffix', 'full'})
+            for value in endpoints.values():
+                self.assertTrue(torch.equal(value, free[:, -1]))
+            self.assertFalse(torch.equal(forced[:, -1], free[:, -1]))
+            self.assertFalse(model.net._forward_hooks)
+            x[0, 8, 0, 0] = float('nan')
+            with self.assertRaisesRegex(ValueError, 'finite'):
+                self.diagnose.guided_routes(model, x, commands, free)
+
+    def test_guidance_sees_the_previous_density_only_in_the_chosen_window(self):
+        torch = self.torch
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        model = self.transport.Transport(4, False)
+        frames, actions = self.sim.simulate([33])
+        x, commands = [torch.from_numpy(a).flatten(0, 1) for a in (frames, actions)]
+        with torch.inference_mode():
+            for parameter in model.parameters():
+                parameter.zero_()
+            for layer in (0, 2, 4):
+                model.net[layer].weight[0, 0] = 3
+            free = model.rollout(x[:, 0], commands)
+            calls = []
+            with model.net.register_forward_hook(lambda *_: calls.append(1)):
+                _, endpoints = self.diagnose.guided_routes(model, x, commands, free)
+            self.assertEqual(len(calls), 48 + 40)
+            for k, affected in [(7, {'prefix', 'full'}), (8, {'suffix', 'full'}), (48, set())]:
+                changed = x.clone()
+                changed[:, k] += 1
+                _, other = self.diagnose.guided_routes(model, changed, commands, free)
+                self.assertEqual({name for name in endpoints if not torch.equal(endpoints[name], other[name])},
+                                 affected)
+            self.assertFalse(model.net._forward_hooks)
+
+    def test_guidance_report_pairs_commands_and_omits_whole_families(self):
+        np = self.np
+        scores = dict(from_step=6, to_step=10, seed=7, torch='test', inference='CPU FP32',
+                      data_run='data', data_digest='digest', endpoint_change=0.5,
+                      checkpoints=[dict(step=k, run='r', commit='c', checkpoint=str(k)) for k in (4, 6, 8, 10)])
+        late = dict(free=np.array([[1., 3.], [-1., -1.]]), prefix=np.full((2, 2), 0.25),
+                    suffix=np.zeros((2, 2)), full=np.array([[2., 0.], [0., 0.]]))
+        early = {name: np.ones((2, 2)) for name in late}
+        endpoints = {6: early, 10: {name: early[name] + change for name, change in late.items()}}
+        report = self.diagnose.routing_report([33, 50], endpoints, scores)
+        self.assertEqual([r['step'] for r in report['checkpoints']], [6, 10])
+        self.assertEqual(report['feedback_effect'], 0)
+        self.assertEqual(report['interaction'], 0.75)
+        self.assertEqual(report['mean_endpoint'][6]['full'], 1)
+        self.assertEqual(report['mean_endpoint'][10]['full'], 1.5)
+        self.assertEqual(report['families']['33']['feedback_effect'], 1)
+        self.assertEqual(report['families']['33']['without_family'], -1)
+        self.assertEqual(report['families']['50']['without_family'], 1)
+        with self.assertRaisesRegex(ValueError, 'disagree'):
+            self.diagnose.routing_report([33, 50], endpoints, dict(scores, endpoint_change=0))
+        with self.assertRaisesRegex(ValueError, 'distinct'):
+            self.diagnose.routing_report([33, 33], endpoints, scores)
+
     def test_mass_budget_tracks_all_periodic_sources_in_both_rules(self):
         torch, np = self.torch, self.np
         density = torch.arange(1, 13, dtype=torch.float32).reshape(1, 3, 4)
