@@ -272,6 +272,75 @@ class Refresh(unittest.TestCase):
             maps.refresh(self.path, [self.repo], branches=True)
         self.assertFalse(self.path.exists())
 
+        with self.assertRaisesRegex(ValueError, '64 local branches'):
+            maps.refresh(self.path, [self.repo], revisions=[self.git('rev-parse', 'HEAD')], with_branch_names=True)
+        self.assertFalse(self.path.exists())
+
+    def test_selected_aliases_without_scanning_an_unrelated_broken_tip(self):
+        first = self.git('rev-parse', 'HEAD')
+        self.git('branch', '-M', 'draft')
+        self.git('branch', 'study/gate')
+        self.git('branch', 'copy')
+        self.recipe.write_text('invalid')
+        commit(self.repo)
+        self.recipe.write_text('dirty')
+        args = ['refresh-map', self.path, self.repo, '--revision', first, '--json']
+        plain = run(*args, database=False)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        before = self.path.read_bytes()
+        self.assertEqual(json.loads(before)['studies'][0]['gitBranches'], [])
+        args.append('--with-branch-names')
+        preview = run(*args, '--check', database=False)
+        self.assertEqual(preview.returncode, 3, preview.stderr)
+        self.assertTrue(json.loads(preview.stdout)['updated'])
+        self.assertEqual(self.path.read_bytes(), before)
+        applied = run(*args, database=False)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        row, = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual(row['revision'], first)
+        self.assertEqual(row['gitBranches'], ['copy', 'study/gate'])
+        self.git('branch', '-D', 'copy')
+        self.assertEqual(run(*args, '--check', database=False).returncode, 0)
+        self.assertEqual(self.recipe.read_text(), 'dirty')
+        self.assertEqual(self.git('branch', '--show-current'), 'draft')
+
+    def test_selected_names_match_only_local_heads_at_each_commit(self):
+        first = self.git('rev-parse', 'HEAD')
+        self.git('tag', 'unpublished')
+        self.git('update-ref', 'refs/remotes/local/unrelated', first)
+        self.git('branch', '-M', 'current')
+        (self.repo/'note').touch()
+        commit(self.repo)
+        second = self.git('rev-parse', 'HEAD')
+        maps.refresh(self.path, [self.repo], revisions=[first, second, first], with_branch_names=True)
+        old, new = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual((old['revision'], old['gitBranches']), (first, []))
+        self.assertEqual((new['revision'], new['gitBranches']), (second, ['current']))
+        self.assertEqual(new['gitParents'], [first])
+
+    def test_names_are_observations_and_never_redirect_a_pinned_revision(self):
+        first = self.git('rev-parse', 'HEAD')
+        self.git('branch', 'experiment')
+        (self.repo/'note').touch()
+        commit(self.repo)
+        second = self.git('rev-parse', 'HEAD')
+        history = maps._history
+
+        def move(repo, revision, names):
+            self.git('branch', '-f', 'experiment', second)
+            return history(repo, revision, names)
+
+        with patch.object(maps, '_history', move):
+            maps.refresh(self.path, [self.repo], revisions=[first], with_branch_names=True)
+        row, = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual((row['revision'], row['gitBranches']), (first, ['experiment']))
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'revision'):
+            maps.refresh(self.path, [self.repo], with_branch_names=True)
+        with self.assertRaises(snapshot.SnapshotError):
+            maps.refresh(self.path, [self.repo], revisions=[second, 'f'*40], with_branch_names=True)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_index_exact_earlier_producers_without_moving_the_checkout(self):
         first = self.git('rev-parse', 'HEAD')
         (self.repo / 'fit.py').write_text('lr=1')
