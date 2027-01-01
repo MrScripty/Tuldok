@@ -1,0 +1,22 @@
+{
+  "pilots": [
+    {"run": "75c2dedeeb364fde82953941e0467ae7", "reference": "steps/base", "window": {"unit": "tokens", "steps": 160, "units": 122880, "format": "tuldok_work_v3", "phases": {"snapshot": {"count": 1, "every": 100, "elapsed_ns": 14665979, "retained_bytes": 185425}, "validation": {"count": 4, "every": 40, "elapsed_ns": 1127667712, "retained_bytes": 0}}, "timing": "host", "training": {"variant": "toy-v1-seed1729-b8-t96", "convention": "dense-matmul-v1", "total_flops": "31142707200", "warmup_steps": 5, "flops_per_step": "188743680"}, "workload": "toy-decoder", "precision": "fp32", "batch_size": 8, "compute_ns": 7685679612, "elapsed_ns": 8886830770, "data_wait_ns": 52648167, "context_length": 96}, "outside_seconds": 21.85916923, "fixed_output_bytes": 370850},
+    {"run": "002ae4a0c1484c7ab2a9f44ec8375a3d", "reference": "steps/wide", "window": {"unit": "tokens", "steps": 120, "units": 184320, "format": "tuldok_work_v3", "phases": {"snapshot": {"count": 1, "every": 100, "elapsed_ns": 3232329, "retained_bytes": 185425}, "validation": {"count": 3, "every": 40, "elapsed_ns": 1910637816, "retained_bytes": 0}}, "timing": "host", "training": {"variant": "toy-v1-seed1729-b16-t96", "convention": "dense-matmul-v1", "total_flops": "47185920000", "warmup_steps": 5, "flops_per_step": "377487360"}, "workload": "toy-decoder", "precision": "fp32", "batch_size": 16, "compute_ns": 4197066489, "elapsed_ns": 6139703029, "data_wait_ns": 15047049, "context_length": 96}, "outside_seconds": 8.604296971, "fixed_output_bytes": 370850},
+    {"run": "2185f29006cb430f8506807e902c8141", "reference": "steps/short", "window": {"unit": "tokens", "steps": 320, "units": 122880, "format": "tuldok_work_v3", "phases": {"snapshot": {"count": 3, "every": 100, "elapsed_ns": 4447066, "retained_bytes": 556275}, "validation": {"count": 8, "every": 40, "elapsed_ns": 95095501, "retained_bytes": 0}}, "timing": "host", "training": {"variant": "toy-v1-seed1729-b8-t48", "convention": "dense-matmul-v1", "total_flops": "26070220800", "warmup_steps": 5, "flops_per_step": "80216064"}, "workload": "toy-decoder", "precision": "fp32", "batch_size": 8, "compute_ns": 842224409, "elapsed_ns": 956717033, "data_wait_ns": 9745522, "context_length": 48}, "outside_seconds": 4.171282967, "fixed_output_bytes": 741700}
+  ],
+  "12": {"minimum_flops": "6417285120", "flops": null, "unchecked_disk": [], "status": "insufficient", "runs": [
+    {"run": "75c2dedeeb364fde82953941e0467ae7", "max_steps": 0, "limit": "hours", "minimum_steps": 29, "minimum_seconds": 23.26285932556875, "minimum_output_bytes": 185425},
+    {"run": "002ae4a0c1484c7ab2a9f44ec8375a3d", "max_steps": 78, "limit": "hours", "minimum_steps": 12, "minimum_seconds": 9.0268802594, "minimum_output_bytes": 185425},
+    {"run": "2185f29006cb430f8506807e902c8141", "max_steps": 2619, "limit": "hours", "minimum_steps": 75, "minimum_seconds": 4.38407017009375, "minimum_output_bytes": 185425}
+  ]},
+  "36": {"minimum_flops": "6417285120", "flops": "44920995840", "unchecked_disk": [], "status": "estimated", "runs": [
+    {"run": "75c2dedeeb364fde82953941e0467ae7", "max_steps": 256, "limit": "hours", "planned_steps": 233, "planned_units": 178944},
+    {"run": "002ae4a0c1484c7ab2a9f44ec8375a3d", "max_steps": 542, "limit": "hours", "planned_steps": 114, "planned_units": 175104},
+    {"run": "2185f29006cb430f8506807e902c8141", "max_steps": 10643, "limit": "hours", "planned_steps": 555, "planned_units": 213120}
+  ]},
+  "observed": [
+    {"run": "de90d9a71b9745bb82151c19ad228cf3", "steps": 233, "flops": "44920995840", "forecast": 34.57600969929375, "seconds": 20.826, "output_bytes": 556275},
+    {"run": "117c8cf72ac943a8a7b44157d7fa1708", "steps": 114, "flops": "44920995840", "forecast": 13.8958290838, "seconds": 6.482, "output_bytes": 370850},
+    {"run": "1b27102f74524c218a5348d4bf0aaf5c", "steps": 555, "flops": "44920995840", "forecast": 5.8198868972604165, "seconds": 4.739, "output_bytes": 1112550}
+  ]
+}
