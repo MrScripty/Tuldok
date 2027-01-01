@@ -1024,7 +1024,7 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
 
 
 def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, case_ids=None, follow=False,
-                               seed_key='seed', limit=20,
+                               seed_key='seed', limit=20, reading_limit=None,
                                arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None,
                                metric_pairs=None):
     """Compare up to eight saved outcomes and optional before/after pairs on the same matched seeds."""
@@ -1034,6 +1034,7 @@ def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, 
                                                      case_ids=case_ids, follow=follow,
                                                      seed_key=seed_key, limit=limit, arm_type=arm_type,
                                                      verify_inputs=verify_inputs, expect_inventory=expect_inventory,
+                                                     reading_limit=reading_limit,
                                                      paired_change=paired_change, metric_pairs=metric_pairs)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
@@ -1186,7 +1187,10 @@ def _saved_comparison_capabilities(operation):
 
 
 def _with_paired_change(spec):
+    from . import study_limits
     args = spec['arguments']
+    args['properties']['reading_limit'] = dict(type='integer', minimum=1, maximum=study_limits.MAX_SEED_REPORT_ROWS,
+                                               default=study_limits.MAX_ROWS)
     args['properties']['paired_change'] = dict(type='string', enum=['describe', 'independent-seeds'])
     pair = dict(type='array', minItems=2, maxItems=2, uniqueItems=True, items=dict(type='string'))
     args['properties']['metric_pairs'] = dict(type='array', minItems=1, maxItems=8, uniqueItems=True, items=pair)

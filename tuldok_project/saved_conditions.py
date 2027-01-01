@@ -1,4 +1,5 @@
 """Saved comparisons on complete paired panels in trusted exports."""
+from array import array
 from contextlib import contextmanager
 import hashlib
 import json
@@ -321,7 +322,8 @@ def study(project, root, benchmark, metric, arms, keys, arm_type):
 
 
 @contextmanager
-def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_inputs=False, expect_inventory=None):
+def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_inputs=False, expect_inventory=None,
+           reading_limit=None):
     """Capture each tree once and bound selected readings across the whole request."""
     if (not isinstance(metrics, (tuple, list)) or not 1 <= len(metrics) <= 8
             or not all(isinstance(m, str) and m for m in metrics) or len(set(metrics)) != len(metrics)):
@@ -334,7 +336,7 @@ def _study(project, root, benchmark, metrics, arms, keys, arm_type, *, verify_in
     reference = 'benchmarks/' + name
     with saved_products.comparison_inputs(root, reference, verify_inputs=verify_inputs,
                                           expect_inventory=expect_inventory) as selection:
-        yield _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection)
+        yield _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection, reading_limit)
 
 
 def _fit_summary(trace):
@@ -348,7 +350,7 @@ def _fit_summary(trace):
     return dict(by_evaluation=fits, identical_fit_trees=sorted(sorted(ids) for ids in groups.values() if len(ids) > 1))
 
 
-def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection):
+def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type, selection, reading_limit):
     project_id, rows, trace = selection
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at a single commit.')
@@ -363,7 +365,9 @@ def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type,
             raise ValueError(f'Declare cases.count and a better direction for metric {metric!r}.')
         directions[metric] = specs[0]['better']
     roster = _roster(revision, doc, manifest, rows, arms, keys, arm_type, project=project, trace=trace)
-    remaining, budget = study_limits.MAX_BYTES, study_limits.MAX_ROWS
+    remaining = study_limits.MAX_BYTES
+    limit = study_limits.MAX_ROWS if reading_limit is None else reading_limit
+    budget = limit
 
     def read(row):
         nonlocal remaining, budget
@@ -371,7 +375,7 @@ def _panel_reader(project, root, name, reference, metrics, arms, keys, arm_type,
         remaining -= size
         budget -= sum(map(len, values.values()))
         if budget < 0:
-            raise ValueError(f'Choose at most {study_limits.MAX_ROWS:,} readings across the selected metrics.')
+            raise ValueError(f'Choose at most {limit:,} readings across the selected metrics.')
         return values
 
     context = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path,
@@ -392,7 +396,8 @@ def _case_means(right, left=None):
     by_case = {}
     for key in sorted(right):
         by_case.setdefault(key[0], []).append(right[key] if left is None else right[key]-left[key])
-    return [_mean(group) for group in by_case.values()]
+    # Keep only doubles for the case means and gaps accumulated across seeds.
+    return array('d', (_mean(group) for group in by_case.values()))
 
 
 def _regressions(cases, gaps, better, limit, primary):
@@ -525,15 +530,21 @@ def _paired_change(metrics, changes, mode):
     return result
 
 
-def _check_seed_metric_budget(evaluations, cases, metrics):
-    # A complete panel needs every case on every fit for each outcome.
-    # Groups may add readings, so the reader must still count the actual rows.
-    minimum = evaluations * cases * metrics
-    if minimum <= study_limits.MAX_ROWS:
+def _check_seed_metric_budget(seeds, arms, cases, metrics, limit):
+    # Count the full panel even when only selected cases will be displayed.
+    evaluations = seeds * arms
+    per_seed = arms * cases * metrics
+    minimum = seeds * per_seed
+    if minimum <= limit:
+        if per_seed > study_limits.MAX_ROWS:
+            raise ValueError(f'At least {per_seed:,} readings per matched seed. '
+                             f'Choose at most {study_limits.MAX_ROWS:,} per seed.')
         return
     detail = (f"{evaluations:,} evaluations × {cases:,} cases × {metrics} metric{'s' if metrics > 1 else ''} "
-              f"require at least {minimum:,} readings. The limit is {study_limits.MAX_ROWS:,}. ")
-    if evaluations * cases <= study_limits.MAX_ROWS:
+              f"require at least {minimum:,} readings. The limit is {limit:,}. ")
+    if minimum <= study_limits.MAX_SEED_REPORT_ROWS and per_seed <= study_limits.MAX_ROWS:
+        detail += f'For one joint report raise reading_limit (--reading-limit) to at least {minimum:,}. '
+    elif evaluations * cases <= limit:
         detail += 'Choose fewer metrics. Keep paired outcomes and any joint tests together.'
     else:
         detail += 'Even one metric exceeds the limit. Use a smaller complete benchmark.'
@@ -541,9 +552,13 @@ def _check_seed_metric_budget(evaluations, cases, metrics):
 
 
 def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
-                         case_ids=None, follow=False,
+                         case_ids=None, follow=False, reading_limit=None,
                          verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
+    if reading_limit is None:
+        reading_limit = study_limits.MAX_ROWS
+    if type(reading_limit) is not int or not 1 <= reading_limit <= study_limits.MAX_SEED_REPORT_ROWS:
+        raise ValueError(f'Choose reading_limit from 1 to {study_limits.MAX_SEED_REPORT_ROWS:,} readings.')
     if type(follow) is not bool or (follow and case_ids is not None):
         raise ValueError('Choose either named cases or follow the primary regressions.')
     if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not 1 <= len(case_ids) <= 200
@@ -562,10 +577,10 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     if paired_change == 'independent-seeds' and verify_inputs is False:
         verify_inputs = True
     _, baseline, *candidates = arms
-    with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type,
+    with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type, reading_limit=reading_limit,
                 verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, doc, directions = result
-        _check_seed_metric_budget(len(roster) * (len(arms)-1), context['cases'], len(metrics))
+        _check_seed_metric_budget(len(roster), len(arms)-1, context['cases'], len(metrics), reading_limit)
         changes = {pair: [] for pair in pairs}
         signs = {pair: _change_direction(doc, pair, directions) for pair in pairs}
         if paired_change == 'independent-seeds':
@@ -576,9 +591,14 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         gaps = {key: {label: [] for label in candidates} for key in metrics}
         for group in roster.values():
             controls, candidate = {}, {}
+            remaining = study_limits.MAX_ROWS
             for label in arms[1:]:
                 row = group[label]
-                for key, values in read(row).items():
+                outcomes = read(row)
+                remaining -= sum(map(len, outcomes.values()))
+                if remaining < 0:
+                    raise ValueError(f'Choose at most {study_limits.MAX_ROWS:,} readings per matched seed.')
+                for key, values in outcomes.items():
                     panel = _aligned(row, values, labels.get(key))
                     if key not in labels:
                         labels[key] = set(panel)
