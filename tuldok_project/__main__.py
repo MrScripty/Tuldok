@@ -938,6 +938,8 @@ def _parser(only=None):
                          help='show each displayed primary regression by seed across all requested metrics')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
+    seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
+                       help='calculate results for exactly COUNT case IDs starting with PREFIX')
     seeds.add_argument('--paired-change', choices=['describe', 'independent-seeds'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
@@ -3651,6 +3653,16 @@ def _compare_saved_seeds(arguments):
         print('Give --expect-inventory once.', file=sys.stderr)
         return 1
     options = {}
+    if arguments.case_prefix:
+        if len(arguments.case_prefix) != 1:
+            print('Give --case-prefix once.', file=sys.stderr)
+            return 1
+        prefix, count = arguments.case_prefix[0]
+        try:
+            options['case_subset'] = dict(prefix=prefix, count=int(count))
+        except ValueError:
+            print('Give the expected number of cases after the prefix.', file=sys.stderr)
+            return 1
     if arguments.pair:
         if not arguments.paired_change:
             print('Use --pair with --paired-change describe or independent-seeds.', file=sys.stderr)
@@ -3682,6 +3694,9 @@ def _compare_saved_seeds(arguments):
               f"products.json SHA-256 {trace['inventory_sha256']}")
         for group in report['fit_inputs']['identical_fit_trees']:
             print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
+    if selection := report.get('case_subset'):
+        print(f"Selected {report['cases']} of {selection['declared_cases']} cases "
+              f"with prefix {selection['prefix']!r}")
     changes = [report['paired_change']] if 'paired_change' in report else report.get('paired_changes', [])
     for change in changes:
         _, base, candidate = report['arms']

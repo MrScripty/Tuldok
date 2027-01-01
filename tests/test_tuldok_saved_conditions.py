@@ -813,6 +813,51 @@ class Conditions(unittest.TestCase):
     def change(self, mode='describe', **options):
         return self.paired_metrics(('error', 'after'), paired_change=mode, **options)
 
+    def test_case_subset_changes_denominators_and_paired_results_but_keeps_the_roster(self):
+        self.change_fixture()
+        before = self.change()
+        second = dict(prefix='2', count=1)
+        report = self.change(case_subset=second)
+        self.assertNotIn('case_subset', before)
+        self.assertEqual(report['runs'], before['runs'])
+        self.assertEqual(report['cases'], 1)
+        self.assertEqual(report['case_subset'], dict(second, declared_cases=2))
+        self.assertEqual(report['paired_change']['by_seed'], [6., -2.])
+        self.assertEqual(self.change(case_subset=dict(prefix='1', count=1))['paired_change']['by_seed'], [0., 0.])
+        for metric in report['metrics']:
+            self.assertEqual(metric['readings_per_run'], 1)
+            self.assertTrue(all(r['case'] == '2' for r in metric['comparisons'][0]['regressions']))
+        single = v1.compare_saved_seeds(self.project, self.outputs, 'score', 'error', arms=['arm', 'x', 'y'],
+                                        case_subset=second)
+        self.assertEqual(single['levels'], report['metrics'][0]['levels'])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--arms', 'arm', 'x', 'y',
+                '--metrics', 'error', 'after', '--paired-change', 'describe', '--case-prefix', '2', '1')
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        self.assertIn('1 of 2 cases', run(*args, database=False).stdout)
+        for extra in [('2', '2'), ('2', 'bad'), ('2', '1', '--case-prefix', '1', '1')]:
+            failed = run(*args[:-2], *extra, '--json', database=False)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse(failed.stdout)
+
+    def test_case_subset_cannot_hide_incomplete_readings_or_bypass_the_budget(self):
+        self.change_fixture()
+        for invalid in (False, {}, dict(prefix='', count=1), dict(prefix='2', count=True),
+                        dict(prefix='1', count=1, typo=True), dict(prefix='no', count=1),
+                        dict(prefix='2', count=0), dict(prefix='2', count=2), dict(prefix='1\n', count=1)):
+            with self.subTest(invalid=invalid), self.assertRaises(v1.Error):
+                self.change(case_subset=invalid)
+        choose = dict(prefix='2', count=1)
+        with patch.object(study_limits, 'MAX_ROWS', 39), self.assertRaises(v1.Error):
+            self.change(case_subset=choose)
+        for data in self.files:
+            data['values'] = [r for r in data['values'] if not (r['metric'] == 'after' and r['case'] == '1'
+                              and r['group'] == dict(read='a', move='stay'))]
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'group'):
+            self.change(case_subset=choose)
+
     def test_paired_change_matches_cases_before_averaging_and_exposes_assumptions(self):
         self.change_fixture()
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
@@ -986,6 +1031,17 @@ class Conditions(unittest.TestCase):
         self.assertIsNone(test([0.]*32)['p_two_sided'])
         self.assertEqual(test([1.]*7+[-1.]+[0.]*24)['p_two_sided'], 18/256)
         self.assertEqual(test([1.]*32)['p_two_sided'], 2/2**32)
+
+    def test_follow_cases_uses_only_the_requested_subset(self):
+        self.with_second_metric()
+        subset = dict(prefix='2', count=1)
+        report = self.paired_metrics(limit=1, follow=True, case_subset=subset)
+        self.assertEqual(report['cases'], 1)
+        for metric in report['metrics']:
+            detail, = metric['comparisons'][0]['case_details']
+            self.assertEqual(detail['case'], '2')
+        with self.assertRaisesRegex(v1.Error, 'No reading'):
+            self.paired_metrics(limit=1, case_ids=['1'], case_subset=subset)
 
     def test_follow_cases_uses_primary_ids_and_preserves_group_means_and_ranks(self):
         self.with_second_metric()
