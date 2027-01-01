@@ -1,7 +1,8 @@
 # How close is Tuldok to the single-computer research goal?
 
 **30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `a5f68985` and the library recovery check below. The three studies cleared the training
+work merged through `94c2bb62`. Private library counts below describe
+the local desktop separately. The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
@@ -69,6 +70,14 @@ together saved 36–80% over separate calls and matched all 400
 answers. Neither task reached the target of a 10% reduction against
 the faster direct Python control. Both supplied the starting inputs
 and excluded the time to prepare the direct readers.
+
+[Reviewing two decoder checkpoints](r43-multiple-saves.md) took
+403 ms by median on two logical CPUs, down from 772 ms. Direct Python
+with both paths supplied took 389 ms. The review now detects a state
+or receipt changed during another hash and a replaced inventory
+directory. These timings cover verification alone. The recovery
+comparison still needs to include selecting a safe parent and
+resuming through the first new update.
 
 ## Evidence and remaining checks
 
@@ -171,9 +180,49 @@ recipe sets. After repair the Map covered all 90 eligible sets in
 that audit. An entry can record the ancestry of a design even when
 the training history is unavailable.
 
-### Measurements from separate branches
+### What can we trace in the desktop Map?
 
-- [Including the private copy](https://github.com/MrScripty/Tuldok/pull/608)
+From **Small research experiments**, open **Map → Research library**
+and search for **JEPA · forecast with or without actions**. JEPA
+studies occupy separate projects in this collection. Selecting a study
+opens its own family tree. A [Git branch](a63-git-forks.md) can explain
+where a design came from. A [study comparison](a64-study-comparisons.md)
+does not establish that one model inherited weights from the other.
+
+The 30 December evening snapshot had 326 entries, 139 with JEPA in
+the title. Of the 326, 287 named a revision, 206 linked saved results
+and 67 linked a project backup. These counts overlap. They count
+nonempty fields in the private desktop index, including work awaiting
+review. They cannot tell us how many fits we could resume. The earlier
+[recovery audit](r31-library-recovery.md) tested restoration on a
+smaller snapshot.
+
+[Checking analysis inputs](r41-match-inputs.md) found 1,224 exact
+matches among 1,366 files across 31 revisions. Twelve files had more
+than one possible producing run. Four revisions had no matching files.
+Packing predictions into one array can remove all direct matches.
+Reproducing that preparation is a separate check.
+
+### What did the latest comparisons establish?
+
+- [Empty plume forecasts](../../research/jepa-empty-response.md)
+  explained 18.17 of the 18.35 additional percentage points in JEPA’s
+  lead on learned gradient magnitude at lower mass. Direct training
+  still won on density. This isolates a response to signal strength
+  on twelve frozen pairs. It leaves the original cohort difference open.
+- [Diagnosing two damaged fits per export](b71-diagnose-exports.md) matched
+  all 225 answers. Relative to the faster Python control, Tuldok saved
+  1.6% on the decoder and 1.0% on plume and took 1.5% longer on images.
+  None reached the 10% target.
+- [Comparing decoder weights byte for byte](m12-exact-weights.md)
+  took 36.73 ms in Tuldok and 27.84 ms with the fastest direct reader
+  given the files. The first comparison had favored Tuldok until the
+  control switched to comparing full words. Include the cost of
+  locating and verifying the source runs in a separate experiment.
+
+### Earlier measurements on individual revisions
+
+- [Including the private copy](b64-staged-resume.md)
   changed the decoder comparison. Skipping random initialization
   saved 1.84% over ordinary Tuldok. It took 7.49% longer than
   Accelerate with the same optimization. All 42 CPU launches agreed
@@ -197,7 +246,7 @@ the training history is unavailable.
   project backup and seven had a checkpoint in one. This counts
   recorded links. The earlier [full recovery audit](https://github.com/MrScripty/Tuldok/pull/598)
   tested a different snapshot of 172 entries.
-- [Decoder memory trial](https://github.com/MrScripty/Tuldok/pull/600)
+- [Decoder memory trial](g40-qualified-meter.md)
   measured 1.07% extra total GPU time with sampling every fifth update
   and 6.96% with continuous sampling. Continuous measurement still
   missed the paired time limit. Separate sessions cannot isolate
@@ -206,6 +255,13 @@ the training history is unavailable.
 [The integration check](integration-dec30.md) combined 14 branches. All
 285 tests in the changed Python modules passed, including the two
 private disk tests, as did the workspace and browser checks.
+
+A [second integration check](integration-recovery-dec30.md) restored
+all three historical CPU studies into fresh storage. Each validation
+score led to the expected checkpoint. The recent audit found every
+damaged state in five separate trials. Verification of a score failed
+only for damage to its selected checkpoint. This check covered a
+combination of pending revisions.
 
 ## What would justify completion?
 

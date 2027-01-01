@@ -214,6 +214,28 @@ and `tu verify-backup DIRECTORY --expect DIGEST --json`.
 See [private storage and recovery](../research-projects.md#make-a-private-project-backup)
 for data included, privacy and restore instructions.
 
+## Choose a saved comparison
+
+The offline catalog covers each public `v1.compare_saved_*` reader.
+Choose the unit before comparing. A case can appear in several fits.
+
+| Question | Reader | Selection |
+| --- | --- | --- |
+| Where did one fitted model regress? | `compare_saved_cases` | Candidate subject, baseline subject and metric. Use `also` for other metrics on the same pair. |
+| Which candidate wins across matched fits? | `compare_saved_seeds` | A metric and `arms` in setting, baseline, candidate order. Use `compare_saved_seed_metrics` to check multiple outcomes together. |
+| How does an arm gap move when two settings change? | `compare_saved_switches` | Two arms, two integer factors and their common anchor. |
+| Did replay change the exported files? | `compare_saved_products` | Two export directories. Check shared run IDs before interpreting identical files as replication. |
+| Which tensors changed? | `compare_saved_weights` | Two runs and their SafeTensors paths. The `exact` engine checks stored bytes. |
+
+For readers with several output shapes, `result_format` and `result_keys`
+describe the default. `result_variants` maps each additional format to its
+full list of required keys. Dispatch on the returned `format`. For cases,
+`trace_over` selects traces even when averaging, then `average_over`
+selects means, then a nonempty `also` selects a multi-metric report.
+For weights, `engine="exact"` selects the identity report. Omit unused
+options. The schemas describe JSON arguments. The reader also checks
+the requested names, historical settings and available data.
+
 ## Inspect both arms of a paired case
 
 Use [saved conditions](project-folder.md#compare-saved-conditions-offline)
@@ -257,6 +279,26 @@ for metric in report["metrics"]:
               pair["unanimous_regressions"], pair.get("primary_overlap"))
 ```
 
+For a complete export saved with `--with-lineage`, request the
+[recorded input checks](project-folder.md#verify-the-inputs-behind-a-seed-comparison)
+with either `compare_saved_seeds` or `compare_saved_seed_metrics`.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_seeds(
+    project, directory, "span-validation", "nll",
+    arms=["window", "0", "32"], arm_type="integer", verify_inputs=True,
+)
+print(report["verified_inputs"]["inventory_sha256"])
+for evaluation, fit in report["fit_inputs"]["by_evaluation"].items():
+    print(evaluation, fit["run_id"], fit["commit"])
+```
+
+The added `verified_inputs` follows `verify_saved_benchmark_inputs` and
+includes the digest of the inventory used for the comparison. Passing
+`expect_inventory=digest` enables the checks and requires the given SHA-256.
+
 The `tuldok_saved_seed_metrics_v1` report shares the ordered `runs`,
 `arms`, seed setting, benchmark and provenance of
 [the single-metric comparison](project-folder.md#compare-saved-seeds-offline).
@@ -270,6 +312,26 @@ every seed on both outcomes. These counts precede `limit`. See the
 [matching rules](project-folder.md#compare-mean-losses-with-losses-on-every-seed).
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
+
+## Separate variation in matched evaluations
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_grid(
+    "project", "saved", "sources", "late",
+    arms=("signal", "constant", "clock"), factors=("init", "starts", "seed"),
+)
+for term in report["summary"]["components"]:
+    print(term["factors"], term["share"], term["shuffled_mean"])
+```
+
+Use two to four integer recipe settings and two arms. Both arms must
+be present at every combination of levels. In the steering example
+`seed` controls action sampling. See [complete grids](project-folder.md#separate-variation-across-a-complete-grid)
+for the calculation, group handling, limits and omissions. The
+descriptive report checks historical declarations and saved scores.
+Verify fit ancestry separately. A failed check raises `v1.Error`.
 
 ## Diagnose a saved export
 
@@ -329,6 +391,23 @@ Each entry's optional `savedResults` list holds `project`, `revision`,
 `sha256` of products.json, and output counts for `recipes`, `benchmarks`
 and `other` for that revision. It omits paths and training history.
 Search the library by digest to locate every matched revision.
+
+### Follow exact runs in the research library
+
+Pass `include_runs=True` to `v1.map_results` or `--include-runs` to
+`tu map-results`. Each matching study gains a `runGraphs` object keyed
+by the original products.json SHA-256. Each value contains the full
+decoded v2 inventory, including any upstream products from other
+commits. Match the digest against the original file bytes before reuse.
+The Map can reformat embedded JSON. Counts in `savedResults` remain
+specific to the matched revision. A later counts-only update retains
+the graphs. Preview with `check=True` before publishing.
+
+Each inventory must be complete on its own. Scratch runs, adopted
+products, conflicting identities or edges for one project and run ID,
+and references outside the copy fail the update. Keep the Map private.
+The graph cannot authenticate the records, supply missing checkpoints
+or identify which inputs the program actually used.
 
 ### Match committed analysis files to saved outputs
 
@@ -414,6 +493,23 @@ The check covers every recorded upstream run. It cannot tell whether
 the original study included additional subjects. A mismatched digest
 or missing subject history raises `v1.Error` before any report is returned.
 For the CLI and trust assumptions see [tracing saved inputs](project-folder.md#trace-a-saved-result-offline).
+
+## Recover saved input links from run history
+
+```python
+from tuldok_project import v1
+
+receipt = v1.link_saved_runs("project", "saved", "runs.json", "linked")
+report = v1.verify_saved_benchmark_inputs(
+    "linked", "test", expect=receipt["inventory_sha256"]
+)
+```
+
+This writes a fresh private copy of every product. It reads the
+original Git revisions and a full trusted run list offline. See the
+[requirements and receipt fields](project-folder.md#recover-recorded-links-for-an-older-export).
+A failed check raises `v1.Error`. The capability is listed separately
+from the read-only `offline_evidence` operations.
 
 ## Verify files in a saved export
 

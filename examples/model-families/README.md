@@ -234,3 +234,5 @@ of a look-ahead momentum and keeps a slower gradient average. Test
 actions are greedy on 128 fixed initial states. The verifier independently
 integrates the saved actions and recomputes cumulative cost. The
 untrained network and zero thrust are weak controls.
+The [steering follow-up](steering/) compares the same policies with
+feedback and optimal actions on the original and fresh starts.

@@ -1,4 +1,5 @@
 """Matched intervention designs with one fixed training stream."""
+import math
 import json
 from pathlib import Path
 import shutil
@@ -79,10 +80,85 @@ class Switches(unittest.TestCase):
     def read(self, **kwargs):
         return v1.compare_saved_switches(self.project, self.outputs, 'score', 'error', **(self.options | kwargs))
 
+    def test_full_grid_preserves_pairing_and_classifies_reversals(self):
+        self.cells = {(a, b): (2*a-1)*(b-4) for a in (0, 1) for b in (3, 4, 5)}
+        self.build()
+        report = v1.compare_saved_grid(self.project, self.outputs, 'score', 'error',
+                                       arms=['arm', 'x', 'y'], factors=['a', 'b'],
+                                       average_over=['future', 'turn', 'stay'])
+        spec = v1.capabilities()['offline_evidence']['compare_saved_grid']
+        self.assertEqual(set(report), set(spec['result_keys']))
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(report['levels'], [[0, 1], [3, 4, 5]])
+        self.assertEqual([r['share'] for r in report['summary']['components']], [0., 0., 1.])
+        self.assertEqual(report['summary']['changes'],
+                         [dict(factor='a', pairs=3, reversals=2), dict(factor='b', pairs=6, reversals=2)])
+        self.assertEqual(len(report['omissions']), 5)
+        self.assertEqual(report['omissions'][0]['interaction_share'], 0.)
+        self.assertEqual([c['gap'] for c in report['cells']], list(self.cells.values()))
+        self.assertEqual(report['cells'][0]['candidate']['subject'], 'item-0')
+        args = ('compare-saved-switches', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--grid', 'a', 'b', '--average-over', 'future', 'turn', 'stay')
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        self.assertIn('100.0%', run(*args, database=False).stdout)
+        for extra in [('--anchor', '0'), ('--majority', 'increase'), ('--factors', 'a', 'b'), ('--grid', 'b', 'a')]:
+            rejected = run(*args, *extra, '--json', database=False)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(rejected.stdout, '')
+
+    def test_full_grid_refuses_incomplete_or_invalid_designs(self):
+        self.build(grouped=False)
+        for keys in [['a', 'b'], ['arm', 'b'], ['a', 'a'], ['a'], ['a', 'b', 'c', 'd', 'e'],
+                     ['a', 'b', 'seed']]:
+            with self.subTest(keys=keys), self.assertRaises(v1.Error):
+                v1.compare_saved_grid(self.project, self.outputs, 'score', 'error',
+                                      arms=['arm', 'x', 'y'], factors=keys)
+
+    def test_shuffle_reference_matches_every_reassignment_on_rectangular_grid(self):
+        from itertools import permutations, product
+        from tuldok_project import saved_grid
+        cells = list(product(range(2), range(3)))
+        values = [4, 2, -3, 10, 1, -2]
+        reports = [saved_grid.summarize(['a', 'b'], dict(zip(cells, order, strict=True)))
+                   for order in permutations(values)]
+        first = reports[0]
+        self.assertEqual([r['degrees'] for r in first['components']], [1, 2, 2])
+        for i, component in enumerate(first['components']):
+            observed = math.fsum(r['components'][i]['share'] for r in reports) / len(reports)
+            self.assertAlmostEqual(observed, component['shuffled_mean'])
+        self.assertEqual(first['interaction_shuffled_mean'], 2/5)
+
+    def test_three_and_four_way_orthogonal_components_and_constant_gap(self):
+        from itertools import product
+        from tuldok_project import saved_grid
+        for n in (3, 4):
+            factors = list('abcd'[:n])
+            cells = list(product([-1, 1], repeat=n))
+            gaps = {k: 7 + 2*k[0] + 3*k[0]*k[1] + 6*math.prod(k) for k in cells}
+            report = saved_grid.summarize(factors, gaps)
+            self.assertEqual(report['mean'], 7.)
+            parts = {tuple(row['factors']): row['share'] for row in report['components']}
+            self.assertAlmostEqual(parts[('a',)], 4/49)
+            self.assertAlmostEqual(parts[('a', 'b')], 9/49)
+            self.assertAlmostEqual(parts[tuple(factors)], 36/49)
+            self.assertEqual(sum(v > 0 for v in parts.values()), 3)
+            self.assertAlmostEqual(report['interaction_share'], 45/49)
+            flat = saved_grid.summarize(factors, dict.fromkeys(cells, .1))
+            self.assertIsNone(flat['interaction_share'])
+            self.assertIsNone(flat['interaction_shuffled_mean'])
+            self.assertTrue(all(r['share'] is None for r in flat['components']))
+            tiny = saved_grid.summarize(factors, {k: k[1]*1e-280 for k in cells})
+            self.assertEqual(tiny['components'][1]['share'], 1.)
+
     def test_conditional_effects_and_omissions(self):
         self.build()
         (self.project/'recipes/item-0.json').unlink()
         report = self.read()
+        spec = v1.capabilities()['offline_evidence']['compare_saved_switches']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
         self.assertEqual(report['cells'][0]['gap'], -3)
         self.assertEqual(report['cells'][0]['baseline_mean'], 150)
         self.assertEqual(report['mean'], dict(first=3.5, second=4, both=5, interaction=-2.5))

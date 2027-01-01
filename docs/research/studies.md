@@ -109,6 +109,10 @@ on one seed. The original test result above is unchanged.
   work](../plans/single-computer-ai-research/plan.md#s5-results), direct
   prediction had lower endpoint error across six paired seeds on average
   (14.48% versus 20.56% for JEPA).
+* [Where do the steering policies lose ground?](../../examples/model-families/steering/)
+  A controller with knowledge of the simulator beat both policies on
+  average. On 256 fresh starts, the first ten decisions accounted for
+  57% of excess cost at seed 17 and 72% at seed 29.
 * [Model families](../../examples/model-families/) tested synthesizing
   held-out pitches, answering a query about a pair of objects, adapting
   frozen full-precision and packed four-bit weights with LoRA, and

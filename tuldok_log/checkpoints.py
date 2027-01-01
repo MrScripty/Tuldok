@@ -242,6 +242,10 @@ def _inventory(output):
                 _slot(step)
                 steps.append(step)
             yield root, sorted(steps), unpublished
+            # A rename can leave the locked directory intact but detached from the run.
+            with _directory(output) as current, _directory(_ROOT, current) as live:
+                if not os.path.samestat(os.fstat(root), os.fstat(live)):
+                    raise CheckpointError('Checkpoint directory replaced during inspection.')
 
 
 def discover(output):
@@ -250,7 +254,7 @@ def discover(output):
         return tuple(_inspect(root, step) for step in steps)
 
 
-def _audit_state(root, item):
+def _audit_state(root, item, *, defer_check=False):
     # Even a file growing while we read it cannot exceed its charged byte count.
     with _directory(_slot(item.step), root) as slot, _file(slot, _STATE) as stream:
         fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -265,22 +269,67 @@ def _audit_state(root, item):
             offset += len(data)
         if digest.hexdigest() != item.sha256 or _stamp(stream) != before:
             raise CheckpointError('Checkpoint state changed.')
-        with _directory(_slot(item.step), root) as current, _file(current, _STATE) as now:
-            if _receipt(current, item.step) != item or _stamp(now) != before:
-                raise CheckpointError('Checkpoint replaced during verification.')
+        if not defer_check:
+            _confirm_slot(root, item, before)
+        return before
+
+
+def _confirm_slot(root, item, before):
+    with _directory(_slot(item.step), root) as current, _file(current, _STATE) as now:
+        fcntl.flock(now, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        if _receipt(current, item.step) != item or _stamp(now) != before:
+            raise CheckpointError('Checkpoint replaced during verification.')
+
+
+@contextmanager
+def _audit_result(row):
+    try:
+        yield
+    except UnsupportedCheckpoint:
+        row['status'] = 'unsupported'
+    except CheckpointError:
+        row['status'] = 'invalid'
+    except OSError:
+        row['status'] = 'unavailable'
+
+
+def _audit_batch(root, jobs):
+    def read(group):
+        for item, row in group:
+            with _audit_result(row):
+                row['stamp'] = _audit_state(root, item, defer_check=True)
+
+    # Charge every slot before starting either reader. Never share file
+    # positions or row dictionaries between readers.
+    large = [job for job in jobs if job[0].size >= _PARALLEL_BYTES]
+    if len(large) >= 2 and _can_overlap(large[0][0].size):
+        background = large[::2]
+        foreground = [job for job in jobs if job not in background]
+        with _overlap(large[0][0].size, read, background):
+            read(foreground)
+    else:
+        read(jobs)
+
+    # Reopen after both readers finish. An earlier state can change
+    # during a later digest, even with the inventory lock held.
+    for item, row in jobs:
+        if 'stamp' in row:
+            with _audit_result(row):
+                _confirm_slot(root, item, row.pop('stamp'))
+                row.update(status='verified', identity=item.identity, bytes=item.size)
 
 
 def verify_recent(output, run_id):
     """Check payloads in a stopped run. No trainer loads, writes or automatic fallback."""
     if not isinstance(run_id, str) or not run_id:
         raise CheckpointError('Supply the recorded run identifier.')
-    rows = []
+    rows, jobs = [], []
     remaining = _AUDIT_BYTES
     with _inventory(output) as (root, steps, unpublished):
         for step in reversed(steps[-_AUDIT_STEPS:]):
             row = dict(step=step)
             rows.append(row)
-            try:
+            with _audit_result(row):
                 item = _inspect(root, step)
                 if item.run_id != run_id:
                     row['status'] = 'wrong-run'
@@ -288,14 +337,8 @@ def verify_recent(output, run_id):
                     row['status'] = 'over-budget'
                 else:
                     remaining -= item.size
-                    _audit_state(root, item)
-                    row.update(status='verified', identity=item.identity, bytes=item.size)
-            except UnsupportedCheckpoint:
-                row['status'] = 'unsupported'
-            except CheckpointError:
-                row['status'] = 'invalid'
-            except OSError:
-                row['status'] = 'unavailable'
+                    jobs.append((item, row))
+        _audit_batch(root, jobs)
     omitted = len(steps) - len(rows)
     status = 'verified' if rows else 'empty'
     if omitted or any(row['status'] != 'verified' for row in rows):

@@ -130,9 +130,9 @@ class StudyHandoff(Served):
         self.assertEqual(receipt['coverage']['validation'], 'matched')
         self.assertEqual(receipt['producers'], {'cited-run': 2})
         self.assertEqual(receipt['objectives'], {'missed': 2})
-        if hasattr(v1, 'StudyFindings'):
-            self.assertEqual(receipt['findings'], dict(coverage='matched', producers='cited', producer_scope='checked',
-                                                       objectives='missed', interpretation='unchecked'))
+        self.assertEqual(set(receipt['findings']), v1.StudyFindings.__required_keys__)
+        self.assertEqual(receipt['findings'], dict(coverage='matched', producers='cited', producer_scope='checked',
+                                                   objectives='missed', interpretation='unchecked'))
         detail = await tool('detail', 'project_saved_case', dict(choice, expected_report_sha256=receipt['report_sha256']))
         self.assertEqual(checks.call_count, 2)
         self.assertEqual(hashlib.sha256(agent_api.encoded(detail)).hexdigest(), receipt['report_sha256'])

@@ -1,0 +1,14 @@
+{
+  "code/train.py": "83d37e5673782ab453c3eab573c54618cc5423c50aafa826ba3e489f9a796765",
+  "code/model.py": "1f96f13152930639d6d34e89f690f8bb728e5cd5be07f9b569f5fa8bb9ba9a6b",
+  "code/evaluate.py": "0db48a475b83070df71d0085c358c6f28a551a6fa96051346575b4ceb5d5b89f",
+  "code/manifest.json": "0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60",
+  "code/corpus.py": "6e724020e4747087bcaa3173a97a82caaf4ddb6f70d3f2011255b8cdb965393e",
+  "code/tuldok_log/checkpoints.py": "bebfca26528cfb01f71533e9eac8baaeafaff4b8d0345f23c83bcba13b0d2f79",
+  "code/tuldok_log/graph.py": "582d75698114e6d7efe6e0f4fb8946bc4b9d39590b9c5bd522fd5f9d8efb2d52",
+  "code/tuldok_log/memory.py": "01dc7dbcce9d03f4dac417f24f67f4c5c9cc806dbda5d98fe8310916c2f30a22",
+  "code/tuldok_log/checkpoint_stop.py": "1466a16d40bc4b011925b5e4036ed399728511432999e0dbb12fcdcf9c3db111",
+  "code/tuldok_log/_reports.py": "191fb854c8d4460891eafe0b7ffe066e0256579452780834af78940731484870",
+  "code/tuldok_log/__init__.py": "eb72f838a2752d9d40fc837a1ebb8d2f16d04e8f5ada86c61b85e6e0ba5a442e",
+  "code/tuldok_log/work.py": "b5a5f6add95aa5923cbdf6bf2bbb19c4108ede051ab7dbcee63b2c7db40c43d8"
+}
