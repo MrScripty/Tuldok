@@ -86,6 +86,10 @@ class Repository(unittest.TestCase):
         for path in ('missing', 'link.py'):
             self.assertEqual(list(docs.required({'run.sh': 50}, {}, following={path: 50})), [b'#!/bin/sh\necho run\n'])
             self.assertIsNone(docs.required({path: 50}, {}))
+            with self.assertRaisesRegex(SnapshotError, f'Restore lab/{path} as a regular file at {docs.commit}'):
+                docs.required({'run.sh': 50, path: 50}, {}, report_missing=True)
+            self.assertEqual(list(docs.required({'run.sh': 50}, {}, following={path: 50}, report_missing=True)),
+                             [b'#!/bin/sh\necho run\n'])
         list(docs.required({'run.sh': 50}, {}, following={'train.py': 50}))
         with self.assertRaisesRegex(SnapshotError, 'at most 3'):
             docs.required({'train.py': 3}, {})

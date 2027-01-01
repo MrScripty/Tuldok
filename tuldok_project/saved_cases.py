@@ -35,14 +35,24 @@ def benchmark_definition(project, project_id, reference, rows, *, with_recipes=F
         if files is None:
             raise ValueError(f'Restore {folder.PROJECT_FILE} and {path} at {commit} in this Git project.')
         manifest, raw = files
-        metadata = documents.decode(manifest)
-        if documents.schema_problems('project', metadata) or metadata['id'] != project_id:
-            raise ValueError('The saved outputs belong to another project or its manifest is invalid.')
+        metadata = checked_manifest(manifest, project_id)
         if original is not None and raw != original:
             raise ValueError('The benchmark definitions differ between the two evaluation commits.')
         projects[commit] = revision, metadata
         original = raw
 
+    return *checked_benchmark(original, reference, rows), projects
+
+
+def checked_manifest(raw, project_id):
+    metadata = documents.decode(raw)
+    if documents.schema_problems('project', metadata) or metadata['id'] != project_id:
+        raise ValueError('The saved outputs belong to another project or its manifest is invalid.')
+    return metadata
+
+
+def checked_benchmark(original, reference, rows):
+    path = reference + '.json'
     doc = documents.decode(original)
     if documents.schema_problems('benchmark', doc) or doc.get('kind') != 'benchmark':
         raise ValueError(f'Invalid historical benchmark {reference}.')
@@ -58,7 +68,7 @@ def benchmark_definition(project, project_id, reference, rows, *, with_recipes=F
     paths = [spec['path'] for spec in outputs.values() if spec.get('role') == 'results']
     if len(paths) != 1:
         raise ValueError('Choose a benchmark with one declared results file.')
-    return doc, paths[0], hashlib.sha256(original).hexdigest(), projects
+    return doc, paths[0], hashlib.sha256(original).hexdigest()
 
 
 def _read(root, item, name, benchmark, path, remaining):
