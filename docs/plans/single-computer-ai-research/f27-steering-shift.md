@@ -60,3 +60,56 @@ commands, allocations, costs and work, and compare the two copies
 and Tuldok's pinned within-arm reports at each speed. Retain both
 sets of scores and link the new study to its parent and original
 models in the Map.
+
+## Results on 1 January 2027
+
+**The primary test failed.** [Steering shift](../../../examples/model-families/shift/README.md)
+explains the result. The frozen choice passed both unrestricted
+cells but failed both matched cells. At higher speed it correctly
+predicted 17 of 24 winners with matched work and lost 1.93 millionths
+per trip relative to near. In expectation over uniform thinning it
+predicted 18 but still lost 1.61 millionths. Each matched alternative
+made 5,201 network calls with 2,229,558 inputs at higher speed and
+5,055 calls with 2,193,342 inputs at original speed. The independent
+checker also matched the batch sizes in execution order.
+
+Changing only speed switched the unrestricted winner for controller
+316. With equal work it switched strict winners for 311, 317 and 322.
+Controller 305 went from a tie to a strict preference. At original
+speed, matching work switched strict winners for 303, 310, 312 and
+322. At higher speed the corresponding list was 303, 310, 311, 312,
+316 and 317. Under matched work, choosing the wrong rule for some
+controllers cost 5.74 and 7.29 millionths per trip on average at
+original and higher speed respectively, compared with always knowing
+the better rule for each controller. This comparison uses hindsight.
+
+The [data](f27-results.json) give per-fit near minus reverse gaps,
+mean costs saved relative to short, speed-specific work and decisions.
+Panel omissions follow the four panel numbers in order. The
+[removed forecast analysis](../../../examples/model-families/shift/removed.py)
+was exploratory after seeing the first evaluation. It accounted for
+both gaps to fixed rules by comparing commands and summing the
+cost of every affected trip. The same analysis matched on replay.
+
+## Evidence
+
+Protocol 82cc626e preceded evaluator 1ac4647e. Tuldok used main at
+16fb3f29 and study revision be278ef5, a direct child of f910d1da.
+Both plans reused all 24 fits from 56af89e0. After the evaluations
+both showed zero pending builds. Both copies verified 786,432
+scores each, all 48 distinct evaluation runs and the original model
+file digests. The 6,144 base states across the three studies were
+distinct. The paired reader agreed with all 384 seed effects on
+each copy within 1e-12. No GPU work ran.
+
+All 88 steering tests passed. The retained library contains both
+score exports, frozen choices, analysis and the verified 1,064-product
+backup. The staged Map had 351 studies. Browser checks at 1440 and
+390 pixels followed all 24 evaluations to the original fits and
+back to the parent and child evaluations. The private archive
+`steering-shift-2027-01-01` includes plans, reports, checks and
+screenshots.
+
+A useful next intervention would keep each controller's total network
+rows fixed while varying which step gets them. It could separate
+a shortage of forecasts from the timing of their allocation.
