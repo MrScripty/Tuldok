@@ -38,7 +38,9 @@ def direct(primary, peer, target, pin, parallel):
         assert integrity.tree_digest(target/run, ahead=integrity.ReadAhead(())) == rows[run]['content_sha256']
 
     target.mkdir(mode=0o700)
-    if parallel == 'runs':
+    if callable(parallel):
+        parallel(rows, source, target)
+    elif parallel == 'runs':
         order = sorted(rows, key=lambda k: not rows[k]['reference'].startswith('datasets/'))
         with ThreadPoolExecutor(4) as workers:
             list(workers.map(copy_one, order))

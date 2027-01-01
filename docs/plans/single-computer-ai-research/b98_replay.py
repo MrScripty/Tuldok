@@ -1,6 +1,9 @@
 """B98. Combine B87's order design with B90's damaged, pinned exports. Trusted fixtures only."""
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -14,6 +17,37 @@ from b93_replay import PINS
 from tuldok_project import integrity, saved_products, v1
 
 
+def copy_files(rows, source, target, *, mixed):
+    """Hand-written fast paths for the trusted stable B90 trees only."""
+    def copy_one(job):
+        original, final, _ = job
+        shutil.copyfile(original, final)
+        integrity.file_digest(final)
+
+    def files():
+        for key in sorted(rows, key=lambda k: not rows[k]['reference'].startswith('datasets/')):
+            origin = source(key)/key
+            for parent, _, names in os.walk(origin):
+                path = Path(parent)
+                dest = target/key/path.relative_to(origin)
+                dest.mkdir()
+                for name in names:
+                    yield path/name, dest/name, (path/name).stat().st_size
+
+    with ThreadPoolExecutor(3) as workers:
+        if mixed:
+            pending = []
+            for job in files():
+                if job[2] >= integrity.CHUNK:
+                    pending.append(workers.submit(copy_one, job))
+                else:
+                    copy_one(job)
+            for job in pending:
+                job.result()
+        else:
+            list(workers.map(copy_one, sorted(files(), key=lambda j: -j[2])))
+
+
 def orders(names, reverse):
     keys = list(names)
     if reverse:
@@ -22,7 +56,7 @@ def orders(names, reverse):
     return [keys] + (cycle+[k[::-1] for k in cycle])*2
 
 
-def measure(root, study, benchmark, work, prior, reverse):
+def measure(root, study, benchmark, work, prior, reverse, stronger):
     pin = PINS[study]
     reference = v1.verify_saved_benchmark_inputs(root, benchmark, expect=pin)
     full = saved_products.verify(root)
@@ -43,6 +77,10 @@ def measure(root, study, benchmark, work, prior, reverse):
     methods = dict(previous=restore, current=restore, direct=lambda: direct(primary, patch, target, pin, False),
                    parallel=lambda: direct(primary, patch, target, pin, True),
                    concurrent=lambda: direct(primary, patch, target, pin, 'runs'))
+    if stronger:
+        del methods['direct'], methods['parallel']
+        methods['files'] = lambda: direct(primary, patch, target, pin, partial(copy_files, mixed=False))
+        methods['mixed'] = lambda: direct(primary, patch, target, pin, partial(copy_files, mixed=True))
     before = [integrity.tree_digest(p) for p in (primary, patch)]
     for i, order in enumerate(orders(methods, reverse)):
         for key in order:
@@ -88,8 +126,8 @@ def measure(root, study, benchmark, work, prior, reverse):
 
 
 if __name__ == '__main__':
-    if not __debug__ or len(sys.argv) != 4 or sys.argv[3] not in ('forward', 'reverse'):
-        raise SystemExit('Enable assertions and specify ARCHIVE BASELINE forward|reverse')
+    if not __debug__ or sys.argv[4:] not in ([], ['--files']) or len(sys.argv) < 4 or sys.argv[3] not in ('forward', 'reverse'):
+        raise SystemExit('Enable assertions and specify ARCHIVE BASELINE forward|reverse [--files]')
     archive, baseline = map(Path, sys.argv[1:3])
     spec = spec_from_file_location('tuldok_project.previous', baseline/'tuldok_project/saved_products.py')
     previous = module_from_spec(spec)
@@ -97,4 +135,4 @@ if __name__ == '__main__':
     reverse = sys.argv[3] == 'reverse'
     for project, name in reversed(STUDIES) if reverse else STUDIES:
         with TemporaryDirectory() as work:
-            measure(archive/project/'lineage', project, name, Path(work), previous._copy_verified, reverse)
+            measure(archive/project/'lineage', project, name, Path(work), previous._copy_verified, reverse, bool(sys.argv[4:]))
