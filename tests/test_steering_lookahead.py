@@ -21,6 +21,9 @@ class Lookahead(unittest.TestCase):
         spec = util.spec_from_file_location('lookahead_check', root/'lookahead/verify.py')
         cls.check = util.module_from_spec(spec)
         spec.loader.exec_module(cls.check)
+        spec = util.spec_from_file_location('lookahead_feedback', root/'lookahead/feedback.py')
+        cls.feedback = util.module_from_spec(spec)
+        spec.loader.exec_module(cls.feedback)
         paths = [str(root/name) for name in ('coasting', 'code', 'timing')]
         with patch.dict(sys.modules), patch.object(sys, 'path', paths+sys.path):
             spec = util.spec_from_file_location('lookahead', root/'lookahead/lookahead_eval.py')
@@ -107,3 +110,14 @@ class Lookahead(unittest.TestCase):
         self.assertGreater(result['changes']['lookahead_minus_matched']['mean'], 0)
         self.assertEqual(result['changes']['lookahead_minus_cheap']['omit_one_seed'][0], 0)
         self.assertFalse(result['passes'])
+
+    def test_time_and_direction_are_separate_from_acceptance(self):
+        import numpy as np
+        sample = tuple(map(np.array, [[True, True, False, False], [-1, 1, 0, -1],
+                                      [2., 3., -1., -2.], [-4., -1., 5., 2.]]))
+        parts = self.feedback.split([sample])
+        self.assertEqual(parts['accepted']['toward']['net'], -2.)
+        self.assertEqual(parts['accepted']['all']['reversed'], 1)
+        self.assertEqual(parts['blocked']['zero']['helped'], 1)
+        self.assertEqual(parts['blocked']['all']['reversed'], 1)
+        self.assertEqual(parts['blocked']['toward']['hurt'], 0)
