@@ -588,6 +588,37 @@ def _paired_change(metrics, changes, mode, within):
     return result
 
 
+def _case_counts(gaps, sign, means):
+    """Count once per case after matching groups. Keep zero changes out of both magnitudes."""
+    rows, opposite = [], []
+    for i, (row, mean) in enumerate(zip(gaps, means, strict=True)):
+        positive = sum(x > 0 for x in row)
+        tied = row.count(0)
+        negative = len(row)-positive-tied
+        wins, losses = (positive, negative) if sign > 0 else (negative, positive)
+        rows.append(dict(improved=wins, worsened=losses, tied=tied))
+        if (wins > losses and mean < 0) or (wins < losses and mean > 0):
+            opposite.append(i)
+
+    def magnitude(direction, field):
+        n = sum(r[field] for r in rows)
+        if not n:
+            return None
+
+        def values():
+            return (abs(x) for row in gaps for x in row if direction*x > 0)
+
+        try:
+            return math.fsum(values())/n
+        except OverflowError:
+            # A one-sided sum can overflow even when each signed fit mean is finite.
+            scale = max(values())
+            return scale*(math.fsum(x/scale for x in values())/n)
+
+    return dict(by_seed=rows, opposite_indices=opposite,
+                mean_gain=magnitude(sign, 'improved'), mean_loss=magnitude(-sign, 'worsened'))
+
+
 def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids, follow):
     """Rank raw after-minus-before gaps. Orient the fit means so positive always means improvement."""
     positions = {case: i for i, case in enumerate(cases)} if retained is not None else None
@@ -602,8 +633,9 @@ def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids,
                 selected = [row['case'] for row in ranking['regressions']]
             ranking['case_details'] = _seed_case_details(positions, selected, ranked,
                                                          retained[before][label], retained[after][label], gaps)
+        means = [sign*_mean(row) for row in gaps]
         results.append(dict(before=before, after=after, positive_means='improvement', better=better,
-                            ranking=ranking, **_seed_change([sign*_mean(row) for row in gaps])))
+                            ranking=ranking, case_counts=_case_counts(gaps, sign, means), **_seed_change(means)))
     return results
 
 

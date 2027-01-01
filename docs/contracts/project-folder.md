@@ -7805,6 +7805,13 @@ displayed losses for every requested pair, or `--case ID` to inspect
 a particular start. Cases from the same fit do not increase the
 training seed count. This mode reports descriptive results only.
 
+A policy may win more often and still cost more. The within-arm
+report lists the seeds where those conclusions disagree. Compare
+the mean size of a gain with the mean size of a loss and inspect
+the largest regressions before choosing a rule. Ties contribute to
+neither size. The [Python result](script-v1.md#compare-policies-within-the-same-fits)
+includes the case counts for every seed in `case_counts.by_seed`.
+
 ##### Which arm benefits more from a change?
 
 When two metrics measure the **same outcome** before and after an
