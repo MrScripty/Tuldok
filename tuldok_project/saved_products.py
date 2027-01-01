@@ -247,8 +247,16 @@ def _copy_verified(target, rows, source):
                     _copy(directory, target / row['run_id'], transfer)
                 finally:
                     os.close(directory)
-        for row in batch:
-            _verify_run(target, row)
+        if start + len(batch) < len(ordered):
+            for row in batch:
+                _verify_run(target, row)
+
+    # An earlier batch can change while the remaining outputs are copied.
+    # Reuse cached file hashes only when the final walk sees the same identity.
+    for row in ordered:
+        _verify_run(target, row)
+    if set(os.listdir(target)) != {row['run_id'] for row in ordered}:
+        raise ValueError('Output directories changed during the copy.')
 
 
 @contextmanager

@@ -143,8 +143,6 @@ def _recover(directory, destination, recover_from, expect_inventory):
 
     with saved_products._destination(destination, [root, peer], raw) as target:
         saved_products._copy_verified(target, rows, source)
-        if set(os.listdir(target)) != {row['run_id'] for row in rows}:
-            raise ValueError('Restored run directories changed during recovery.')
         for path, expected, names in ((root, raw, present), (peer, other_raw, available)):
             if (folder.read_relative(path, saved_products.MANIFEST, saved_products.LIMIT) != expected
                     or set(os.listdir(path)) != names | {saved_products.MANIFEST}):
