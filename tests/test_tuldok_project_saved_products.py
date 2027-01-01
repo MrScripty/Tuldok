@@ -539,6 +539,71 @@ class OfflineCopy(unittest.TestCase):
             saved_products.save(self.target, self.project, '2' * 32, self.project, [self.row, other])
         return self.target, '1111111', index, '1111112', 'model.safetensors'
 
+    def test_one_inventory_pin_for_weights_in_the_same_copy(self):
+        from tuldok_project import inside_weights
+
+        args = self.models()
+        manifest = self.target/'products.json'
+        pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        expected = v1.compare_saved_weights(*args, engine='exact')
+        cmd = run('compare-saved-weights', *args, '--json', '--engine', 'exact',
+                  '--expect-inventory', pin, database=False)
+        self.assertEqual(json.loads(cmd.stdout), expected)
+        with self.assertRaises(v1.Error):
+            v1.compare_saved_weights(*args, expect_inventory=pin, expect_other_inventory=pin)
+        with self.assertRaises(v1.Error):
+            v1.compare_saved_weights(*args, other_directory=self.target, expect_inventory=pin,
+                                     expect_other_inventory='0'*64)
+        scan = inside_weights.scan_weights
+
+        def rewrite(*a, **kw):
+            result = scan(*a, **kw)
+            with manifest.open('ab') as handle:
+                handle.write(b' ')
+            return result
+
+        with patch.object(inside_weights, 'scan_weights', rewrite), self.assertRaisesRegex(v1.Error, 'digest'):
+            v1.compare_saved_weights(*args, expect_inventory=pin)
+
+    def test_inventory_changed_during_last_weight_verification(self):
+        args = self.models()
+        manifest = self.target/'products.json'
+        pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        verify = saved_products._verify_run
+        checked = []
+
+        def rewrite(*a, **kw):
+            verify(*a, **kw)
+            checked.append(a[1]['run_id'])
+            if len(checked) == 4:
+                with manifest.open('ab') as handle:
+                    handle.write(b' ')
+
+        with patch.object(saved_products, '_verify_run', rewrite), self.assertRaisesRegex(v1.Error, 'digest'):
+            v1.compare_saved_weights(*args, expect_inventory=pin)
+
+    def test_pinned_weights_refuse_changed_attribution_before_any_run_access(self):
+        args = self.models(separate=True)
+        other = self.target.with_name('baseline')
+        a, b = [hashlib.sha256((p/'products.json').read_bytes()).hexdigest() for p in (self.target, other)]
+        options = dict(other_directory=other, expect_inventory=a, expect_other_inventory=b)
+        self.assertEqual(v1.compare_saved_weights(*args, **options),
+                         v1.compare_saved_weights(*args, other_directory=other))
+        flags = ('--other-directory', other, '--expect-inventory', a, '--expect-other-inventory', b)
+        manifest = other/'products.json'
+        data = json.loads(manifest.read_bytes())
+        data['products'][0]['adopted'] = False
+        data['products'][0]['commit'] = 'c'*40
+        manifest.write_text(json.dumps(data))
+        current = v1.compare_saved_weights(*args, other_directory=other)
+        self.assertEqual(current['saved_products']['baseline']['commit'], 'c'*40)
+        with patch.object(saved_products, '_read_ahead', side_effect=AssertionError):
+            with self.assertRaisesRegex(v1.Error, 'digest'):
+                v1.compare_saved_weights(*args, **options)
+        cmd = run('compare-saved-weights', *args, '--json', *flags, database=False)
+        self.assertEqual((cmd.returncode, cmd.stdout), (1, ''))
+        self.assertIn('digest', cmd.stderr)
+
     def test_compare_moved_copies_offline_and_label_both_origins(self):
         _, *selection = self.models(separate=True)
         moved = self.target.rename(self.target.with_name('moved copy'))

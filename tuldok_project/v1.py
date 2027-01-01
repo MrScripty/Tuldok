@@ -1005,11 +1005,13 @@ def select_saved_products(directory, destination, *, runs=None, recipes=False, w
         raise Error(f'Cannot select saved products: {exc}', 'invalid') from exc
 
 
-def compare_saved_products(directory, other_directory, *, limit=50, check_weights=None):
+def compare_saved_products(directory, other_directory, *, limit=50, check_weights=None,
+                           expect_inventory=None, expect_other_inventory=None):
     """Verify both exports and compare output trees, retaining up to limit path differences."""
-    from . import product_diff
+    from . import product_diff, saved_products
     try:
-        return product_diff.compare(directory, other_directory, limit=limit, check_weights=check_weights)
+        pins = saved_products.comparison_pins(expect_inventory, expect_other_inventory, separate=True)
+        return product_diff.compare(directory, other_directory, limit=limit, check_weights=check_weights, pins=pins)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
 
@@ -1102,19 +1104,21 @@ def compare_saved_conditions(project, directory, benchmark, metric, *, arms, cha
 
 
 def compare_saved_weights(directory, run, path, other_run, other_path, *, other_directory=None,
-                          select_layers=None, engine='python'):
+                          select_layers=None, engine='python', expect_inventory=None, expect_other_inventory=None):
     """Compare saved SafeTensors offline. Use engine='exact' for stored byte identity instead of numerical analysis."""
     from . import inside, inside_weights, saved_products
 
     try:
         here = Path(directory)
         there = here if other_directory is None else Path(other_directory)
-        candidate, baseline = saved_products.selected_pair(here, run, there, other_run)
+        pins = saved_products.comparison_pins(expect_inventory, expect_other_inventory,
+                                              separate=other_directory is not None)
+        candidate, baseline = saved_products.selected_pair(here, run, there, other_run, pins=pins)
         left = inside.Product(candidate['run_id'], here / candidate['run_id'])
         right = inside.Product(baseline['run_id'], there / baseline['run_id'])
         result = inside_weights.scan_weights(left, path=path, other=right, other_path=other_path,
                                              select_layers=select_layers, engine=engine)
-        if saved_products.selected_pair(here, run, there, other_run) != [candidate, baseline]:
+        if saved_products.selected_pair(here, run, there, other_run, pins=pins) != [candidate, baseline]:
             raise ValueError('Saved run metadata changed during the comparison.')
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
@@ -1223,6 +1227,15 @@ def _saved_comparison_capabilities(operation):
         select_layers=dict(type='array', minItems=1, maxItems=1024, uniqueItems=True,
                            items=dict(type='string', minLength=1, maxLength=1024)))
     weights['result_variants'] = {'tuldok_weight_identity_v1': list(weights['result_keys'])}
+    for spec in (products, weights):
+        args = spec['arguments']
+        digest = dict(type='string', pattern='^[0-9a-f]{64}$', maxLength=64)
+        args['properties'].update(
+            expect_inventory=dict(digest, description='SHA-256 of products.json in directory.'),
+            expect_other_inventory=dict(digest, description='SHA-256 of products.json in other_directory.'))
+        args['dependentRequired'] = dict(expect_other_inventory=['expect_inventory', 'other_directory'])
+        args['if'] = dict(required=['expect_inventory', 'other_directory'])
+        args['then'] = dict(required=['expect_other_inventory'])
     return {spec['python'].removeprefix('v1.'): spec for spec in (cases, seeds, switches, products, weights)}
 
 
