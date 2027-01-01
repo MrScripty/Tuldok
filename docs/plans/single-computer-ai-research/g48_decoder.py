@@ -25,7 +25,7 @@ def train(folder, action, *args, **options):
     return result['run']
 
 
-def run(root):
+def measure(root):
     root.mkdir()
     code = root/'decoder'
     code.mkdir()
@@ -45,10 +45,35 @@ def run(root):
                             interpreter=sys.executable, use=['torch'], seconds=60))
     first = v1.budget(project, pilots, hours=HOURS, flops=CEILING)
     save('original.json', first)
+    if first['matched_capacity']['status'] != 'estimated':
+        print('Original plan', first['matched_capacity']['status'])
+        return
+    compare(project, pilots, first, save)
+
+
+def follow_up(root):
+    """Keep the 12 second refusal. Reuse its exact pilot IDs at 36 seconds."""
+    prior = json.loads((root/'original.json').read_bytes())
+    if prior['matched_capacity']['status'] != 'insufficient':
+        raise RuntimeError('Follow up only on an insufficient original plan.')
+    project = root/'decoder/project'
+    pilots = [r['run'] for r in prior['runs']]
+
+    def save(name, data):
+        with (root/('follow-'+name)).open('x') as f:
+            json.dump(data, f, indent=2, allow_nan=False)
+            f.write('\n')
+
+    first = v1.budget(project, pilots, hours=36/3600, flops=CEILING)
+    save('original.json', first)
+    compare(project, pilots, first, save)
+
+
+def compare(project, pilots, first, save):
     cap = first['matched_capacity']
     if cap['status'] != 'estimated' or cap['unchecked_disk'] or cap['flops'] == first['target_flops']:
         raise RuntimeError('Expected a smaller scheduled plan.')
-    args = dict(hours=HOURS, flops=int(cap['flops']))
+    args = dict(hours=first['hours'], flops=int(cap['flops']))
     plan = v1.budget(project, pilots, **args)
     save('plan.json', plan)
     observed = []
@@ -65,4 +90,9 @@ def run(root):
 
 
 if __name__ == '__main__':
-    run(Path(sys.argv[1]).resolve())
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('--follow-up', action='store_true')
+    args = parser.parse_args()
+    (follow_up if args.follow_up else measure)(args.directory.resolve())

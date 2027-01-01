@@ -40,3 +40,10 @@ unchanged projections, report whether each duration fits and check
 scheduled storage. This short forecast exercise has no speed threshold.
 Use one thread per fit, a 4 GiB cap without swap, a 60-second
 per-command stop and no reserved data.
+
+The first window left 21.859 s outside timed training. The 12 s
+forecast found no common match and launched no follow-up runs. At
+4b0d82eb the driver treated this as an error after saving the report.
+Keep the refusal and compare again using the same three pilots at
+36 s per launch. This budget was chosen after seeing the refusal.
+Save the new proposal and verify only against the newly chosen total.
