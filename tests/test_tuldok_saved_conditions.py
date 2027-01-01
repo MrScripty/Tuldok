@@ -538,6 +538,13 @@ class Conditions(unittest.TestCase):
         self.manifest.write_text(json.dumps(inventory))
         digest = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
         answer = self.seeds(expect_inventory=digest)
+        catalog = v1.capabilities()['offline_evidence']
+        spec = catalog['compare_saved_seeds']
+        for field in ('expect_inventory', 'verify_inputs'):
+            self.assertEqual(spec['arguments']['properties'][field],
+                             catalog['compare_saved_seed_metrics']['arguments']['properties'][field])
+        self.assertEqual(set(answer) - set(spec['result_keys']), {'verified_inputs', 'fit_inputs'})
+        self.assertTrue(set(answer) <= set(spec['result_keys'] + spec['optional_result_keys']))
         self.assertNotIn(key, {r['run_id'] for r in answer['verified_inputs']['products']})
         args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error', '--arms', 'arm', 'x', 'y',
                 '--json', '--expect-inventory')
