@@ -55,3 +55,24 @@ Do not attribute differences between trials to the worker count
 alone. Check the combined change for a slowdown over 10% on one
 CPU and for exactly matching answers. If the two-CPU target is
 missed, retain both trial revisions separately from released code.
+## Checkpoint coverage protocol
+
+A phase trace in the queue trial found large fit states two directories
+below each decoder and image fit. They could only enter the final
+walk. Test whether including nested files reduces residual input time.
+Keep the one-helper schedule, score path and bounds on selected bytes,
+files, number of runs and entries examined per run. Include files
+of 512 KiB to 128 MiB across at most two nested directories of depth,
+opening each level relative to a checked directory without following
+links. Check replacement of an intermediate directory, unavailable
+workers, nested cache reuse and refusal after replacement.
+
+Repeat the same B78 comparisons with the same unchanged criteria
+on the three pilots. Instrument separately and require smaller median
+time in the final input phase for decoder and images than the earlier
+queue in a matched alternating check. The uninstrumented comparisons
+remain the release criterion. An internal win requires 10% lower
+median elapsed time than released on each pilot in both orders
+without a single CPU slowdown over 10%. Report the 10% competitive
+target separately. Keep exploratory claims narrow. These same
+pilot fixtures informed the design.
