@@ -86,7 +86,11 @@ class SavedCases(unittest.TestCase):
         self.record()
 
     def read(self, **kwargs):
-        return v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', 'zero', 'error', **kwargs)
+        report = v1.compare_saved_cases(self.project, self.root, 'score', 'fit-a', 'zero', 'error', **kwargs)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_cases']
+        formats = {spec['result_format']: spec['result_keys'], **spec['result_variants']}
+        self.assertEqual(set(report), set(formats[report['format']]))
+        return report
 
     def links(self):
         inputs = {row['run_id']: dict(data=dict(run_id='a'*32, reference='datasets/numbers', output='data'))

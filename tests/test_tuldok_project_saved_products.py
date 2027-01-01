@@ -462,6 +462,11 @@ class OfflineCopy(unittest.TestCase):
         result = run(*args, '--json', database=False)
         self.assertEqual(result.returncode, 3, result.stderr)
         scan = json.loads(result.stdout)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_weights']
+        self.assertEqual(scan['format'], spec['result_format'])
+        self.assertEqual(set(scan), set(spec['result_keys']))
+        exact = v1.compare_saved_weights(moved, *selection, other_directory=other, engine='exact')
+        self.assertEqual(set(exact), set(spec['result_variants'][exact['format']]))
         self.assertFalse(scan['coverage']['selection_complete'])
         self.assertEqual(scan['total']['difference_norm'], 5)
         self.assertNotIn(str(moved.parent), result.stdout)
