@@ -210,21 +210,30 @@ def _mean(values):
     return answer
 
 
-def _direction(values):
+def _direction(values, *, seeds=False):
     # The smallest remaining mean drops the largest value. Sum the remaining
     # terms directly to avoid cancellation when one observation dominates.
     bounds = None
+    rank = sorted(range(len(values)), key=values.__getitem__) if seeds and len(values) >= 3 else None
     if len(values) > 1:
-        ordered = sorted(values)
+        ordered = [values[i] for i in rank] if rank else sorted(values)
         bounds = [_mean(ordered[:-1]), _mean(ordered[1:])]
-    return dict(positive=sum(v > 0 for v in values), negative=sum(v < 0 for v in values),
-                tied=values.count(0), omit_one_range=bounds)
+    result = dict(positive=sum(v > 0 for v in values), negative=sum(v < 0 for v in values),
+                  tied=values.count(0), omit_one_range=bounds)
+    if rank:
+        # Extremes drop the two largest or two smallest observations.
+        # Keep positions in the run order, including when values tie.
+        middle = len(ordered)//2
+        result['median'] = ordered[middle] if len(ordered) % 2 else _mean(ordered[middle-1:middle+1])
+        result['omit_two_range'] = [_mean(ordered[:-2]), _mean(ordered[2:])]
+        result['omit_two_indices'] = [sorted(rank[-2:]), sorted(rank[:2])]
+    return result
 
 
 def _summary(matrix):
     seeds = [_mean(row) for row in matrix]
     cases = [_mean(column) for column in zip(*matrix, strict=True)]
-    return dict(mean=_mean(seeds), seed=_direction(seeds), case=_direction(cases), by_seed=seeds)
+    return dict(mean=_mean(seeds), seed=_direction(seeds, seeds=True), case=_direction(cases), by_seed=seeds)
 
 
 def _reversals(before, after, sign):
@@ -539,7 +548,7 @@ def _check_seed_fits(context, roster):
 
 
 def _seed_change(values):
-    return dict(by_seed=values, mean=_mean(values), seed=_direction(values))
+    return dict(by_seed=values, mean=_mean(values), seed=_direction(values, seeds=True))
 
 
 def _paired_change(metrics, changes, mode, within):

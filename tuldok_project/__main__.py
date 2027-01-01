@@ -3773,6 +3773,7 @@ def _compare_saved_seeds(arguments):
             signs = improvement['seed']
             print(f"  {label} · mean improvement {improvement['mean']:+.6g} · "
                   f"{signs['positive']} improved · {signs['negative']} worsened · {signs['tied']} tied")
+        _print_seed_sensitivity(report['runs'], counts)
         if test := change.get('sign_test'):
             p = test['p_two_sided']
             result = 'no non-ties' if p is None else f"two-sided p = {p:.6g}"
@@ -3785,6 +3786,16 @@ def _compare_saved_seeds(arguments):
     else:
         _print_seed_comparison(report)
     return 0
+
+
+def _print_seed_sensitivity(runs, counts):
+    if 'omit_two_range' not in counts:
+        return
+    bounds = []
+    for mean, pair in zip(counts['omit_two_range'], counts['omit_two_indices'], strict=True):
+        names = ', '.join(str(runs[i]['seed']) for i in pair)
+        bounds.append(f'{mean:+.6g} (omit {names})')
+    print(f"  Seed median {counts['median']:+.6g} · mean after omitting two seeds ranges from {bounds[0]} to {bounds[1]}")
 
 
 def _print_seed_outcomes(report, row):
@@ -3814,6 +3825,7 @@ def _print_seed_comparison(report):
     for row in report['comparisons']:
         print(f"{row['candidate']} minus {baseline} · mean {row['mean']:+.6g}")
         _print_seed_outcomes(report, row)
+        _print_seed_sensitivity(report['runs'], row['seed'])
         for axis in ('seed', 'case'):
             bounds = row[axis]['omit_one_range']
             if bounds:
