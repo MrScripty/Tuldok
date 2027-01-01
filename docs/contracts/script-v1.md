@@ -706,6 +706,24 @@ The return value is the original inventory. Check `report["complete"]`
 separately for missing input history. A failed recovery raises
 `v1.Error`. Omit both keywords for ordinary Git layout restoration.
 
+For a single score with a damaged upstream fit, you can select a
+[verified subset](project-folder.md#recover-only-the-evaluation-you-need)
+even when unrelated runs are missing from both transfers.
+
+```python
+selected = v1.select_saved_products(
+    "study", "selected", runs=[score_id], with_inputs=True,
+    recover_from="patch", expect_inventory=trusted_sha256,
+)
+chain = v1.verify_saved_inputs("selected", score_id)
+```
+
+The digest pins the original inventory. Save the digest of the new
+`selected/products.json` separately. The selection and its input
+links come from the original. Only the selected output trees are
+checked. Use both keywords together. See
+`v1.capabilities()["select_saved_products"]["recovery_arguments"]`.
+
 ## Locate saved outputs in a research Map
 
 ```python

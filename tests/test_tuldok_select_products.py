@@ -271,6 +271,27 @@ class SelectProducts(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.inventory))
         return [r['run_id'] for r in self.rows]
 
+    def test_recover_original_format_without_implying_lineage(self):
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        peer = self.root.with_name('patch')
+        v1.select_saved_products(self.root, peer, recipes=True)
+        fit = self.rows[0]['run_id']
+        (self.root/fit).rename(self.root.with_name('absent'))
+        options = dict(recover_from=peer, expect_inventory=pin, runs=[fit])
+        with self.assertRaisesRegex(v1.Error, 'lineage'):
+            v1.select_saved_products(self.root, self.out, with_inputs=True, **options)
+        self.assertFalse(self.out.exists())
+        result = v1.select_saved_products(self.root, self.out, **options)
+        self.assertEqual(result, dict(self.inventory, products=self.rows[:1]))
+        self.assertEqual(saved_products.verify(self.out), result)
+
+    def test_link_runs_never_ignores_recovery_arguments(self):
+        result = run('select-products', self.root, '--link-runs', 'project', 'history', '--save-to', self.out,
+                     '--recover-from', self.root, '--expect-inventory', '1'*64, database=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('without recovery options', result.stderr)
+        self.assertFalse(self.out.exists())
+
     def test_recover_one_chain_when_an_unrelated_run_is_missing(self):
         data, fit, score, other = self.linked()
         pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
@@ -303,13 +324,13 @@ class SelectProducts(unittest.TestCase):
         (self.root/score).rename(self.root.with_name('absent'))
         (self.root/fit/'.hidden').unlink()
         (self.root/fit/'.hidden').symlink_to(self.manifest)
-        args = ['select-products', self.root, '--save-to', self.out, '--benchmark', 'test',
+        args = ['select-products', self.root, '--benchmark', 'test',
                 '--recover-from', peer, '--expect-inventory', pin]
         for extra in (['--recover-from', peer], ['--expect-inventory', pin], ['--with-inputs']):
-            failed = run(*args, *extra, database=False)
+            failed = run(*args, '--save-to', self.out, *extra, database=False)
             self.assertNotEqual(failed.returncode, 0)
             self.assertFalse((self.out/'products.json').exists())
-        result = run(*args[:3], self.root.with_name('clean'), *args[4:], '--json', database=False)
+        result = run(*args, '--save-to', self.root.with_name('clean'), '--json', database=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['products'], self.rows[2:])
         self.assertEqual(set(os.listdir(self.root.with_name('clean'))), {score, other, 'products.json'})
