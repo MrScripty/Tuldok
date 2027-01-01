@@ -243,3 +243,5 @@ The [veto experiment](veto/) tests which controller can choose
 useful occasions to skip thrust given the same vehicle history.
 The [scale experiment](scale/) holds the size of the input change
 fixed to test why disturbing position costs more than disturbing velocity.
+The [steering endings analysis](tail/) measures how much of an early
+mistake the learned controller could still correct.
