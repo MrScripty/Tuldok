@@ -119,12 +119,30 @@ def describe_history(project, producers):
 
 
 def restore_sources(project, lineage):
-    """Resolve the recorded parent paths in one read while the project is open."""
-    parents = {item['run'] for fit in lineage['runs']
-               for item in fit.get('checkpoint_history', {}).get('selections', [])}
-    if not parents:
+    """Resolve selected state and trainer confirmation locations in one project read."""
+    runs = set()
+    for fit in lineage['runs']:
+        selections = fit.get('checkpoint_history', {}).get('selections', [])
+        if selections:
+            runs.add(fit['run'])
+            runs.update(item['run'] for item in selections)
+    if not runs:
         return {}
-    return dict(project._execute('SELECT id, directory FROM {schema}.runs WHERE id = ANY(%s)', (sorted(parents),)))
+    return dict(project._execute('SELECT id, directory FROM {schema}.runs WHERE id = ANY(%s)', (sorted(runs),)))
+
+
+def _confirmation_snapshot(directories, check):
+    """Bind the child's retained confirmation to this exact selected parent."""
+    from . import builds
+
+    directory = directories.get(check['child'])
+    if not directory or check['restoration'] != 'confirmed':
+        return None
+    try:
+        _, snapshot = read_confirmation(os.path.join(directory, builds.OUTPUT), check)
+        return snapshot
+    except ProjectError:
+        return None
 
 
 def verify_restores(run, lineage, directories):
@@ -153,14 +171,21 @@ def verify_restores(run, lineage, directories):
             output = os.path.join(directory, builds.OUTPUT)
         jobs.append(dict(output=output, run=check['run'], step=check['step'], identity=check['identity']))
     from . import checkpoint_selections
+    confirmations = [_confirmation_snapshot(directories, check) for check in checks]
     audit = checkpoint_selections.verify_selections(jobs)
-    for row, result in zip(checks, audit['checks'], strict=True):
+    for row, result, before in zip(checks, audit['checks'], confirmations, strict=True):
         row.update(result)
+        if before is None:
+            row['confirmation'] = 'unavailable'
+        elif _confirmation_snapshot(directories, row) != before:
+            row['confirmation'] = 'changed'
+        else:
+            row['confirmation'] = 'matched'
     status = 'incomplete'
     if lineage['state'] == 'complete' and not issues:
         if not checks:
             status = 'empty'
-        elif all(r['status'] == 'verified' and r['restoration'] == 'confirmed' for r in checks):
+        elif all(r['status'] == 'verified' and r['confirmation'] == 'matched' for r in checks):
             status = 'verified'
     return dict(format='tuldok_restore_check_v1', run=run, status=status, lineage_state=lineage['state'],
                 issues=issues, byte_limit=audit['byte_limit'], checks=checks)

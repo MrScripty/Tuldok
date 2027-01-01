@@ -635,7 +635,7 @@ def request_checkpoint_stop(directory, run, *, dsn=None, rebind=False, on_confli
 
 
 def verify_restores(directory, run, *, dsn=None, rebind=False, on_conflict=None):
-    """Check the retained checkpoint bytes behind a successful run, including upstream fits."""
+    """Check selected checkpoint bytes and trainer confirmations behind a successful run."""
     from . import builds, continuation, run_lineage
 
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
@@ -1378,6 +1378,7 @@ def capabilities():
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},
             'verify_restores': {'format': 'tuldok_restore_check_v1', 'python': 'verify_restores',
+                                'checks_confirmation_files': True,
                                 'cli': 'tu run PROJECT RUN --verify-restores', 'requires_database': True,
                                 'executes_project_code': False},
             'decision_proposal': {'read_only': True, 'database': False,

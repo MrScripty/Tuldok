@@ -8824,7 +8824,8 @@ digest, and reopens each slot after all hashes to detect replacement.
 The reader neither runs model code nor deserializes trainer state.
 
 Read `restore_check` in JSON. `verified` means all recorded selections
-had confirmed restoration reports and their files passed this check.
+had confirmed restoration reports, matching trainer confirmations
+and intact selected checkpoint files.
 `empty` means the complete lineage recorded no restores. `incomplete`
 means the evidence was insufficient. Only `verified` exits zero.
 A truncated or unavailable history prevents all file checks.
@@ -8843,8 +8844,27 @@ itself be an interrupted attempt. A verified file includes its
 save in the same attempt, even one since retired. Trace the recorded
 selections to follow actual continuations across attempts.
 
-Check `status` for a file problem and `restoration` for confirmation
-by the trainer. A missing slot or busy file may be `unavailable`.
+Each check separates three kinds of evidence.
+
+* `restoration` gives the historical database record.
+* `confirmation` checks the restoring child's retained
+  `output/continuation.json`. A value of `matched` means the parent
+  run, checkpoint identity and integer step matched the selection
+  before and after the state checks. The file identity and contents
+  were stable across the two reads. `unavailable` includes missing
+  historical confirmation, unreadable or mismatched evidence, links
+  and files larger than 4,096 bytes. `changed` means the second read
+  failed or differed. Inspect the named child's original output or
+  recover it from a verified backup. Rerun the check after repair.
+* `status` describes the selected parent checkpoint file.
+
+A file can pass while the overall check is incomplete. Earlier
+readers omitted `confirmation` and relied on the historical report.
+Recheck old results before claiming the confirmation is still present.
+The check cannot establish that the file never changed before the
+first read or that it will remain available after the second.
+
+For the checkpoint itself, a missing slot or busy file may be `unavailable`.
 A partial slot or changed state may be `invalid`. An unexpected
 producer or manifest gives `wrong-run` or `wrong-identity`.
 `unsupported` and `over-budget` mean the file could not be checked

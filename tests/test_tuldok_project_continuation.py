@@ -711,6 +711,57 @@ if step == 2:
         self.assertEqual(v1.verify_restores(self.folder, score)['checks'][1]['status'], 'unavailable')
         self.assertEqual(self.runs(), runs)
 
+    def test_restore_check_binds_confirmation_for_each_child(self):
+        from tuldok_project import checkpoint_selections
+
+        middle, _, finished = self.score_after_two_stops()
+        score = next(r['id'] for r in self.runs('benchmarks/score') if r['subject'] == 'fit-a')
+        proofs = {row['id']: Path(row['directory'])/'output/continuation.json' for row in self.runs(FIT)}
+        before = self.runs()
+
+        def check():
+            return v1.verify_restores(self.folder, score)
+
+        clean = check()
+        args = ('run', self.folder, score, '--verify-restores')
+        proof = proofs[middle]
+        saved = proof.read_bytes()
+        proof.unlink()
+        missing = check()
+        self.assertEqual(missing['status'], 'incomplete')
+        self.assertEqual([r['confirmation'] for r in clean['checks']], ['matched', 'matched'])
+        self.assertEqual([r['confirmation'] for r in missing['checks']], ['matched', 'unavailable'])
+        self.assertEqual(missing['checks'][1]['restoration'], 'confirmed')
+        self.assertEqual(missing['checks'][1]['status'], 'verified')
+        result = self.cli(*args)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('confirmation unavailable', result.stdout)
+        self.assertIn(middle, result.stdout)
+        self.assertEqual(json.loads(self.cli(*args, '--json').stdout)['restore_check'], missing)
+        for replacement in (b'{}', b'[]', b'x'*4097, proofs[finished].read_bytes(),
+                            json.dumps(dict(json.loads(saved), restored_step=True)).encode()):
+            proof.write_bytes(replacement)
+            self.assertEqual(check(), missing)
+        proof.unlink()
+        target = self.temporary/'receipt'
+        target.write_bytes(saved)
+        proof.symlink_to(target)
+        self.assertEqual(check(), missing)
+        proof.unlink()
+        proof.write_bytes(saved)
+        original = checkpoint_selections.verify_selections
+
+        def replace_during_hash(jobs):
+            target.replace(proof)
+            return original(jobs)
+
+        with mock.patch.object(checkpoint_selections, 'verify_selections', replace_during_hash):
+            changed = check()
+        self.assertEqual(changed['status'], 'incomplete')
+        self.assertEqual([r['confirmation'] for r in changed['checks']], ['matched', 'changed'])
+        self.assertEqual(check(), clean)
+        self.assertEqual(self.runs(), before)
+
     def test_restore_check_rejects_partial_and_unconfirmed_histories(self):
         middle, _, finished = self.score_after_two_stops()
         with mock.patch.object(continuation, 'MAX_SELECTIONS', 1), \
@@ -724,6 +775,7 @@ if step == 2:
         report = v1.verify_restores(self.folder, finished)
         self.assertEqual(report['status'], 'incomplete')
         self.assertEqual(report['checks'][1]['restoration'], 'unrecorded')
+        self.assertEqual(report['checks'][1]['confirmation'], 'unavailable')
         with self.opened() as project:
             project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (finished,))
         self.assertEqual(v1.verify_restores(self.folder, finished)['issues'][0]['state'], 'unavailable')
