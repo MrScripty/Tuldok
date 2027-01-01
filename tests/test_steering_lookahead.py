@@ -17,8 +17,10 @@ class Lookahead(unittest.TestCase):
             metadata.version('safetensors')
         except metadata.PackageNotFoundError as exc:
             raise unittest.SkipTest('Use the model family CPU environment.') from exc
-        import numpy, torch, safetensors  # Keep native modules loaded when restoring the fixture imports.
         root = Path(__file__).resolve().parents[1]/'examples/model-families'
+        spec = util.spec_from_file_location('lookahead_check', root/'lookahead/verify.py')
+        cls.check = util.module_from_spec(spec)
+        spec.loader.exec_module(cls.check)
         paths = [str(root/name) for name in ('coasting', 'code', 'timing')]
         with patch.dict(sys.modules), patch.object(sys, 'path', paths+sys.path):
             spec = util.spec_from_file_location('lookahead', root/'lookahead/lookahead_eval.py')
@@ -38,11 +40,11 @@ class Lookahead(unittest.TestCase):
                 outcome[list(selected)] = cheap[list(selected)]
                 outcomes.append(outcome)
             np.testing.assert_allclose(actual, np.mean(outcomes, axis=0))
-        np.testing.assert_array_equal(self.policy.matched(base, base, ~np.ones(4, bool), 0), base)
+        np.testing.assert_array_equal(self.policy.matched(base, base, np.zeros(4, bool), 0), base)
         with self.assertRaises(ValueError):
             self.policy.matched(base, cheap, early, 4)
 
-    def test_rejection_preserves_original_veto_but_never_retries(self):
+    def test_rejection_preserves_original_veto(self):
         import torch
         calls = []
 
@@ -78,3 +80,30 @@ class Lookahead(unittest.TestCase):
         self.assertEqual(result['offer'].tolist(), [0])
         self.assertEqual(result['first'].tolist(), [10])
         self.assertEqual(result['extra_calls'], 6)
+
+    def test_restore_veto_only_on_proposed_thrust_branch(self):
+        import torch
+        x = torch.tensor([.2])
+        v = torch.zeros_like(x)
+
+        def decisions(net, x, v, tick):
+            return torch.full_like(x, tick < 0, dtype=torch.bool), torch.ones_like(x, dtype=torch.long)
+
+        with patch.object(self.policy, 'decisions', decisions):
+            reserved = self.policy.next_cost(None, x, v, True)
+            used = self.policy.next_cost(None, x, v, False)
+        torch.testing.assert_close(reserved, x*x)
+        self.assertGreater(used.item(), reserved.item())
+
+    def test_one_outlier_is_insufficient_even_if_there_are_fewer_losing_fits(self):
+        def row(value):
+            levels = dict(cheap=-1., intact=0., matched=-.5, lookahead=value)
+            panel = dict(levels=levels, offered=2, blocked=1, loss=1, gain=0, tie=0, extra_calls=6,
+                         prevented=1., forgone=0.)
+            return dict(levels=levels, panels={str(n): panel for n in self.check.PANELS})
+
+        self.assertTrue(self.check.summarize([row(0.)]*32)['passes'])
+        result = self.check.summarize([row(-1.)]*31+[row(32.)])
+        self.assertGreater(result['changes']['lookahead_minus_matched']['mean'], 0)
+        self.assertEqual(result['changes']['lookahead_minus_cheap']['omit_one_seed'][0], 0)
+        self.assertFalse(result['passes'])
