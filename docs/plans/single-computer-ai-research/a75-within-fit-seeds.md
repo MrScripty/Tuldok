@@ -22,3 +22,17 @@ means and leave-one-out ranges within 1e-12, every fit linked and no
 changed inputs. Check ranked cases against direct score subtraction.
 Test budget refusal, missing coverage and incompatible designs. Work
 offline with CUDA hidden and one numerical thread.
+
+## Cost check before timing
+
+The earlier case command returns at most 200 ranked rows. A single
+report on one fit cannot recover a mean over 2,048 cases. Measure the
+cost of retrieving the same seven contrasts together and separately
+with the new reader instead. Use the first export, pin the inventory
+and check every input on each call. Ask for three regressions without
+follow-up detail. Compare the full change objects including ranks.
+Warm each route once, then time four in-process paired rounds in
+alternating order on one logical CPU with a 4 GiB limit and no swap.
+Include validation and aggregation, exclude startup, printing and
+serialization. Report individual times even if batching is slower.
+This measures the cost of using this API on one local export.
