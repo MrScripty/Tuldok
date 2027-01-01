@@ -484,6 +484,27 @@ within a case, cases within a seed and seeds equally. Both metrics
 must have matching units, direction, cases and group labels, including
 outside a selected case prefix. No sign test is implied.
 
+For each within-arm change, `case_counts["by_seed"]` gives the numbers
+of `improved`, `worsened` and `tied` cases in `runs` order. Use
+`case_counts["opposite_indices"]` to locate seeds where the strict
+count difference and mean improvement have opposite signs. An equal
+count or zero mean never qualifies. To see which fits lost on average
+despite improving more often, use
+
+```python
+counts = change["case_counts"]
+for i in counts["opposite_indices"]:
+    if change["by_seed"][i] < 0:
+        print(report["runs"][i]["seed"], counts["by_seed"][i])
+```
+
+`mean_gain` and `mean_loss` in `case_counts` are positive magnitudes
+averaged over all improved or worsened case and seed pairs respectively.
+An empty group has a null mean. Each case counts once per seed after
+averaging its matched group differences. The selected case prefix
+changes the population. Display limits and case details do not.
+These summaries describe repeated measurements on the same fits.
+
 The nested `ranking` has `regressed_cases`, `unanimous_regressions`
 and limited `regressions`. Its differences use raw after minus before,
 including when lower is better. With `case_ids` or `follow=True` the
