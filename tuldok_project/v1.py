@@ -716,11 +716,11 @@ def recipe_design(recipes, controls, *, change='training-policy', show_values=Fa
     return annotate(recipes, controls, change=change, show_values=show_values)
 
 
-def matrix(directory, design, *, save=None, report=False, finalist=None, target_half_width=None, dsn=None):
-    """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
+def matrix(directory, design, *, save=None, report=False, plan=False, finalist=None, target_half_width=None, dsn=None):
+    """Preview, save or analyse a matched study. With plan=True, check saved definitions and return a build plan."""
     from . import builds, matrix as studies
     with builds.opened(directory, dsn) as project:
-        return studies.run(project, design, save=save, report=report, finalist=finalist,
+        return studies.run(project, design, save=save, report=report, plan_only=plan, finalist=finalist,
                            target_half_width=target_half_width)
 
 
@@ -1533,7 +1533,8 @@ def capabilities():
                                    'cli': 'tu sample-sensitivity', 'requires_database': True,
                                    'executes_project_code': False},
             'matrix': {'format': 'tuldok_matrix_review_v1', 'python': 'matrix',
-                       'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False},
+                       'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False,
+                       'build_plan': {'cli': 'tu matrix --plan', 'argument': 'plan', 'result': 'Project.plan'}},
             'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',
                             'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False},
             'recurring_cases': {'format': 'tuldok_recurring_cases_v1', 'python': 'recurring_cases',

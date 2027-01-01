@@ -21,6 +21,11 @@ for committed reports. To inspect pending work, use `tu plan project steps/NAME`
 Python use `project.request_status(request)` for a short update or
 `project.status(request)` for details.
 
+For a saved matrix, check that a build will still match the study
+with `tu matrix project design.json --plan` or
+[`v1.matrix(folder, design, plan=True)`](contracts/script-v1.md#check-a-generated-matrix-before-building).
+Use `--report` after the build.
+
 **Training interrupted?** To check the highest published step of a
 stopped run and pin a review outside the project, use
 `tu plan project --check-latest RUN --save-review /private/path/review.json`.

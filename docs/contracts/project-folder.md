@@ -2935,7 +2935,7 @@ the existing build command starts project code.
 tu matrix project design.json
 tu matrix project design.json --save REVIEW_ID
 # Inspect and commit the generated files.
-tu plan project benchmarks/curves-validation
+tu matrix project design.json --plan
 tu build project benchmarks/curves-validation
 tu matrix project design.json --report --json
 tu status project
@@ -2944,7 +2944,7 @@ tu save project
 tu matrix project design.json --finalist relu
 tu matrix project design.json --finalist relu --save NEW_REVIEW_ID
 # Inspect and commit the final panel.
-tu plan project benchmarks/curves-final
+tu matrix project design.json --finalist relu --plan
 tu build project benchmarks/curves-final
 tu matrix project design.json --finalist relu --report
 ```
@@ -2957,9 +2957,30 @@ from tuldok_project import v1
 design = json.loads(Path("design.json").read_bytes())
 preview = v1.matrix("project", design)
 # After review, use v1.matrix("project", design, save=preview["review"]).
-# After committing and building, use v1.matrix("project", design, report=True).
+# After committing, check the design and inspect pending work.
+work = v1.matrix("project", design, plan=True)
+# After building, use v1.matrix("project", design, report=True).
 # For the test panel add finalist="relu" to each of those calls.
 ```
+
+After editing an existing study, run `tu matrix project design.json --plan`
+before spending compute. It compares the saved panel and generated
+recipes with the exact expansion of the current design. If the recorded
+identity differs, check the design, recipe and benchmark templates and
+the settings file. Restore the original definitions or generate the
+revised study under a new name. The validation check can run before
+any training. Planning the final panel also requires a complete
+validation comparison and the saved selection. Check the notes for
+changed validation runs.
+
+A successful check returns the usual committed build plan and review.
+Use `--save-review FILE` with `--plan` to keep that selection in a
+new private file outside Git, then `tu build project --review FILE`
+to recheck it and confirm. The build review covers the selected
+dependencies. It does not attach the supplied design file or certify
+future scores. Repeat the matrix check after a design edit. Keep
+using `--report` to check the completed products. A plain `tu plan`
+can still plan custom builds without a design.
 
 If a report stops with `not-ready` during its build check, look at
 the first unfinished dependency it names. For example, a changed

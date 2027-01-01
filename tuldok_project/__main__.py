@@ -882,6 +882,8 @@ def _parser(only=None):
     matrix.add_argument('--target-half-width', type=float, metavar='MARGIN',
                         help='with a validation report, price a fresh paired t study in metric units')
     mode = matrix.add_mutually_exclusive_group()
+    mode.add_argument('--plan', action='store_true', help='check saved definitions against the design and preview builds')
+    matrix.add_argument('--save-review', metavar='FILE', help='with --plan, save a private review for build --review')
     mode.add_argument('--save', metavar='REVIEW', help='save the reviewed definitions without running them')
     mode.add_argument('--report', action='store_true', help='verify fit costs and compare current products')
     paired = add('uncertainty', [reading], 'compare paired fits, cases, sources or timing sessions')
@@ -2252,6 +2254,10 @@ def _plan(project, arguments):
             for line in plan_impact.lines(view):
                 print(line)
         return 0
+    return _show_plan(project, arguments, made)
+
+
+def _show_plan(project, arguments, made):
     if arguments.save_review is not None:
         from . import operations
         if not made['targets']:
@@ -2268,10 +2274,10 @@ def _plan(project, arguments):
     else:
         for line in _plan_lines(made, local_preview=True):
             print(line.rstrip())
-        if arguments.check_latest and arguments.save_review is None:
+        if arguments.command == 'plan' and arguments.check_latest and arguments.save_review is None:
             print('Use the displayed run, step and identity with --continue-from and --save-review FILE '
                   'to pin this exact checkpoint.')
-        if arguments.continue_at and arguments.save_review is None:
+        if arguments.command == 'plan' and arguments.continue_at and arguments.save_review is None:
             print('To keep this selection, repeat the plan with --save-review FILE outside the project and Git.')
         if arguments.save_review is not None:
             import shlex
@@ -3271,10 +3277,14 @@ def _sample_sensitivity(arguments, dsn):
 def _matrix(arguments, dsn):
     from . import builds, matrix
 
+    if arguments.save_review is not None and not arguments.plan:
+        raise UsageError('Use --save-review with --plan to keep a build review.')
     design = _read_object(arguments.design, 'matrix design', regular=True, preserve_numbers=True)
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
         result = matrix.run(project, design, save=arguments.save, report=arguments.report, finalist=arguments.finalist,
-                            target_half_width=arguments.target_half_width)
+                            target_half_width=arguments.target_half_width, plan_only=arguments.plan)
+        if arguments.plan:
+            return _show_plan(project, arguments, result)
     if arguments.json:
         _json(result)
     else:

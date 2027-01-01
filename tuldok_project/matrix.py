@@ -26,14 +26,32 @@ def _require_built(target, steps):
                            references=[ref] if ref == target else [ref, target])
 
 
-def _runs(project, matrix, finalist, selection):
+def _check_definitions(project, matrix, finalist, selection):
     target = matrix.target(finalist)
     panel = project.definition_record(target)
     expected_files = matrix.additions(finalist, selection=selection, saved_panel=panel['text'])
-    for ref, expected in expected_files.items():
+    # The panel selects the recipe format. A changed legacy panel would
+    # otherwise make untouched recipes appear to be missing comparison links.
+    for ref in [target, *(name for name in expected_files if name != target)]:
         row = panel if ref == target else project.definition_record(ref)
-        if row['removed'] or row['unsaved'] or row['text'] != expected:
-            raise ProjectError(f'{ref} differs from the matrix. Restore it or start a new design.', 'conflict')
+        if not row['removed'] and not row['unsaved'] and row['text'] == expected_files[ref]:
+            continue
+        detail = 'Restore it or start a new design.'
+        if row['removed'] or row['unsaved']:
+            detail = 'Resolve pending edits before planning a build.'
+        elif ref == target:
+            recorded = re.match(r'Paired (?:validation|final) panel\. Matrix ([0-9a-f]{64})\.',
+                                row['document'].get('description', ''))
+            if recorded and recorded[1] != matrix.identity:
+                detail = ('The recorded matrix identity differs. Check the design, templates and settings. '
+                          'Restore the original inputs or generate a new study under a different name.')
+        raise ProjectError(f'{ref} differs from the matrix. {detail}', 'conflict',
+                           references=[ref] if ref == target else [ref, target])
+    return target
+
+
+def _runs(project, matrix, finalist, selection):
+    target = _check_definitions(project, matrix, finalist, selection)
     steps = plan.build_plan(project, [target])['steps']
     _require_built(target, steps)
     runs = {p['subject']: p['run_id'] for p in builds.products(project, target)}
@@ -219,17 +237,19 @@ def _stage(project, additions, review, save, *, stage_only):
 
 
 def run(project, design, *, save=None, report=False, finalist=None, expected_target=None, stage_only=False,
-        target_half_width=None):
+        target_half_width=None, plan_only=False):
+    if type(plan_only) is not bool or (plan_only and (report or save is not None or stage_only)):
+        raise ProjectError('Plan a saved matrix separately from saving or reporting it.', 'invalid')
     if type(report) is not bool or (report and save is not None):
         raise ProjectError('Choose either a report or a save.', 'invalid')
     validation = report and finalist is None
     if target_half_width is not None and (not validation or type(target_half_width) not in (int, float)
                                           or not 0 < target_half_width <= sys.float_info.max):
         raise ProjectError('Choose a positive finite target half width for a validation report only.', 'invalid')
-    matrix = matrix_design.expand(project, design, validation_report=validation)
+    matrix = matrix_design.expand(project, design, validation_report=validation or (plan_only and finalist is None))
     if expected_target is not None and expected_target != matrix.target(finalist):
         raise ProjectError('Choose the matching matrix benchmark and supply the finalist only for a final panel.', 'invalid')
-    result, _ = _run(project, matrix, save, report, finalist, stage_only=stage_only)
+    result, _ = _run(project, matrix, save, report, finalist, stage_only=stage_only, plan_only=plan_only)
     if validation:
         result['followup'] = {arm: precision.plan(item, matrix.total, target_half_width)
                               for arm, item in result['comparisons'].items()}
@@ -271,7 +291,8 @@ def sensitivity(project, design, metric, arm, final, *, unit, group_by, limit, i
     return result
 
 
-def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=False, secondary_metric=None):
+def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=False, secondary_metric=None,
+         plan_only=False):
     arms = matrix.panel(finalist)
     result = dict(format='tuldok_matrix_review_v1', matrix=matrix.identity, name=matrix.name,
                   stage='final' if finalist else 'validation', target=matrix.target(finalist),
@@ -294,16 +315,22 @@ def _run(project, matrix, save, report, finalist, *, retain=None, stage_only=Fal
     validation, cases, sources, selection = None, set(), set(), None
     if finalist:
         # Keep navigation and seed sensitivity out of the reviewed validation fingerprint.
-        validation, cases, sources, _ = _capture(project, matrix, report=report)
+        validation, cases, sources, _ = _capture(project, matrix, report=report or plan_only)
         if not validation['complete']:
             raise ProjectError('Resolve all incomplete or descriptive validation pairs before selection.', 'not-ready')
         current = dependencies.fingerprint(validation['runs'])
-        selection = _selection(project, matrix, finalist, current, report)
+        selection = _selection(project, matrix, finalist, current, report or plan_only)
         result['selection'] = dict(original=selection, current=current, same_runs=current == selection)
         if selection != current:
             result['warnings'].append('The validation runs changed since selection. Treat this as a new evaluation.')
         result['validation'] = validation
         result['warnings'].append('Final evaluation reuses the selected fits. Selection can bias fit-level inference.')
+    if plan_only:
+        target = _check_definitions(project, matrix, finalist, selection)
+        made = plan.review(project, [target])
+        if finalist and not result['selection']['same_runs']:
+            made['notes'].append('The validation runs changed since selection. Treat this as a new evaluation.')
+        return made, None
     if report:
         evidence, observed, observed_sources, study = _capture(
             project, matrix, finalist, validation=validation, selection=selection, retain=retain, report=True,
