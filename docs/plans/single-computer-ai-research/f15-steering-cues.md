@@ -59,3 +59,15 @@ Test singletons, never-triggered starts, command sign, changed timing
 and both changes in coverage. Require equivalent numerical outputs
 under different producer IDs, verified backups and a navigable Map
 with the new Git parent and all score-to-fit links.
+
+## Additional diagnostic before reading outcomes
+
+Mixed observations might have prompted a different thrust proposal
+had the actor seen them too. Check both hybrid observations at every
+step, including coasts, with the zero-clock actor. Partition the
+primary contrast by whether **both** hybrid paths preserve all ten
+commands. Keep the original donor weights and all starts in the
+denominator. Report their respective contributions, opportunity and
+changed-decision mass. This is a sensitivity check added after the
+first build. It does not change the primary criteria. Agreement with
+the same actions cannot establish physically plausible observations.
