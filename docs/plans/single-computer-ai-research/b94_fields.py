@@ -11,7 +11,7 @@ from time import perf_counter_ns
 
 import numpy as np
 
-from b93_replay import damage, diagnosis, integrity, transfer, v1
+from b94_replay import damage, diagnosis, integrity, transfer, v1
 
 HERE = Path(__file__).resolve().parent
 spec = spec_from_file_location('basis', HERE.parents[2]/'examples/plume-world/reference_basis.py')

@@ -937,18 +937,20 @@ def _parser(only=None):
     seeds = commands.add_parser('compare-saved-seeds', help='compare matched seeds and case regressions offline')
     seeds.add_argument('project', help='project folder with the evaluation commit in Git')
     seeds.add_argument('directory', help='directory from products --save-to')
-    seeds.add_argument('benchmark', help='benchmark name or reference')
+    seeds.add_argument('benchmark', nargs='?', help='benchmark name or reference, optional with --matrix')
     outcomes = seeds.add_mutually_exclusive_group(required=True)
     outcomes.add_argument('metric', nargs='?', help='metric with a better direction')
     outcomes.add_argument('--metrics', nargs='+', action='append', metavar='METRIC',
                           help='compare 1 to 8 outcomes and count losses on every seed')
-    seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
+    outcomes.add_argument('--matrix', action='append', metavar='DESIGN',
+                          help='use the repository-relative validation design at the saved commit and verify inputs')
+    seeds.add_argument('--arms', nargs='+', help='setting name, baseline and every candidate label')
     details = seeds.add_mutually_exclusive_group()
     details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
                          help='show both scores and differences by seed for a case on every metric, repeat for more')
     details.add_argument('--follow', action='store_true',
                          help='show each displayed primary regression by seed across all requested metrics')
-    seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
+    seeds.add_argument('--seed-key', help='integer recipe setting to match on')
     seeds.add_argument('--reading-limit', type=int, action='append', metavar='N',
                        help='bound selected readings with --metrics (default 200,000, up to 1,000,000 total, '
                             '200,000 per matched seed)')
@@ -986,7 +988,8 @@ def _parser(only=None):
         reader.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
                             help='recipe setting and two arm labels')
     for reader in (seeds, conditions, switches):
-        reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'), default='string',
+        reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'),
+                            default=None if reader is seeds else 'string',
                             help='type of the recipe setting, default string. Use false and true for booleans')
     conditions.add_argument('--seed-key', default='seed', help='integer recipe setting to pair on (default seed)')
     conditions.add_argument('--change', required=True, nargs=3, metavar=('FIELD', 'BEFORE', 'AFTER'),
@@ -3698,6 +3701,15 @@ def _compare_saved_seeds(arguments):
     if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
         print('Give --expect-inventory once.', file=sys.stderr)
         return 1
+    if arguments.matrix:
+        if (len(arguments.matrix) != 1 or arguments.arms or arguments.seed_key is not None or arguments.arm_type
+                or arguments.pair or arguments.paired_change or arguments.case_prefix or arguments.case_ids
+                or arguments.follow):
+            print('Use one --matrix design without manual settings, case or metric selections.', file=sys.stderr)
+            return 1
+    elif not arguments.benchmark or not arguments.arms:
+        print('Give a benchmark and --arms, or use --matrix DESIGN.', file=sys.stderr)
+        return 1
     options = {}
     if arguments.case_prefix:
         if len(arguments.case_prefix) != 1:
@@ -3725,15 +3737,21 @@ def _compare_saved_seeds(arguments):
             return 1
         options['reading_limit'] = arguments.reading_limit[0]
     try:
-        compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
-        report = compare(arguments.project, arguments.directory, arguments.benchmark,
-                         arguments.metrics[0] if arguments.metrics else arguments.metric,
-                         arms=arguments.arms, seed_key=arguments.seed_key,
-                         case_ids=arguments.case_ids, follow=arguments.follow,
-                         limit=arguments.limit, arm_type=arguments.arm_type,
-                         verify_inputs=arguments.verify_inputs,
-                         expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
-                         **options)
+        if arguments.matrix:
+            report = v1.compare_saved_matrix(
+                arguments.project, arguments.directory, arguments.matrix[0],
+                benchmark=arguments.benchmark, limit=arguments.limit,
+                expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
+        else:
+            compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
+            report = compare(arguments.project, arguments.directory, arguments.benchmark,
+                             arguments.metrics[0] if arguments.metrics else arguments.metric,
+                             arms=arguments.arms, seed_key='seed' if arguments.seed_key is None else arguments.seed_key,
+                             case_ids=arguments.case_ids, follow=arguments.follow,
+                             limit=arguments.limit, arm_type=arguments.arm_type or 'string',
+                             verify_inputs=arguments.verify_inputs,
+                             expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
+                             **options)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3792,10 +3810,14 @@ def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
     scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
     print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {scope}")
+    matrix = report['format'] == 'tuldok_saved_matrix_v1'
+    if matrix:
+        print(f"Validation design {report['design_path']} at {report['commit']} · compute compliance unchecked")
+    baseline = report['arms'][0 if matrix else 1]
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
-        print(f"{row['candidate']} minus {report['arms'][1]} · mean {row['mean']:+.6g}")
+        print(f"{row['candidate']} minus {baseline} · mean {row['mean']:+.6g}")
         _print_seed_outcomes(report, row)
         for axis in ('seed', 'case'):
             bounds = row[axis]['omit_one_range']

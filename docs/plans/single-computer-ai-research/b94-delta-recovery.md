@@ -1,4 +1,4 @@
-# B93 · Check an incomplete transfer against an independent inventory
+# B94 · Check an incomplete transfer against an independent inventory
 
 ## Decision before implementation
 
@@ -171,12 +171,12 @@ measure_transfer() {
   systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
     nice -n 10 taskset -c 4,6,8,10 python "$@"
 }
-measure_transfer "$plan/b93_replay.py" "$ARCHIVE" "$OUT/results.json"
-measure_transfer "$plan/b93_fields.py" "$ARCHIVE/plume-world" "$OUT/fields.json"
-measure_transfer "$plan/b93_fields.py" "$ARCHIVE/plume-world" "$OUT/limited.json" --limited
+measure_transfer "$plan/b94_replay.py" "$ARCHIVE" "$OUT/results.json"
+measure_transfer "$plan/b94_fields.py" "$ARCHIVE/plume-world" "$OUT/fields.json"
+measure_transfer "$plan/b94_fields.py" "$ARCHIVE/plume-world" "$OUT/limited.json" --limited
 ```
 
-The [measurements](b93-times.jsonl) include round zero warmups.
+The [measurements](b94-times.jsonl) include round zero warmups.
 `checked_ns` includes the transfer and diagnosis. The plume follow-ups
 add `prepare_ns` to give `total_ns`. Each method also records the
 literal, matched, sent and received byte counts. The three quick-check
