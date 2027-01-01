@@ -5367,6 +5367,15 @@ commits, subjects and digests. Python and CLI `--json` return that
 inventory. As with other saved products, protect the inventory and
 keep the complete project separately for reproduction.
 
+When preparing an export or selecting a subset, Tuldok may copy
+and check independent files of at least 1 MiB concurrently. It uses
+up to three transfer workers when CPU affinity allows, with serial
+copying on one CPU. Small files stay on the calling thread. Expect
+the same space requirement for a full independent copy. Workers read
+back the destination, and the final tree check includes every file
+and empty directory. An interruption can leave several files in
+progress. A directory without `products.json` is incomplete.
+
 #### Carry saved products through Git
 
 Git omits empty directories. Tuldok includes them in each output's
