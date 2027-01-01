@@ -459,7 +459,17 @@ class ByteDecoder(unittest.TestCase):
         self.evaluate.evaluate(*args, self.root)
         self.assertFalse((self.root / 'predictions.json').exists())
         dest = self.root / 'trace'
-        self.evaluate.evaluate(*args, dest, trace=True)
+
+        def invoke(source, output):
+            subprocess.run([sys.executable, EXAMPLE/'code/evaluate.py', source, weights,
+                            'subject', 'bench', output], check=True)
+
+        invoke(panel, dest)
+        reserved = self.root / 'test.npz'
+        reserved.write_bytes(panel.read_bytes())
+        invoke(reserved, self.root / 'reserved')
+        self.assertTrue((self.root / 'reserved/results.json').exists())
+        self.assertFalse((self.root / 'reserved/predictions.json').exists())
         for name in ['sample.json', 'results.json']:
             self.assertEqual(json.loads((dest / name).read_bytes()), json.loads((self.root / name).read_bytes()))
         scores = json.loads((dest / 'results.json').read_bytes())['values']

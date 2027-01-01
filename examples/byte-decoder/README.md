@@ -278,6 +278,61 @@ negative log likelihood in nats per byte. Negative candidate-minus-control
 differences favor the restricted model. Treat intervals from two seeds
 as exploratory. The only unsaved result should be `span-validation`.
 
+### Which prediction changed?
+
+On a validation build, open a pair of cases in the inspector. The
+trace shows what the model predicted after reading each true prefix.
+To inspect one seed from Python, run this from the checkout after
+building the validation matrix.
+
+```bash
+python - "$root/project" <<'PY'
+import sys
+from tuldok_project import v1
+with v1.Project(sys.argv[1]) as project:
+    pair = project.compare('span-validation', 'span-local-s17', 'span-full-s17',
+                           'nll', rank='regression')
+    print(pair['selected'])
+    for local, full in zip(pair['trace'], pair['comparison']['trace'], strict=True):
+        print(local['step'], local['target'], local['prediction'], full['prediction'],
+              local['value'] - full['value'])
+PY
+```
+
+Step 1 predicts the second byte. Targets are bytes 0–255. Predictions
+can also be the two special tokens 256 and 257. The last column shows
+the difference in **running mean loss**. A growing gap can come from a
+change in confidence even when both models guess the same byte.
+
+To rank windows across paired seeds and identify the largest individual
+increase inside the worst mean window, save the products once. This
+reader also repeats the calculation after dropping that position.
+The omission changes the reported mean only. Later predictions still
+use the full recorded prefix.
+
+```bash
+saved="$base/validation-outputs"
+decoder_project products --save-to "$saved" --with-lineage --json > "$base/inventory.json"
+cmp "$base/inventory.json" "$saved/products.json"
+pin=$(sha256sum "$base/inventory.json" | cut -d' ' -f1)
+python examples/byte-decoder/byte_report.py "$root/project" "$saved" "$pin"
+```
+
+Keep the pin separately for later offline checks. Use the same Git
+checkout and design. The reader verifies the saved matrix, aligns cases
+and checks the prefix and individual losses in `predictions.json`.
+The quick [two-seed example](../../docs/plans/single-computer-ai-research/l4-byte-traces.md)
+also checks what happens when the models share an inference mask.
+
+**Keep these exports private.** The targets reveal almost all the
+source bytes in each validation window. The example writes traces
+only when its input file is named `validation.npz`. Preserve the
+panel names and use a fresh output directory for each evaluation.
+An older export with only window means cannot supply a byte trace.
+For an unchanged earlier span study, review and commit just the new
+`code/evaluate.py` in a child branch. Check that the plan reuses
+the dataset and every fit before rebuilding validation.
+
 ### Does this trained model use distant keys?
 
 The two arms train different weights. To isolate the effect of the mask
