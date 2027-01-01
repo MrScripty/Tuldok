@@ -118,3 +118,24 @@ class DiagnoseProducts(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, '')
         self.assertIn('cycle', result.stderr)
+
+    def test_recovery_keeps_input_links_and_requires_matching_metadata(self):
+        import hashlib
+        import shutil
+
+        with tempfile.TemporaryDirectory() as workspace:
+            base = Path(workspace)
+            peer, target = base/'other', base/'restored'
+            pin = hashlib.sha256((self.root/'products.json').read_bytes()).hexdigest()
+            v1.select_saved_products(self.root, peer, runs=[self.fit])
+            shutil.rmtree(self.root/self.fit)
+            with patch('os.sched_getaffinity', return_value={0}):
+                result = v1.restore_products(self.root, target, recover_from=peer, expect_inventory=pin)
+            self.assertEqual(result, self.meta)
+            self.assertTrue(v1.diagnose_saved_products(target)['complete'])
+            replacement = json.loads((peer/'products.json').read_bytes())
+            replacement['inputs'][self.fit]['source']['run_id'] = 'e'*32
+            (peer/'products.json').write_text(json.dumps(replacement))
+            with self.assertRaisesRegex(v1.Error, 'Conflicting'):
+                v1.restore_products(self.root, base/'refused', recover_from=peer, expect_inventory=pin)
+            self.assertFalse((base/'refused').exists())

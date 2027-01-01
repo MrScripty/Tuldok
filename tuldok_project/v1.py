@@ -962,12 +962,13 @@ def recover_project(archive, destination, *, expect, dsn=None, source_only=False
     return recovery.recover(archive, destination, expect, dsn)
 
 
-def restore_products(directory, destination):
-    """Copy a checkout and reconstruct recorded empty directories in a new verified export."""
+def restore_products(directory, destination, *, recover_from=None, expect_inventory=None):
+    """Restore a Git layout or recover a pinned saved export from two incomplete transfers."""
     from . import product_layout
     try:
-        return product_layout.restore(directory, destination)
-    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+        return product_layout.restore(directory, destination, recover_from=recover_from,
+                                      expect_inventory=expect_inventory)
+    except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
 
 
@@ -1418,6 +1419,7 @@ def capabilities():
                                             'requires_database_for_save': True, 'create_only': True}},
             'product_layout': {'python': 'save_product_layout', 'cli': 'tu verify-products --layout',
                                'restore_python': 'restore_products', 'restore_cli': 'tu restore-products',
+                               'recovery_arguments': ['recover_from', 'expect_inventory'],
                                'requires_database': False, 'executes_project_code': False},
             'sweeps': {'python': 'sweeps', 'cli': 'tu sweep', 'operation': 'sweeps',
                        'requires_database': True, 'executes_project_code': False},

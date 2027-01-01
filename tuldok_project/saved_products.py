@@ -227,23 +227,28 @@ def _publish(destination, project_id, rows, protected, *, inputs=None, before_pu
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
     protected.extend(Path(row['directory']).resolve() for row in rows)
     with _destination(destination, protected, raw) as target:
-        # Start shared data early without changing the requested inventory order.
-        ordered = sorted(rows, key=lambda r: not r['reference'].startswith('datasets/'))
-        # Check bounded groups so one corrupt run cannot waste a whole large export.
-        for start in range(0, len(ordered), 16):
-            batch = ordered[start:start+16]
-            with _transfers() as transfer:
-                for row in batch:
-                    directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
-                    try:
-                        _copy(directory, target / row['run_id'], transfer)
-                    finally:
-                        os.close(directory)
-            for row in batch:
-                _verify_run(target, row)
+        _copy_verified(target, rows, lambda row: row['directory'])
         if before_publish is not None:
             before_publish()
     return inventory
+
+
+def _copy_verified(target, rows, source):
+    """Copy from each resolved output directory and check against the requested run."""
+    # Start shared data early without changing the requested inventory order.
+    ordered = sorted(rows, key=lambda r: not r['reference'].startswith('datasets/'))
+    # Check bounded groups so one corrupt run cannot waste a whole large export.
+    for start in range(0, len(ordered), 16):
+        batch = ordered[start:start+16]
+        with _transfers() as transfer:
+            for row in batch:
+                directory = os.open(source(row), folder.DIRECTORY_FLAGS)
+                try:
+                    _copy(directory, target / row['run_id'], transfer)
+                finally:
+                    os.close(directory)
+        for row in batch:
+            _verify_run(target, row)
 
 
 @contextmanager
