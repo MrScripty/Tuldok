@@ -286,7 +286,18 @@ def _reap(pid):
 def strays(run_id):
     """Pids of live processes of this user whose environment carries TULDOK_RUN_ID=<run_id>."""
     _check_run_id(run_id)
-    return sorted(_Sweeper(run_id).scan())
+    # A read-only lookup has no process group or children to reap. Only
+    # inspect process state for matching labels, then recheck membership
+    # after the state read in case the process has exited or been replaced.
+    sweep = _Sweeper(run_id)
+    matches = []
+    for pid in _pids():
+        if pid == sweep.me or not _carries(pid, sweep.needle, sweep.uid):
+            continue
+        info = _stat(pid)
+        if info is not None and info[0] not in 'ZX' and _carries(pid, sweep.needle, sweep.uid):
+            matches.append(pid)
+    return sorted(matches)
 
 
 def stop_strays(run_id):
