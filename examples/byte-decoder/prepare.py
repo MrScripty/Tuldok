@@ -102,9 +102,6 @@ def prepare(root, profile, *, recompute_blocks=False, fit_seconds=None, effectiv
         evaluation = command(['evaluate.py', '{inputs.data}', '{subject}', '{subject.name}', '{benchmark.name}',
                               '{output}'], dict(results=('results.json', 'results'), sample=('sample.json', 'report')),
                              ['evaluate.py', 'model.py', 'corpus.py'], split=split)
-        if split == 'validation':
-            evaluation['command'].insert(2, '--trace')
-            evaluation['outputs']['predictions'] = dict(path='predictions.json', role='report')
         definition('benchmark', split, f'Python {split} cases', subjects=[],
                    metrics=[dict(id='nll', title='Next-byte negative log likelihood', units='nats', better='lower')],
                    cases=dict(dataset='datasets/python', split=split, count=CASES), run=evaluation)

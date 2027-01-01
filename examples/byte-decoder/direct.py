@@ -30,7 +30,7 @@ def direct(project, destination):
 
     setup = run('corpus.py', 'manifest.json', data)
     train = run('train.py', data / 'train.bin', settings, fit, '--bare')
-    evaluate = run('evaluate.py', '--trace', data / 'validation.npz', fit / 'model.safetensors', 'span-full-s17',
+    evaluate = run('evaluate.py', data / 'validation.npz', fit / 'model.safetensors', 'span-full-s17',
                    'span-validation', fit)
     times = dict(data_seconds=setup, training_seconds=train, evaluation_seconds=evaluate)
     (destination / 'durations.json').write_text(json.dumps(times, indent=2))

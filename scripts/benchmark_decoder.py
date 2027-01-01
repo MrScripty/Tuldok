@@ -164,7 +164,9 @@ def profile_fit(template, jobs, design, bench, engine, core, dvc=None, *, verify
     verified.update(panel)
     host = b1.read(dirs['fit'] / 'host.json')
     save, = b1.read(dirs['fit'] / 'fit.json')['snapshots']
+    predictions = b1.file_digest(dirs['evaluate'] / 'predictions.json')
     return dict(engine=engine, setup_seconds=flow.setup, initial=initial, build=row, host=host,
+                validation_trace=predictions,
                 save=save, training=fit, fingerprint=b1.digest(verified), ranking=ranking,
                 flags=assess(host, fit, engine, core)), verified
 

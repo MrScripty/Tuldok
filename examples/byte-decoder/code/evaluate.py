@@ -1,8 +1,8 @@
 """Score held-out next-byte windows in FP32 and emit a reproducible raw-byte completion."""
-import argparse
 from datetime import date
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 from safetensors import safe_open
@@ -65,12 +65,6 @@ def evaluate(data, weights, subject, benchmark, out, *, trace=False):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--trace', action='store_true', help='Record next-byte predictions for case inspection.')
-    parser.add_argument('data')
-    parser.add_argument('weights')
-    parser.add_argument('subject')
-    parser.add_argument('benchmark')
-    parser.add_argument('out', type=Path)
-    args = parser.parse_args()
-    evaluate(**vars(args))
+    # Keep the existing matrix command and emit the inspector's optional
+    # sidecar only for the validation panel produced by corpus.py.
+    evaluate(*sys.argv[1:5], Path(sys.argv[5]), trace=Path(sys.argv[1]).name == 'validation.npz')
