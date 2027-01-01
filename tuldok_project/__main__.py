@@ -817,7 +817,7 @@ def _parser(only=None):
     audit.add_argument('--verify-checkpoints', action='store_true',
                        help='hash up to 8 recent checkpoints (8 GiB total) of an interrupted recipe without loading')
     audit.add_argument('--verify-restores', action='store_true',
-                       help='follow lineage and hash the exact saves behind a successful run (8 GiB total)')
+                       help='check selected saves (8 GiB total) and trainer confirmations behind a successful run')
     showing_run.add_argument('--logs', action='store_true',
                              help='include up to the last 8192 bytes of each local log, which may contain private data')
     showing_run.add_argument('--lineage', action='store_true',
@@ -2870,7 +2870,8 @@ def _single_run(arguments, dsn):
                     print(f"Fit {issue['fit']} has {issue['state']} history. No files checked.")
                 for item in check['checks']:
                     print(f"{item['run']} step {item['step']} for {item['child']} · "
-                          f"file {item['status']} · restoration {item['restoration']}")
+                          f"file {item['status']} · restoration {item['restoration']} · "
+                          f"confirmation {item['confirmation']}")
             if arguments.logs:
                 _show_log_tails(found)
         if arguments.verify_restores and row['restore_check']['status'] != 'verified':
