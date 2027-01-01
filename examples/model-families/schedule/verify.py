@@ -56,6 +56,7 @@ def check_paths(data, weights):
             times[i] = t
     rows, details = controls(gains, zero, times)
     np.testing.assert_allclose(original-learned, rows['learned'], atol=1e-5, rtol=0)
+    details['signed'] = signed_history(gains, zero, times)
     return rows, details
 
 
@@ -78,6 +79,22 @@ def controls(gains, zero, times):
     winner = totals.index(max(totals))
     rows.update(first=schedules[0], last=schedules[9], best=schedules[winner])
     return rows, dict(chosen=len(times), movable=movable, target=winner, fixed_means=totals)
+
+
+def signed_history(gains, zero, times):
+    """Exploratory check after inspection. Match direction as well as thrust availability."""
+    groups = {}
+    for i in times:
+        groups.setdefault(tuple(zero[i]), []).append(i)
+    movable, effects = 0, []
+    for members in groups.values():
+        steps = [times[i] for i in members]
+        if len(set(steps)) == 1:
+            continue
+        movable += len(members)
+        for i in members:
+            effects.append(gains[i, times[i]] - math.fsum(gains[i, steps])/len(steps))
+    return dict(movable=movable, mean=math.fsum(effects)/512)
 
 
 def describe(values):
@@ -133,6 +150,8 @@ def inspect(project, outputs):
         effects = {a: describe([x-y for x, y in zip(levels[b], levels[a], strict=True)]) for a, b in PAIRS}
         summary[arm] = dict(contrasts=effects, levels={k: math.fsum(v)/32 for k, v in levels.items()},
                             chosen=sum(d['chosen'] for d in details), movable=sum(d['movable'] for d in details),
+                            signed=dict(movable=sum(d['signed']['movable'] for d in details),
+                                        effect=describe([d['signed']['mean'] for d in details])),
                             schedules=details)
     for change, (key, _) in zip(report['paired_changes'], PAIRS, strict=True):
         a, b = [np.array(summary[arm]['contrasts'][key]['by_seed']) for arm in ARMS]
