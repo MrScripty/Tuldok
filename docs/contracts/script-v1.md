@@ -3685,6 +3685,29 @@ reads JSON files up to 1 MiB. For larger previews use Python.
   or approvals are copied. Keep the data, source list and private
   bindings under review when changing behavior.
 
+## Budget a complete benchmark repeat
+
+```python
+estimate = v1.budget(directory, [pilot], evaluation_jobs=2, hours=1)
+checked = v1.budget(directory, [pilot], evaluation_jobs=2, hours=1, actual=repeat)
+```
+
+This local reader requires the project database. Find its format under
+`v1.capabilities()["work_budget"]["evaluation_format"]`. The
+[CLI and Python rules](project-folder.md#budget-a-complete-benchmark-repeat)
+are identical. Without `evaluation_jobs`, training budgets are unchanged.
+
+In `tuldok_evaluation_budget_v1`, `reference`, `subjects`, `hours` and
+`evaluation_jobs` identify the scenario. `pilot` and optional `actual`
+give the selected full run ID, plan ID, commit, elapsed seconds and
+output bytes across the panel. `forecast` gives seconds, bytes and
+whole repeats. `group_seconds` gives count, minimum, median and
+maximum after regrouping pilot durations. `pilot_matches_schedule`
+indicates whether recorded overlaps fit that grouping. It cannot
+prove how many workers were requested. `actual` also includes
+`sources_changed` for recorded source dependencies, and signed
+`seconds_error` and `bytes_error` (forecast minus observed).
+
 ## Check a local trial
 
 Use `project.check_trials` with inspect permission or the Python method

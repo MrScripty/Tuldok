@@ -554,13 +554,19 @@ def _checkpoint_intervals(row, hours, target, choices):
 
 
 def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops=None, verify=None,
-           repeats=False, checkpoint_every=None):
+           repeats=False, checkpoint_every=None, evaluation_jobs=None):
     """Read only saved observations. Never launch a new job or infer work from log text."""
     if (type(runs) not in (list, tuple) or not 1 <= len(runs) <= MAX_RUNS
             or not all(type(run) is str and run for run in runs)):
         raise ProjectError(f'Choose 1 to {MAX_RUNS} measured runs.', 'invalid')
     if type(hours) not in (float, int) or not 1 / 3600 <= hours <= 8760:
         raise ProjectError('Choose a time budget between one second and 8760 hours.', 'invalid')
+    if evaluation_jobs is not None:
+        from . import evaluation_budget
+        if (len(runs) != 1 or repeats is not False
+                or any(value is not None for value in (units, flops, verify, checkpoint_every))):
+            raise ProjectError('For evaluations choose one pilot run and omit training options.', 'invalid')
+        return evaluation_budget.forecast(project, runs[0], hours, evaluation_jobs, actual)
     if units is not None and (type(units) is not int or not 1 <= units <= work.MAX_INT):
         raise ProjectError(f'Choose a positive whole work target up to {work.MAX_INT}.', 'invalid')
     if type(repeats) is not bool or (repeats and (flops is not None or (units is None and actual is None))):

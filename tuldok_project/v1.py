@@ -1128,12 +1128,13 @@ def contamination(directory, training, benchmark, *, train_split=None, benchmark
 
 
 def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False,
-           checkpoint_every=None, dsn=None):
-    """Project work, summarize repeated pilots or match estimated FLOPs and check observations."""
+           checkpoint_every=None, evaluation_jobs=None, dsn=None):
+    """Forecast training or a complete evaluation repeat and check observed results."""
     from . import builds, work_budget
     with builds.opened(directory, dsn) as project:
         return work_budget.budget(project, runs, hours=hours, units=units, actual=actual, flops=flops, verify=verify,
-                                  repeats=repeats, checkpoint_every=checkpoint_every)
+                                  repeats=repeats, checkpoint_every=checkpoint_every,
+                                  evaluation_jobs=evaluation_jobs)
 
 
 def _seed_verification_options(seeds):
@@ -1467,6 +1468,7 @@ def capabilities():
                               'cli': 'tu contamination', 'phrase_details': True,
                               'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
+                            'evaluation_format': 'tuldok_evaluation_budget_v1',
                             'compute_format': 'tuldok_compute_budget_v1', 'checkpoint_every': True,
                             'requires_database': True, 'executes_project_code': False},
             'local_trial': {'devices': ['cpu', 'cuda'], 'stdlib': True, 'save_variant': True, 'variant_script': True, 'variant_module': True,
