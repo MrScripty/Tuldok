@@ -47,7 +47,7 @@ def check_state(control, observed):
             raise ValueError('AdamW state diverged.')
 
 
-def measure(settings, every):
+def measure(settings, every, *, bare_pair=False):
     cfg = dict(settings, steps=WARMUP + PAIRS - FIT_WARMUP)
     fits = [Fit(cfg, Path('train.bin')) for _ in range(2)]
     cuda = cfg['device'] == 'cuda'
@@ -60,7 +60,7 @@ def measure(settings, every):
 
     samples, sampled_steps, snapshots = [], [], []
     for index in range(WARMUP + PAIRS):
-        sample = index < WARMUP or (index + 1 - WARMUP) % every == 0
+        sample = not bare_pair and (index < WARMUP or (index + 1 - WARMUP) % every == 0)
         initial = rng()
         rows, states, times = [None, None], [None, None], [None, None]
         for mode in ((0, 1) if index % 2 == 0 else (1, 0)):
@@ -93,10 +93,14 @@ def measure(settings, every):
 
     peak = torch.cuda.max_memory_allocated() if cuda else None
     check_state(*fits)
-    meter.publish()
-    return dict(torch=torch.__version__, updates=fits[0].step, every=every, sampled_steps=sampled_steps,
-                parameters=sum(p.numel() for p in fits[0].model.parameters()),
-                peak_allocated_bytes=peak, paired_ns=samples, snapshot_times=snapshots)
+    if not bare_pair:
+        meter.publish()
+    report = dict(torch=torch.__version__, updates=fits[0].step, every=every, sampled_steps=sampled_steps,
+                  parameters=sum(p.numel() for p in fits[0].model.parameters()),
+                  peak_allocated_bytes=peak, paired_ns=samples, snapshot_times=snapshots)
+    if bare_pair:
+        report['bare_pair'] = True
+    return report
 
 
 if __name__ == '__main__':
@@ -104,10 +108,12 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--device', choices=('cpu', 'cuda'), required=True)
     parser.add_argument('--every', type=int, choices=(1, 5), default=1,
-                        help='sample every timed update or every fifth, after six sampled warmups')
+                        help='select every timed update or every fifth, after six warmups')
+    parser.add_argument('--bare-pair', action='store_true',
+                        help='run both fits without memory logging to measure background timing variation')
     args = parser.parse_args()
     settings = json.loads(Path('decoder.json').read_bytes())['run']['settings']
     if settings['device'] != args.device:
         parser.error('Requested device differs from the prepared recipe.')
-    result = measure(settings, args.every)
+    result = measure(settings, args.every, bare_pair=args.bare_pair)
     (args.output / 'cost.json').write_text(json.dumps(result, allow_nan=False))
