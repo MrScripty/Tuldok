@@ -424,6 +424,11 @@ def _regressions(cases, gaps, better, limit, primary):
     sign = 1 if better == 'lower' else -1
     losses, worse, unanimous = [], set(), set()
     overlap = dict(worse=0, tied=0, better=0, unanimous_both=0)
+    mixed = hidden = 0
+    largest = None
+    maximum = 0
+    worst = max if sign == 1 else min
+    best = min if sign == 1 else max
     for case, changes in zip(cases, zip(*gaps, strict=True), strict=True):
         mean = _mean(changes)
         if sign*mean > 0:
@@ -431,12 +436,25 @@ def _regressions(cases, gaps, better, limit, primary):
             worse.add(case)
             if count == len(changes):
                 unanimous.add(case)
-            losses.append(dict(case=case, mean=mean, worse=count, tied=changes.count(0),
-                               better=sum(sign*x < 0 for x in changes)))
+            tied = changes.count(0)
+            wins = len(changes)-count-tied
+            mixed += wins > 0
+            losses.append(dict(case=case, mean=mean, worse=count, tied=tied, better=wins))
+        else:
+            # A gain on another seed can cancel this loss in the case ranking.
+            loss = sign*worst(changes)
+            if loss > 0:
+                hidden += 1
+                mixed += sign*best(changes) < 0
+                if largest is None or loss > maximum or (loss == maximum and case < largest['case']):
+                    maximum = loss
+                    largest = dict(case=case, mean=mean, by_seed=list(changes))
         if primary is not None and case in primary[0]:
             overlap['worse' if sign*mean > 0 else 'better' if sign*mean < 0 else 'tied'] += 1
     losses.sort(key=lambda row: (-sign*row['mean'], row['case']))
     result = dict(regressed_cases=len(losses), regressions=losses[:limit], unanimous_regressions=len(unanimous))
+    result['seed_disagreement'] = dict(worse_on_any_seed=len(losses)+hidden, mixed_cases=mixed,
+                                       losses_without_mean_regression=hidden, largest_hidden_loss=largest)
     if primary is not None:
         overlap['unanimous_both'] = len(unanimous & primary[1])
         result['primary_overlap'] = overlap

@@ -7570,6 +7570,19 @@ Largest mean loss comes first, ties by case ID. Check the counts of
 better, worse and tied seeds before generalizing. Limits on displayed
 examples never change the calculations.
 
+Use `seed_disagreement` to check whether averaging hides a loss.
+`worse_on_any_seed` counts cases with at least one strict loss.
+`mixed_cases` counts cases with both a strict loss and a strict gain.
+`losses_without_mean_regression` counts cases with at least one
+loss that tied or improved on average. When this count is positive,
+`largest_hidden_loss` gives the `case`, `mean` and `by_seed` deltas
+for the largest individual loss among those cases. Equal losses
+break by case ID. Otherwise the example is null. Deltas keep the
+candidate minus baseline sign and follow `runs` order. A positive
+delta is a loss for a lower-is-better metric. These are counts of
+cases, even when several seeds lose on one case. For arm comparisons, use `--case` to
+inspect the two scores on each seed.
+
 Use up to 128 evaluation products, 200,000 readings for this metric
 and 64 MiB of results files combined. The saved comparison is
 descriptive. A recorded seed does not prove independence. The export

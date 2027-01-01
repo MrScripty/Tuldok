@@ -401,7 +401,8 @@ The `tuldok_saved_seed_metrics_v1` report shares the ordered `runs`,
 [the single-metric comparison](project-folder.md#compare-saved-seeds-offline).
 Each of the one to eight ordered `metrics` has its own `better`
 direction, `readings_per_run`, arm `levels` and `comparisons`.
-Each comparison includes the single-metric fields plus
+Each comparison includes the single-metric fields, including
+`seed_disagreement` for losses hidden by a mean, plus
 `unanimous_regressions`. On additional metrics, `primary_overlap`
 counts `worse`, `better` and `tied` by mean among the same candidate's
 primary mean losses. Its `unanimous_both` counts strict losses on
