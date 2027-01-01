@@ -42,3 +42,33 @@ local processes only, without networking. Recommend delta transfer for
 a project if it reduces median combined protocol bytes by at least
 10% against the checksum whole-file control. Report slower cases.
 Byte savings cannot establish a time advantage over direct tools.
+
+## First results and follow-up decision
+
+Checksummed delta mode reduced median protocol bytes 99.91% on
+the decoder, 70.21% on images and only 1.02% on plume. The missing
+plume validation product accounts for most of the request. It contains
+24 ground truth fields that the recipient already holds inside the
+intact validation dataset. The fit is damaged. Do not run it or
+substitute another score.
+
+Before measuring a second pass, make an optional rsync basis for
+the missing plume validation score using the surviving dataset
+identified by the original input link. Verify the inventory and
+the dataset before opening arrays. Emit only the known reference
+fields into a fresh directory outside the damaged copy. Test wrong
+inventory, missing or changed dataset, unexpected split, refusal of
+existing destinations and matching reference bytes. Check the final
+export against the original pin and chains. No reconstructed field
+may be accepted on name or shape alone.
+
+Compare the ordinary checksum delta command with and without a
+second copy destination, and repeat both with stock zstd compression.
+Include producing the reference basis and pinned diagnosis on its
+path. Give both controls the advantage of skipping preparation.
+Run one warmup each and all 24 permutations on the same machine and
+limits. Require 10% lower median protocol bytes than the smaller
+control and report any local slowdown. Measure all steps including
+preparation separately. Clear the digest cache before the final check.
+This follow-up uses a known fault and does not establish performance
+on other transfers.
