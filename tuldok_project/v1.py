@@ -880,11 +880,11 @@ def save_run_products(directory, run, destination, *, with_inputs=False, with_li
         raise Error(f'Cannot save products: {exc}', 'invalid') from exc
 
 
-def diagnose_saved_products(directory):
+def diagnose_saved_products(directory, *, expect=None):
     """Report every declared output condition and input chain on a stable offline copy."""
     from . import saved_products
     try:
-        return saved_products.diagnose(directory)
+        return saved_products.diagnose(directory, expect=expect)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot diagnose saved products: {exc}', 'invalid') from exc
 
@@ -1334,6 +1334,11 @@ def _offline_evidence_capabilities(actions):
                           ['directory', 'benchmark'], traces['result_format'], traces['result_keys'])
     benchmark['arguments']['properties']['expect'] = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
     benchmark['atomic'] = True
+    diagnosis = operation('diagnose_saved_products', 'tu verify-products --diagnose', ['directory'],
+                          'tuldok_saved_diagnosis_v1',
+                          ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products'])
+    diagnosis['arguments']['properties']['expect'] = dict(benchmark['arguments']['properties']['expect'])
+    diagnosis['optional_result_keys'] = ['inventory_sha256']
     origins = operation('audit_saved_benchmark', 'tu audit-benchmark', ['directory', 'benchmark'],
                         'tuldok_benchmark_origins_v1',
                         ['format', 'project_id', 'benchmark', 'inventories', 'subjects', 'products',
@@ -1354,9 +1359,7 @@ def _offline_evidence_capabilities(actions):
             'verify_saved_inputs': operation('verify_saved_inputs', 'tu verify-products --trace',
                 ['directory', 'run'], 'tuldok_saved_inputs_v1', ['format', 'project_id', 'root', 'scope', 'products']),
             'scientific_verification': False, 'error_type': 'v1.Error', 'next_actions': actions,
-            'diagnose_saved_products': operation('diagnose_saved_products', 'tu verify-products --diagnose',
-                ['directory'], 'tuldok_saved_diagnosis_v1',
-                ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
+            'diagnose_saved_products': diagnosis,
             'compare_saved_matrix': matrix,
             'compare_saved_seed_metrics': _with_paired_change(seeds),
             'compare_saved_conditions': conditions,

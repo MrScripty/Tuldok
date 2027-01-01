@@ -773,8 +773,8 @@ def _parser(only=None):
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
-    verify_products.add_argument('--expect-inventory', metavar='SHA256',
-                                 help='require this products.json digest with --trace-benchmark')
+    verify_products.add_argument('--expect-inventory', metavar='SHA256', action='append',
+                                 help='require this products.json digest with --diagnose or --trace-benchmark')
     verification.add_argument('--trace-benchmark', metavar='NAME',
                               help='trace all saved subjects of one benchmark, up to 256, in a --with-lineage export')
     verification.add_argument('--trace', metavar='RUN', action='append',
@@ -2398,12 +2398,15 @@ def _saved_products(arguments, selection=None):
                                               benchmark=arguments.benchmark[0] if arguments.benchmark else None)
         elif selection is None:
             path = arguments.directory
-            if arguments.expect_inventory is not None and arguments.trace_benchmark is None:
-                raise ValueError('--expect-inventory requires --trace-benchmark.')
+            if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
+                raise ValueError('Supply --expect-inventory only once.')
+            expect = arguments.expect_inventory[0] if arguments.expect_inventory else None
+            if expect is not None and not arguments.diagnose and arguments.trace_benchmark is None:
+                raise ValueError('--expect-inventory requires --trace-benchmark or --diagnose.')
             if arguments.trace is not None or arguments.trace_benchmark is not None:
                 if arguments.trace_benchmark is not None:
                     report = saved_products.verify_benchmark_inputs(path, arguments.trace_benchmark,
-                                                                   expect=arguments.expect_inventory)
+                                                                   expect=expect)
                 elif len(arguments.trace) == 1:
                     report = saved_products.verify_inputs(path, arguments.trace[0])
                 else:
@@ -2433,11 +2436,13 @@ def _saved_products(arguments, selection=None):
                             print(f'  {digest}  {name}')
                 return 0
             if arguments.diagnose:
-                report = saved_products.diagnose(path)
+                report = saved_products.diagnose(path, expect=expect)
                 if arguments.json:
                     _json(report)
                 else:
                     print(report['scope'])
+                    if expect is not None:
+                        print('products.json SHA-256', report['inventory_sha256'])
                     print('Project', report['project_id'])
                     for row in report['products']:
                         print(_run_name(row), row['run_id'], '· output', row['tree'], '· inputs', row['inputs'])

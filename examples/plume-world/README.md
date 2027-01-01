@@ -494,3 +494,33 @@ agreement assumes matching libraries, CPU and thread settings. The
 verifier also checks simulator trajectories against a second calculation,
 recomputes every horizon and reads the worst case through Tuldok's field
 API. All numerical checks use absolute tolerance 1e-6 or stricter.
+
+## Reuse validation fields when recovering a transfer
+
+If exactly one validation output is missing but the original validation
+dataset survives, [reference_basis.py](reference_basis.py) can prepare
+the 24 ground-truth fields locally. It checks the inventory and
+recorded dataset before reading the trajectories. It skips frame zero
+and places time on the last axis, just like the evaluator. The helper
+creates no forecasts, scores or run records.
+
+Use the CPU example environment and trusted stable local copies.
+Set the paths and digest as in the [transfer guide](../../docs/contracts/project-folder.md#reuse-unchanged-bytes-from-a-damaged-copy).
+From the Tuldok checkout with rsync supporting zstd, run
+
+```bash
+set -eu
+work=$(mktemp -d "$scratch/plume.XXXXXXXX")
+PYTHONPATH=. python examples/plume-world/reference_basis.py \
+  "$damaged" "$work/fields" --expect-inventory "$SHA256"
+rsync --recursive --times --checksum --no-whole-file --stats \
+  --compress --compress-choice=zstd --copy-dest="$damaged" \
+  --copy-dest="$work/fields" -- "$intact/" "$work/staged/"
+tu verify-products "$work/staged" --diagnose --expect-inventory "$SHA256"
+```
+
+Use only the verified staged copy. The fields directory is a hint
+for rsync. If its bytes differ, rsync can still obtain the originals.
+This saves transfer bytes on the measured validation study but requires
+reading the dataset and writing temporary files. On fast local storage
+the extra work can cost more time than it saves.
