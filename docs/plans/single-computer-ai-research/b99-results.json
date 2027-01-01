@@ -1,0 +1,84 @@
+{
+  "route_order": ["pinned", "report", "plan"],
+  "order": "warmup then itertools.permutations(route_order)",
+  "sources": {"times.jsonl": "c5353cbb12a30f103c78c02bf7f19fcd05ffbc2565fbd35bed2873115174c061", "results.json": "2862de3c1cb852beceba2adb83a8413170511c9efe1a8a73193f0ce7d37f6fb4"},
+  "data": [
+    {"study": "byte-decoder", "condition": "original", "commit": "08b14b3a3a58bb2f530cae4ab30ff73f5394131d", "design": "90684ac0ddce050112746565ef78d52b9d619f87729b5202b46b3fe144e1d2e7", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 136737.0, "report": 4309337.0, "plan": 6229844.5},
+     "pins": {"recipes/span-full-s17": "a40e0560064a86efef6e40f02368bc1c1f2cb25225290aff3622db335ba736b3", "recipes/span-full-s29": "1371bfb1124a31fd9c06ec51c15e0b481621f0b9c0a6ba0bb2f9353e4ad57ef8", "recipes/span-local-s17": "1363dc487ac9164768e1a9602d0bb08c04b2de99dafce71f7e4fa5d2eea4572d", "recipes/span-local-s29": "58b64e4bef2ca702652d2fe90fe12da90c0e52ae7ed6a7e78c3ae3abc340fb53", "benchmarks/span-validation": "a88700075ba26de457c618fef6a37217f8cb3368032ba19f9ce014e28bddc52a"},
+     "measurements": {
+       "pinned": {"conflict": null, "ns": [158030, 114915, 108722, 121302, 162157, 152172, 159955]},
+       "report": {"conflict": null, "ns": [4973090, 4240878, 3963832, 3923789, 4964901, 4377796, 4677170]},
+       "plan": {"conflict": null, "ns": [10499080, 6176597, 5673882, 6730992, 7418119, 6279388, 6180301]}
+     }},
+    {"study": "byte-decoder", "condition": "recipes", "commit": "4d5b08d89c6fd595c3e6b64d065d939bd538a01b", "design": "90684ac0ddce050112746565ef78d52b9d619f87729b5202b46b3fe144e1d2e7", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 52618.0, "report": 3183695.0, "plan": 2953759.0},
+     "pins": {"recipes/span-full-s17": "a40e0560064a86efef6e40f02368bc1c1f2cb25225290aff3622db335ba736b3", "recipes/span-full-s29": "1371bfb1124a31fd9c06ec51c15e0b481621f0b9c0a6ba0bb2f9353e4ad57ef8", "recipes/span-local-s17": "1363dc487ac9164768e1a9602d0bb08c04b2de99dafce71f7e4fa5d2eea4572d", "recipes/span-local-s29": "58b64e4bef2ca702652d2fe90fe12da90c0e52ae7ed6a7e78c3ae3abc340fb53", "benchmarks/span-validation": "a88700075ba26de457c618fef6a37217f8cb3368032ba19f9ce014e28bddc52a"},
+     "measurements": {
+       "pinned": {"conflict": "recipes/span-full-s17", "ns": [78864, 53177, 48451, 55602, 52059, 49292, 64002]},
+       "report": {"conflict": "recipes/span-full-s17", "ns": [2967095, 2526954, 3519424, 2620607, 2847966, 3817830, 5042736]},
+       "plan": {"conflict": "recipes/span-full-s17", "ns": [2599582, 2536564, 3096512, 3284808, 2673836, 2811006, 5290630]}
+     }},
+    {"study": "byte-decoder", "condition": "benchmarks", "commit": "1b42abd9ccd5ccc665bd09da65d57ccc672b3fd6", "design": "90684ac0ddce050112746565ef78d52b9d619f87729b5202b46b3fe144e1d2e7", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 126023.5, "report": 3207355.5, "plan": 2826904.5},
+     "pins": {"recipes/span-full-s17": "a40e0560064a86efef6e40f02368bc1c1f2cb25225290aff3622db335ba736b3", "recipes/span-full-s29": "1371bfb1124a31fd9c06ec51c15e0b481621f0b9c0a6ba0bb2f9353e4ad57ef8", "recipes/span-local-s17": "1363dc487ac9164768e1a9602d0bb08c04b2de99dafce71f7e4fa5d2eea4572d", "recipes/span-local-s29": "58b64e4bef2ca702652d2fe90fe12da90c0e52ae7ed6a7e78c3ae3abc340fb53", "benchmarks/span-validation": "a88700075ba26de457c618fef6a37217f8cb3368032ba19f9ce014e28bddc52a"},
+     "measurements": {
+       "pinned": {"conflict": "benchmarks/span-validation", "ns": [119845, 106941, 121147, 130900, 117238, 168949, 151704]},
+       "report": {"conflict": "recipes/span-local-s17", "ns": [3149381, 3580986, 2802645, 3130977, 2728843, 3283734, 4971550]},
+       "plan": {"conflict": "benchmarks/span-validation", "ns": [3576517, 2594163, 3334375, 2680744, 2491299, 3344216, 2973065]}
+     }},
+    {"study": "character-flow", "condition": "original", "commit": "121835f21021fadf230d0549511613c15fdfb246", "design": "97ee45bb6c0bef6493c4f7295c653b98ab18d2e0ba03c5ca92dc13af8b68faad", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 134024.0, "report": 4920809.5, "plan": 6220226.5},
+     "pins": {"recipes/chars-add-s17": "0c1c4b21fb6d7205bf76de2bec97b74f66076e025e2b69668fc5f947c27b8f7f", "recipes/chars-add-s29": "344ef748b9b9b8eab6f27b31a9d4f68474707967a18f9700b824642d771f07f6", "recipes/chars-gate-s17": "1d3d3709119de589679edaf3a3563990da0a6263c97ca5d657b7c099b90da252", "recipes/chars-gate-s29": "62d4a09926030ab43087b8f60bb43daad77f7b3f7748df57e1bb96dc39df26a2", "benchmarks/chars-validation": "3ef1cd9e6823b60610671482551fcabce6677739d970e8a7f72baa888f8ff58c"},
+     "measurements": {
+       "pinned": {"conflict": null, "ns": [149393, 147924, 142219, 113269, 125829, 116978, 147959]},
+       "report": {"conflict": null, "ns": [4871441, 5169459, 4120900, 4942638, 4185661, 4898981, 5703812]},
+       "plan": {"conflict": null, "ns": [5806705, 5975657, 6295370, 6145083, 6405230, 7215613, 4719981]}
+     }},
+    {"study": "character-flow", "condition": "recipes", "commit": "d5f4b33d4df8080b237f965bfa2a21b8b85b3dac", "design": "97ee45bb6c0bef6493c4f7295c653b98ab18d2e0ba03c5ca92dc13af8b68faad", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 56684.0, "report": 2984422.0, "plan": 3264912.0},
+     "pins": {"recipes/chars-add-s17": "0c1c4b21fb6d7205bf76de2bec97b74f66076e025e2b69668fc5f947c27b8f7f", "recipes/chars-add-s29": "344ef748b9b9b8eab6f27b31a9d4f68474707967a18f9700b824642d771f07f6", "recipes/chars-gate-s17": "1d3d3709119de589679edaf3a3563990da0a6263c97ca5d657b7c099b90da252", "recipes/chars-gate-s29": "62d4a09926030ab43087b8f60bb43daad77f7b3f7748df57e1bb96dc39df26a2", "benchmarks/chars-validation": "3ef1cd9e6823b60610671482551fcabce6677739d970e8a7f72baa888f8ff58c"},
+     "measurements": {
+       "pinned": {"conflict": "recipes/chars-add-s17", "ns": [95215, 58350, 50843, 54143, 55018, 73183, 65121]},
+       "report": {"conflict": "recipes/chars-add-s17", "ns": [3812339, 2926076, 2764810, 2890904, 3042768, 3609157, 3189484]},
+       "plan": {"conflict": "recipes/chars-add-s17", "ns": [3107696, 2779916, 3072804, 3614582, 2942418, 3566367, 3457020]}
+     }},
+    {"study": "character-flow", "condition": "benchmarks", "commit": "e85e322b66f6dc92f3063b15f733e70ec4371ae3", "design": "97ee45bb6c0bef6493c4f7295c653b98ab18d2e0ba03c5ca92dc13af8b68faad", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 111757.5, "report": 5231296.5, "plan": 3833221.5},
+     "pins": {"recipes/chars-add-s17": "0c1c4b21fb6d7205bf76de2bec97b74f66076e025e2b69668fc5f947c27b8f7f", "recipes/chars-add-s29": "344ef748b9b9b8eab6f27b31a9d4f68474707967a18f9700b824642d771f07f6", "recipes/chars-gate-s17": "1d3d3709119de589679edaf3a3563990da0a6263c97ca5d657b7c099b90da252", "recipes/chars-gate-s29": "62d4a09926030ab43087b8f60bb43daad77f7b3f7748df57e1bb96dc39df26a2", "benchmarks/chars-validation": "3ef1cd9e6823b60610671482551fcabce6677739d970e8a7f72baa888f8ff58c"},
+     "measurements": {
+       "pinned": {"conflict": "benchmarks/chars-validation", "ns": [159262, 110539, 112976, 116632, 114589, 109468, 110354]},
+       "report": {"conflict": "recipes/chars-gate-s17", "ns": [3681813, 6279855, 2796449, 3950137, 6273819, 6733889, 4188774]},
+       "plan": {"conflict": "benchmarks/chars-validation", "ns": [2839504, 4067484, 3546342, 4371606, 3003260, 5837843, 3598959]}
+     }},
+    {"study": "plume-world", "condition": "original", "commit": "c823cc05fd4ece2fc285c56ff9d13ab6f53cf7fc", "design": "69497ac0e9e86fe304c392047909f0b41f2c5991cc3601fb3acc572413bcbd3d", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 106742.5, "report": 7599789.5, "plan": 7543644.5},
+     "pins": {"recipes/plume-gather-s17": "87d7ca194327d61dd2b37281285fdfdebb3fa5d5aef4e755ec5554d33774cf6b", "recipes/plume-gather-s29": "81825c0b638b4503b0a187fc12587eccaafb6d818a23143041dfdbdf54fa1d2f", "recipes/plume-scatter-s17": "c45abde16e7d6c8fb592ce74ac0ba0826eacb5af3ea577eb55f5135057ff3351", "recipes/plume-scatter-s29": "7db61d6e523651371592d5e339b83c6c3ce7a4a11bb7c4e3b094efd1308db356", "benchmarks/plume-validation": "5801d1ac7ae0a64430504b5964255257096583a77c55284312a1113c45cbd24a"},
+     "measurements": {
+       "pinned": {"conflict": null, "ns": [219817, 108675, 103421, 148430, 117529, 96360, 104810]},
+       "report": {"conflict": null, "ns": [6998563, 8780197, 7650390, 7685169, 5051604, 4682348, 7549189]},
+       "plan": {"conflict": null, "ns": [8736357, 7612848, 7474441, 6837978, 8191311, 8504190, 5914154]}
+     }},
+    {"study": "plume-world", "condition": "recipes", "commit": "6c865e45300d43529974c32683821b6911af0d7a", "design": "69497ac0e9e86fe304c392047909f0b41f2c5991cc3601fb3acc572413bcbd3d", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 51245.5, "report": 4218787.5, "plan": 4093112.0},
+     "pins": {"recipes/plume-gather-s17": "87d7ca194327d61dd2b37281285fdfdebb3fa5d5aef4e755ec5554d33774cf6b", "recipes/plume-gather-s29": "81825c0b638b4503b0a187fc12587eccaafb6d818a23143041dfdbdf54fa1d2f", "recipes/plume-scatter-s17": "c45abde16e7d6c8fb592ce74ac0ba0826eacb5af3ea577eb55f5135057ff3351", "recipes/plume-scatter-s29": "7db61d6e523651371592d5e339b83c6c3ce7a4a11bb7c4e3b094efd1308db356", "benchmarks/plume-validation": "5801d1ac7ae0a64430504b5964255257096583a77c55284312a1113c45cbd24a"},
+     "measurements": {
+       "pinned": {"conflict": "recipes/plume-gather-s17", "ns": [96554, 48874, 59499, 51242, 51249, 56004, 48949]},
+       "report": {"conflict": "recipes/plume-gather-s17", "ns": [3680667, 4366306, 5099368, 4263625, 4173950, 3945949, 3692718]},
+       "plan": {"conflict": "recipes/plume-gather-s17", "ns": [5234095, 5888612, 3790639, 3887489, 3748980, 4298735, 4368614]}
+     }},
+    {"study": "plume-world", "condition": "benchmarks", "commit": "8e9b3100996c2acb7baecfa9f18fdb08fd40def1", "design": "69497ac0e9e86fe304c392047909f0b41f2c5991cc3601fb3acc572413bcbd3d", "ordinary": {"fits": 4, "evaluations": 4}, "runs": 0, "median_ns": {"pinned": 145036.0, "report": 4988555.0, "plan": 4177150.5},
+     "pins": {"recipes/plume-gather-s17": "87d7ca194327d61dd2b37281285fdfdebb3fa5d5aef4e755ec5554d33774cf6b", "recipes/plume-gather-s29": "81825c0b638b4503b0a187fc12587eccaafb6d818a23143041dfdbdf54fa1d2f", "recipes/plume-scatter-s17": "c45abde16e7d6c8fb592ce74ac0ba0826eacb5af3ea577eb55f5135057ff3351", "recipes/plume-scatter-s29": "7db61d6e523651371592d5e339b83c6c3ce7a4a11bb7c4e3b094efd1308db356", "benchmarks/plume-validation": "5801d1ac7ae0a64430504b5964255257096583a77c55284312a1113c45cbd24a"},
+     "measurements": {
+       "pinned": {"conflict": "benchmarks/plume-validation", "ns": [143645, 140616, 176139, 347738, 149456, 127257, 126462]},
+       "report": {"conflict": "recipes/plume-scatter-s17", "ns": [4356013, 4106793, 9317818, 10477796, 5870317, 3686029, 3786332]},
+       "plan": {"conflict": "benchmarks/plume-validation", "ns": [3824498, 4175725, 6664385, 10908565, 4178576, 3857294, 3414749]}
+     }},
+    {"study": "retained", "condition": "mismatch", "commit": "999c8906889e3360f15a5fd690495bf3587798ba", "design": "90684ac0ddce050112746565ef78d52b9d619f87729b5202b46b3fe144e1d2e7", "ordinary": {"fits": 0, "evaluations": 4}, "runs": 17, "median_ns": {"pinned": 127547.5, "report": 4066838.0, "plan": 3051535.5},
+     "pins": {"recipes/span-full-s17": "a40e0560064a86efef6e40f02368bc1c1f2cb25225290aff3622db335ba736b3", "recipes/span-full-s29": "1371bfb1124a31fd9c06ec51c15e0b481621f0b9c0a6ba0bb2f9353e4ad57ef8", "recipes/span-local-s17": "8d0ea13cbfe297fc5e099880cf9d10b4a623a9ad770f265c753173cd9d42e633", "recipes/span-local-s29": "59aa9a66cf39dfbe11017a8f904c7457739bb4f194662a1ab13a68b5cfee4770", "benchmarks/span-validation": "fd4230d992067e5ece0ae85d315a9520ac7f544c101d114e19a495fedf802da0"},
+     "measurements": {
+       "pinned": {"conflict": "benchmarks/span-validation", "ns": [142091, 126002, 129093, 137339, 173396, 119970, 107975]},
+       "report": {"conflict": "benchmarks/span-validation", "ns": [4939030, 4338450, 5225689, 3795226, 10582029, 3042971, 2869157]},
+       "plan": {"conflict": "benchmarks/span-validation", "ns": [4272931, 2500248, 2835865, 2929101, 5135254, 3173970, 3292899]}
+     }},
+    {"study": "retained", "condition": "accepted", "commit": "af4efa115d2083e8a38d4f212660793521180876", "design": "90684ac0ddce050112746565ef78d52b9d619f87729b5202b46b3fe144e1d2e7", "ordinary": {"fits": 0, "evaluations": 0}, "runs": 17, "median_ns": {"pinned": 147839.0, "report": 31111691.5, "plan": 23103920.5},
+     "pins": {"recipes/span-full-s17": "a40e0560064a86efef6e40f02368bc1c1f2cb25225290aff3622db335ba736b3", "recipes/span-full-s29": "1371bfb1124a31fd9c06ec51c15e0b481621f0b9c0a6ba0bb2f9353e4ad57ef8", "recipes/span-local-s17": "8d0ea13cbfe297fc5e099880cf9d10b4a623a9ad770f265c753173cd9d42e633", "recipes/span-local-s29": "59aa9a66cf39dfbe11017a8f904c7457739bb4f194662a1ab13a68b5cfee4770", "benchmarks/span-validation": "9d65d0bf9f7b669404d03bba2c8decf0640612c1e10ef131f7fdd37921785e0b"},
+     "measurements": {
+       "pinned": {"conflict": null, "ns": [195223, 124417, 142019, 128597, 153659, 156757, 235470]},
+       "report": {"conflict": null, "ns": [39784727, 38613254, 27693809, 33214757, 36258604, 29008626, 28206579]},
+       "plan": {"conflict": null, "ns": [20166882, 19644540, 25407234, 27560368, 20800607, 27324574, 18692632]}
+     }}
+  ]
+}
