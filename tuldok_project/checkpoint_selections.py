@@ -20,6 +20,23 @@ def _selection_stamp(root, item):
         return checkpoints._check_size(stream, item)
 
 
+def _read_large(jobs):
+    """Each worker reopens its own run. Never pass a borrowed descriptor to a thread."""
+    def read(group):
+        for row, output, item, stamp in group:
+            with checkpoints._audit_result(row), _selection_root(output) as root:
+                if _selection_stamp(root, item) != stamp:
+                    raise checkpoints.CheckpointError('Checkpoint replaced before verification.')
+                checkpoints._audit_state(root, item)
+                row['status'] = 'read'
+
+    if len(jobs) < 2:
+        read(jobs)
+    else:
+        with checkpoints._overlap(checkpoints._PARALLEL_BYTES, read, jobs[::2]):
+            read(jobs[1::2])
+
+
 def verify_selections(selections):
     """Check exact recorded saves across runs, with a shared byte budget and no search for other saves.
 
@@ -27,14 +44,14 @@ def verify_selections(selections):
     The verified manifest covers its own preceding save. Return results in input order.
     """
     remaining = checkpoints._AUDIT_BYTES
-    rows, pending = [], []
+    rows, pending, large = [], [], []
     for choice in selections:
         row = dict(status='unavailable')
         rows.append(row)
         output = choice['output']
         if not output:
             continue
-        try:
+        with checkpoints._audit_result(row):
             with _selection_root(output) as root:
                 item = checkpoints._inspect(root, choice['step'])
                 if item.run_id != choice['run']:
@@ -45,19 +62,20 @@ def verify_selections(selections):
                     row['status'] = 'over-budget'
                 else:
                     remaining -= item.size
-                    stamp = _selection_stamp(root, item)
-                    checkpoints._audit_state(root, item)
-                    pending.append((row, output, item, stamp))
-        except checkpoints.UnsupportedCheckpoint:
-            row['status'] = 'unsupported'
-        except checkpoints.CheckpointError:
-            row['status'] = 'invalid'
-        except OSError:
-            row['status'] = 'unavailable'
+                    job = (row, output, item, _selection_stamp(root, item))
+                    if checkpoints._can_overlap(item.size):
+                        large.append(job)
+                    else:
+                        checkpoints._audit_state(root, item)
+                        row['status'] = 'read'
+                    pending.append(job)
 
+    _read_large(large)
     # Reopen by name after the last hash. An earlier slot or its containing
     # output directory could have been replaced during a later read.
     for row, output, item, stamp in pending:
+        if row['status'] != 'read':
+            continue
         try:
             with _selection_root(output) as root:
                 if _selection_stamp(root, item) == stamp:

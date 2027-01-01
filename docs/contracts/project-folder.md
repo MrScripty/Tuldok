@@ -8529,6 +8529,11 @@ means the evidence was insufficient. Only `verified` exits zero.
 A truncated or unavailable history prevents all file checks.
 Inspect `lineage_state` and `issues` first. The bounds are 64 input
 runs, 64 checkpoint selections and 8 GiB of state across all selections.
+Tuldok charges this budget in the order shown. With multiple CPUs
+available it can check two states of at least 64 MiB each at once.
+It rechecks the selected files after both readers finish. Changing a
+file during verification can invalidate that selection. Always verify
+again before continuing training.
 
 Each check identifies the successful `fit`, the restoring `child`
 and the interrupted `run` that supplied the state. The child can

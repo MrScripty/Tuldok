@@ -625,6 +625,9 @@ if step == 2:
         # A newer save unrelated to this score has been damaged.
         (self.payload.parent.parent / 'step-4' / 'state').write_bytes(b'!')
         report = v1.verify_restores(self.folder, score[:10])
+        with mock.patch.object(checkpoints, '_PARALLEL_BYTES', 1), \
+                mock.patch.object(os, 'sched_getaffinity', return_value={0, 1}):
+            self.assertEqual(v1.verify_restores(self.folder, score), report)
         self.assertEqual(report['format'], v1.capabilities()['verify_restores']['format'])
         self.assertEqual((report['run'], report['status']), (score, 'verified'))
         self.assertEqual([(row['fit'], row['child'], row['run'], row['step'], row['identity'],
