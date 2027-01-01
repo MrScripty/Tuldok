@@ -86,3 +86,48 @@ saving from coasting in each time interval and sign reversals. Check the
 sums against the main analysis on both copies. These are exploratory
 comparisons on the same trajectories. Do not use the observed direction
 to modify the rule or its acceptance criteria.
+
+## Result
+
+**The rule passed the prespecified test on the retained fits.** Across
+countdown fits, mean saving increased by 0.00010074 against cheap
+and 0.00017355 against the matched rate. The smallest means after
+omitting any one fit were 0.00009141 and 0.00015616 respectively.
+Ten fits lost to intact under cheap and three under lookahead.
+There were no new losses. The [study](../../../examples/model-families/lookahead/README.md)
+reports the cost of the extra decisions and why 228 got worse.
+[Per-fit changes](f18-results.json) use raw cost units. Each panel
+mean averages across the 32 fits.
+
+## Verification record
+
+Protocol 831496ae preceded evaluator 3a9e778b. The exploratory split
+was specified in 1f940fd6 after reading the first copy. The builds
+used Tuldok at 5855af9a plus the example, PostgreSQL 16, Python 3.12.3,
+PyTorch 2.14.0+cpu, NumPy 2.3.5 and SafeTensors 0.8.0. Two independent
+recoveries produced project revision db771a97. Each reused 64 fits,
+ran 64 evaluations, required zero rebuilds afterwards and verified a
+backup with 896 products.
+
+For each copy the verifier replayed 10,485,760 physical commands across
+ordinary, intact, cheap and lookahead paths and checked 524,288 readings.
+It compared the decision with the first two costs on the intact and
+cheap paths. After removing the 384 distinct parent, fit and evaluation
+IDs the reports agreed exactly, including episode hashes. The feedback
+breakdowns also agreed exactly.
+
+At the default limit the joint reader declined both requests. A
+temporary tree 006094a4 combining the evaluator with 536ba7b5 and
+1414c32a accepted the explicit 524,288-reading budget. The separate
+by-arm levels, paired changes and differences agreed to within 1e-12
+on both copies. The 95 steering and saved-condition tests passed.
+All six focused tests passed after adding the trajectory split check.
+
+The private archive is steering-lookahead-2027-01-01. The retained
+bundle reproduced the full report and cost attribution from a fresh
+clone. The backup check identified 96 published checkpoints. A staged
+342-study Map linked all 64 evaluations to the expected training runs,
+commits and recipes at 390 and 1440 pixels. Reload and sign-out passed
+in headless Chromium with an isolated loopback workspace, GPU and
+browser sandbox disabled, a 32 GiB shared memory mount and a 230-second
+timeout. This automated check leaves human usability open.

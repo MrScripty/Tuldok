@@ -1,5 +1,4 @@
 """Exploratory split of the verified trajectories before and after the prediction window."""
-from collections import defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -68,10 +67,9 @@ def inspect(outputs, report):
                 panels = [events(arrays, number) for number in range(717201, 717205)]
             parts = split(panels)
             saved = row['levels']
-            for label, other in [('blocked', 'lookahead'), ('accepted', 'intact')]:
-                total = parts[label]['all']
-                delta = saved['cheap']-saved[other] if label == 'blocked' else saved['lookahead']-saved[other]
-                assert abs(total['net']/2048-delta) < 1e-5
+            for label, a, b in [('blocked', 'cheap', 'lookahead'), ('accepted', 'lookahead', 'intact')]:
+                observed = parts[label]['all']['net']/2048
+                assert abs(observed-(saved[a]-saved[b])) < 1e-5
             assert parts['blocked']['all']['count'] == sum(p['blocked'] for p in row['panels'].values())
             fits[str(seed)] = parts
             samples.extend(panels)
