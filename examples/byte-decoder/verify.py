@@ -1,7 +1,9 @@
 """Check each matrix score and sample. Optionally require equality with a direct PyTorch control."""
 import argparse
 import hashlib
+from io import BytesIO
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -9,7 +11,7 @@ import numpy as np
 from safetensors.numpy import load_file
 import torch
 
-from tuldok_project import v1
+from tuldok_project import builds, integrity, matrix, v1
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'code'))
 from evaluate import load_model  # noqa: E402
@@ -52,8 +54,83 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
-def training(path, segments):
-    rows = trace(segments)
+def sample_evidence(rows, packed, seed, batch, context):
+    """Replay the packed block permutation independently of the training iterator."""
+    if (type(batch) is not int or batch < 1 or type(context) is not int or context not in (128, 512)
+            or len(packed) % 4 or len(packed) < 4 * batch * context):
+        raise ValueError('Check the packed byte pairs, batch size and context length.')
+    blocks = len(packed) // (4 * context)
+    data = memoryview(packed)
+    sampled = hashlib.sha256()
+    position = 0
+    for row in rows:
+        offsets = row['offsets']
+        if type(offsets) is not list or len(offsets) != batch:
+            raise ValueError(f'Wrong number of decoder offsets at step {row["step"]}.')
+        for offset in offsets:
+            epoch, index = divmod(position, blocks)
+            if index == 0:
+                raw = hashlib.sha256(f'{seed}/{epoch}'.encode()).digest()
+                stride = int.from_bytes(raw[:8], 'little') % blocks
+                while math.gcd(stride, blocks) != 1:
+                    stride += 1
+                block = int.from_bytes(raw[8:16], 'little') % blocks
+            if type(offset) is not int or offset != block * context:
+                raise ValueError(f'Wrong decoder offset for seed {seed} at step {row["step"]}, sample {position}.')
+            sampled.update(data[4 * offset:4 * (offset + context)])
+            block = (block + stride) % blocks
+            position += 1
+    return dict(seed=seed, batch=batch, context=context, contexts=position,
+                offsets_sha256=digest([r['offsets'] for r in rows]), sampled_pairs_sha256=sampled.hexdigest())
+
+
+def check_links(dataset, name, run, training, validation, test):
+    def edge(split):
+        return dict(run_id=dataset, reference='datasets/python', output=split)
+
+    fit = dict(run_id=run, reference='recipes/' + name, output=None)
+    if training != {'data': edge('train')}:
+        raise ValueError(f'Wrong training data for {name}.')
+    for split, observed in [('validation', validation), ('test', test)]:
+        if observed != {'data': edge(split), '{recipe}': fit}:
+            raise ValueError(f'Wrong fit or data for {name} on {split}.')
+
+
+def capture(root):
+    """Resolve the matrix, all data links and attempt directories in one project read."""
+    with builds.opened(root / 'project') as project:
+        report = matrix.run(project, read(root / 'design.json'), finalist='local', report=True)
+        if not report['complete']:
+            raise ValueError('The paired comparison is incomplete.')
+        products = builds.products(project)
+        paths = {p['run_id']: Path(p['directory']) for p in products}
+        dataset, = [p['run_id'] for p in products if p['reference'] == 'datasets/python']
+        data = builds.inspection_product(project, dataset)
+        argv = builds.run_details(project, dataset)['argv']
+        length = int(argv[-1]) if argv[-2] == '--length' else 128
+        histories = {}
+        for name, fit in report['fits'].items():
+            run = fit['run']
+            validation = report['validation']['runs'][name]
+            test = report['runs'][name]
+            check_links(dataset, name, run, builds.run_details(project, run)['inputs'],
+                        builds.run_details(project, validation)['inputs'], builds.run_details(project, test)['inputs'])
+            if 'recovery' in fit:
+                histories[name] = []
+                for attempt in fit['recovery']['attempts']:
+                    row = builds.run_details(project, attempt['run'])
+                    histories[name].append((Path(row['directory']) / 'output', attempt['steps'] + attempt['warmup_steps']))
+    return report, paths, data, length, histories
+
+
+def data_files(data):
+    # Score and sample the exact bytes captured during the digest check.
+    names = ['train.bin', 'validation.npz', 'test.npz']
+    return integrity.verified_files(data['directory'], data['content_sha256'], names, limit=132 << 20,
+                                    total_limit=136 << 20)
+
+
+def training(path, rows):
     schedule = [(r['offsets'], r['lr']) for r in rows]
     tensors = load_file(path / 'model.safetensors')
     if not tensors or not all(np.isfinite(t).all() for t in tensors.values()):
@@ -62,26 +139,27 @@ def training(path, segments):
     return dict(updates=len(rows), trace=digest(rows), schedule=digest(schedule), weights=digest(weights))
 
 
-def paired_training(client, report, paths):
-    results, segments = {}, {}
+def paired_training(report, paths, histories, packed, length):
+    results, segments, sampling = {}, {}, {}
     for arm, plan in report['plans'].items():
         count = plan['steps'] + plan['training']['warmup_steps']
         for seed in report['seeds']:
             name = f'span-{arm}-s{seed}'
             fit = report['fits'][name]
             path = paths[fit['run']]
-            history = []
-            for attempt in fit.get('recovery', {}).get('attempts', []):
-                run = client.call('run', run=attempt['run'])
-                history.append((Path(run['directory']) / 'output', attempt['steps'] + attempt['warmup_steps']))
-            segments[name] = history or [(path, count)]
-            results[name] = training(path, segments[name])
+            segments[name] = histories.get(name, [(path, count)])
+            rows = trace(segments[name])
+            window = fit['window']
+            if window['context_length'] != length:
+                raise ValueError('Training context differs from the packed evaluation length.')
+            sampling[name] = sample_evidence(rows, packed, seed, window['batch_size'], length)
+            results[name] = training(path, rows)
             if results[name]['updates'] != count:
                 raise ValueError('Decoder update count differs from the matrix.')
     for seed in report['seeds']:
         if results[f'span-full-s{seed}']['schedule'] != results[f'span-local-s{seed}']['schedule']:
             raise ValueError('Training offsets or learning rates differ across paired arms.')
-    return results, segments
+    return results, segments, sampling
 
 
 def control(direct, managed, segments=None):
@@ -103,9 +181,10 @@ def control(direct, managed, segments=None):
 
 @torch.inference_mode()
 def verify_panel(paths, data, report, split, length):
-    with np.load(data / (split + '.npz')) as panel:
+    with np.load(BytesIO(data[split + '.npz']), allow_pickle=False) as panel:
         rows, ids = panel['data'], panel['ids'].tolist()
-    if length not in (128, 512) or len(set(ids)) != 32 or rows.shape != (32, length + 1):
+    if (length not in (128, 512) or rows.dtype != np.uint8 or rows.shape != (32, length + 1)
+            or len(ids) != 32 or not all(isinstance(k, str) and k for k in ids) or len(set(ids)) != 32):
         raise ValueError(f'Expected 32 distinct windows of {length} predictions.')
     scores = {}
     for name, fit in report['fits'].items():
@@ -154,27 +233,20 @@ def inspect_weights(project, report):
 def verify(root, direct=None, *, weights=False):
     torch.set_num_threads(4)
     torch.use_deterministic_algorithms(True)
-    project = root / 'project'
-    report = v1.matrix(project, read(root / 'design.json'), finalist='local', report=True)
-    if not report['complete']:
-        raise ValueError('The paired comparison is incomplete.')
-    with v1.Project(project) as client:
-        products = client.call('products')['products']
-        paths = {p['run_id']: Path(p['directory']) for p in products}
-        dataset, = [p['run_id'] for p in products if p['reference'] == 'datasets/python']
-        argv = client.call('run', run=dataset)['argv']
-        length = int(argv[-1]) if argv[-2] == '--length' else 128
-        trained, segments = paired_training(client, report, paths)
-    data = paths[dataset]
-    with (data / 'train.bin').open('rb') as stream:
-        packed = hashlib.file_digest(stream, 'sha256').hexdigest()
-    result = dict(matrix=report['matrix'], training=trained, packed_sha256=packed,
+    report, paths, product, length, histories = capture(root)
+    dataset = product['id']
+    data = data_files(product)
+    packed = data['train.bin']
+    trained, segments, sampling = paired_training(report, paths, histories, packed, length)
+    panels = {split: hashlib.sha256(data[split + '.npz']).hexdigest() for split in ('validation', 'test')}
+    result = dict(matrix=report['matrix'], training=trained, packed_sha256=hashlib.sha256(packed).hexdigest(),
+                  packed_pairs=len(packed) // 4, panel_sha256=panels, sampling=sampling,
                   runs=[dataset, *[f['run'] for f in report['fits'].values()],
                         *report['validation']['runs'].values(), *report['runs'].values()],
                   validation=verify_panel(paths, data, report['validation'], 'validation', length),
                   test=verify_panel(paths, data, report, 'test', length))
     if weights:
-        result['weights'] = inspect_weights(project, report)
+        result['weights'] = inspect_weights(root / 'project', report)
     if direct:
         name = 'span-full-s17'
         result['control'] = control(direct, paths[report['fits'][name]['run']], segments[name])
@@ -186,7 +258,10 @@ def verify(root, direct=None, *, weights=False):
 
 
 def check_replay(original, current):
-    for key in ('matrix', 'packed_sha256', 'training', 'validation', 'test'):
+    required = ('panel_sha256', 'packed_pairs', 'sampling')
+    if any(key not in doc for doc in (original, current) for key in required):
+        raise ValueError('Missing decoder input evidence. Rerun verify.py on both retained studies.')
+    for key in ('matrix', 'packed_sha256', 'training', 'validation', 'test', *required):
         if original[key] != current[key]:
             raise ValueError(f'Decoder replay differs in {key}.')
     count = 1 + 3 * len(current['training'])

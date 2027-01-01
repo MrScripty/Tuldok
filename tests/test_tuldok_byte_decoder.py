@@ -358,7 +358,8 @@ class ByteDecoder(unittest.TestCase):
         arms = ('full', 'local')
         plan = dict(steps=1, training=dict(warmup_steps=0))
         report = dict(plans=dict.fromkeys(arms, plan), seeds=[17],
-                      fits={f'span-{arm}-s17': dict(run=arm) for arm in arms})
+                      fits={f'span-{arm}-s17': dict(run=arm, window=dict(batch_size=1, context_length=128))
+                            for arm in arms})
         paths = {arm: self.root / arm for arm in arms}
         for name, path in paths.items():
             path.mkdir()
@@ -368,21 +369,79 @@ class ByteDecoder(unittest.TestCase):
             row = dict(step=1, offsets=[offset], lr=lr, loss=2, grad=1)
             (paths[arm] / 'trace.jsonl').write_text(json.dumps(row) + '\n')
 
+        def check():
+            return self.verify.paired_training(report, paths, {}, bytes(512), 128)
+
+        for offset in (-1, 1, 128, 0.0, False):
+            for arm in arms:
+                write(arm, offset=offset)
+            with self.assertRaisesRegex(ValueError, 'offset'):
+                check()
         write('full')
-        for options in (dict(offset=1), dict(lr=0.2)):
-            write('local', **options)
-            with self.assertRaisesRegex(ValueError, 'offsets or learning rates'):
-                self.verify.paired_training(None, report, paths)
+        write('local', lr=0.2)
+        with self.assertRaisesRegex(ValueError, 'learning rates'):
+            check()
         write('local')
-        training, _ = self.verify.paired_training(None, report, paths)
+        training, _, sampling = check()
         first = dict(matrix='study', training=training, packed_sha256='packed', runs=list(range(7)),
-                     validation={'a': 1}, test={'b': 2})
+                     validation={'a': 1}, test={'b': 2}, packed_pairs=128, sampling=sampling,
+                     panel_sha256=dict(validation='v', test='t'))
         second = dict(first, runs=list(range(7, 14)))
         self.verify.check_replay(first, second)
-        for changed in [dict(runs=list(range(6, 13))), dict(runs=[]), dict(packed_sha256='other'),
+        legacy = dict(first)
+        del legacy['panel_sha256']
+        with self.assertRaisesRegex(ValueError, 'Rerun'):
+            self.verify.check_replay(legacy, second)
+        for changed in [dict(panel_sha256=dict(validation='changed', test='t')), dict(packed_pairs=127),
+                        dict(sampling={}), dict(runs=list(range(6, 13))), dict(runs=[]), dict(packed_sha256='other'),
                         dict(matrix='other'), dict(test={}), dict(validation={}), dict(training={})]:
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 self.verify.check_replay(first, dict(second, **changed))
+
+    def test_sample_evidence_covers_new_epochs_and_excludes_unused_tail(self):
+        cfg = dict(context=128, batch=2, seed=29)
+        path = self.root / 'train.bin'
+        raw = hashlib.shake_256(b'train').digest(4 * (128 * 3 + 7))
+        path.write_bytes(raw)
+        stream = self.train.Packed(path, cfg)
+        expected = hashlib.sha256()
+        rows = []
+        for step in range(5):
+            x, y, offsets = stream.fetch(step, 'cpu')
+            expected.update(self.np.stack((x, y), axis=-1).astype('<u2').tobytes())
+            rows.append(dict(step=step+1, offsets=offsets))
+        result = self.verify.sample_evidence(rows, raw, **cfg)
+        self.assertEqual(result['sampled_pairs_sha256'], expected.hexdigest())
+        self.assertEqual(result['contexts'], 10)
+        for bad in (raw[:-1], raw[:512]):
+            with self.assertRaises(ValueError):
+                self.verify.sample_evidence(rows, bad, **cfg)
+        rows[-1]['offsets'] = rows[-1]['offsets'][:1]
+        with self.assertRaisesRegex(ValueError, 'number of decoder offsets'):
+            self.verify.sample_evidence(rows, raw, **cfg)
+
+    def test_decoder_verification_checks_both_panel_links_and_the_dataset_product(self):
+        from tuldok_project import integrity
+
+        def inputs(split):
+            return dict(data=dict(run_id='set', reference='datasets/python', output=split))
+
+        fit = {'{recipe}': dict(run_id='fit', reference='recipes/full', output=None)}
+        train, val, test = inputs('train'), inputs('validation') | fit, inputs('test') | fit
+        check = self.verify.check_links
+        check('set', 'full', 'fit', train, val, test)
+        for wrong in [(train, test, val), (val, val, test), (train, val, inputs('test')),
+                      (train, val, test | {'{recipe}': dict(fit['{recipe}'], run_id='other')})]:
+            with self.assertRaises(ValueError):
+                check('set', 'full', 'fit', *wrong)
+        payload = {'train.bin': b'train', 'validation.npz': b'val', 'test.npz': b'test'}
+        for name, raw in payload.items():
+            (self.root / name).write_bytes(raw)
+        data = dict(directory=str(self.root), content_sha256=integrity.tree_digest(self.root))
+        self.assertEqual(self.verify.data_files(data), payload)
+        (self.root / 'test.npz').write_bytes(b'edit')
+        with self.assertRaises(OSError):
+            self.verify.data_files(data)
 
     def test_verifier_scores_beyond_the_attention_window(self):
         from safetensors.torch import save_file
@@ -397,8 +456,8 @@ class ByteDecoder(unittest.TestCase):
         report = dict(fits={'subject': dict(run='train')}, runs={'subject': 'eval'})
         paths = dict(train=self.root, eval=self.root)
         with self.assertRaisesRegex(ValueError, '128 predictions'):
-            self.verify.verify_panel(paths, self.root, report, 'test', 128)
-        item = self.verify.verify_panel(paths, self.root, report, 'test', 512)['subject']
+            self.verify.verify_panel(paths, {'test.npz': data.read_bytes()}, report, 'test', 128)
+        item = self.verify.verify_panel(paths, {'test.npz': data.read_bytes()}, report, 'test', 512)['subject']
         self.assertAlmostEqual((item['first_128'] + 3 * item['remaining']) / 4, item['mean'], delta=1e-5)
         self.assertNotEqual(item['first_128'], item['remaining'])
 
@@ -620,6 +679,12 @@ class ByteDecoder(unittest.TestCase):
         self.assertEqual(report['weights']['total']['parameters'], 370176)
         self.assertGreater(report['weights']['total']['difference_norm'], 0)
         self.assertEqual(report['control']['byte_identical'], 28)
+        self.assertEqual(set(report['panel_sha256']), {'validation', 'test'})
+        self.assertEqual(set(report['sampling']), set(report['training']))
+        for seed in (17, 29):
+            sampler = report['sampling'][f'span-full-s{seed}']
+            self.assertEqual(sampler, report['sampling'][f'span-local-s{seed}'])
+            self.assertEqual(sampler['contexts'], 32)
         for stage in ('validation', 'test'):
             self.assertEqual(len(report[stage]), 4)
             for scores in report[stage].values():
