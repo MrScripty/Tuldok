@@ -214,6 +214,18 @@ CHART_TEXT = ('{"format": "tuldok_definition_v1", "kind": "chart", "title": "T",
 
 
 class JsonRules(FixtureCopy):
+    def test_reusable_reader_checks_each_object_independently(self):
+        read = documents.object_reader()
+        good = b'{"v":[1, -0.5, true, "ok"]}'
+        for bad in (b'[]', b'{"v":0}{}', b'{"v":{"x":1,"x":2}}', b'{"v":Infinity}',
+                    b'{"v":1e999}', b'{"v":"\xff"}', b'{"v":'):
+            with self.subTest(bad=bad):
+                read(good)['v'].clear()
+                with self.assertRaises(documents.DocumentError):
+                    read(bad)
+                self.assertEqual(read(good), documents.decode(good))
+        self.assertEqual(read('{"v":42}'), {'v': 42})
+
     def test_strict_decoding(self):
         cases = {
             'duplicate key': CHART_TEXT % ', "title": "again"',

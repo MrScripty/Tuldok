@@ -140,6 +140,37 @@ class Trace(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'combined'):
                 self.compare()
 
+    def test_identical_late_rows_still_require_strict_measurements(self):
+        for change in (b'"loss":1,"loss":2', b'"loss":1e500', b'"loss":NaN', b'"loss":"\xff"',
+                       b'"loss":[[1]]', b'"loss":null', b'"other":1', b'"step":5', b'"loss":1,'):
+            with self.subTest(change=change):
+                line = b'{"step":5,"batch":[4,1],"lr":0.001,' + change + b'}\n'
+                for path, rows in ((self.control, self.rows[:4]), (self.last, self.rows[2:4])):
+                    self.write(path, rows)
+                    with path.open('ab') as stream:
+                        stream.write(line)
+                with self.assertRaisesRegex(ValueError, 'Control.*step 5'):
+                    self.compare()
+
+    def test_changed_attempt_field_set_and_late_wrong_tolerance_type(self):
+        for change in ({'new': 5}, {'lr': 1}):
+            with self.subTest(change=change):
+                self.write(self.last, [*self.rows[2:4], dict(self.rows[4], **change)])
+                with self.assertRaisesRegex(ValueError, 'step 5|Only float'):
+                    self.compare(limits={'lr': [1, 0]})
+
+    def test_growth_at_eof_refused_after_reading_the_original_bytes(self):
+        original = traces._Trace.line
+
+        def append(reader):
+            if reader.count == 5 and reader.label == 'Control':
+                with self.control.open('ab') as stream:
+                    stream.write(b'{}\n')
+            return original(reader)
+
+        with patch.object(traces._Trace, 'line', append), self.assertRaisesRegex(ValueError, 'Control grew'):
+            self.compare()
+
     def test_changed_or_linked_logs_refused_even_after_an_earlier_difference(self):
         self.write(self.first, [dict(self.rows[0], loss=5.0), *self.rows[1:4]])
         original = traces._Trace.line

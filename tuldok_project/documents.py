@@ -133,20 +133,40 @@ def _copy_int(token):
 
 def decode(raw, *, preserve_numbers=False):
     """Return the JSON object in raw (bytes or str); raise DocumentError on anything 2.2 refuses."""
-    value = decode_value(raw, preserve_numbers=preserve_numbers)
+    return _object(decode_value(raw, preserve_numbers=preserve_numbers))
+
+
+def _object(value):
     if not isinstance(value, dict):
         raise DocumentError('The file must hold one JSON object, not a list or a single value.')
     return value
 
 
+def object_reader():
+    """Reuse one strict decoder for successive independent objects in a single read."""
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_object, parse_constant=_refuse_constant,
+                               parse_float=_finite_float)
+
+    def read(raw):
+        return _object(_parse(raw, decoder=decoder))
+
+    return read
+
+
 def decode_value(raw, *, preserve_numbers=False):
     """Parse strict UTF-8 JSON with duplicate-key and non-finite number checks."""
+    return _parse(raw, preserve_numbers)
+
+
+def _parse(raw, preserve_numbers=False, *, decoder=None):
     if isinstance(raw, bytes):
         try:
             raw = raw.decode('utf-8')
         except UnicodeDecodeError as exc:
             raise DocumentError(f'The file is not UTF-8 text (bad byte at offset {exc.start}).') from None
     try:
+        if decoder is not None:
+            return decoder.decode(raw)
         return json.loads(raw, object_pairs_hook=_unique_object,
                            parse_constant=_refuse_constant, parse_float=_copy_float if preserve_numbers else _finite_float,
                            parse_int=_copy_int if preserve_numbers else int)
