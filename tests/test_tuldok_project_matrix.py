@@ -25,6 +25,20 @@ def settings():
 
 
 class Designs(unittest.TestCase):
+    def test_matrix_not_ready_points_to_first_pending_step_without_private_reasons(self):
+        target = 'benchmarks/score'
+        prefix = [dict(kind='environment', action='set-up'), dict(kind='recipe', action='built')]
+        for state in ('failed', 'running', 'not-built', 'out-of-date', 'needs-work', 'cannot-rebuild'):
+            pending = dict(kind='benchmark', action='build', reference=target, state=state,
+                           reasons=['its output content changed since run 123456789abc private-path'])
+            with self.subTest(state=state), self.assertRaises(ProjectError) as error:
+                matrix._require_built(target, [*prefix, pending, {}])
+            self.assertEqual(error.exception.references, [target])
+            self.assertIn(state, str(error.exception))
+            self.assertNotIn('private-path', str(error.exception))
+            self.assertNotIn('123456789abc', str(error.exception))
+        matrix._require_built(target, prefix)
+
     def test_losses_inside_a_case_are_paired_on_seed_and_exact_reading(self):
         keys = [('a', (('view', x),)) for x in ('r', 'l')] + [('b', ())]
 
@@ -415,6 +429,34 @@ class Managed(BuildCase):
                 self.inspect_panel(**change)
             self.assertEqual(error.exception.code, 'invalid')
         self.assertFalse((self.folder / 'benchmarks/study-validation.json').exists())
+
+    def test_report_locates_changed_fit_without_rebuilding_or_leaking_paths(self):
+        target = self.build_matrix()
+        report = self.inspect_panel()
+        name = 'study-base-s2'
+        ref = 'recipes/' + name
+        with self.opened() as project:
+            product, = builds.products(project, ref)
+        path = Path(product['directory']) / 'weights.json'
+        raw = path.read_bytes()
+        path.chmod(0o600)
+        path.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+        for request in (self.inspect_panel, lambda: self.matrix(report=True)):
+            with self.assertRaises(ProjectError) as error:
+                request()
+            self.assertEqual(error.exception.code, 'not-ready')
+            self.assertEqual(error.exception.references, [ref, target])
+            message = str(error.exception)
+            self.assertIn(ref, message)
+            self.assertIn(product['run_id'][:12], message)
+            self.assertIn('output content changed', message)
+            self.assertNotIn(str(self.root), message)
+        cli = run('matrix', self.folder, self.file, '--report', '--json')
+        self.assertNotEqual(cli.returncode, 0)
+        self.assertFalse(cli.stdout)
+        self.assertIn(message, cli.stderr)
+        path.write_bytes(raw)
+        self.assertEqual(self.inspect_panel(), report)
 
     def test_report_producers_cannot_be_substituted_after_rebuilding_the_evaluator(self):
         target = self.build_matrix()
