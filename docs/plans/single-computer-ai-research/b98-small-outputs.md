@@ -38,3 +38,24 @@ whether the candidate saves at least 10% over the fastest direct
 control in both orders per task and project. Retain negative findings.
 These are exported pilot studies and scripted local tasks. They cannot
 establish full-scale recovery, GPU or human performance.
+
+## Follow-up decision
+
+Against the original B90 controls the proposed copy saved 19.56%
+and 15.18% for plume recovery and 20.25% and 13.71% for images.
+The decoder missed. For benchmark selection the file-level B87 control
+was much closer to the candidate than the run-level control.
+
+Before making any competitive claim, repeat recovery with stronger
+Python competitors. Retain both Tuldok versions and the four-worker
+per-run control. Add largest-file-first scheduling over the resolved
+runs on three workers. Also give direct Python the proposed strategy
+of copying and checking small files on the caller with three workers
+for large files. Start shared data first for that comparison. Both
+controls may assume trusted stable files and use the same Tuldok
+file and tree hashes. Keep the previous inputs, damage, tasks, warmup,
+twenty balanced rounds, two orders, hardware, limits and correctness
+checks. Keep all times. Require 10% faster median recovery than the
+fastest direct control on each pass of both experiments to describe
+a competitive advantage on a pilot. The original adoption rule
+still applies to the code change.
