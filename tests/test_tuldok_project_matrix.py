@@ -544,7 +544,7 @@ class Managed(BuildCase):
         text = run(*command, database=False)
         self.assertEqual(text.returncode, 0, text.stderr)
         self.assertIn('wide minus base', text.stdout)
-        for suffix in [('--arms', 'variant', 'base', 'wide'), ('--follow',), ('--matrix', 'other.json'),
+        for suffix in [('--arms', 'variant', 'base', 'wide'), ('--case', 'test-1'), ('--matrix', 'other.json'),
                        ('--reading-limit', '300000'), ('--seed-key', 'seed')]:
             self.assertNotEqual(run(*command, *suffix, database=False).returncode, 0)
         with self.assertRaisesRegex(v1.Error, 'project/recipes/absent.json as a regular file at '+report['commit']):
@@ -561,6 +561,49 @@ class Managed(BuildCase):
         with self.assertRaises(v1.Error):
             read(self.folder, output, 'study.json')
 
+    def test_matrix_cases_use_design_order_and_keep_verified_evaluations_and_fits(self):
+        from tuldok_project import integrity
+        self.design['seeds'].reverse()
+        self.file.write_text(json.dumps(self.design))
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        args = (self.folder, output, 'study.json')
+        read = v1.compare_saved_matrix
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as checks:
+            default = read(*args, limit=1)
+            before = list(checks.call_args_list)
+            checks.reset_mock()
+            report = read(*args, limit=1, case_ids=['validation-4', 'validation-0'])
+            self.assertEqual(checks.call_args_list, before)
+            self.assertGreaterEqual(len(before), 4)
+        command = ('compare-saved-seeds', self.folder, output, '--matrix', 'study.json', '--limit', '1',
+                   '--case', 'validation-4', '--case', 'validation-0')
+        result = run(*command, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        text = run(*command, database=False)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('seed 5 · base 14 · wide 19 · difference +5', text.stdout)
+        for row in report['runs']:
+            for item in row['arms'].values():
+                run_id = item['run_id']
+                self.assertIn(run_id, text.stdout)
+                self.assertIn(report['fit_inputs']['by_evaluation'][run_id]['run_id'], text.stdout)
+        details = report['comparisons'][0].pop('case_details')
+        self.assertEqual(default, report)
+        self.assertEqual(details, [dict(case='validation-4', regression_rank=5, mean=3.5,
+                                        baseline=[14, 8], candidate=[19, 10], by_seed=[5, 2]),
+                                   dict(case='validation-0', regression_rank=1, mean=3.5,
+                                        baseline=[10, 4], candidate=[15, 6], by_seed=[5, 2])])
+        for ids in [[], 'validation-1', ['test-1'], ['validation-1']*2, [''], [None], list(map(str, range(201)))]:
+            with self.subTest(ids=ids), self.assertRaises(v1.Error):
+                read(*args, case_ids=ids)
+        for flag in (True, 1, None):
+            with self.subTest(flag=flag), self.assertRaises(v1.Error):
+                read(*args, case_ids=['validation-0'], follow=flag)
+
     def test_saved_matrix_keeps_all_candidates_and_charges_the_complete_panel(self):
         self.design['arms'].append(dict(name='thin', settings=dict(width=1, variant='thin'), flops_per_step=100))
         self.design['seeds'].reverse()
@@ -576,6 +619,15 @@ class Managed(BuildCase):
         self.assertEqual(wide['by_seed'], [5, 2])
         self.assertEqual(thin['by_seed'], [-5, -2])
         self.assertEqual((len(wide['regressions']), wide['regressed_cases'], thin['regressed_cases']), (1, 6, 0))
+        detail = v1.compare_saved_matrix(self.folder, output, 'study.json', limit=1, follow=True)
+        first, second = detail['comparisons']
+        self.assertEqual(first['case_details'][0]['case'], wide['regressions'][0]['case'])
+        self.assertEqual(len(first['case_details']), 1)
+        self.assertEqual(second['case_details'], [])
+        cli = run('compare-saved-seeds', self.folder, output, '--matrix', 'study.json',
+                  '--limit', '1', '--follow', '--json', database=False)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), detail)
         with patch.object(matrix_design.study_limits, 'MAX_ROWS', 35):
             with self.assertRaisesRegex(v1.Error, 'at least 36 readings'):
                 v1.compare_saved_matrix(self.folder, output, 'study.json', limit=1)

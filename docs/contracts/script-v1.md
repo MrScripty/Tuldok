@@ -321,7 +321,8 @@ for change in result["comparisons"]:
 ```
 
 Pass a repository-relative `design` string. Optional keywords are
-`benchmark=None`, `limit=20` and `expect_inventory=None`. The
+`benchmark=None`, `limit=20`, `expect_inventory=None`, `case_ids=None`
+and `follow=False`. The
 [CLI selection rules](project-folder.md#recover-a-saved-matrix-comparison)
 apply. The export must include input links. Supply the trusted
 inventory digest to detect replacement of the entire export.
@@ -332,6 +333,13 @@ with an `arms` dictionary of evaluation identities. Look up the fit
 by evaluation run ID in `fit_inputs.by_evaluation`. The
 `design_sha256` covers the exact design file. The `matrix_id`
 identifies the design with its expanded template inputs.
+
+Pass `case_ids=["validation-4"]` for named cases in request order
+or `follow=True` for the first `limit` regressions per candidate.
+Either adds `case_details` to each comparison. Each row gives the
+case, its one-based `regression_rank` across all losses (`None` if
+it did not regress), the `mean` change and three arrays in seed
+order, `baseline`, `candidate` and `by_seed`.
 
 The `by_seed` differences follow `runs` order and subtract the
 control from each candidate. Matched readings are averaged within

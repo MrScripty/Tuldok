@@ -1026,12 +1026,14 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
 
-def compare_saved_matrix(project, directory, design, *, benchmark=None, limit=20, expect_inventory=None):
+def compare_saved_matrix(project, directory, design, *, benchmark=None, limit=20, expect_inventory=None,
+                         case_ids=None, follow=False):
     """Read a complete, verified validation panel using its committed matrix design."""
     from . import saved_matrix, snapshot
     try:
         return saved_matrix.compare(project, Path(directory), design, benchmark=benchmark,
-                                    limit=limit, expect_inventory=expect_inventory)
+                                    limit=limit, expect_inventory=expect_inventory,
+                                    case_ids=case_ids, follow=follow)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare the saved matrix: {exc}', 'invalid') from exc
 
@@ -1149,12 +1151,16 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
                                   evaluation_jobs=evaluation_jobs)
 
 
-def _seed_verification_options(seeds):
+def _seed_case_options(seeds):
     seeds['arguments']['properties'].update(
         follow=dict(type='boolean', description='Show each displayed primary regression by seed on every metric.'),
         case_ids=dict(type='array', minItems=1, maxItems=200, uniqueItems=True, items=dict(type='string', minLength=1)))
     seeds['arguments']['not'] = dict(required=['case_ids', 'follow'], properties=dict(follow=dict(const=True)))
     seeds['optional_comparison_keys'] = ['case_details']
+
+
+def _seed_verification_options(seeds):
+    _seed_case_options(seeds)
     seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
                                            expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
     seeds['arguments']['properties']['case_subset'] = dict(
@@ -1264,6 +1270,7 @@ def _offline_evidence_capabilities(actions):
         design=dict(type='string', minLength=1), benchmark=dict(type='string', minLength=1),
         limit=dict(type='integer', minimum=1, maximum=200),
         expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
+    _seed_case_options(matrix)
     matrix['atomic'] = True
     comparison_keys = ['format', 'revision', 'project_path', 'manifest', 'metric',
                        'baseline', 'candidate', 'factors', 'pairing']

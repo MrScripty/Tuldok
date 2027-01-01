@@ -443,6 +443,15 @@ def _regressions(cases, gaps, better, limit, primary):
     return result, (worse, unanimous), losses
 
 
+def check_case_selection(case_ids, follow):
+    if type(follow) is not bool or (follow and case_ids is not None):
+        raise ValueError('Choose either named cases or follow the primary regressions.')
+    if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not 1 <= len(case_ids) <= 200
+                                 or not all(isinstance(k, str) and k for k in case_ids)
+                                 or len(set(case_ids)) != len(case_ids)):
+        raise ValueError('Choose 1 to 200 distinct case IDs.')
+
+
 def _seed_case_details(positions, selected, losses, base, candidate, gaps):
     ranks = {item['case']: rank for rank, item in enumerate(losses, 1)}
     rows = []
@@ -601,12 +610,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         reading_limit = study_limits.MAX_ROWS
     if type(reading_limit) is not int or not 1 <= reading_limit <= study_limits.MAX_SEED_REPORT_ROWS:
         raise ValueError(f'Choose reading_limit from 1 to {study_limits.MAX_SEED_REPORT_ROWS:,} readings.')
-    if type(follow) is not bool or (follow and case_ids is not None):
-        raise ValueError('Choose either named cases or follow the primary regressions.')
-    if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not 1 <= len(case_ids) <= 200
-                                 or not all(isinstance(k, str) and k for k in case_ids)
-                                 or len(set(case_ids)) != len(case_ids)):
-        raise ValueError('Choose 1 to 200 distinct case IDs.')
+    check_case_selection(case_ids, follow)
     single = paired_change == 'within-arm'
     if single and (not isinstance(arms, (list, tuple)) or len(arms) != 2):
         raise ValueError('For within-arm give the arm setting and its single value.')

@@ -7477,8 +7477,17 @@ The report ranks mean case regressions for each candidate. The
 display limit ranges from 1 to 200 and defaults to 20. Every case
 still counts. Use `--json` for [run identities and per-seed
 differences](script-v1.md#recover-a-saved-matrix-comparison).
+
+Add `--case ID` for a particular validation case. Repeat it for up to
+200 distinct IDs, including cases that improved. Alternatively, add
+`--follow` to inspect each candidate's displayed regressions. A
+candidate with no losses has an empty selection. Both options show
+each seed's scores and signed difference, with evaluation and fit
+IDs for the arms in the design. A named case keeps its full rank
+even outside the displayed list.
+
 Use the [explicit comparison](#compare-saved-seeds-offline) for
-manual labels, other metrics or selected cases. Use the managed
+manual labels or other metrics. Use the managed
 matrix report to check compute and uncertainty. This read uses
 the declared final template if present and leaves final scores alone.
 

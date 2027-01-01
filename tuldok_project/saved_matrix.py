@@ -92,7 +92,8 @@ def _historical_matrix(project, design, reference, selection):
     return doc, path, report
 
 
-def compare(project, root, design, *, benchmark, limit, expect_inventory):
+def compare(project, root, design, *, benchmark, limit, expect_inventory, case_ids=None, follow=False):
+    seeds.check_case_selection(case_ids, follow)
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
     reference, pin = _selection(root, benchmark, expect_inventory)
@@ -106,6 +107,7 @@ def compare(project, root, design, *, benchmark, limit, expect_inventory):
         read = seeds.panel_scores(root, reference.split('/')[1], doc, path, [metric])
         levels = {arm: [] for arm in arms}
         gaps = {arm: [] for arm in arms[1:]}
+        retained = {arm: [] for arm in arms} if case_ids is not None or follow else None
         labels = None
         for pair in report['runs']:
             for arm, row in pair['arms'].items():
@@ -115,14 +117,23 @@ def compare(project, root, design, *, benchmark, limit, expect_inventory):
                     cases = sorted({case for case, _ in labels})
                     if len(cases) != report['cases']:
                         raise ValueError('Case count differs from the benchmark declaration.')
-                levels[arm].append(seeds._mean(seeds._case_means(panel)))
+                scores = seeds._case_means(panel)
+                levels[arm].append(seeds._mean(scores))
+                if retained is not None:
+                    retained[arm].append(scores)
                 if arm == arms[0]:
                     control = panel
                 else:
                     gaps[arm].append(seeds._case_means(panel, control))
     report['levels'] = {arm: dict(mean=seeds._mean(scores), by_seed=scores) for arm, scores in levels.items()}
     report['comparisons'] = []
+    if retained is not None:
+        positions = {case: i for i, case in enumerate(cases)}
     for arm, values in gaps.items():
-        losses, _, _ = seeds._regressions(cases, values, report['better'], limit, None)
+        losses, _, ranked = seeds._regressions(cases, values, report['better'], limit, None)
+        if retained is not None:
+            selected = [row['case'] for row in losses['regressions']] if follow else case_ids
+            losses['case_details'] = seeds._seed_case_details(positions, selected, ranked, retained[arms[0]],
+                                                             retained[arm], values)
         report['comparisons'].append(dict(candidate=arm, **seeds._summary(values), **losses))
     return report
