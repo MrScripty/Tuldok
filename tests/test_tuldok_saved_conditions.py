@@ -701,6 +701,9 @@ class Conditions(unittest.TestCase):
         self.assertEqual(json.loads(cli.stdout), report)
         self.assertEqual([r['candidate'] for r in report['comparisons']], ['y', 'z'])
         self.assertEqual(report['comparisons'][1]['seed']['tied'], 2)
+        y, z = self.seeds(arms=['arm', 'x', 'y', 'z'], follow=True, limit=1)['comparisons']
+        self.assertEqual(y['case_details'][0]['case'], '2')
+        self.assertEqual(z['case_details'], [])
         text = run(*args, database=False).stdout
         self.assertIn('Matched seeds · 0 better · 2 worse · 0 tied', text)
         self.assertIn('Largest loss · seed 9 · +2.125', text)
@@ -904,6 +907,75 @@ class Conditions(unittest.TestCase):
         self.assertIsNone(test([0.]*32)['p_two_sided'])
         self.assertEqual(test([1.]*7+[-1.]+[0.]*24)['p_two_sided'], 18/256)
         self.assertEqual(test([1.]*32)['p_two_sided'], 2/2**32)
+
+    def test_follow_cases_uses_primary_ids_and_preserves_group_means_and_ranks(self):
+        self.with_second_metric()
+        self.complete_copy()
+        with (patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture,
+              patch.object(saved_products, '_verify_run', wraps=saved_products._verify_run) as verify,
+              patch.object(saved_cases, 'benchmark_definition', wraps=saved_cases.benchmark_definition) as history):
+            report = self.paired_metrics(limit=1, follow=True, verify_inputs=True)
+        self.assertEqual((capture.call_count, verify.call_count, history.call_count), (4, 5, 1))
+        self.assertEqual([r['seed'] for r in report['runs']], [2, 9])
+        a, b = [metric['comparisons'][0] for metric in report['metrics']]
+        self.assertEqual(a['case_details'], [dict(case='2', baseline=[200., 200.], candidate=[200.5, 202.25],
+                                                   by_seed=[.5, 2.25], mean=1.375, regression_rank=1)])
+        self.assertEqual(b['regressions'][0]['case'], '1')
+        self.assertEqual(b['case_details'], [dict(case='2', baseline=[10., 10.], candidate=[8., 12.],
+                                                   by_seed=[-2., 2.], mean=0., regression_rank=None)])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'seconds',
+                '--arms', 'arm', 'x', 'y', '--limit', '1', '--follow', '--verify-inputs')
+        answer = run(*args, '--json', database=False)
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        self.assertEqual(json.loads(answer.stdout), report)
+        text = run(*args, database=False).stdout
+        self.assertIn('seed 2', text)
+        self.assertIn('seed 9', text)
+        self.assertIn('x 10', text)
+        self.assertIn('y 8', text)
+        self.assertIn('no mean loss', text)
+        for row in (a, b):
+            del row['case_details']
+        self.assertEqual(report, self.paired_metrics(limit=1, verify_inputs=True))
+
+    def test_named_cases_can_be_below_limit_improved_or_tied(self):
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--limit', '1', '--case', '1', '--case', '2', '--json')
+        report = self.seeds(limit=1, case_ids=['1', '2'])
+        self.assertEqual(json.loads(run(*args, database=False).stdout), report)
+        first, second = report['comparisons'][0]['case_details']
+        self.assertEqual((first['case'], second['case']), ('1', '2'))
+        self.assertEqual((first['regression_rank'], second['regression_rank']), (2, 1))
+        self.assertEqual(first['by_seed'], [.25, 2.])
+        reverse = dict(arms=['arm', 'y', 'x'])
+        self.assertEqual(self.seeds(**reverse, follow=True)['comparisons'][0]['case_details'], [])
+        gain, = self.seeds(**reverse, case_ids=['1'])['comparisons'][0]['case_details']
+        self.assertIsNone(gain['regression_rank'])
+        self.assertEqual(gain['by_seed'], [-.25, -2.])
+        for options in [('--case', 'absent'), ('--case', '2'), ('--follow',)]:
+            failure = run(*args, *options, database=False)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertEqual(failure.stdout, '')
+
+    def test_case_details_subtract_before_averaging_and_fail_closed(self):
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == '1' and row['group']['read'] == 'a':
+                    row['value'] = 1e25
+        self.save()
+        detail, = self.seeds(case_ids=['1'])['comparisons'][0]['case_details']
+        self.assertEqual(detail['baseline'], detail['candidate'])
+        self.assertEqual(detail['by_seed'], [.75, 2.5])
+        for bad in ('1', [], [None], [[]], ['1', '1'], ['absent'], [str(i) for i in range(201)]):
+            with self.subTest(bad=bad), self.assertRaises(v1.Error):
+                self.seeds(case_ids=bad)
+        for options in (dict(follow=1), dict(follow=True, case_ids=['1'])):
+            with self.assertRaises(v1.Error):
+                self.seeds(**options)
+        self.complete_copy()
+        (self.outputs/('a'*32)/'payload').write_text('changed')
+        with self.assertRaises(v1.Error):
+            self.seeds(follow=True, verify_inputs=True)
 
     def test_seed_metrics_join_cases_before_limit_and_check_each_output_once(self):
         self.with_second_metric()

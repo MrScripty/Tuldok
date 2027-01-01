@@ -1011,23 +1011,26 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
 
 
 def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string',
-                        verify_inputs=False, expect_inventory=None):
+                        verify_inputs=False, expect_inventory=None, case_ids=None, follow=False):
     """Compare complete saved arms by committed seed and rank mean case losses, without a database."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seeds(project, Path(directory), benchmark, metric, arms=arms,
+                                              case_ids=case_ids, follow=follow,
                                               seed_key=seed_key, limit=limit, arm_type=arm_type,
                                               verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
-def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, seed_key='seed', limit=20,
+def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, case_ids=None, follow=False,
+                               seed_key='seed', limit=20,
                                arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None):
     """Compare one to eight saved outcomes on matched seeds and count joint losses before truncation."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
+                                                     case_ids=case_ids, follow=follow,
                                                      seed_key=seed_key, limit=limit, arm_type=arm_type,
                                                      verify_inputs=verify_inputs, expect_inventory=expect_inventory,
                                                      paired_change=paired_change)
@@ -1120,6 +1123,11 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
 
 
 def _seed_verification_options(seeds):
+    seeds['arguments']['properties'].update(
+        follow=dict(type='boolean', description='Show each displayed primary regression by seed on every metric.'),
+        case_ids=dict(type='array', minItems=1, maxItems=200, uniqueItems=True, items=dict(type='string', minLength=1)))
+    seeds['arguments']['not'] = dict(required=['case_ids', 'follow'], properties=dict(follow=dict(const=True)))
+    seeds['optional_comparison_keys'] = ['case_details']
     seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
                                            expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
     seeds['optional_result_keys'] = ['arm_type', 'verified_inputs', 'fit_inputs']
