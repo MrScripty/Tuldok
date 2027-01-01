@@ -38,14 +38,16 @@ Check the planned work and the [design](design.json). Substitute the
 preview's review ID below. Each save creates ordinary project files.
 Inspect the generated files before committing. Review each build before
 confirming it. Expect zero GPU steps, one dataset, 12 fits and a
-validation benchmark that runs once per fit.
+validation benchmark that runs once per fit. The `--plan` check
+compares the generated files with the study before listing work.
+If you edited a template, review any mismatch before building.
 
 ```bash
 curves_matrix --save REVIEW_ID
 git -C "$root" add project
 git -C "$root" diff --cached --stat
 git -C "$root" commit -m 'Fit three variants with four paired seeds'
-curves_project plan benchmarks/curves-validation
+curves_matrix --plan
 curves_project build benchmarks/curves-validation
 curves_matrix --report
 curves_project status
@@ -76,7 +78,7 @@ confirm that only the final benchmark will be added.
 curves_matrix --finalist "$candidate" --save NEW_REVIEW_ID
 git -C "$root" add project
 git -C "$root" commit -m 'Evaluate the chosen variant on unseen cases'
-curves_project plan benchmarks/curves-final
+curves_matrix --finalist "$candidate" --plan
 curves_project build benchmarks/curves-final
 curves_matrix --finalist "$candidate" --report
 python examples/ablation-matrix/verify.py "$root" "$candidate"

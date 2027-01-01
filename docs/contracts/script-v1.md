@@ -1465,6 +1465,18 @@ error means the checked pair is no longer available as current evidence.
 Refresh the report and review the change. Keep older and incomplete
 examples without a selection as recorded observations.
 
+## Check a generated matrix before building
+
+After committing [the generated study](project-folder.md#matched-seed-and-ablation-matrices),
+use `v1.matrix(folder, design, plan=True)`. This local call returns
+the same build plan shape as `Project.plan` for the generated benchmark.
+It requires a database and runs no training or evaluation. Supply
+`finalist="relu"` for a saved final benchmark with that selection.
+Choose exactly one of planning, reporting or saving. Omitting all
+three previews new definitions as before. A definition conflict names
+the first affected reference in `Error.references`. The agent operation
+`matrix_report` still requires completed results.
+
 ## Limit work to explicit targets
 
 Use `targets_only=True` with both `Project.plan(*targets)` and

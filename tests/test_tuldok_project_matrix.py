@@ -435,7 +435,10 @@ class Managed(BuildCase):
         target = self.save()
         with v1.Project(self.folder) as project:
             usual = project.plan(target)
-        checked = self.matrix(plan=True)
+        route = v1.capabilities()['matrix']['build_plan']
+        self.assertEqual(route['result'], 'Project.plan')
+        self.assertEqual(route['cli'], 'tu matrix --plan')
+        checked = self.matrix(**{route['argument']: True})
         self.assertEqual(checked['targets'], [target])
         self.assertEqual(checked['review'], usual['review'])
         self.assertEqual(checked['steps'], usual['steps'])
@@ -484,6 +487,22 @@ class Managed(BuildCase):
         self.assertIn('matrix identity', refused.stderr)
         self.assertNotIn('private-evaluator-value', refused.stderr)
         self.assertFalse(self.runs())
+
+    def test_matrix_plan_flags_new_validation_runs_without_reading_final_scores(self):
+        target = self.build_matrix()
+        with self.opened() as project:
+            project.save()
+        self.commit('Keep original validation.')
+        final = self.save(finalist='wide')
+        self.write_code('score.py', SCORE + '\n# Recheck validation on the same inputs.\n')
+        self.commit('Re-evaluate validation.')
+        self.assertTrue(self.build(target, extra_env={'PYTHONPATH': str(REPOSITORY)})['ok'])
+        before = self.runs()
+        result = self.matrix(plan=True, finalist='wide')
+        self.assertEqual(result['targets'], [final])
+        self.assertEqual(result['counts']['build'], 1)
+        self.assertTrue(any('validation runs changed' in n for n in result['notes']))
+        self.assertEqual(self.runs(), before)
 
     def test_matrix_plan_detects_unsaved_recipe_and_changed_final_panel(self):
         target = self.build_matrix()
