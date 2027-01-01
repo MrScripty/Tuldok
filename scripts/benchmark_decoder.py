@@ -24,7 +24,8 @@ REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json':
                      'b48-decoder.json': DECODER_GPU_RUNNER, 'b48-joint-decoder.json': DECODER_GPU_RUNNER,
                      'g39-decoder.json': DECODER_GPU_RUNNER, 'r39-decoder.json': DECODER_GPU_RUNNER,
                      'r43-decoder.json': DECODER_GPU_RUNNER, 'r58-decoder.json': DECODER_GPU_RUNNER,
-                     'g44-decoder.json': DECODER_GPU_RUNNER, 'g23a-decoder.json': SHARED_RUNNER}
+                     'g44-decoder.json': DECODER_GPU_RUNNER, 'l4-decoder.json': DECODER_GPU_RUNNER,
+                     'g23a-decoder.json': SHARED_RUNNER}
 RECOMPUTATION_RECORDS = (*REFERENCE_RUNNERS, 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 
 
@@ -116,6 +117,10 @@ def recomputation_reference(sources, original, recompute):
                and report['settings'] == original['settings']
                and 'summary' in report and len(report['trials']) == 8,
                'Unknown decoder source or inconsistent reference evidence.')
+    if name == 'l4-decoder.json':
+        expected = '6833b98358a804e713ec8733e46f380932480ada0dae8402e95fbb758c49810c'
+        b1.require(all(r.get('validation_trace') == expected for r in report['trials']),
+                   'Missing or changed validation trace.')
     ranking = original['workflows']['direct']['requests'][0]['ranking']
     pairs = [(1, 'direct'), (2, 'tuldok'), (3, 'direct'), (4, 'tuldok')]
     for mode in ('standard', 'recompute'):
