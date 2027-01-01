@@ -236,3 +236,5 @@ integrates the saved actions and recomputes cumulative cost. The
 untrained network and zero thrust are weak controls.
 The [steering follow-up](steering/) compares the same policies with
 feedback and optimal actions on the original and fresh starts.
+The [veto experiment](veto/) tests which controller can choose
+useful occasions to skip thrust given the same vehicle history.

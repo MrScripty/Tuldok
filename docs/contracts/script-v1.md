@@ -313,6 +313,34 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+### Separate fresh and historical cases
+
+If a benchmark labels fresh cases with `fresh-`, both saved seed
+readers accept `case_subset={"prefix": "fresh-", "count": 512}`.
+Choose the prefix and expected count before looking at outcomes.
+
+```python
+fresh = v1.compare_saved_seed_metrics(
+    "project", "outputs", "lottery", ["lottery", "learned"],
+    arms=["signal", "constant", "clock"], verify_inputs=True,
+    paired_change="describe", case_subset={"prefix": "fresh-", "count": 512},
+)
+print(fresh["case_subset"], fresh["paired_change"]["by_seed"])
+```
+
+The prefix matches literal, case-sensitive characters at the start of
+each case ID. It must be printable and contain a non-space character.
+The count must be a positive integer. Missing or extra matches stop
+the request. The response adds `case_subset` with the prefix, count and
+`declared_cases` for the full benchmark. Top-level `cases`, readings
+per run, levels, changes and rankings cover the selected cases. All
+original seeds and run identities remain. The reader still requires
+the full aligned panel and applies the same input limits. Equal counts
+alone cannot guarantee identical membership across exports. Pin the
+inventory when comparing results from the same export.
+When following cases, ranks and details use the selected cases only.
+Asking for a specific case outside the subset fails.
+
 ## Follow individual cases
 
 Both `compare_saved_seeds` and `compare_saved_seed_metrics` accept

@@ -434,10 +434,10 @@ def _seed_case_details(positions, selected, losses, base, candidate, gaps):
 
 def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string',
                   case_ids=None, follow=False,
-                  verify_inputs=False, expect_inventory=None):
+                  verify_inputs=False, expect_inventory=None, case_subset=None):
     report = compare_seed_metrics(project, root, benchmark, [metric], arms=arms, seed_key=seed_key,
                                   limit=limit, arm_type=arm_type, case_ids=case_ids, follow=follow, verify_inputs=verify_inputs,
-                                  expect_inventory=expect_inventory)
+                                  expect_inventory=expect_inventory, case_subset=case_subset)
     single, = report.pop('metrics')
     for row in single['comparisons']:
         del row['unanimous_regressions']
@@ -531,9 +531,24 @@ def _paired_change(metrics, changes, mode, within):
     return result
 
 
+def _check_seed_metric_budget(evaluations, cases, metrics):
+    # A complete panel needs every case on every fit for each outcome.
+    # Groups may add readings, so the reader must still count the actual rows.
+    minimum = evaluations * cases * metrics
+    if minimum <= study_limits.MAX_ROWS:
+        return
+    detail = (f"{evaluations:,} evaluations × {cases:,} cases × {metrics} metric{'s' if metrics > 1 else ''} "
+              f"require at least {minimum:,} readings. The limit is {study_limits.MAX_ROWS:,}. ")
+    if evaluations * cases <= study_limits.MAX_ROWS:
+        detail += 'Choose fewer metrics. Keep paired outcomes and any joint tests together.'
+    else:
+        detail += 'Even one metric exceeds the limit. Use a smaller complete benchmark.'
+    raise ValueError(detail + ' The display limit only changes the ranking length.')
+
+
 def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
                          case_ids=None, follow=False,
-                         verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None):
+                         verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None, case_subset=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
     if type(follow) is not bool or (follow and case_ids is not None):
         raise ValueError('Choose either named cases or follow the primary regressions.')
@@ -549,6 +564,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         raise ValueError('Choose different settings for the seed and arm.')
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose 1 to 200 regressed cases per comparison.')
+    subset = _case_subset(case_subset) if case_subset is not None else None
     pairs = _change_pairs(arms, metrics, paired_change, metric_pairs)
     if paired_change == 'independent-seeds' and verify_inputs is False:
         verify_inputs = True
@@ -556,12 +572,13 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type,
                 verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, doc, directions = result
+        _check_seed_metric_budget(len(roster) * (len(arms)-1), context['cases'], len(metrics))
         changes = {pair: [] for pair in pairs}
         within = {pair: {label: [] for label in arms[1:]} for pair in pairs} if paired_change == 'by-arm' else {}
         signs = {pair: _change_direction(doc, pair, directions) for pair in pairs}
         if paired_change == 'independent-seeds':
             _check_seed_fits(context, roster)
-        labels, cases = {}, None
+        labels, all_cases, readings = {}, None, {}
         levels = {key: {label: [] for label in arms[1:]} for key in metrics}
         retained = {key: {label: [] for label in arms[1:]} for key in metrics} if follow or case_ids else None
         gaps = {key: {label: [] for label in candidates} for key in metrics}
@@ -576,9 +593,16 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                         ids = sorted({case for case, _ in panel})
                         if len(ids) != context['cases']:
                             raise ValueError('Case count differs from the benchmark declaration.')
-                        if cases is not None and ids != cases:
+                        if all_cases is not None and ids != all_cases:
                             raise ValueError('Case IDs differ across metrics.')
-                        cases = ids
+                        all_cases = ids
+                    if subset:
+                        panel = {k: v for k, v in panel.items() if k[0].startswith(subset['prefix'])}
+                        if key not in readings:
+                            count = len({case for case, _ in panel})
+                            if count != subset['count']:
+                                raise ValueError(f"Case prefix matched {count} cases. Expected {subset['count']}.")
+                    readings[key] = len(panel)
                     scores = _case_means(panel)
                     levels[key][label].append(_mean(scores))
                     if retained is not None:
@@ -591,6 +615,8 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                             candidate[key] = panel
             for pair, direction in signs.items():
                 before, after = pair
+                if subset and labels[before] != labels[after]:
+                    raise ValueError('A paired change needs the same cases and group labels across both metrics.')
                 changes[pair].append(_relative_gain(candidate[before], candidate[after],
                                                     controls[before], controls[after], direction))
                 if within:
@@ -606,6 +632,11 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
             if paired_change == 'independent-seeds':
                 _adjust_holm([result['sign_test'] for result in results])
             context['paired_changes'] = results
+    cases = all_cases
+    if subset:
+        cases = [case for case in all_cases if case.startswith(subset['prefix'])]
+        context['case_subset'] = dict(subset, declared_cases=context['cases'])
+        context['cases'] = len(cases)
     reports, primary = [], {}
     selected = {}
     if retained is not None:
@@ -621,11 +652,22 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                                                            retained[key][baseline], retained[key][label], matrix)
             primary.setdefault(label, sets)
             comparisons.append(dict(candidate=label, **_summary(matrix), **losses))
-        reports.append(dict(metric=key, better=better, readings_per_run=len(labels[key]),
+        reports.append(dict(metric=key, better=better, readings_per_run=readings[key],
                             levels={k: dict(by_seed=v, mean=_mean(v)) for k, v in levels[key].items()},
                             comparisons=comparisons))
     return dict(format='tuldok_saved_seed_metrics_v1', **context, metrics=reports,
                 runs=[dict(seed=seed, arms=group) for seed, group in roster.items()])
+
+
+def _case_subset(selection):
+    if not isinstance(selection, dict) or selection.keys() != {'prefix', 'count'}:
+        raise ValueError('Give a case prefix and expected count.')
+    prefix, count = selection['prefix'], selection['count']
+    if not isinstance(prefix, str) or not prefix.strip() or not prefix.isprintable():
+        raise ValueError('Give a nonempty printable case prefix.')
+    if type(count) is not int or count < 1:
+        raise ValueError('Expect a positive number of matching cases.')
+    return dict(prefix=prefix, count=count)
 
 
 def readings(row, read, labels):

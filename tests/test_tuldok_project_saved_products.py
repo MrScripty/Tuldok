@@ -503,6 +503,41 @@ class OfflineCopy(unittest.TestCase):
             self.assertIn(label, text.stdout)
         self.assertFalse(v1.capabilities()['saved_weight_scan']['requires_database'])
 
+    def test_saved_scan_checks_both_copies_of_the_same_run_concurrently(self):
+        import shutil
+        import threading
+
+        self.state.write_bytes(b'x' * (2 * integrity.CHUNK))
+        _, ref, index, *_ = self.models()
+        left, right = (shutil.copytree(self.target, self.target.with_name(name)) for name in ('left', 'right'))
+        barrier = threading.Barrier(2, timeout=5)
+        digest = integrity._digest
+        checked = []
+
+        def overlap(path, *args, **kwargs):
+            if Path(path).name == 'state':
+                checked.append(Path(path))
+                barrier.wait()
+            return digest(path, *args, **kwargs)
+
+        with patch.object(integrity, '_digest', overlap), patch.object(os, 'sched_getaffinity', return_value={0, 1}):
+            result = v1.compare_saved_weights(left, ref, index, ref, index, other_directory=right, engine='exact')
+        self.assertTrue(result['total']['identical'])
+        states = [root / self.row['run_id'] / '.checkpoints' / 'state' for root in (left, right)]
+        self.assertCountEqual(checked, states)
+        states[1].write_bytes(b'changed')
+        with self.assertRaisesRegex(v1.Error, 'differs from run'):
+            v1.compare_saved_weights(left, ref, index, ref, index, other_directory=right)
+
+    def test_saved_scan_rejects_a_link_before_reading_ahead_on_either_tree(self):
+        args = self.models()
+        second = self.target / ('111111' + '2' * 26)
+        elsewhere = second.rename(self.source.with_name('elsewhere'))
+        second.symlink_to(elsewhere)
+        with patch.object(integrity.ReadAhead, '__call__', side_effect=AssertionError('unexpected read')):
+            with self.assertRaisesRegex(v1.Error, 'without links'):
+                v1.compare_saved_weights(*args)
+
     def test_saved_scan_checks_selection_and_complete_output_digest(self):
         args = self.models()
         for selector in ('111111', '11111', 'a' * 32, '../outside', ''):

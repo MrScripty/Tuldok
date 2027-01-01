@@ -5398,6 +5398,15 @@ commits, subjects and digests. Python and CLI `--json` return that
 inventory. As with other saved products, protect the inventory and
 keep the complete project separately for reproduction.
 
+When preparing an export or selecting a subset, Tuldok may copy
+and check independent files of at least 1 MiB concurrently. It uses
+up to three transfer workers when CPU affinity allows, with serial
+copying on one CPU. Small files stay on the calling thread. Expect
+the same space requirement for a full independent copy. Workers read
+back the destination, and the final tree check includes every file
+and empty directory. An interruption can leave several files in
+progress. A directory without `products.json` is incomplete.
+
 #### Carry saved products through Git
 
 Git omits empty directories. Tuldok includes them in each output's
@@ -7457,7 +7466,39 @@ Inspect individual groups before attributing a finding to one readout.
 
 The request shares the 64 MiB results and 200,000 selected reading
 limits across all outcomes. Any failed check stops the entire request.
+Multiply evaluations by declared cases by selected metrics for a
+lower bound. A panel of 64 evaluations × 512 cases × 8 metrics needs
+at least 262,144 readings. Tuldok can refuse it before parsing scores.
+Grouped readings may still exceed the budget during parsing. Reducing
+`--limit` only shortens the displayed rankings.
+
+For separate descriptive questions, select fewer outcomes per request
+and pin the same inventory. Keep each before/after pair together.
+Separate requests cannot establish joint regression counts or provide
+a common correction for multiple tests. Each request still needs
+the results files to fit within the byte limit.
+
 See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
+
+##### Restrict the comparison to a known set of cases
+
+When a benchmark contains both fresh and historical cases, compute
+the statistics for just the fresh cases by giving their literal ID
+prefix and expected count. For example, the steering lottery study
+contains 512 of each.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" lottery \
+  --metrics lottery learned --arms signal constant clock \
+  --paired-change describe --case-prefix fresh- 512 --verify-inputs
+```
+
+The reader checks all 1,024 cases and refuses the comparison unless
+exactly 512 match. The report names the selection and uses these 512
+cases for the means, paired changes and rankings. The display limit
+only changes the length of the ranked list. Repeating the comparison
+for another prefix reuses the fits. Separate requests share no
+multiple-testing correction. See the [Python contract](script-v1.md#separate-fresh-and-historical-cases).
 
 ##### Which arm benefits more from a change?
 
