@@ -942,6 +942,103 @@ class Conditions(unittest.TestCase):
         self.assertEqual(change['by_arm']['x']['by_seed'], [-1.5, -1.5])
         self.assertEqual(change['by_arm']['y']['by_seed'], [-.5, -.5])
 
+    def speed_panels(self, better='lower'):
+        self.one_arm(better)
+        doc = json.loads(self.definition.read_bytes())
+        doc['cases']['count'] = 4
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            original = data['values']
+            data['values'] = [dict(row, case='base-'+row['case']) for row in original]
+            data['values'] += [dict(row, case='fast-'+row['case'], value=row['value']+
+                                    (4 if row['case'] == '1' and row['metric'] == 'after' else 0))
+                               for row in reversed(original)]
+        self.save()
+        return dict(prefix='base-', paired_prefix='fast-', count=2)
+
+    def test_paired_prefixes_match_by_suffix_before_averaging_cases(self):
+        selection = self.speed_panels()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.single(case_subset=selection, follow=True)
+        self.assertEqual(capture.call_count, 2)
+        self.assertEqual(report['cases'], 2)
+        self.assertEqual(report['case_subset'], dict(selection, declared_cases=4))
+        change = report['paired_change']
+        self.assertEqual(change['by_seed'], [3., -1.])
+        paired = change.pop('paired_subset')
+        self.assertEqual(paired['by_seed'], [1., -3.])
+        self.assertEqual(paired['difference']['by_seed'], [-2., -2.])
+        self.assertEqual(paired['opposite_indices'], [])
+        report['case_subset'].pop('paired_prefix')
+        self.assertEqual(report, self.single(case_subset=dict(prefix='base-', count=2), follow=True))
+        with self.assertRaisesRegex(v1.Error, 'readings'):
+            self.single(case_subset=selection, reading_limit=39)
+        self.assertEqual(self.single(case_subset=selection, reading_limit=40)['paired_change']['paired_subset'], paired)
+
+    def test_paired_prefix_direction_cli_and_winner_changes(self):
+        selection = self.speed_panels('higher')
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == 'fast-1' and row['metric'] == 'after':
+                    row['value'] += 4
+        self.save()
+        result = self.single(case_subset=selection, metric_pairs=[['error', 'after']])
+        paired = result['paired_changes'][0]['paired_subset']
+        self.assertEqual(paired['opposite_indices'], [0])
+        self.assertEqual(paired['difference']['by_seed'], [4., 4.])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'y', '--paired-change', 'within-arm', '--pair', 'error', 'after')
+        prefix = ('--case-prefix', 'base-', '2', '--paired-prefix', 'fast-')
+        self.assertEqual(json.loads(run(*args, *prefix, '--json', database=False).stdout), result)
+        text = run(*args, *prefix, database=False).stdout
+        self.assertIn("Matched 'fast-'", text)
+        self.assertIn('difference in improvement +4', text)
+        self.assertIn('Winner changed on seeds 2', text)
+        for bad in (prefix[-2:], (*prefix, *prefix[-2:])):
+            cmd = run(*args, *bad, '--json', database=False)
+            self.assertEqual((cmd.returncode, cmd.stdout), (1, ''))
+
+    def test_paired_prefix_difference_precedes_rounding_and_respects_ties(self):
+        selection = self.speed_panels('higher')
+        for data in self.files:
+            for row in data['values']:
+                row['value'] = 1e18 if row['metric'] == 'after' else float(row['case'].startswith('base-'))
+        self.save()
+        change = self.single(case_subset=selection)['paired_change']
+        paired = change['paired_subset']
+        self.assertEqual(change['mean'], paired['mean'])
+        self.assertEqual(paired['difference']['mean'], 1.)
+        for data in self.files:
+            for row in data['values']:
+                if row['case'].startswith('fast-'):
+                    row['value'] = 0.
+        self.save()
+        self.assertFalse(self.single(case_subset=selection)['paired_change']['paired_subset']['opposite_indices'])
+
+    def test_paired_prefix_refuses_ambiguous_or_unmatched_keys_and_other_modes(self):
+        sel = self.speed_panels()
+        for prefix in [False, None, '', 'base', 'base-', 'base-1', 'none-', 'fast-1', 'fast-\n']:
+            with self.subTest(prefix=prefix), self.assertRaises(v1.Error):
+                self.single(case_subset=dict(sel, paired_prefix=prefix))
+        with self.assertRaisesRegex(v1.Error, 'within-arm'):
+            self.change(case_subset=sel)
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == 'fast-2':
+                    row['case'] = 'fast-3'
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'suffix'):
+            self.single(case_subset=sel)
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == 'fast-3':
+                    row['case'] = 'fast-2'
+                    row['group'] = dict(read='a', move='turn')
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'group'):
+            self.single(case_subset=sel)
+
     def test_case_subset_changes_denominators_and_paired_results_but_keeps_the_roster(self):
         self.change_fixture()
         before = self.change()

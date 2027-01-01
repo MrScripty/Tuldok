@@ -451,6 +451,11 @@ class PublicOfflineEvidence(unittest.TestCase):
              [dict(factors=['a', 'a']), dict(anchor=True), dict(majority='both')]),
             ('products', dict(directory='a', other_directory='b', check_weights='numpy'),
              [dict(check_weights='exact'), dict(limit=10001)]),
+            ('seed_metrics', dict(project='project', directory='outputs', benchmark='score',
+                                  metrics=['before', 'after'], arms=['arm', 'x'], paired_change='within-arm',
+                                  case_subset=dict(prefix='base-', paired_prefix='fast-', count=3)),
+             [dict(case_subset=dict(prefix='base-', paired_prefix='', count=3)),
+              dict(arms=['arm', 'x', 'y'], paired_change='describe')]),
             ('weights', dict(weights, engine='exact', select_layers=['w']),
              [dict(select_layers=['w', 'w']), dict(engine='unknown')]),
         ):

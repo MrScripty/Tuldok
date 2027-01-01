@@ -1237,6 +1237,12 @@ def _with_paired_change(spec):
         'then': dict(properties=dict(arms=dict(maxItems=2))),
         'else': dict(properties=dict(arms=dict(minItems=3))),
     }]
+    args['properties']['case_subset']['properties']['paired_prefix'] = dict(
+        type='string', minLength=1, description='Match nonempty case suffixes in another within-arm condition.')
+    args['allOf'].append({
+        'if': dict(required=['case_subset'], properties=dict(case_subset=dict(required=['paired_prefix']))),
+        'then': dict(required=['paired_change'], properties=dict(paired_change=dict(const='within-arm'))),
+    })
     args['dependentRequired'] = dict(metric_pairs=['paired_change'])
     args['if'] = dict(required=['paired_change'])
     args['then'] = dict(properties=dict(metrics=dict(minItems=2), arms=dict(maxItems=3)))
