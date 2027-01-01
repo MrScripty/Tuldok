@@ -87,6 +87,19 @@ async function verifyLibraryStartup() {
       assert.equal(view.label(query),g===graph ? 'Search library · 1 matching study' : 'Research library · check saved map');
     }
   }
+  // Each inventory is valid alone. Copies must agree on outputs and input roles.
+  for (const copy of [graph,{...graph,products:[source,{...fit,content_sha256:'b'.repeat(64)}]},
+      {...graph,inputs:{...graph.inputs,[fitId]:{validation:edge}}}]) {
+    const view = start('owner');
+    const studies = [graph,copy].map((g,i)=>{
+      const digest = String(i).repeat(64);
+      return {id:'run-'+i,title:'Fit '+i,links:{},models:[],project,revision,
+        savedResults:[{...graphReceipt,sha256:digest}],runGraphs:{[digest]:g}};
+    });
+    view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies})});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(view.label(fitId),copy===graph ? 'Search library · 2 matching studies' : 'Research library · check saved map');
+  }
   const prior = {...source,reference:'benchmarks/earlier',subject:'left'};
   const later = {...fit,reference:'benchmarks/later',subject:'right'};
   const evaluations = {...graph,products:[prior,later],inputs:{[dataId]:{},[fitId]:{}}};

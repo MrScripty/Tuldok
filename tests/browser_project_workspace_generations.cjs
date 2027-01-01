@@ -485,6 +485,63 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
     }
     input.files = files.files; input.dispatchEvent(new Event('change'));
   })()`);
+  {
+    // Two fits have the same recipe, commit and output digest. Only the second was reused.
+    const source = withRuns[0], graph = source.runGraphs['9'.repeat(64)];
+    const [first,score] = graph.products, fit = {...first,run_id:'1'.repeat(32)};
+    const original = {...score,run_id:'2'.repeat(32)}, later = {...score,commit:'a'.repeat(40),run_id:'3'.repeat(32)};
+    const inventory = (projectId,run) => ({...graph,project_id:projectId,products:[fit,run],inputs:{
+      [fit.run_id]:{},[run.run_id]:{'{recipe}':{reference:recipe.id,run_id:fit.run_id,output:null}}
+    }});
+    const receipt = (run,digit,recipes=0) => ({...source.savedResults[0],sha256:digit.repeat(64),
+      revision:run.commit,recipes,benchmarks:1});
+    const savedFit = {...source,title:'Both fits',
+      savedResults:[...source.savedResults,receipt(original,'1',1)],
+      runGraphs:{...source.runGraphs,['1'.repeat(64)]:inventory(project.id,original)}};
+    const evaluation = (id,projectId,run) => study(id,id,{},{
+      project:projectId,revision:run.commit,savedResults:[{...receipt(run,'2'),project:projectId}],
+      runGraphs:{['2'.repeat(64)]:inventory(projectId,run)}});
+    const reuse = evaluation('Reuse',project.id,later);
+    const separate = evaluation('Separate','b'.repeat(32),{...later,run_id:'4'.repeat(32)});
+    const outside = evaluation('Outside',project.id,{...later,run_id:'0'.repeat(32)});
+    await loadFiles([['first.json',[savedFit,reuse,separate]],['second.json',[outside]]]);
+    const visit = title=>evaluate("Array.from(document.querySelectorAll('.library-studies button')).find(b=>b.textContent.startsWith("+JSON.stringify(title)+"))?.click()");
+    await until(()=>evaluate("document.querySelector('.library-studies').textContent.includes('Outside')"),'reuse files');
+    await visit('Reuse');
+    assert.equal(await pickedRun(),later.run_id);
+    assert.ok(await press('.library-run-input'));
+    assert.equal(await pickedRun(),fit.run_id);
+    const uses = () => evaluate("Array.from(document.querySelectorAll('.library-run-consumer'),b=>b.querySelector('small:last-child').textContent).sort()");
+    const inventories = () => evaluate("Array.from(document.querySelectorAll('.library-run-details details:last-child code'),n=>n.textContent).slice(1).sort()");
+    assert.deepEqual(await inventories(),['1'.repeat(64),'2'.repeat(64)]);
+    assert.deepEqual(await uses(),[original.run_id,later.run_id]);
+    assert.ok(await press('.library-run-model'));
+    assert.equal(await pickedRun(),fit.run_id);
+    assert.equal(await selected(),recipe.id);
+    assert.ok(await evaluate("document.activeElement.matches('.library-runs select')"));
+    assert.deepEqual(await uses(),[original.run_id,later.run_id]);
+    await evaluate("Array.from(document.querySelectorAll('.library-run-consumer')).find(b=>b.textContent.includes('Reuse')).click()");
+    assert.equal(await pickedRun(),later.run_id);
+    assert.ok(await evaluate("document.querySelector('.library-studies [aria-current]').textContent.startsWith('Reuse')"));
+    await press('.library-run-input');
+    await evaluate("Array.from(document.querySelectorAll('.library-run-consumer')).find(b=>b.textContent.includes('Both fits')).click()");
+    assert.equal(await pickedRun(),original.run_id);
+    await press('.library-run-input');
+    assert.equal(await pickedRun(),fit.run_id);
+    await loadStudies([reuse,{...reuse,id:'copy',title:'Duplicate'},savedFit]);
+    await until(()=>evaluate("document.querySelector('.library-studies').textContent.includes('Duplicate')"),'ambiguous consumer');
+    await visit('Both fits');
+    await evaluate(`(() => {
+      const selector = document.querySelector('.library-runs select');
+      selector.value = ${JSON.stringify(fit.run_id)};
+      selector.dispatchEvent(new Event('change'));
+    })()`);
+    assert.deepEqual(await inventories(),['1'.repeat(64),'2'.repeat(64)]);
+    assert.equal(await pickedRun(),fit.run_id);
+    assert.deepEqual(await uses(),[original.run_id,later.run_id]);
+    assert.equal(await evaluate("document.querySelectorAll('button.library-run-consumer').length"),1);
+    check('Exact fit reuse crosses inventories once, without crossing projects, files or ambiguous studies');
+  }
   await loadFiles([['a.json',studyMap],['b.json',otherMap]]);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Other origin')"), 'separate files');
   await press(branchView);

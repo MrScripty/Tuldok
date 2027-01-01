@@ -236,30 +236,42 @@ window.LabLibrary = (() => {
         const identity = study.project+' '+id;
         const signature = JSON.stringify([row.reference,row.subject,row.commit,row.content_sha256,
           inputs.map(([key,e])=>[key,e.run_id,e.output])]);
-        require(!identities.has(identity) || identities.get(identity)===signature);
-        identities.set(identity,signature);
-        if (!all.has(id)) all.set(id,{row,inputs,consumers:[],copies:[]});
-        all.get(id).copies.push(digest);
+        // Inventories overlap. Share one consistent record within this file and project,
+        // but keep each study's own choices for search and the run selector.
+        if (!identities.has(identity)) {
+          identities.set(identity,{project:study.project,signature,row,inputs,consumers:[],copies:new Set()});
+        }
+        const run = identities.get(identity);
+        require(run.signature===signature);
+        run.copies.add(digest);
+        all.set(id,run);
       }
     }
+    const local = [...all.values()].filter(item=>item.row.commit===study.revision);
+    if (local.length) {
+      terms.push('recorded runs');
+      recorded.set(study,{all,local});
+      for (const item of local) item.producer = item.producer===undefined ? study : null;
+    }
+    return terms.join(' ');
+  }
+
+  function connectRuns(identities, require) {
     // Traverse from sources without recursing through user-supplied paths.
     const pending = [], remaining = new Map();
-    for (const run of all.values()) {
+    for (const run of identities.values()) {
       remaining.set(run,run.inputs.length);
       if (!run.inputs.length) pending.push(run);
-      for (const [key,e] of run.inputs) all.get(e.run_id).consumers.push({key,run,output:e.output});
+      for (const [key,e] of run.inputs) {
+        const input = identities.get(run.project+' '+e.run_id);
+        input.consumers.push({key,run,output:e.output});
+      }
     }
     for (const item of pending) for (const {run} of item.consumers) {
       remaining.set(run,remaining.get(run)-1);
       if (!remaining.get(run)) pending.push(run);
     }
-    require(pending.length===all.size);
-    const local = [...all.values()].filter(item=>item.row.commit===study.revision);
-    if (local.length) {
-      terms.push('recorded runs');
-      recorded.set(study,{all,local});
-    }
-    return terms.join(' ');
+    require(pending.length===identities.size);
   }
 
   function indexSources(studies, require, text) {
@@ -410,6 +422,7 @@ window.LabLibrary = (() => {
       local(study.models);
       for (const model of study.models.values()) model.study = study;
     }
+    connectRuns(identities,require);
     indexSources(studies,require,text);
     // Resolve a recipe only within this file, project and producing revision.
     const producers = new Map();
@@ -417,11 +430,8 @@ window.LabLibrary = (() => {
       const key = [s.project,s.revision,m.id].join(' ');
       producers.set(key,producers.has(key) ? null : m);
     }
-    for (const s of studies.values()) {
-      const graph = recorded.get(s);
-      if (graph) for (const run of graph.all.values()) {
-        run.owner = producers.get([s.project,run.row.commit,run.row.reference].join(' '));
-      }
+    for (const run of identities.values()) {
+      run.owner = producers.get([run.project,run.row.commit,run.row.reference].join(' '));
     }
     for (const study of studies.values()) for (const m of study.models.values()) {
       const src = m.origin;
@@ -860,21 +870,42 @@ window.LabLibrary = (() => {
         option.value = r.run_id;
       }
       choose.addEventListener('change',()=>show(all.get(choose.value)));
+      function openRun(destination,item) {
+        pick(destination,null,false,false,item.row.run_id);
+        const selector = detail.querySelector('.library-runs select');
+        selector.focus();
+        selector.scrollIntoView({block:'nearest'});
+      }
       function show(item, focus=false) {
-        const {row,inputs,consumers,copies} = item;
+        const {row,inputs,consumers,copies,owner,producer} = item;
         info.replaceChildren();
         choose.value = row.run_id;
         add(info,'strong','library-run-label',label(row));
         add(info,'code','library-run-id',row.run_id);
         add(info,'small',null,row.commit===study.revision ? 'This revision' : 'Another revision');
         add(info,'code','library-run-commit',row.commit);
-        const owner = item.owner;
-        if (owner && (owner.study!==study || owner!==selectedModel)) {
-          button(info,'Open recipe · '+owner.title,()=>pick(owner.study,owner),'library-row library-run-model');
+        if (owner && owner!==selectedModel && owner.study===producer) {
+          const b = button(info,'Open recipe · '+owner.title,()=>openRun(owner.study,item),'library-row library-run-model');
+          if (owner.study!==study) add(b,'small',null,owner.study.title);
+        } else if (producer && producer!==study) {
+          button(info,'Open producing study · '+producer.title,()=>openRun(producer,item),'library-row library-run-study');
+        } else if (owner && owner!==selectedModel) {
+          button(info,'View recipe design · '+owner.title,()=>pick(owner.study,owner),'library-row library-run-model');
         }
         function edge(other,key,output,direction) {
           const role = key==='{recipe}' ? 'Subject model' : key+(output ? ' · '+output : '');
-          const b = button(info,role+' → '+label(other.row),()=>show(other,true),'library-row library-run-'+direction);
+          const title = role+' → '+label(other.row), cls = 'library-row library-run-'+direction;
+          const destination = direction==='consumer' ? other.producer : null;
+          let b;
+          if (destination && destination!==study) {
+            b = button(info,title,()=>openRun(destination,other),cls);
+            add(b,'small',null,destination.title);
+          } else if (all.has(other.row.run_id)) {
+            b = button(info,title,()=>show(other,true),cls);
+          } else {
+            b = add(info,'div',cls,title);
+            add(b,'small',null,'No unique producing study · revision '+other.row.commit.slice(0,8));
+          }
           add(b,'small',null,other.row.run_id);
         }
         add(info,'h4',null,inputs.length ? 'Inputs · '+inputs.length : 'No recorded inputs');
@@ -889,12 +920,7 @@ window.LabLibrary = (() => {
           add(info,'p',null,'Declared by the researcher. Verify the transformation separately.');
           for (const {target,digest} of links) {
             const r = target.item.row;
-            const b = button(info,label(r),()=>{
-              pick(target.study,null,false,false,r.run_id);
-              const selector = detail.querySelector('.library-runs select');
-              selector?.focus();
-              selector?.scrollIntoView({block:'nearest'});
-            },'library-row library-run-'+kind);
+            const b = button(info,label(r),()=>openRun(target.study,target.item),'library-row library-run-'+kind);
             add(b,'small',null,target.study.title);
             add(b,'small',null,r.run_id);
             const file = add(info,'details');
@@ -908,7 +934,7 @@ window.LabLibrary = (() => {
         add(evidence,'summary',null,'Output and inventory digests');
         add(evidence,'small',null,'Output tree SHA-256');
         add(evidence,'code',null,row.content_sha256);
-        add(evidence,'small',null,'products.json SHA-256');
+        add(evidence,'small',null,'products.json SHA-256 · '+copies.size+' in this Map');
         for (const digest of copies) add(evidence,'code',null,digest);
         add(evidence,'p',null,'These links record product use at export. Verify the files again before use. Checkpoint continuation requires separate evidence.');
         if (focus) {
@@ -952,7 +978,7 @@ window.LabLibrary = (() => {
       for (const [s,visible] of options) {
         const producer = producers.includes(s);
         const b = button(studies,s.title,()=>pick(s,visible[0],producer,false,producer ? q : ''),'library-row');
-        if (producer) add(b,'small','library-run-source','Produced this run');
+        if (producer) add(b,'small','library-run-source','Produced the searched run');
         if (reviews.has(s)) add(b,'small','library-review',reviews.get(s).label);
         add(b,'small',null,s.filename);
         if (recorded.has(s)) add(b,'small',null,'Recorded runs · '+recorded.get(s).local.length);
