@@ -79,8 +79,9 @@ def advice(budget):
 
 class Stop(Exception):
     """A failed reading or breached threshold. No further queries for this attempt."""
-    def __init__(self, code):
+    def __init__(self, code, *, background=None):
         self.code = code
+        self.background = background
         super().__init__('GPU check stopped work. ' + ERRORS[code])
 
 
@@ -261,6 +262,13 @@ def _admission_status(observe_seconds):
             with builds.gpu_slot(True), _StatusProbe(report['samples']) as probe:
                 monitor.sample(probe, running=False)
     except Stop as error:
+        if error.code == 'background' and error.background:
+            largest = error.background['largest_client_bytes']
+            detail = ('One client alone exceeds the background allowance.'
+                      if largest > budget['background_mib'] * MIB else
+                      'Each client fits individually, but their combined use exceeds the background allowance.')
+            return dict(report, status=error.code, background_check=error.background,
+                        message=detail + ' Wait for other GPU work to finish and check again.')
         if error.code == 'external' and (allocation := monitor.report.get('refused_compute')):
             return dict(report, status=error.code, message=_admission_refusal(allocation), refused_compute=allocation)
         return dict(report, status=error.code, message=ERRORS[error.code])
@@ -404,7 +412,12 @@ class Monitor:
             peak = self.report['peak_background_bytes'] or 0
             self.report['peak_background_bytes'] = max(peak, background_bytes)
             if background_bytes > allowance * MIB:
-                raise Stop('background')
+                if running:
+                    raise Stop('background')
+                # Before launch every verified compute row is a background client.
+                summary = dict(client_count=len(clients), largest_client_bytes=max(used for _, used in compute),
+                               excess_bytes=background_bytes - allowance * MIB)
+                raise Stop('background', background=summary)
             self.background = clients
         return job_bytes, pending
 

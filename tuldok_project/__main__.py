@@ -1278,6 +1278,13 @@ def _gpu_status(arguments):
                 print(f"Minimum free memory was {missing} short.")
             if check['exceeds_total']:
                 print('The configured requirement exceeds total VRAM even on an idle device.')
+        if clients := report.get('background_check'):
+            count = clients['client_count']
+            label = 'client' if count == 1 else 'clients'
+            excess = clients['excess_bytes']
+            over = '1 byte' if excess == 1 else memory(excess)
+            print(f"{count} compute {label} · largest {memory(clients['largest_client_bytes'])} · "
+                  f"{over} over the combined allowance")
         print(report['message'])
     if report['status'] == 'invalid-policy':
         return 2
