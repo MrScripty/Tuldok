@@ -75,17 +75,33 @@ async function verifyLibraryStartup() {
   const edge = {run_id:dataId,reference:source.reference,output:'train'};
   const graph = {format:'tuldok_saved_products_v2',project_id:project,products:[source,fit],
     inputs:{[dataId]:{},[fitId]:{data:edge}}};
-  const receipt = {...row,recipes:1,benchmarks:0,other:1};
+  const graphReceipt = {...row,recipes:1,benchmarks:0,other:1};
   for (const g of [graph,null,{...graph,path:'private'},{...graph,project_id:'1'.repeat(32)},
       {...graph,products:[fit]},{...graph,inputs:{...graph.inputs,[dataId]:{cycle:{...edge,run_id:fitId,reference:fit.reference}}}},
       {...graph,inputs:{...graph.inputs,[fitId]:{data:{...edge,run_id:'5'.repeat(32)}}}}]) {
     const view = start('owner');
-    const study = {id:'one',title:'New study',links:{},models:[],project,revision,savedResults:[receipt],runGraphs:{[sha256]:g}};
+    const study = {id:'one',title:'New study',links:{},models:[],project,revision,savedResults:[graphReceipt],runGraphs:{[sha256]:g}};
     view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
     await new Promise(resolve=>setImmediate(resolve));
     for (const query of ['recorded runs',fitId,source.reference,fit.reference]) {
       assert.equal(view.label(query),g===graph ? 'Search library · 1 matching study' : 'Research library · check saved map');
     }
+  }
+  const prior = {...source,reference:'benchmarks/earlier',subject:'left'};
+  const later = {...fit,reference:'benchmarks/later',subject:'right'};
+  const evaluations = {...graph,products:[prior,later],inputs:{[dataId]:{},[fitId]:{}}};
+  const valid = {run:fitId,sha256,sources:[dataId]};
+  const cycle = {run:dataId,sha256,sources:[fitId]};
+  for (const sourceLinks of [[valid],null,[valid,cycle],[valid,valid],[{...valid,extra:true}],
+      [{...valid,sources:[]}],[{...valid,sources:[fitId]}],[{...valid,sources:[dataId,dataId]}],
+      [{...valid,sha256:'broken'}],[{...valid,sources:['7'.repeat(32)]}]]) {
+    const view = start('owner');
+    const study = {id:'panel',title:'Panel',links:{},models:[],project,revision,sourceLinks,
+      savedResults:[{...row,recipes:0,benchmarks:2}],runGraphs:{[sha256]:evaluations}};
+    view.requests[0].resolve({ok:true,json:async()=>({format:'tuldok_research_map_v1',studies:[study]})});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(view.label(fitId),sourceLinks?.length===1 && sourceLinks[0]===valid
+      ? 'Search library · 1 matching study' : 'Research library · check saved map');
   }
   const {listeners,requests,label} = start('owner');
   assert.deepEqual(requests.map(r=>r.url),['/api/desktop/research-library']);

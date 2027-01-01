@@ -262,6 +262,49 @@ window.LabLibrary = (() => {
     return terms.join(' ');
   }
 
+  function indexSources(studies, require, text) {
+    const owners = new Map(), remaining = new Map();
+    const key = (s,id) => s.project+' '+id;
+    for (const study of studies.values()) {
+      for (const item of recorded.get(study)?.local || []) {
+        if (!item.row.subject || !item.row.reference.startsWith('benchmarks/')) continue;
+        const id = key(study,item.row.run_id);
+        owners.set(id,owners.has(id) ? null : {study,item});
+      }
+    }
+    let count = 0;
+    for (const study of studies.values()) {
+      if (study.sourceLinks === undefined) continue;
+      require(Array.isArray(study.sourceLinks));
+      const seen = new Set();
+      for (const link of study.sourceLinks) {
+        require(link && Object.keys(link).length===3 && text(link.run) && text(link.sha256)
+          && /^[a-f0-9]{64}$/.test(link.sha256) && Array.isArray(link.sources) && link.sources.length);
+        const consumer = owners.get(key(study,link.run));
+        const pair = link.run+' '+link.sha256;
+        count += link.sources.length;
+        require(count<=4096 && consumer?.study===study && !seen.has(pair)
+          && new Set(link.sources).size===link.sources.length);
+        seen.add(pair);
+        for (const id of link.sources) {
+          require(text(id));
+          const source = owners.get(key(study,id));
+          require(source && source!==consumer);
+          (consumer.item.declaredSources ??= []).push({target:source,digest:link.sha256});
+          (source.item.derivedUses ??= []).push({target:consumer,digest:link.sha256});
+          if (!remaining.has(source)) remaining.set(source,0);
+          remaining.set(consumer,(remaining.get(consumer) || 0)+1);
+        }
+      }
+    }
+    const ready = [...remaining.keys()].filter(node=>!remaining.get(node));
+    for (const node of ready) for (const {target} of node.item.derivedUses || []) {
+      remaining.set(target,remaining.get(target)-1);
+      if (!remaining.get(target)) ready.push(target);
+    }
+    require(ready.length===remaining.size);
+  }
+
   function index(rows, filename) {
     function require(value) { if (!value) throw Error('Incomplete map'); }
     function text(s) { return typeof s === 'string' && s.length > 0; }
@@ -359,6 +402,7 @@ window.LabLibrary = (() => {
       local(study.models);
       for (const model of study.models.values()) model.study = study;
     }
+    indexSources(studies,require,text);
     // Resolve a recipe only within this file, project and producing revision.
     const producers = new Map();
     for (const s of studies.values()) for (const m of s.models.values()) {
@@ -831,6 +875,27 @@ window.LabLibrary = (() => {
           add(info,'h4',null,'Used by · '+consumers.length);
           for (const {key,run,output} of consumers) edge(run,key,output,'consumer');
         }
+        function declared(links,title,kind) {
+          if (!links) return;
+          add(info,'h4',null,title+' · '+links.length);
+          add(info,'p',null,'Declared by the researcher. Verify the transformation separately.');
+          for (const {target,digest} of links) {
+            const r = target.item.row;
+            const b = button(info,label(r),()=>{
+              pick(target.study,null,false,false,r.run_id);
+              const selector = detail.querySelector('.library-runs select');
+              selector?.focus();
+              selector?.scrollIntoView({block:'nearest'});
+            },'library-row library-run-'+kind);
+            add(b,'small',null,target.study.title);
+            add(b,'small',null,r.run_id);
+            const file = add(info,'details');
+            add(file,'summary',null,'Committed file SHA-256');
+            add(file,'code',null,digest);
+          }
+        }
+        declared(item.declaredSources,'Declared source evaluations','declared-source');
+        declared(item.derivedUses,'Declared uses in later evaluations','derived');
         const evidence = add(info,'details');
         add(evidence,'summary',null,'Output and inventory digests');
         add(evidence,'small',null,'Output tree SHA-256');
