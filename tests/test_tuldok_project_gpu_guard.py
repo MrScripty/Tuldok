@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
@@ -321,6 +322,74 @@ class Desktop(unittest.TestCase):
         probe = mock.Mock()
         probe.read.return_value = gpu_guard.checked(reading(free, compute=clients, utilization=busy))
         self.monitor.sample(probe, running=running)
+
+    def test_long_verification_keeps_admission_policy_and_identity_across_checks(self):
+        self.observe([self.client])
+        second = threading.Event()
+        probe = mock.Mock()
+        samples = iter([reading(10240, utilization=4), reading(9400, utilization=4, compute=[self.client])])
+
+        def read():
+            result = gpu_guard.checked(next(samples))
+            if result[3]:
+                second.set()
+            return result
+
+        probe.read.side_effect = read
+        with mock.patch.object(launcher, 'WATCH_INTERVAL', .05), self.assertRaises(gpu_guard.Stop) as error:
+            self.monitor.verify_inputs(probe, lambda: self.assertTrue(second.wait(5)))
+        self.assertEqual(error.exception.code, 'external')
+        self.assertEqual(self.monitor.report['refused_compute']['reason'], 'new')
+        self.assertEqual(self.monitor.report['min_free_bytes'], 9400 * gpu_guard.MIB)
+        self.assertEqual(self.monitor.report['samples'], 0)
+        self.assertEqual(probe.read.call_count, 2)
+
+    def test_overdue_admission_rechecks_inputs_and_repeated_overlap_is_bounded(self):
+        probe = mock.Mock()
+        probe.read.return_value = gpu_guard.checked(reading())
+        with mock.patch.object(gpu_guard, 'time') as clock:
+            clock.monotonic.return_value = 0.0
+
+            def slow():
+                clock.monotonic.return_value += 1
+
+            with self.assertRaisesRegex(store.ProjectError, 'overlapped'):
+                self.monitor.verify_inputs(probe, slow)
+            self.assertEqual(probe.read.call_count, 2)
+            verify = mock.Mock()
+            self.monitor.verify_inputs(probe, verify)
+            verify.assert_called_once()
+            self.assertEqual(probe.read.call_count, 2)
+
+    def test_probe_failure_during_verification_is_propagated(self):
+        self.observe([])
+        for code in ('driver', 'timeout', 'invalid'):
+            probe = mock.Mock()
+            probe.read.side_effect = gpu_guard.Stop(code)
+            with self.subTest(code=code), mock.patch.object(gpu_guard, 'time') as clock:
+                clock.monotonic.return_value = 0.0
+                with self.assertRaises(gpu_guard.Stop) as error:
+                    self.monitor.verify_inputs(probe, lambda: setattr(clock.monotonic, 'return_value', 1.0))
+                self.assertEqual(error.exception.code, code)
+                probe.read.assert_called_once()
+
+    def test_driver_failure_is_visible_even_when_inputs_also_fail(self):
+        failed = threading.Event()
+        probe = mock.Mock()
+
+        def read():
+            failed.set()
+            raise gpu_guard.Stop('driver')
+
+        def changed():
+            self.assertTrue(failed.wait(5))
+            raise builds.StepProblem('Inputs changed.')
+
+        probe.read.side_effect = read
+        with self.assertRaises(gpu_guard.Stop) as stopped:
+            self.monitor.verify_inputs(probe, changed)
+        self.assertEqual(stopped.exception.code, 'driver')
+        probe.read.assert_called_once()
 
     def test_capacity_and_idle_required_even_for_tiny_clients(self):
         for busy, free, code in [(None, 12000, 'idle'), (11, 12000, 'idle'),
@@ -783,6 +852,78 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
             start.assert_not_called()
             self.assertIn('changed', self.detail()['problem'])
 
+    def test_other_work_during_slow_input_checks_prevents_even_a_short_launch(self):
+        self.command('pass')
+        self.readings(reading(), reading(), reading(compute=[[os.getpid(), 200 * gpu_guard.MIB]]))
+        verify = builds._Build._verify_inputs
+
+        def slow(build, project, prepared, **kwargs):
+            if not kwargs.get('accepting'):
+                time.sleep(1.2)
+            return verify(build, project, prepared, **kwargs)
+
+        with mock.patch.object(builds._Build, '_verify_inputs', slow):
+            done = self.build(self.target)
+        record = self.detail()
+        self.assertFalse((self.temporary / 'pid').exists(), (done['ok'], record['gpu_report']))
+        self.assertFalse(done['ok'])
+        self.assertEqual(record['gpu_report']['stop'], 'external')
+        self.assertEqual(record['gpu_report']['samples'], 0)
+        self.assertFalse(record['product'])
+
+    def test_late_device_query_cannot_hide_an_edit_to_scratch_code(self):
+        original = builds._Build._verify_inputs
+        sample = gpu_guard.Monitor.sample
+        checked = []
+        with mock.patch.object(gpu_guard, 'time') as clock, mock.patch.object(launcher, 'run') as start:
+            clock.monotonic.side_effect = lambda: time.monotonic() + len(checked)
+
+            def verify(build, project, prepared, **kwargs):
+                original(build, project, prepared, **kwargs)
+                checked.append(True)
+
+            def edit(monitor, probe, *, running):
+                sample(monitor, probe, running=running)
+                if checked:
+                    self.write_code('hold.py', 'raise AssertionError("never run this")')
+
+            with mock.patch.object(gpu_guard.Monitor, 'sample', edit), \
+                    mock.patch.object(builds._Build, '_verify_inputs', verify):
+                self.assertFalse(self.build(self.target, scratch=True)['ok'])
+            start.assert_not_called()
+            self.assertIn('changed', self.detail()['problem'])
+
+    def test_delayed_checks_accept_a_quiet_gpu_and_honor_a_late_cancel(self):
+        original = builds._Build._verify_inputs
+        sample = gpu_guard.Monitor.sample
+        self.command('pass')
+        for cancel in (True, False):
+            marker = self.temporary / 'pid'
+            marker.unlink(missing_ok=True)
+            checked = []
+            with self.subTest(cancel=cancel), mock.patch.object(gpu_guard, 'time') as clock:
+                clock.monotonic.side_effect = lambda: time.monotonic() + bool(checked)
+
+                def verify(build, project, prepared, **kwargs):
+                    original(build, project, prepared, **kwargs)
+                    if not kwargs.get('accepting'):
+                        checked.append(True)
+
+                def refresh(monitor, probe, *, running):
+                    sample(monitor, probe, running=running)
+                    if checked and not running and cancel:
+                        with self.opened() as project:
+                            builds.cancel(project, monitor.run_id)
+
+                with mock.patch.object(gpu_guard.Monitor, 'sample', refresh), \
+                        mock.patch.object(builds._Build, '_verify_inputs', verify):
+                    done = self.build(self.target, scratch=True)
+                self.assertEqual(done['ok'], not cancel, done)
+                self.assertEqual(marker.exists(), not cancel)
+                self.assertEqual(len(checked), 1 if cancel else 2)
+                if cancel:
+                    self.assertEqual(self.detail()['state'], 'cancelled')
+
     def test_unready_cuda_environment_stops_estimates_before_repeated_checks(self):
         self.edit('environments/test-python', lambda doc: doc.update(device='cuda'))
         for ref in (self.target, 'steps/gpu-two'):
@@ -899,12 +1040,32 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
         self.assertIn('CUDA out of memory', record['problem'])
         self.assertFalse((self.temporary / 'count').exists())
 
-    def test_estimate_batch_ends_after_unsafe_reading(self):
+    def gpu_estimates(self):
         self.edit('recipes/fit-b', lambda doc: doc['run'].update(estimate={'command': ['python', 'train.py']}))
         for ref in ('recipes/fit-a', 'recipes/fit-b'):
             self.edit(ref, lambda doc: doc['run'].update(resources={'gpu': True}))
         self.commit('Declare GPU estimates')
         self.assertTrue(self.build('datasets/numbers')['ok'])
+
+    def test_estimates_refuse_a_late_memory_shortfall_before_launch(self):
+        self.gpu_estimates()
+        self.readings(reading(), reading(), reading(8999))
+        with mock.patch.object(gpu_guard, 'time') as clock, mock.patch.object(launcher, 'run') as start:
+            clock.monotonic.return_value = 0.0
+
+            def delayed(*args, **kwargs):
+                clock.monotonic.return_value = 1.0
+
+            with mock.patch.object(builds._Build, '_verify_inputs', delayed):
+                steps = builds.estimate(self.folder, ['recipes/fit-a', 'recipes/fit-b'])['steps']
+            start.assert_not_called()
+        self.assertEqual([s['result'] for s in steps], ['failed', 'skipped'])
+        self.assertEqual(steps[0]['gpu_report']['stop'], 'capacity')
+        self.assertEqual(steps[0]['gpu_report']['min_free_bytes'], 8999 * gpu_guard.MIB)
+        self.assertIn('GPU problem', steps[1]['reason'])
+
+    def test_estimate_batch_ends_after_unsafe_reading(self):
+        self.gpu_estimates()
         self.readings({'error':'driver'})
         steps = builds.estimate(self.folder, ['recipes/fit-a', 'recipes/fit-b'])['steps']
         self.assertEqual([s['result'] for s in steps], ['failed', 'skipped'])

@@ -1744,11 +1744,18 @@ class _Build:
                     raise
                 if monitor:
                     monitor.sample(probe, running=False)
-                # Recheck working files after both potentially blocking device queries.
-                with group.lock if group else nullcontext(), opened(self.folder, self.dsn) as project:
-                    if project_id is not None and project.project_id != project_id:
-                        raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
-                    self._verify_inputs(project, prepared, estimate=estimate)
+
+                def verify():
+                    launcher.check_cancel(cancel)
+                    with group.lock if group else nullcontext(), opened(self.folder, self.dsn) as project:
+                        if project_id is not None and project.project_id != project_id:
+                            raise store.ProjectError('The project identity changed before launch. Review a fresh plan.', 'stale')
+                        self._verify_inputs(project, prepared, estimate=estimate)
+
+                if monitor:
+                    monitor.verify_inputs(probe, verify)
+                else:
+                    verify()
                 launcher.check_cancel(cancel)
                 if group and group.interrupted:
                     return launcher.Outcome('cancelled', None, 0.0, 0, _size(prepared['directory']),

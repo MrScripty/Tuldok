@@ -8,6 +8,7 @@ import re
 import select
 import subprocess
 import sys
+import threading
 import time
 
 from . import launcher
@@ -462,6 +463,38 @@ class Monitor:
                 if not _wait_or_watch_exit(pid, start, deadline, watch=watch):
                     raise Stop('ownership')
         return utilization
+
+    def verify_inputs(self, probe, verify):
+        """Keep sampling during long project reads. Never share an active probe with the launcher."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def watch(done, due):
+            while True:
+                finished = done.wait(max(0, due - time.monotonic()))
+                if finished and time.monotonic() < due:
+                    return True
+                # If the worker woke late, take the overdue reading even if
+                # the project is now closed. A late reading requires a new check.
+                self.sample(probe, running=False)
+                if done.is_set():
+                    return False  # Input checks finished during a blocking device query.
+                due = time.monotonic() + launcher.WATCH_INTERVAL
+
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix='gpu-admission') as worker:
+            for _ in range(2):
+                done = threading.Event()
+                reading = worker.submit(watch, done, time.monotonic() + launcher.WATCH_INTERVAL)
+                try:
+                    verify()
+                finally:
+                    done.set()
+                    # A simultaneous input error must not mask a failed GPU
+                    # check and let the next estimate proceed on this device.
+                    safe_to_launch = reading.result()
+                if safe_to_launch:
+                    return
+        raise ProjectError('GPU checks repeatedly overlapped the end of input verification. '
+                           'Check device responsiveness and retry the build.', 'stale')
 
     def run(self, probe, arguments):
         self.cancel_path = os.path.join(arguments['directory'], launcher.CANCEL_FILE)

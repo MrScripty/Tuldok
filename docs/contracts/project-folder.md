@@ -4422,9 +4422,21 @@ and the current reading before committing to a run.
 
 Under the lock, CUDA environment checks, GPU builds, estimates and
 local GPU serving starts require free memory covering the reserve plus
-any run limit. Another compute process blocks admission by default. A build or estimate
-checks again after validating its runtime. A GPU serving session retains
-the monitor through model loading and prediction.
+any run limit. Another compute process blocks admission by default.
+A monitored build or estimate checks again after validating its runtime.
+While waiting to reopen the project and checking inputs, it continues
+checking admission about every half second plus query time. These
+readings can lower the recorded free memory minimum. Only readings
+during the command count toward the run samples and trainer peaks.
+
+If an admission query finishes after the input check, Tuldok checks
+the inputs again before starting. If this happens twice, Tuldok
+reports stale verification and starts no command. Check for a slow
+device query or busy project before retrying. A failed GPU check
+prevents launch even if an input error occurs at the same time.
+GPU observation is sampled. Another program can still start between
+readings. A GPU serving session retains the monitor through model
+loading and prediction.
 
 Some desktop apps hold a small compute context even when idle. To share
 with them, set a background allowance such as 128 MiB. If clients are
