@@ -295,9 +295,40 @@ function launch(command, args, options) {
   await select('#record-review','human_reviewed',true);
   await focus('#editor button:not([type="button"])',true);await key('Enter');
   await until(()=>text('#notice',true).then(async()=>{const current=await(await fetch(base+'/api/workbench/records/'+row.id)).json();return current.review==='human_reviewed';}));
+  // Restore the exact editor first, holding only catalog list queries across reload.
+  const gate = await send('Page.addScriptToEvaluateOnNewDocument', {source: `
+    if (parent !== window) {
+      const realFetch = window.fetch.bind(window);
+      let holding = true;
+      const pending = new Promise(resolve => { window.failPage = () => { holding = false; resolve(); }; });
+      window.fetch = async (input, options) => {
+        if (holding && new URL(input.url || input, location.href).pathname === '/api/workbench/records') {
+          await pending;
+          throw Error('Catalog list held for the reload test.');
+        }
+        return realFetch(input, options);
+      };
+    }`});
   await reload();
-  await until(() => evaluate(`${doc(true)}.defaultView.TuldokWorkspaceData?.snapshot().record?.revision===2`));
+  const catalog = `${doc(true)}.defaultView`;
+  await until(() => evaluate(`${catalog}.TuldokWorkspaceData?.snapshot().record?.revision===2`));
+  const pageDisabled = () => evaluate(`['select-page','previous','next'].every(id => ${doc(true)}.getElementById(id).disabled)`);
+  assert.ok(await pageDisabled(), 'No page actions before the first list arrives');
+  await send('Page.removeScriptToEvaluateOnNewDocument', {identifier:gate.identifier});
+  await evaluate(`${catalog}.failPage()`);
+  await until(() => text('#catalog-status').then(s => s?.includes('collection refresh failed')));
+  assert.ok(await pageDisabled(), 'A failed first query has no page to select');
+  assert.deepEqual(await evaluate(`${catalog}.TuldokWorkspaceData.snapshot().selection`), []);
+  await click('details:has(> #filters) > summary',true);
+  await click('#filters button',true);
+  await click('details:has(> #filters) > summary',true);
   await click('#select-page',true);
+  await until(() => evaluate(`${catalog}.TuldokWorkspaceData.snapshot().selection.length === 1`),
+              'Selecting the restored sequence did not register');
+  const [selected] = await evaluate(`${catalog}.TuldokWorkspaceData.snapshot().selection`);
+  assert.equal(selected.id, row.id);
+  assert.equal(selected.revision, 2);
+  check('page controls wait for a successful catalog query after restoring a reviewed record');
   await click('.embed-toolbar button',true);
   await evaluate(`${element('#release-form',true)}.closest('details').open=true`);
   await fill('#train','100',true); await fill('#validation','0',true); await fill('#test','0',true);
