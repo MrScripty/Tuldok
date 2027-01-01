@@ -120,8 +120,8 @@ repository root in the CPU environment under the limits above.
 ```sh
 export PYTHONPATH=. CUDA_VISIBLE_DEVICES='' PYTHONHASHSEED=0
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \\
-  nice -n 10 taskset -c 4,6,8,10 python \\
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
+  nice -n 10 taskset -c 4,6,8,10 python \
   docs/plans/single-computer-ai-research/b93_replay.py "$archive" "$clones"
 ```
 
