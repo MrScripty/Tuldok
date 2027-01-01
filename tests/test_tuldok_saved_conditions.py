@@ -453,6 +453,49 @@ class Conditions(unittest.TestCase):
         self.manifest.write_text(json.dumps(inventory))
         return inventory
 
+    def test_condition_inputs_verify_each_fit_and_shared_data_once_before_returning_cases(self):
+        plain = self.read(case_ids=['2'])
+        with self.assertRaisesRegex(v1.Error, 'lineage'):
+            self.read(verify_inputs=True)
+        self.complete_copy()
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        with (patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture,
+              patch.object(saved_products, '_verify_run', wraps=saved_products._verify_run) as verify):
+            result = self.read(case_ids=['2'], expect_inventory=pin)
+        self.assertEqual((capture.call_count, verify.call_count), (4, 5))
+        args = ('compare-saved-conditions', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--change', 'read', 'a', 'b', '--split', 'move', 'stay', 'turn',
+                '--case', '2', '--expect-inventory', pin)
+        self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), result)
+        text = run(*args, database=False).stdout
+        self.assertIn('9 output trees', text)
+        self.assertIn('independence unproven', text)
+        self.assertIn('4 fits with identical output trees', text)
+        self.assertIn(pin, text)
+        trace = result.pop('verified_inputs')
+        self.assertEqual(trace.pop('inventory_sha256'), pin)
+        self.assertEqual(trace, v1.verify_saved_benchmark_inputs(self.outputs, 'score'))
+        self.assertEqual(len(result.pop('fit_inputs')['by_evaluation']), 4)
+        self.assertEqual(result, plain)
+        duplicate = run(*args, '--expect-inventory', pin, '--json', database=False)
+        self.assertEqual((duplicate.returncode, duplicate.stdout), (1, ''))
+        (self.outputs/('a'*32)/'payload').write_bytes(b'corrupt')
+        damaged = run(*args, '--json', database=False)
+        self.assertEqual((damaged.returncode, damaged.stdout), (1, ''))
+        self.assertEqual(self.read(case_ids=['2']), plain)
+
+    def test_condition_verification_rejects_swapped_fits_and_inventory_changes(self):
+        inventory = self.complete_copy()
+        with self.assertRaises(v1.Error):
+            self.read(expect_inventory='0'*64)
+        with self.assertRaises(v1.Error):
+            self.read(verify_inputs=1)
+        first, second = (inventory['inputs'][row['run_id']] for row in self.rows[:2])
+        first['{recipe}'], second['{recipe}'] = second['{recipe}'], first['{recipe}']
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaises(v1.Error):
+            self.read(verify_inputs=True, all_cases=True)
+
     def test_checked_seed_metrics_verify_each_output_once_and_bind_inventory(self):
         self.with_second_metric()
         self.complete_copy()

@@ -91,7 +91,8 @@ def _majority(direction, changes, mean, omissions):
     return dict(direction=direction, first=check('first'), second=check('second'))
 
 
-def compare(project, root, benchmark, metric, *, arms, factors, anchor, average_over, majority, arm_type):
+def compare(project, root, benchmark, metric, *, arms, factors, anchor, average_over, majority, arm_type,
+            verify_inputs=False, expect_inventory=None):
     arms = saved_conditions.factor('arms', arms)
     if (not isinstance(factors, (tuple, list)) or len(factors) != 2
             or any(not isinstance(k, str) or not k or k.strip() != k or not k.isprintable() for k in factors)
@@ -99,7 +100,8 @@ def compare(project, root, benchmark, metric, *, arms, factors, anchor, average_
         raise ValueError('Give two distinct integer settings apart from the arm and one integer anchor.')
     if majority not in (None, 'increase', 'decrease'):
         raise ValueError('Choose increase or decrease for the majority check.')
-    with saved_conditions.study(project, root, benchmark, metric, arms, factors, arm_type) as study:
+    with saved_conditions.study(project, root, benchmark, metric, arms, factors, arm_type,
+                                verify_inputs=verify_inputs, expect_inventory=expect_inventory) as study:
         context, roster, read, doc = study
         others = _alternatives(roster, anchor)
         spec = average_spec(doc, average_over)

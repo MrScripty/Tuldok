@@ -974,9 +974,6 @@ def _parser(only=None):
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
                        help='select a change within --metrics for --paired-change. Repeat for up to 8 pairs')
-    seeds.add_argument('--verify-inputs', action='store_true', help='verify all recorded input trees and fit settings')
-    seeds.add_argument('--expect-inventory', metavar='SHA256', action='append',
-                       help='verify inputs and require this products.json digest')
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
     switches = commands.add_parser('compare-saved-switches', help='separate two changes in a paired gap offline')
@@ -999,6 +996,10 @@ def _parser(only=None):
         reader.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
                             help='recipe setting and two arm labels')
     for reader in (seeds, conditions, switches):
+        reader.add_argument('--verify-inputs', action='store_true',
+                            help='verify all recorded input trees and fit settings')
+        reader.add_argument('--expect-inventory', metavar='SHA256', action='append',
+                            help='verify inputs and require this products.json digest')
         reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'),
                             default=None if reader is seeds else 'string',
                             help='type of the recipe setting, default string. Use false and true for booleans')
@@ -3722,14 +3723,23 @@ def _print_saved_case_ranking(report):
         print(f"{report['omitted']} more measured pairs")
 
 
-def _compare_saved_seeds(arguments):
+def _fit_scope(report):
+    return 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+
+
+def _print_verified_inputs(report):
+    if trace := report.get('verified_inputs'):
+        print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
+              f"products.json SHA-256 {trace['inventory_sha256']}")
+        for group in report['fit_inputs']['identical_fit_trees']:
+            print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
+
+
+def _compare_saved_seeds(arguments, pin):
     from . import v1
 
     if arguments.metrics and len(arguments.metrics) != 1:
         print('Give all outcomes together in one --metrics option.', file=sys.stderr)
-        return 1
-    if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
-        print('Give --expect-inventory once.', file=sys.stderr)
         return 1
     if arguments.matrix:
         if (len(arguments.matrix) != 1 or arguments.arms or arguments.seed_key is not None or arguments.arm_type
@@ -3775,8 +3785,7 @@ def _compare_saved_seeds(arguments):
             report = v1.compare_saved_matrix(
                 arguments.project, arguments.directory, arguments.matrix[0],
                 benchmark=arguments.benchmark, limit=arguments.limit,
-                case_ids=arguments.case_ids, follow=arguments.follow,
-                expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
+                case_ids=arguments.case_ids, follow=arguments.follow, expect_inventory=pin)
         else:
             compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
             report = compare(arguments.project, arguments.directory, arguments.benchmark,
@@ -3785,7 +3794,7 @@ def _compare_saved_seeds(arguments):
                              case_ids=arguments.case_ids, follow=arguments.follow,
                              limit=arguments.limit, arm_type=arguments.arm_type or 'string',
                              verify_inputs=arguments.verify_inputs,
-                             expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
+                             expect_inventory=pin,
                              **options)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
@@ -3793,11 +3802,7 @@ def _compare_saved_seeds(arguments):
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
-    if trace := report.get('verified_inputs'):
-        print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
-              f"products.json SHA-256 {trace['inventory_sha256']}")
-        for group in report['fit_inputs']['identical_fit_trees']:
-            print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
+    _print_verified_inputs(report)
     if selection := report.get('case_subset'):
         print(f"Selected {report['cases']} of {selection['declared_cases']} cases "
               f"with prefix {selection['prefix']!r}")
@@ -3906,7 +3911,7 @@ def _print_seed_disagreement(runs, row, better):
 
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-    scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+    scope = _fit_scope(report)
     print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {scope}")
     matrix = report['format'] == 'tuldok_saved_matrix_v1'
     if matrix:
@@ -3987,7 +3992,7 @@ def _print_saved_grid(report):
     _, baseline, candidate = report['arms']
     summary = report['summary']
     print(f"{report['metric']} · {report['better']} is better · {report['cases']} cases · {len(report['cells'])} cells")
-    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, fit lineage unverified")
+    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, {_fit_scope(report)}")
     print('Share of variation in the gap · expected if shuffled · range after leaving out one level')
     for i, row in enumerate(summary['components']):
         shares = [o['components'][i]['share'] for o in report['omissions']]
@@ -4001,7 +4006,7 @@ def _print_saved_grid(report):
         print(f"  {row['factor']} · {row['reversals']}/{row['pairs']} single-factor changes reversed the winner")
 
 
-def _compare_saved_switches(arguments):
+def _compare_saved_switches(arguments, pin):
     from . import v1
 
     if arguments.average_over and len(arguments.average_over) != 1:
@@ -4017,7 +4022,8 @@ def _compare_saved_switches(arguments):
         print('Give --anchor with --factors.', file=sys.stderr)
         return 2
     args = arguments.project, arguments.directory, arguments.benchmark, arguments.metric
-    options = dict(arms=arguments.arms, arm_type=arguments.arm_type,
+    options = dict(arms=arguments.arms, arm_type=arguments.arm_type, verify_inputs=arguments.verify_inputs,
+                   expect_inventory=pin,
                    average_over=arguments.average_over[0] if arguments.average_over else None)
     try:
         if arguments.grid:
@@ -4031,6 +4037,7 @@ def _compare_saved_switches(arguments):
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
+    _print_verified_inputs(report)
     if arguments.grid:
         _print_saved_grid(report)
         return 0
@@ -4060,24 +4067,28 @@ def _compare_saved_switches(arguments):
             if result['failed_omissions']:
                 print(f"    Majority rule fails when omitting any one of {result['failed_omissions']}")
     _switch_scores(report)
-    print('Descriptive only. Alternatives share an anchor. Fit lineage is unverified.')
+    scope = 'Training independence unproven.' if report.get('verified_inputs') else 'Fit lineage is unverified.'
+    print(f'Descriptive only. Alternatives share an anchor. {scope}')
     return 0
 
 
-def _compare_saved_conditions(arguments):
+def _compare_saved_conditions(arguments, pin):
     from . import v1
 
     try:
         report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
                                              arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
                                              change=arguments.change, split=arguments.split, arm_type=arguments.arm_type,
-                                             case_ids=arguments.case_ids, all_cases=arguments.all_cases)
+                                             case_ids=arguments.case_ids, all_cases=arguments.all_cases,
+                                             verify_inputs=arguments.verify_inputs,
+                                             expect_inventory=pin)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
+    _print_verified_inputs(report)
     _, baseline, candidate = report['arms']
     _, before, after = report['change']
     field, first, second = report['split']
@@ -4114,7 +4125,10 @@ def _compare_saved_conditions(arguments):
             for key, method in [('before', before), ('after', after)]:
                 cell = row[key]
                 print(f"  {label} · {method} · {cell['baseline']:.6g}, {cell['candidate']:.6g}, {cell['gap']:+.6g}")
-    print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
+    if report.get('verified_inputs'):
+        print('Descriptive only. Training independence unproven.')
+    else:
+        print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
     return 0
 
 
@@ -6657,12 +6671,16 @@ def main(argv=None):
         return _compare_products(arguments)
     if arguments.command == 'compare-saved-cases':
         return _compare_saved_cases(arguments)
-    if arguments.command == 'compare-saved-seeds':
-        return _compare_saved_seeds(arguments)
-    if arguments.command == 'compare-saved-switches':
-        return _compare_saved_switches(arguments)
-    if arguments.command == 'compare-saved-conditions':
-        return _compare_saved_conditions(arguments)
+    if arguments.command in ('compare-saved-seeds', 'compare-saved-switches', 'compare-saved-conditions'):
+        if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
+            print('Give --expect-inventory once.', file=sys.stderr)
+            return 1
+        pin = arguments.expect_inventory[0] if arguments.expect_inventory else None
+        if arguments.command == 'compare-saved-seeds':
+            return _compare_saved_seeds(arguments, pin)
+        if arguments.command == 'compare-saved-switches':
+            return _compare_saved_switches(arguments, pin)
+        return _compare_saved_conditions(arguments, pin)
     if arguments.command == 'compare-saved-weights':
         return _compare_saved_weights(arguments)
     if arguments.command == 'gpu-status':

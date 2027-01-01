@@ -7921,6 +7921,10 @@ report = v1.compare_saved_switches(
 print(report["mean"], report["majority"]["first"]["failed_omissions"])
 ```
 
+Both the anchored and grid forms accept `--verify-inputs` or
+`--expect-inventory "$DIGEST"` to [check saved fits and their inputs](#verify-the-inputs-behind-a-seed-comparison).
+This includes extra grid cells even when the summary uses only matched switches.
+
 Give two integer recipe settings and their shared starting value.
 For each other observed value supply both arms after switching the
 first setting, the second and both together to that value. Include
@@ -8077,7 +8081,11 @@ the results. It checks project identity, the committed benchmark and
 the roster and rejects missing subjects, duplicate pairs, scratch or
 adopted runs, and mixed evaluation commits. It cannot identify a
 substituted panel with the same count and IDs across all evaluations.
-Other benchmarks and training outputs are outside this check.
+The default check excludes training outputs. To include the fit and
+its recorded dependencies, add `--verify-inputs` or supply a trusted
+`--expect-inventory "$DIGEST"`. The [seed verification rules](#verify-the-inputs-behind-a-seed-comparison)
+also apply when you select particular cases. Unrelated benchmarks
+remain outside the check.
 See [which input links are checked](#check-which-inputs-a-saved-score-names).
 
 The gap is candidate minus baseline in the metric's own units.
@@ -8109,8 +8117,8 @@ both inventory rows in ascending seed order. Each summary gives
 `omit_one_range` gives the smallest and largest mean after dropping a
 whole seed or case, or null for a singleton. These ranges measure
 sensitivity. They have no confidence level. The report is descriptive.
-Use the original project history to verify training lineage, actual
-seed use, data independence and shared fits.
+Use the original project history and training code to investigate
+actual seed use, data independence and shared fits.
 
 To inspect one family under both commands, append
 `--case scene-8000030 --case scene-8000043` to the example above.
