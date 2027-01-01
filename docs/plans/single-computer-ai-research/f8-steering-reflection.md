@@ -46,3 +46,32 @@ math thread per worker. Hide CUDA. Verify model lineage, all commands,
 independently reconstructed costs within 1e-5 per case, Tuldok seed
 means within 1e-12 and repeat scores and actions exactly. Retain the
 project, outputs, evidence, recovery backup and native Map ancestry.
+
+## Results and verification
+
+The primary rule failed. Differential savings averaged +0.000319,
+with 15 positive, 17 negative and zero tied seeds (p = 0.86005).
+[Seed results](f8-results.json) follow training seed order 201–232.
+[Study details and reproduction](../../../examples/model-families/reflection/)
+include the six conditions and exploratory results.
+
+Protocol dcf473a7 preceded evaluation. Using Tuldok at 50f79054
+with the protocol added, we restored the original timing project and
+its independent rebuild separately. Each applied study revision
+23b26488, a direct Git child of 4d3e3671. Each built exactly 64
+evaluations, no fits, and planned zero further builds. Both backups
+verified with 256 products each, including the 192 inherited products.
+
+* Traced every score to the fit used by the earlier timing benchmark.
+  Its original actions and zero scores matched exactly. Reconstructed
+  4,587,520 decisions per copy from the weights. Cost replay passed
+  within 1e-5 per case. All six sets of seed means and paired
+  differences agreed with Tuldok within 1e-12.
+* Both copies agreed on 64 model files, the episode arrays and all
+  196,608 new scores. Repeating the study adds no independent seeds.
+* The local Map links the original to its parent and preserves the
+  older run evidence. On an isolated copy of the installed desktop
+  library, all 64 new scores led to the correct fit, revision and
+  recipe at 1440 and 390 pixels. Refreshing the staged library found
+  no further updates. The published library contains 332 studies.
+  This checks navigation, leaving human usability open.
