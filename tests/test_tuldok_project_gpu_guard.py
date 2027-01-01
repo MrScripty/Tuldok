@@ -803,14 +803,37 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
         with self.opened() as project:
             return builds.run_details(project, builds.runs(project, self.target)[0]['id'])
 
-    def test_short_success_does_not_report_zero_as_a_peak(self):
-        done = self.build(self.target, extra_env={'BUILDABLE_HOLD_SECONDS': '0.01'})
+    def short_report(self, ticks):
+        # Choose how often the parent timer fires before the real process exit.
+        # Even a short trainer can take longer than a polling interval to start.
+        wait = launcher._leader_exited
+
+        def poll(exited, timeout):
+            nonlocal ticks
+            if ticks:
+                ticks -= 1
+                return False
+            self.assertTrue(wait(exited, 10), 'CPU fixture did not exit')
+            return True
+
+        with mock.patch.object(launcher, '_leader_exited', poll):
+            done = self.build(self.target, extra_env={'BUILDABLE_HOLD_SECONDS': '0.01'})
         self.assertTrue(done['ok'], done)
-        report = self.detail()['gpu_report']
+        return self.detail()['gpu_report']
+
+    def test_short_success_does_not_report_zero_as_a_peak(self):
+        report = self.short_report(0)
         self.assertEqual(report['samples'], 0)
         self.assertIsNone(report['peak_compute_bytes'])
         self.assertIsNone(report['peak_utilization_pct'])
         self.assertEqual(report['initial_free_bytes'], 12000 * gpu_guard.MIB)
+
+    def test_measured_idle_utilization_is_zero_even_without_process_bytes(self):
+        self.readings(reading(utilization=0))
+        report = self.short_report(1)
+        self.assertEqual(report['samples'], 1)
+        self.assertIsNone(report['peak_compute_bytes'])
+        self.assertEqual(report['peak_utilization_pct'], 0)
 
     def test_cuda_admission_precedes_interpreter_probe_and_binding_change(self):
         ref = 'environments/test-python'
@@ -1004,7 +1027,10 @@ pathlib.Path(sys.argv[2], 'times.json').write_text('{{}}')
                                (reading(compute=[[os.getpid(), 100]]), 'external'),
                                ({'error':'driver'}, 'driver'), ('hang', 'timeout')]:
             with self.subTest(reason=reason), mock.patch.object(gpu_guard, 'TIMEOUT', 0.6):
-                self.readings(reading(), reading(), sample)
+                # This test covers stopping a live trainer, including its cleanup.
+                # Require fresh evidence even if the previous subtest wrote a PID.
+                (self.temporary / 'pid').unlink(missing_ok=True)
+                self.readings(reading(), reading(), {'after_start': sample})
                 result = self.build(self.target)
                 self.assertFalse(result['ok'])
                 record = self.detail()
