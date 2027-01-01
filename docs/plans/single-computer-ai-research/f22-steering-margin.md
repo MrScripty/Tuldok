@@ -64,3 +64,72 @@ every start where close lost to short. Retain per-fit totals and
 identify the worst fit. This is accounting on observed paths. It does
 not identify a general property of all controllers or suggest that a
 different threshold would pass on held-out panels.
+
+## Results on 1 January 2027
+
+**The close-gap rule missed the predeclared target.** It took 24.28%
+of the additional forecast rows and recovered 49.29% of the full
+mean benefit. It beat the expected random allocation on all 24 fits.
+Keep the negative decision alongside that advantage.
+
+All four panel gains were positive against two steps (106.74, 104.05,
+105.08 and 81.30) and expected random allocation (62.68, 51.92, 49.28
+and 39.89). Omitting one fit gave ranges of 95.6–103.6 and 48.2–53.2.
+Units are millionths of ten-command cost per start. Full depth gained
+201.43 over two steps. Close gained 99.29. See the [per-fit results](f22-results.json)
+and [study guide](../../../examples/model-families/margin/).
+
+The [exploratory analysis](f22-losses.json) followed d392485b.
+It weights each changed decision under random selection by its
+probability of inclusion within tick, panel and fit. Let C and U
+denote the number of changed decisions under close and the expected
+number under uniform allocation. Let c and u denote total net savings
+divided by the corresponding counts. Then (C − U)u accounts for
+82.58% of the observed advantage and C(c − u) for the remainder.
+The conditional rates aggregate starts, while the primary comparisons
+weight the fits equally. All fits have the same number of starts.
+
+Across the 96 panels, ordinary decisions and two-step forecasts used
+4,392 calls and 2,139,534 network input rows. The three restricted
+policies each used 5,202 calls and 2,222,340 rows. Full depth used
+5,416 calls and 2,480,574 rows. These counts exclude the separate
+reflection checks and the two reference trajectories for verification.
+
+### What ran
+
+Protocol 09206613 preceded the evaluator at 9387aec8. Tuldok at
+9b3439de restored two copies of the trusted project. Each plan for
+a5594a87 reused all 24 saved fits, requested only 24 evaluations and
+then showed 25 built items with zero requested. Each verified inventory
+contained 24 score runs and their 24 input models. The two evaluations
+per fit have distinct run IDs. Each fit retained its original ID and
+four parameter hashes from Steering depth. Both exports reproduced
+the same arrays, decisions, row counts and numerical results.
+
+On main the seed comparison still required two training arms. In a
+separate checkout of [the single-arm reader](https://github.com/MrScripty/Tuldok/pull/720)
+at 78df87cc both exports matched the independent replay on all eight
+contrasts, 192 fit changes, signs and omission bounds within 1e-12.
+The explicit input checks succeeded. As [documented](../../contracts/project-folder.md),
+`fit_lineage_verified` remained false. Matching saved inputs does
+not prove independence. The study and tests run independently of
+that reader.
+
+All 73 steering tests passed on this branch. The retained backup
+verified 968 products. The Map now has 346 entries. Steering margin
+follows Steering packing. Its 24 score runs refer to Steering depth
+models. The first check assumed every previous entry would be
+identical and failed. The new export also indexes the 24 reused
+recipes at their original revision. Removing just that extra
+inventory and its run graph from a copy recovered all 345 previous
+entries exactly. The installed refresh on a copy preserved both Map
+files. Loopback Chromium with GPU and browser sandbox disabled
+checked parent and child links, all score-to-fit paths, recipe links,
+reload and logout at widths 390 and 1440. Human usability remains open.
+
+The private archive steering-margin-2027-01-01 under Tuldok Research
+retains the original and updated plans, logs and verifiers. The local
+Steering margin folder includes both score exports, input pins,
+paired reports, the project bundle and full backup. Running the
+verification and loss analysis again from that folder reproduced
+the recorded reports byte for byte.
