@@ -929,6 +929,11 @@ def _parser(only=None):
     outcomes.add_argument('--metrics', nargs='+', action='append', metavar='METRIC',
                           help='compare 1 to 8 outcomes and count losses on every seed')
     seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
+    details = seeds.add_mutually_exclusive_group()
+    details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
+                         help='show both scores and differences by seed for a case on every metric, repeat for more')
+    details.add_argument('--follow', action='store_true',
+                         help='show each displayed primary regression by seed across all requested metrics')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--paired-change', choices=['describe', 'independent-seeds'], action='append',
@@ -3659,6 +3664,7 @@ def _compare_saved_seeds(arguments):
         report = compare(arguments.project, arguments.directory, arguments.benchmark,
                          arguments.metrics[0] if arguments.metrics else arguments.metric,
                          arms=arguments.arms, seed_key=arguments.seed_key,
+                         case_ids=arguments.case_ids, follow=arguments.follow,
                          limit=arguments.limit, arm_type=arguments.arm_type,
                          verify_inputs=arguments.verify_inputs,
                          expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
@@ -3732,6 +3738,14 @@ def _print_seed_comparison(report):
                   f"{overlap['tied']} tied · {overlap['unanimous_both']} worse on every seed for both")
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
+        for case in row.get('case_details', []):
+            rank = case['regression_rank']
+            position = 'no mean loss' if rank is None else f'loss rank {rank}'
+            print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
+            for run, base, candidate, gap in zip(report['runs'], case['baseline'], case['candidate'],
+                                                  case['by_seed'], strict=True):
+                print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
+                      f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
 
 
 def _switch_scores(report):

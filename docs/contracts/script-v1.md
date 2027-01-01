@@ -313,6 +313,34 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+## Follow individual cases
+
+Both `compare_saved_seeds` and `compare_saved_seed_metrics` accept
+`case_ids` (a list or tuple of 1 to 200 distinct case IDs in display
+order) or `follow=True` (the candidate's displayed primary losses).
+Choose at most one. Both use the [CLI selection rules](project-folder.md#follow-a-case-across-seeds-and-metrics).
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "test", ["sharp", "ordinary", "sharp_change", "ordinary_change"],
+    arms=["objective", "direct", "jepa"], follow=True, limit=1,
+)
+for metric in report["metrics"]:
+    for case in metric["comparisons"][0]["case_details"]:
+        print(case["case"], case["regression_rank"], case["mean"])
+        for run, change in zip(report["runs"], case["by_seed"], strict=True):
+            print(run["seed"], change)
+```
+
+With either option each comparison gets a `case_details` list.
+Each entry gives the `case`, one-based `regression_rank` among all
+mean losses on that metric (ties by case ID, `None` for no mean loss)
+and three lists in `runs` order. The `baseline` and `candidate` lists
+give per-seed means within the case. The `by_seed` list averages
+candidate minus baseline over paired readings within each seed.
+Subtracting displayed means can give a different result through
+rounding. The `mean` weights seeds equally.
+
 ## Compare paired improvements
 
 For [two measurements of the same outcome](project-folder.md#which-arm-benefits-more-from-a-change)
