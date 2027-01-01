@@ -810,6 +810,10 @@ def _parser(only=None):
                              help='include up to the last 8192 bytes of each local log, which may contain private data')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow original input runs and recorded checkpoint selections for successful fits')
+    showing_run.add_argument('--check-trace', nargs=2, action='append', metavar=('CONTROL', 'THROUGH'),
+                             help='compare trace.jsonl across confirmed restarts through the final step')
+    showing_run.add_argument('--trace-tolerance', nargs=3, action='append', metavar=('FIELD', 'ABS', 'REL'),
+                             help='allow a float field to differ in --check-trace (repeat for each field)')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
     watching = add('progress', [reading], "show a run's last progress event and the end of its logs")
     watching.add_argument('run', help='a run id, or at least its first six characters')
@@ -2705,11 +2709,54 @@ def _follow_pass(item, first):
     sys.stdout.flush()
 
 
+def _check_restart_trace(arguments, dsn, options):
+    from . import v1
+
+    if (not arguments.check_trace or len(arguments.check_trace) != 1 or arguments.logs
+            or arguments.lineage or arguments.verify_checkpoints or getattr(arguments, 'verify_restores', False)):
+        raise UsageError('Use --check-trace CONTROL THROUGH once, separately from logs, lineage and checkpoint verification.')
+    control, through = arguments.check_trace[0]
+    if not through.isascii() or not through.isdecimal() or len(through) > 19 or not 1 <= int(through) < 2**63:
+        raise UsageError('Supply a positive final training step below 2**63.')
+    limits = {}
+    for field, absolute, relative in arguments.trace_tolerance or ():
+        if field in limits:
+            raise UsageError('Give each --trace-tolerance field once.')
+        try:
+            limits[field] = [float(absolute), float(relative)]
+        except ValueError:
+            raise UsageError('Supply absolute and relative tolerances as numbers.') from None
+    report = v1.check_restart_trace(arguments.folder, arguments.run, control, through=int(through),
+                                    tolerances=limits, dsn=dsn, **options)
+    if arguments.json:
+        _json(report)
+    else:
+        print(f"Training trace · {report['status']} through step {report['through']} · "
+              f"{report['repeated']} repeated updates")
+        for row in report['attempts']:
+            print(f"{row['run']} · kept steps {row['first_step']}–{row['retained_through']} · "
+                  f"{row['mismatched_rows']} rows outside tolerance")
+        if mismatch := report['first_mismatch']:
+            kind = 'retained' if mismatch['retained'] else 'superseded'
+            print(f"First mismatch at step {mismatch['step']} · {kind} · {mismatch['run']} · "
+                  + ', '.join(mismatch['fields']))
+            if not mismatch['retained']:
+                if kept := report['first_retained_mismatch']:
+                    print(f"First retained mismatch at step {kept['step']} · {kept['run']} · "
+                          + ', '.join(kept['fields']))
+                else:
+                    print('Retained steps agree within the specified tolerances.')
+        print(report['scope'])
+    return 3 if report['first_mismatch'] else 0
+
+
 def _single_run(arguments, dsn):
     """run, progress and cancel: open the project for a moment, close it, then read the run's files."""
     from . import builds, launcher
 
     options = {'rebind': arguments.rebind, 'on_conflict': arguments.on_conflict}
+    if arguments.command == 'run' and (arguments.check_trace or arguments.trace_tolerance):
+        return _check_restart_trace(arguments, dsn, options)
     if arguments.command == 'progress' and arguments.follow:
         first = True
         waiting = False
