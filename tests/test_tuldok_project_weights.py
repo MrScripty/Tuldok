@@ -561,6 +561,79 @@ class Sharded(ReaderCase):
             self.assertEqual(row['difference_norm'], math.sqrt(sum((values[i] - 1)**2 for i in positions)))
 
 
+@unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+class ParallelScan(ReaderCase):
+    def setUp(self):
+        super().setUp()
+        self.piece = mock.patch.object(inside_weights, '_PIECE', 2)
+        self.piece.start()
+        self.addCleanup(self.piece.stop)
+        self.write('a.safetensors', safetensors([
+            ('changed', 'BF16', [7], struct.pack('<7H', 0x4080, 0xc000, 0, 0, 0x4100, 0xc000, 0x4000)),
+            ('nan', 'F32', [9], packed('F32', [math.nan, 0, 3, 4, 1, 2, 0, 0, 9])),
+            ('short', 'F16', [1], packed('F16', [1]))]))
+        self.right = self.write('b.safetensors', safetensors([
+            ('changed', 'F16', [7], packed('F16', [2, 8, 0, 5, 1, 2, 3])),
+            ('nan', 'F32', [9], packed('F32', [math.nan, 0, 3, 4, 8, 0, 0, 0, 9])),
+            ('short', 'F16', [1], packed('F16', [2]))]))
+
+    def scan(self):
+        return inside_weights.scan_weights(self.product, path='a.safetensors', other=self.product,
+                                           other_path='b.safetensors', engine='numpy')
+
+    def test_same_order_tail_and_nonfinite_counts(self):
+        import threading
+        main = threading.get_ident()
+        threads = []
+        original = inside_weights._NumpyPieces.partial
+
+        def trace(worker, *args):
+            threads.append(threading.get_ident())
+            return original(worker, *args)
+
+        expected = self.scan()
+        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True), \
+                mock.patch.object(inside_weights._NumpyPieces, 'partial', trace):
+            report = self.scan()
+        self.assertEqual(report, expected)
+        self.assertEqual(report['total']['nonfinite'], 2)
+        self.assertEqual(report['total']['parameters'], 17)
+        self.assertEqual(len(threads), 3)
+        self.assertEqual(len(set(threads)), 1)
+        self.assertNotIn(main, threads)
+
+    def test_worker_unavailable_and_worker_failure(self):
+        expected = self.scan()
+        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
+            with mock.patch('concurrent.futures.ThreadPoolExecutor.submit', side_effect=RuntimeError) as submit:
+                self.assertEqual(self.scan(), expected)
+                self.assertEqual(submit.call_count, 1)
+            with mock.patch.object(inside_weights._NumpyPieces, 'partial', side_effect=RuntimeError('reduction')):
+                with self.assertRaisesRegex(RuntimeError, 'reduction'):
+                    self.scan()
+
+    def test_replacement_during_worker_read_fails(self):
+        original = inside_weights._NumpyPieces.partial
+
+        def replace(worker, *args):
+            self.write('replacement', self.right.read_bytes()).replace(self.right)
+            return original(worker, *args)
+
+        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True), \
+                mock.patch.object(inside_weights._NumpyPieces, 'partial', replace):
+            self.refused('stale', self.scan)
+
+    def test_no_helper_for_small_or_one_cpu(self):
+        tensor = mock.Mock()
+        tensor.header.count = 10_000_000
+        with mock.patch('concurrent.futures.ThreadPoolExecutor', side_effect=AssertionError):
+            self.scan()
+        with mock.patch.object(os, 'sched_getaffinity', return_value={0}, create=True):
+            self.assertFalse(inside_weights._parallel_pieces([(tensor, tensor)]))
+        with mock.patch.object(os, 'sched_getaffinity', return_value={0, 1}, create=True):
+            self.assertTrue(inside_weights._parallel_pieces([(tensor, tensor)]))
+
+
 class Compare(ReaderCase):
     def test_scans_match_independent_mixed_precision_pytorch_reduction(self):
         try:
