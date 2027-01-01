@@ -72,3 +72,23 @@ control and report any local slowdown. Measure all steps including
 preparation separately. Clear the digest cache before the final check.
 This follow-up uses a known fault and does not establish performance
 on other transfers.
+
+## Decision before measuring a bandwidth limit
+
+The best standard transfer sent 6,944,356 bytes, and the version
+with local fields sent 4,623,910, a 33.4% reduction. Total local
+time through diagnosis rose from 148.12 to 164.37 ms with compression.
+Check whether this tradeoff reverses on a bandwidth budget.
+
+Use rsync's own 12,207 KiB/s limit (about 100 Mbit/s) on the same
+local copies. Repeat all four methods. Keep the previous endpoints,
+warmups, CPU and memory limits and correctness checks. Report all timings, including elapsed time
+through verification. Require 10% lower median time than the faster
+of the two rate-limited stock methods. Also compare against a
+specialized NumPy control that has the same scene layout, dataset
+and run IDs in advance, and emits the same fields without checking
+the receiver first. Give that control compression. Include it in
+the same experiment with ten balanced orders, one warmup each. Treat the quicker
+of the three controls as the competitive threshold. This check
+excludes startup and does not simulate network latency. Keep the
+unthrottled results in view.

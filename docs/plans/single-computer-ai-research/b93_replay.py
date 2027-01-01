@@ -20,10 +20,10 @@ def diagnosis(directory, pin):
     return v1.diagnose_saved_products(directory, expect=pin)
 
 
-def transfer(source, basis, destination, pin, method):
+def transfer(source, basis, destination, pin, method, extra=()):
     destination.mkdir(mode=0o700)
     command = ['rsync', '--recursive', '--times', '--stats', '--no-human-readable',
-               '--copy-dest='+str(basis), *METHODS[method], '--', str(source)+'/', str(destination)+'/']
+               '--copy-dest='+str(basis), *METHODS[method], *extra, '--', str(source)+'/', str(destination)+'/']
     integrity._files.close()
     start = perf_counter_ns()
     proc = subprocess.run(command, env=dict(os.environ, LC_ALL='C'), stdout=subprocess.PIPE,
