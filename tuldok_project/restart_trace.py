@@ -65,11 +65,13 @@ class _Trace:
         self.stream = stack.enter_context(os.fdopen(self.fd, 'rb', closefd=False))
         self.digest = hashlib.sha256()
         self.count = 0
+        self.consumed = 0
 
     def line(self):
         line = self.stream.readline(LINE_BYTES + 1)
         if line:
-            if self.stream.tell() > self.identity[2]:
+            self.consumed += len(line)
+            if self.consumed > self.identity[2]:
                 raise ValueError(f'{self.label} grew during the check.')
             self.count += 1
             if len(line) > LINE_BYTES or not line.endswith(b'\n'):
@@ -92,16 +94,19 @@ def _scalar(value):
     return type(value) in (int, float, bool, str)
 
 
-def _row(raw, label, step, fields, limits):
+def _row(decode, raw, label, step, fields, limits):
     try:
-        row = documents.decode(raw)
+        row = decode(raw)
     except (ValueError, RecursionError) as exc:
         raise ValueError(f'{label} has an invalid row at step {step}. {exc}') from None
     number = row.pop('step', None)
     if type(number) is not int or number != step:
         raise ValueError(f'{label} needs one consecutive row per update. Expected step {step}.')
-    if (not 1 <= len(row) <= 64 or (fields is not None and row.keys() != fields)
-            or any(not key.isprintable() or not 1 <= len(key) <= 128 for key in row)):
+    if fields is None:
+        valid = 1 <= len(row) <= 64 and all(key.isprintable() and 1 <= len(key) <= 128 for key in row)
+    else:
+        valid = row.keys() == fields
+    if not valid:
         raise ValueError(f'{label} needs the same 1–64 named measurements at every update. Check step {step}.')
     if any(not _scalar(v) and not (isinstance(v, list) and all(map(_scalar, v))) for v in row.values()):
         raise ValueError(f'{label} needs scalars or flat arrays of scalars at step {step}.')
@@ -151,6 +156,7 @@ def compare(control, chain, through, tolerances=None):
             raise ValueError('Use distinct files for the control and each attempt.')
         if sum(trace.identity[2] for trace in [baseline, *traces]) > MAX_BYTES:
             raise ValueError('Use at most 512 MiB of traces combined.')
+        decode = documents.object_reader()
         fields = first_difference = first_mismatch = None
         first_retained = None
         active = []
@@ -159,8 +165,9 @@ def compare(control, chain, through, tolerances=None):
             line = baseline.line()
             if not line:
                 raise ValueError(f'Control trace ended before step {step}.')
-            expected = _row(line, baseline.label, step, fields, limits)
-            fields = expected.keys()
+            expected = _row(decode, line, baseline.label, step, fields, limits)
+            if fields is None:
+                fields = frozenset(expected)
             if next_index < len(reports) and reports[next_index]['first_step'] == step:
                 active.append(next_index)
                 next_index += 1
@@ -175,7 +182,7 @@ def compare(control, chain, through, tolerances=None):
                     continue
                 if raw == line:
                     continue
-                actual = _row(raw, trace.label, step, fields, limits)
+                actual = _row(decode, raw, trace.label, step, fields, limits)
                 changed = sorted(key for key in expected if not _same(expected[key], actual[key]))
                 if not changed:
                     continue
