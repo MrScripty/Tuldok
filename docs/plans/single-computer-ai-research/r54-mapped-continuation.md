@@ -34,3 +34,9 @@ Use Python 3.12, the original CPU PyTorch interpreter, hidden CUDA,
 one numerical thread, at most four CPUs and 5 GiB per project with
 no swap. Use private copies only. Require 10 GiB available on disk
 before starting. Keep the trusted backups, reviews and new evidence.
+
+Before evaluation, inspection of the original benchmark definitions
+showed the decoder evaluator declares four OpenMP and MKL threads.
+Run all trainers on one thread as planned. Use each original evaluator
+environment (four threads for decoder, one each for flow and plume)
+to preserve the control and keep the four-CPU ceiling.
