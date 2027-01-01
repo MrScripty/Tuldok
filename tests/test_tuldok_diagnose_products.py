@@ -1,4 +1,5 @@
 """An incomplete transfer can still contain fully traceable results."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,60 @@ class DiagnoseProducts(unittest.TestCase):
 
     def cli(self, *flags):
         return run('verify-products', self.root, '--diagnose', *flags, database=False)
+
+    def test_pinned_inventory_distinguishes_missing_runs_from_a_different_transfer(self):
+        pin = hashlib.sha256((self.root/'products.json').read_bytes()).hexdigest()
+        check = v1.diagnose_saved_products(self.root, expect=pin)
+        self.assertTrue(check['complete'])
+        self.assertEqual(check['inventory_sha256'], pin)
+        spec = v1.capabilities()['offline_evidence']['diagnose_saved_products']
+        self.assertEqual(spec['arguments']['required'], ['directory'])
+        self.assertRegex(pin, spec['arguments']['properties']['expect']['pattern'])
+        self.assertEqual(spec['optional_result_keys'], ['inventory_sha256'])
+        flags = ('--expect-inventory', pin)
+        self.assertIn(pin, self.cli(*flags).stdout)
+        (self.root/self.fit/'output').unlink()
+        (self.root/self.fit).rmdir()
+        damaged = v1.diagnose_saved_products(self.root, expect=pin)
+        self.assertFalse(damaged['complete'])
+        self.assertEqual(damaged['inventory_sha256'], pin)
+        reply = self.cli(*flags, '--json')
+        self.assertEqual(reply.returncode, 3, reply.stderr)
+        self.assertEqual(json.loads(reply.stdout), damaged)
+        for extra in [('--expect-inventory', pin), ('--expect-inventory', '0'*64)]:
+            reply = self.cli(*extra, *flags, '--json')
+            self.assertNotEqual(reply.returncode, 0)
+            self.assertFalse(reply.stdout)
+        self.meta['products'].pop(2)
+        del self.meta['inputs'][self.fit]
+        self.save()
+        reply = self.cli(*flags, '--json')
+        self.assertEqual(reply.returncode, 1)
+        self.assertIn('SHA-256', reply.stderr)
+        self.assertFalse(reply.stdout)
+
+    def test_refuse_wrong_inventory_before_interpreting_it(self):
+        manifest = self.root/'products.json'
+        pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        manifest.write_bytes(manifest.read_bytes()+b'\n')
+        with patch.object(saved_products.documents, 'decode', side_effect=AssertionError), \
+                patch.object(integrity, 'tree_digest', side_effect=AssertionError):
+            for invalid in (pin, pin.upper(), '', True, 7, ['x']):
+                with self.subTest(value=invalid), self.assertRaisesRegex(v1.Error, 'SHA-256'):
+                    v1.diagnose_saved_products(self.root, expect=invalid)
+
+    def test_pin_does_not_replace_final_recheck(self):
+        manifest = self.root/'products.json'
+        pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        read = saved_products._tree_conditions
+
+        def edited(*args):
+            states = read(*args)
+            manifest.write_bytes(manifest.read_bytes()+b' ')
+            return states
+
+        with patch.object(saved_products, '_tree_conditions', edited), self.assertRaisesRegex(v1.Error, 'changed'):
+            v1.diagnose_saved_products(self.root, expect=pin)
 
     def test_damage_and_downstream_impact(self):
         healthy = v1.diagnose_saved_products(self.root)
