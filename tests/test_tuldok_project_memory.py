@@ -159,6 +159,44 @@ class Storage(unittest.TestCase):
             if enabled:
                 gc.enable()
 
+    def test_lazy_mapping_entries_keep_distinct_live_tensors_visible(self):
+        from collections.abc import Mapping
+
+        class Entry(dict):
+            pass
+
+        class Wrapped(Mapping):
+            def __init__(self, tensors):
+                self.tensors = tensors
+                self.entries = []
+
+            def __iter__(self):
+                return iter(range(len(self.tensors)))
+
+            def __len__(self):
+                return len(self.tensors)
+
+            def __getitem__(self, index):
+                wrapper = Entry(value=self.tensors[index])
+                self.entries.append(weakref.ref(wrapper))
+                return wrapper
+
+        tensors = [torch.ones(n, dtype=torch.uint8) for n in range(1, 65)]
+        wrapped = Wrapped(tensors)
+        model = torch.nn.Linear(1, 1)
+        optimizer = torch.optim.SGD(model.parameters())
+        meter = tuldok_log.MemoryMeter(model, optimizer)
+        meter.sample('inputs', inputs=wrapped)
+        optimizer.state[model.weight]['layers'] = wrapped
+        tensors[-1] = tensors[0]
+        meter.sample('optimizer', inputs=wrapped)
+        first, second = meter.summary()['samples']
+        self.assertEqual(first['devices']['cpu']['inputs_bytes'], sum(range(1, 65)))
+        self.assertEqual(second['devices']['cpu']['optimizer_bytes'], sum(range(1, 64)))
+        self.assertEqual(second['devices']['cpu']['inputs_bytes'], 0)
+        self.assertEqual(first['skipped_tensors'] + second['skipped_tensors'], 0)
+        self.assertTrue(all(ref() is None for ref in wrapped.entries))
+
     def test_shared_storage_can_change_priority_between_phases(self):
         model = torch.nn.Linear(3, 1, bias=False)
         opt = torch.optim.SGD(model.parameters())

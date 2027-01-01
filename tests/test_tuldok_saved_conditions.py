@@ -453,6 +453,49 @@ class Conditions(unittest.TestCase):
         self.manifest.write_text(json.dumps(inventory))
         return inventory
 
+    def test_condition_inputs_verify_each_fit_and_shared_data_once_before_returning_cases(self):
+        plain = self.read(case_ids=['2'])
+        with self.assertRaisesRegex(v1.Error, 'lineage'):
+            self.read(verify_inputs=True)
+        self.complete_copy()
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        with (patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture,
+              patch.object(saved_products, '_verify_run', wraps=saved_products._verify_run) as verify):
+            result = self.read(case_ids=['2'], expect_inventory=pin)
+        self.assertEqual((capture.call_count, verify.call_count), (4, 5))
+        args = ('compare-saved-conditions', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--change', 'read', 'a', 'b', '--split', 'move', 'stay', 'turn',
+                '--case', '2', '--expect-inventory', pin)
+        self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), result)
+        text = run(*args, database=False).stdout
+        self.assertIn('9 output trees', text)
+        self.assertIn('independence unproven', text)
+        self.assertIn('4 fits with identical output trees', text)
+        self.assertIn(pin, text)
+        trace = result.pop('verified_inputs')
+        self.assertEqual(trace.pop('inventory_sha256'), pin)
+        self.assertEqual(trace, v1.verify_saved_benchmark_inputs(self.outputs, 'score'))
+        self.assertEqual(len(result.pop('fit_inputs')['by_evaluation']), 4)
+        self.assertEqual(result, plain)
+        duplicate = run(*args, '--expect-inventory', pin, '--json', database=False)
+        self.assertEqual((duplicate.returncode, duplicate.stdout), (1, ''))
+        (self.outputs/('a'*32)/'payload').write_bytes(b'corrupt')
+        damaged = run(*args, '--json', database=False)
+        self.assertEqual((damaged.returncode, damaged.stdout), (1, ''))
+        self.assertEqual(self.read(case_ids=['2']), plain)
+
+    def test_condition_verification_rejects_swapped_fits_and_inventory_changes(self):
+        inventory = self.complete_copy()
+        with self.assertRaises(v1.Error):
+            self.read(expect_inventory='0'*64)
+        with self.assertRaises(v1.Error):
+            self.read(verify_inputs=1)
+        first, second = (inventory['inputs'][row['run_id']] for row in self.rows[:2])
+        first['{recipe}'], second['{recipe}'] = second['{recipe}'], first['{recipe}']
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaises(v1.Error):
+            self.read(verify_inputs=True, all_cases=True)
+
     def test_checked_seed_metrics_verify_each_output_once_and_bind_inventory(self):
         self.with_second_metric()
         self.complete_copy()
@@ -655,6 +698,41 @@ class Conditions(unittest.TestCase):
         with self.assertRaises(v1.Error):
             self.seeds(arm_type='float')
 
+    def test_seed_sensitivity_matches_every_pair_without_dropping_cases(self):
+        from itertools import combinations, product
+        from statistics import median
+        for n in (1, 2):
+            values = [1.] * n
+            self.assertEqual(saved_conditions._seed_change(values)['seed'], saved_conditions._direction(values))
+        for n in range(3, 7):
+            for values in product((-2., 0., 3.), repeat=n):
+                def remaining(pair):
+                    return saved_conditions._mean([v for i, v in enumerate(values) if i not in pair])
+
+                choices = [remaining(pair) for pair in combinations(range(n), 2)]
+                result = saved_conditions._seed_change(list(values))['seed']
+                self.assertEqual(result['median'], median(values))
+                self.assertEqual(result['omit_two_range'], [min(choices), max(choices)])
+                for pair, bound in zip(result['omit_two_indices'], result['omit_two_range'], strict=True):
+                    self.assertEqual(len(set(pair)), 2)
+                    self.assertEqual(remaining(pair), bound)
+        summary = saved_conditions._summary([[v]*3 for v in (1e22, 1., -3., 2.)])
+        self.assertEqual(summary['seed']['omit_two_range'][0], -1.)
+        self.assertEqual(summary['seed']['omit_two_indices'][0], [0, 3])
+        self.assertNotIn('median', summary['case'])
+
+    def test_seed_sensitivity_labels_follow_the_supplied_seed_order(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from tuldok_project import __main__ as cli
+        runs = [dict(seed=s) for s in (99, 27, 34, 12, 42)]
+        change = saved_conditions._seed_change([9., -2., -2., 8., -2.])
+        with redirect_stdout(StringIO()) as text:
+            cli._print_seed_sensitivity(runs, change['seed'])
+        self.assertIn('median -2', text.getvalue())
+        self.assertIn('omit 99, 12', text.getvalue())
+        self.assertIn('omit 27, 34', text.getvalue())
+
     def test_saved_seed_means_weight_each_family_once_and_keep_all_runs(self):
         # Give the first case an extra measurement with a tie.
         for doc in self.files:
@@ -677,6 +755,42 @@ class Conditions(unittest.TestCase):
         self.assertEqual(row['regressions'], [dict(case='2', mean=1.375, worse=2, tied=0, better=0)])
         self.assertEqual(row['regressed_cases'], 2)
         self.assertEqual(self.seeds(arms=['arm', 'y', 'x'])['comparisons'][0]['regressions'], [])
+
+    def test_losing_seed_is_visible_when_the_case_mean_improves_or_ties(self):
+        for i, gaps in [(0, (-7, -2)), (3, (3, 2))]:
+            for row in self.files[i]['values']:
+                case = int(row['case'])
+                row['value'] = 100*case+gaps[case-1]
+        self.save()
+        report = self.seeds(limit=1)
+        row, = report['comparisons']
+        self.assertEqual(row['regressions'], [])
+        self.assertEqual(row['seed_disagreement'], dict(
+            worse_on_any_seed=2, mixed_cases=2, losses_without_mean_regression=2,
+            largest_hidden_loss=dict(case='1', mean=-2, by_seed=[3, -7])))
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error', '--arms', 'arm', 'x', 'y')
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('2 cases worse on at least one seed', result.stdout)
+        self.assertIn("Case '1' · seed 2 · +3", result.stdout)
+        reverse, = self.seeds(arms=['arm', 'y', 'x'])['comparisons']
+        self.assertEqual(reverse['regressed_cases'], 1)
+        self.assertEqual(reverse['seed_disagreement']['largest_hidden_loss'],
+                         dict(case='2', mean=0, by_seed=[-2, 2]))
+
+    def test_hidden_loss_uses_direction_case_id_and_all_seeds_before_limiting(self):
+        rank = saved_conditions._regressions
+        cases = ['z', 'a', 'tie', 'won', 'loss', 'mixed', 'other']
+        gaps = [[-3, 3, 0, 0, -1, -2, -2], [3, -3, 0, 1, 0, 1, -1]]
+        result, _, _ = rank(cases, gaps, 'higher', 1, None)
+        self.assertEqual(result['regressed_cases'], 3)
+        self.assertEqual(len(result['regressions']), 1)
+        self.assertEqual(result['seed_disagreement'], dict(
+            worse_on_any_seed=5, mixed_cases=3, losses_without_mean_regression=2,
+            largest_hidden_loss=dict(case='a', mean=0, by_seed=[3, -3])))
+        one, _, _ = rank(cases, gaps[:1], 'higher', 1, None)
+        self.assertEqual(one['seed_disagreement'], dict(
+            worse_on_any_seed=4, mixed_cases=0, losses_without_mean_regression=0, largest_hidden_loss=None))
 
     def test_saved_seed_three_arms_require_every_cell(self):
         doc = json.loads(self.definition.read_bytes())
@@ -829,6 +943,61 @@ class Conditions(unittest.TestCase):
         return v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error', 'after'],
                                              arms=['arm', 'y'], paired_change='within-arm', **kwargs)
 
+    def test_one_arm_counts_cases_after_pairing_groups_and_names_disagreements(self):
+        self.one_arm()
+        doc = json.loads(self.definition.read_bytes())
+        doc['cases']['count'] = 3
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            rows = data['values']
+            rows.extend(dict(r, case='3') for r in list(rows) if r['case'] == '2')
+            for r in rows:
+                # Four readings of case 1 count only once, despite its large loss.
+                r['value'] = (9 if r['case'] == '1' else -2) if r['metric'] == 'after' else 0
+        self.save()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.single(case_ids=['2'], limit=1)
+        self.assertEqual(capture.call_count, 2)
+        change = report['paired_change']
+        counts = change['case_counts']
+        self.assertEqual(counts['by_seed'], [dict(improved=2, worsened=1, tied=0)]*2)
+        self.assertEqual(counts['opposite_indices'], [0, 1])
+        self.assertEqual((counts['mean_gain'], counts['mean_loss']), (2., 9.))
+        self.assertLess(change['mean'], 0)
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'y', '--paired-change', 'within-arm', '--case', '2', '--limit', '1')
+        self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), report)
+        text = run(*args, database=False).stdout
+        self.assertIn('4 improved (mean gain 2)', text)
+        self.assertIn('2 worsened (mean loss 9)', text)
+        self.assertIn('opposite directions on seeds 2, 9', text)
+        subset = self.single(case_subset=dict(prefix='1', count=1))['paired_change']['case_counts']
+        self.assertIsNone(subset['mean_gain'])
+        self.assertEqual(subset['by_seed'], [dict(improved=0, worsened=1, tied=0)]*2)
+        self.assertFalse(subset['opposite_indices'])
+
+    def test_equal_frequency_or_equal_mean_is_not_a_reversal(self):
+        gaps = [[1., -5., 0.], [2., -1., -1.]]
+        counts = saved_conditions._case_counts(gaps, 1, [-4/3, 0.])
+        self.assertFalse(counts['opposite_indices'])
+        self.assertEqual(counts['mean_gain'], 1.5)
+        self.assertAlmostEqual(counts['mean_loss'], 7/3)
+        large = saved_conditions._case_counts([[1e308, -1e308]]*2, -1, [0., 0.])
+        self.assertEqual((large['mean_gain'], large['mean_loss']), (1e308, 1e308))
+
+    def test_higher_metric_counts_ties_and_reverses_the_direction(self):
+        self.one_arm('higher')
+        counts = self.single()['paired_change']['case_counts']
+        self.assertEqual(counts['by_seed'], [dict(improved=0, worsened=1, tied=1),
+                                             dict(improved=1, worsened=0, tied=1)])
+        self.assertEqual((counts['mean_gain'], counts['mean_loss']), (2., 6.))
+        self.assertFalse(counts['opposite_indices'])
+        subset = self.single(case_subset=dict(prefix='1', count=1))['paired_change']['case_counts']
+        self.assertEqual(subset['by_seed'], [dict(improved=0, worsened=0, tied=1)]*2)
+        self.assertIsNone(subset['mean_gain'])
+        self.assertIsNone(subset['mean_loss'])
+
     def test_one_arm_weights_cases_equally_and_follows_declines(self):
         self.one_arm('higher')
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
@@ -941,6 +1110,103 @@ class Conditions(unittest.TestCase):
         self.assertEqual(change['by_seed'], [1., 1.])
         self.assertEqual(change['by_arm']['x']['by_seed'], [-1.5, -1.5])
         self.assertEqual(change['by_arm']['y']['by_seed'], [-.5, -.5])
+
+    def speed_panels(self, better='lower'):
+        self.one_arm(better)
+        doc = json.loads(self.definition.read_bytes())
+        doc['cases']['count'] = 4
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            original = data['values']
+            data['values'] = [dict(row, case='base-'+row['case']) for row in original]
+            data['values'] += [dict(row, case='fast-'+row['case'], value=row['value']+
+                                    (4 if row['case'] == '1' and row['metric'] == 'after' else 0))
+                               for row in reversed(original)]
+        self.save()
+        return dict(prefix='base-', paired_prefix='fast-', count=2)
+
+    def test_paired_prefixes_match_by_suffix_before_averaging_cases(self):
+        selection = self.speed_panels()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.single(case_subset=selection, follow=True)
+        self.assertEqual(capture.call_count, 2)
+        self.assertEqual(report['cases'], 2)
+        self.assertEqual(report['case_subset'], dict(selection, declared_cases=4))
+        change = report['paired_change']
+        self.assertEqual(change['by_seed'], [3., -1.])
+        paired = change.pop('paired_subset')
+        self.assertEqual(paired['by_seed'], [1., -3.])
+        self.assertEqual(paired['difference']['by_seed'], [-2., -2.])
+        self.assertEqual(paired['opposite_indices'], [])
+        report['case_subset'].pop('paired_prefix')
+        self.assertEqual(report, self.single(case_subset=dict(prefix='base-', count=2), follow=True))
+        with self.assertRaisesRegex(v1.Error, 'readings'):
+            self.single(case_subset=selection, reading_limit=39)
+        self.assertEqual(self.single(case_subset=selection, reading_limit=40)['paired_change']['paired_subset'], paired)
+
+    def test_paired_prefix_direction_cli_and_winner_changes(self):
+        selection = self.speed_panels('higher')
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == 'fast-1' and row['metric'] == 'after':
+                    row['value'] += 4
+        self.save()
+        result = self.single(case_subset=selection, metric_pairs=[['error', 'after']])
+        paired = result['paired_changes'][0]['paired_subset']
+        self.assertEqual(paired['opposite_indices'], [0])
+        self.assertEqual(paired['difference']['by_seed'], [4., 4.])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'y', '--paired-change', 'within-arm', '--pair', 'error', 'after')
+        prefix = ('--case-prefix', 'base-', '2', '--paired-prefix', 'fast-')
+        self.assertEqual(json.loads(run(*args, *prefix, '--json', database=False).stdout), result)
+        text = run(*args, *prefix, database=False).stdout
+        self.assertIn("Matched 'fast-'", text)
+        self.assertIn('difference in improvement +4', text)
+        self.assertIn('Winner changed on seeds 2', text)
+        for bad in (prefix[-2:], (*prefix, *prefix[-2:])):
+            cmd = run(*args, *bad, '--json', database=False)
+            self.assertEqual((cmd.returncode, cmd.stdout), (1, ''))
+
+    def test_paired_prefix_difference_precedes_rounding_and_respects_ties(self):
+        selection = self.speed_panels('higher')
+        for data in self.files:
+            for row in data['values']:
+                row['value'] = 1e18 if row['metric'] == 'after' else float(row['case'].startswith('base-'))
+        self.save()
+        change = self.single(case_subset=selection)['paired_change']
+        paired = change['paired_subset']
+        self.assertEqual(change['mean'], paired['mean'])
+        self.assertEqual(paired['difference']['mean'], 1.)
+        for data in self.files:
+            for row in data['values']:
+                if row['case'].startswith('fast-'):
+                    row['value'] = 0.
+        self.save()
+        self.assertFalse(self.single(case_subset=selection)['paired_change']['paired_subset']['opposite_indices'])
+
+    def test_paired_prefix_refuses_ambiguous_or_unmatched_keys_and_other_modes(self):
+        sel = self.speed_panels()
+        for prefix in [False, None, '', 'base', 'base-', 'base-1', 'none-', 'fast-1', 'fast-\n']:
+            with self.subTest(prefix=prefix), self.assertRaises(v1.Error):
+                self.single(case_subset=dict(sel, paired_prefix=prefix))
+        with self.assertRaisesRegex(v1.Error, 'within-arm'):
+            self.change(case_subset=sel)
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == 'fast-2':
+                    row['case'] = 'fast-3'
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'suffix'):
+            self.single(case_subset=sel)
+        for data in self.files:
+            for row in data['values']:
+                if row['case'] == 'fast-3':
+                    row['case'] = 'fast-2'
+                    row['group'] = dict(read='a', move='turn')
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'group'):
+            self.single(case_subset=sel)
 
     def test_case_subset_changes_denominators_and_paired_results_but_keeps_the_roster(self):
         self.change_fixture()
@@ -1293,6 +1559,12 @@ class Conditions(unittest.TestCase):
         self.assertEqual(a['regressions'][0]['case'], '2')
         self.assertEqual(b['regressions'][0]['case'], '1')
         self.assertEqual(b['unanimous_regressions'], 0)
+        self.assertEqual(b['seed_disagreement'], dict(
+            worse_on_any_seed=2, mixed_cases=2, losses_without_mean_regression=1,
+            largest_hidden_loss=dict(case='2', mean=0, by_seed=[-2, 2])))
+        selected = self.paired_metrics(case_ids=['2'])['metrics'][1]['comparisons'][0]
+        self.assertEqual(selected['seed_disagreement'], b['seed_disagreement'])
+        self.assertEqual(selected['case_details'][0]['by_seed'], [-2, 2])
         self.assertEqual(b['primary_overlap'], dict(worse=1, tied=1, better=0, unanimous_both=0))
         self.assertNotIn('primary_overlap', a)
         self.assertEqual(self.paired_metrics(['error'], limit=1)['metrics'], [primary])

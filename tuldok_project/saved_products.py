@@ -171,6 +171,10 @@ def _transfers():
 
     def submit(directory, name, target, size):
         if size < integrity.CHUNK:
+            # Use the caller while the workers are busy. The final walk
+            # still checks identity and re-reads any changed destination.
+            if pending:
+                return _copy_and_hash(directory, name, target, size)
             return copy_file(directory, name, target, size)
         if len(pending) == workers:
             collect()
@@ -247,8 +251,16 @@ def _copy_verified(target, rows, source):
                     _copy(directory, target / row['run_id'], transfer)
                 finally:
                     os.close(directory)
-        for row in batch:
-            _verify_run(target, row)
+        if start + len(batch) < len(ordered):
+            for row in batch:
+                _verify_run(target, row)
+
+    # An earlier batch can change while the remaining outputs are copied.
+    # Reuse cached file hashes only when the final walk sees the same identity.
+    for row in ordered:
+        _verify_run(target, row)
+    if set(os.listdir(target)) != {row['run_id'] for row in ordered}:
+        raise ValueError('Output directories changed during the copy.')
 
 
 @contextmanager
@@ -434,19 +446,40 @@ def _read_ahead(roots):
     return integrity.ReadAhead(roots)
 
 
-def selected_pair(left, run, right, other_run):
+def comparison_pins(first, second, *, separate):
+    """When a caller pins a comparison, require a digest for every supplied directory."""
+    for side, digest in (('first', first), ('second', second)):
+        if digest is not None and not _hex(digest, 64):
+            raise ValueError(f'Expected a lowercase SHA-256 inventory digest for the {side} directory.')
+    if not separate:
+        if second is not None:
+            raise ValueError('A second inventory digest requires a second directory.')
+        return first, first
+    if (first is None) != (second is None):
+        raise ValueError('Supply the expected inventory digests for both directories or neither.')
+    return first, second
+
+
+def selected_pair(left, run, right, other_run, *, pins=(None, None)):
     """Verify both selections together, even across copies of the same run."""
     if left == right:
-        first, second = _resolve(left, (run, other_run))
+        if pins[0] != pins[1]:
+            raise ValueError('The same directory needs the same inventory digest.')
+        first, second = _matches(_inventory(left, expect=pins[0]), (run, other_run))
     else:
-        first, = _resolve(left, (run,))
-        second, = _resolve(right, (other_run,))
+        first, = _matches(_inventory(left, expect=pins[0]), (run,))
+        second, = _matches(_inventory(right, expect=pins[1]), (other_run,))
     pair = [(left, first)]
     if left != right or first['run_id'] != second['run_id']:
         pair.append((right, second))
     ahead = _read_ahead([root / row['run_id'] for root, row in pair])
     for root, row in pair:
         _verify_run(root, row, ahead=ahead)
+    # Hashing the trees may take much longer than the scan itself.
+    if pins[0] is not None:
+        _manifest_bytes(left, pins[0])
+        if left != right:
+            _manifest_bytes(right, pins[1])
     return [first, second]
 
 
@@ -633,9 +666,9 @@ def verify(directory, *, record=None, on_entry=None):
     return inventory
 
 
-def paired_trees(left, right):
+def paired_trees(left, right, *, pins=(None, None)):
     """Yield one fully verified pair at a time. Discard all results if iteration fails."""
-    first, second = _inventory(left), _inventory(right)
+    first, second = _inventory(left, expect=pins[0]), _inventory(right, expect=pins[1])
     if first['project_id'] != second['project_id']:
         raise ValueError('Choose exports from the same project.')
     runs = {row['run_id']: row for row in first['products']}
@@ -667,7 +700,7 @@ def paired_trees(left, right):
         ahead = _read_ahead(roots)
         for key in batch:
             yield first['project_id'], tree(left, a.get(key), ahead), tree(right, b.get(key), ahead)
-    if first != _inventory(left) or second != _inventory(right):
+    if first != _inventory(left, expect=pins[0]) or second != _inventory(right, expect=pins[1]):
         raise ValueError('Saved run metadata changed during the comparison.')
 
 

@@ -18,7 +18,7 @@ from . import usage
 CHUNK = 1024 * 1024
 WORKERS = 16                    # hashing threads; hashlib releases the interpreter lock
 PARALLEL_BYTES = 4 * CHUNK      # less than this is hashed sooner than threads start
-RECENT = 16384                  # file digests also held in memory, ahead of the SQLite index
+RECENT = 16384                  # file digests held in memory before using the SQLite index
 _buffers = threading.local()
 
 
@@ -82,7 +82,7 @@ class _FileDigests:
         self.lock = threading.Lock()
         self.db = None
         self.writable = True
-        self.recent = {}    # path -> (identity, digest), the first RECENT paths; every one is in db too
+        self.recent = {}    # path -> (identity, digest), the first RECENT paths stay here
 
     def close(self):
         with self.lock:
@@ -108,29 +108,21 @@ class _FileDigests:
         found = self.recent.get(path)
         if found is not None and found[0] == identity:
             return found[1]
-        return self._stored(path, identity)
-
-    def _stored(self, path, identity):
-        key = hashlib.sha256(os.fsencode(path)).digest()
-        stamp = repr(identity)
+        # A path stays in one tier until close. Before the first spill
+        # there are no other hits, including on read-ahead workers.
+        if found is not None or self.db is None:
+            return None
         with self.lock:
+            if self.db is None:
+                return None
             try:
-                if self.db is None and self.writable:
-                    self.db = self._connect()
-                if self.db is not None:
-                    row = self.db.execute('SELECT digest FROM hashes WHERE path=? AND identity=?',
-                                          (key, stamp)).fetchone()
-                    if row:
-                        self._remember(path, identity, row[0])
-                        return row[0]
+                key = hashlib.sha256(os.fsencode(path)).digest()
+                row = self.db.execute('SELECT digest FROM hashes WHERE path=? AND identity=?',
+                                      (key, repr(identity))).fetchone()
+                return row[0] if row else None
             except sqlite3.Error:
                 self.writable = False
-        return None
-
-    def _remember(self, path, identity, digest):
-        # Stop admitting paths at capacity, as the index does: a sorted scan must not evict what it reads next.
-        if path in self.recent or len(self.recent) < RECENT:
-            self.recent[path] = identity, digest
+                return None
 
     def get(self, path, identity, ahead=None):
         path = os.fspath(path)
@@ -147,11 +139,14 @@ class _FileDigests:
 
     def keep(self, path, identity, digest):
         with self.lock:
-            if self.writable and self.db is not None:
+            if path in self.recent or len(self.recent) < RECENT:
+                self.recent[path] = identity, digest
+            elif self.writable:
                 try:
+                    if self.db is None:
+                        self.db = self._connect()
                     self.db.execute('INSERT OR REPLACE INTO hashes VALUES (?,?,?)',
                                     (hashlib.sha256(os.fsencode(path)).digest(), repr(identity), digest))
-                    self._remember(path, identity, digest)
                 except sqlite3.Error:
                     # Cache exhaustion cannot excuse skipping a content check.
                     self.writable = False

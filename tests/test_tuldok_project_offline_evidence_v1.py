@@ -432,7 +432,9 @@ class PublicOfflineEvidence(unittest.TestCase):
         weights = dict(directory='outputs', run='a', other_run='b', path='a.safetensors', other_path='b.safetensors')
         for reader, valid, invalid in (
             ('matrix', dict(project='project', directory='outputs', design='design.json'),
-             [dict(limit=0), dict(limit=201), dict(expect_inventory='short'), dict(design='')]),
+             [dict(limit=0), dict(limit=201), dict(expect_inventory='short'), dict(design=''),
+              dict(case_ids=['a'], follow=True), dict(case_ids=[]), dict(case_ids=['a', 'a']),
+              dict(case_ids=list(map(str, range(201))))]),
             ('cases', dict(pair, subject='x', baseline='y', also=['time'], trace_over=['view', 'l', 'r']),
              [dict(also=['a']*2), dict(trace_over=['view', 'l']), dict(limit=201)]),
             ('seeds', dict(pair, arms=['arm', 'x', 'y', 'z'], case_ids=['a']),
@@ -454,8 +456,22 @@ class PublicOfflineEvidence(unittest.TestCase):
              [dict(factors=['a', 'a']), dict(anchor=True), dict(majority='both')]),
             ('products', dict(directory='a', other_directory='b', check_weights='numpy'),
              [dict(check_weights='exact'), dict(limit=10001)]),
+            ('seed_metrics', dict(project='project', directory='outputs', benchmark='score',
+                                  metrics=['before', 'after'], arms=['arm', 'x'], paired_change='within-arm',
+                                  case_subset=dict(prefix='base-', paired_prefix='fast-', count=3)),
+             [dict(case_subset=dict(prefix='base-', paired_prefix='', count=3)),
+              dict(arms=['arm', 'x', 'y'], paired_change='describe')]),
             ('weights', dict(weights, engine='exact', select_layers=['w']),
              [dict(select_layers=['w', 'w']), dict(engine='unknown')]),
+            ('products', dict(directory='a', other_directory='b', expect_inventory='a'*64,
+                              expect_other_inventory='b'*64),
+             [dict(expect_inventory='bad'), dict(expect_other_inventory='b'*64+'\n')]),
+            ('products', dict(directory='a', other_directory='b'),
+             [dict(expect_inventory='a'*64), dict(expect_other_inventory='b'*64)]),
+            ('weights', dict(weights, expect_inventory='a'*64),
+             [dict(expect_other_inventory='b'*64), dict(other_directory='b')]),
+            ('weights', dict(weights, other_directory='b', expect_inventory='a'*64, expect_other_inventory='b'*64),
+             [dict(expect_inventory='bad'), dict(expect_other_inventory='bad')]),
         ):
             with self.subTest(reader=reader):
                 schema = offline['compare_saved_' + reader]['arguments']

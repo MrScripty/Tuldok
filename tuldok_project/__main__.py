@@ -160,6 +160,12 @@ def _parse(argv):
     return _parser().parse_args(argv)
 
 
+def _add_comparison_pins(parser, first, second):
+    for flag, side in (('--expect-inventory', first), ('--expect-other-inventory', second)):
+        parser.add_argument(flag, metavar='SHA256', action='append',
+                            help=f'require this SHA-256 for {side} products.json (one per supplied directory)')
+
+
 def _parser(only=None):
     discover = ('Inspect a script before a trial  tu sources . -- python fit.py\n'
                 'Preview work before a build      tu plan PROJECT steps/NAME\n'
@@ -815,6 +821,7 @@ def _parser(only=None):
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
     diff = commands.add_parser('compare-products', help='verify and compare saved outputs')
+    _add_comparison_pins(diff, 'before', 'after')
     diff.add_argument('before')
     diff.add_argument('after')
     diff.add_argument('--limit', type=int, default=50, help='show up to 1–10000 path differences (default 50)')
@@ -958,6 +965,8 @@ def _parser(only=None):
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
+    seeds.add_argument('--paired-prefix', metavar='PREFIX', action='append',
+                       help='match another set by case suffix with --case-prefix and --paired-change within-arm')
     seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds', 'within-arm'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
                             'within-arm compares outcomes on one arm (--arms SETTING VALUE). '
@@ -965,9 +974,6 @@ def _parser(only=None):
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
                        help='select a change within --metrics for --paired-change. Repeat for up to 16 pairs')
-    seeds.add_argument('--verify-inputs', action='store_true', help='verify all recorded input trees and fit settings')
-    seeds.add_argument('--expect-inventory', metavar='SHA256', action='append',
-                       help='verify inputs and require this products.json digest')
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
     switches = commands.add_parser('compare-saved-switches', help='separate two changes in a paired gap offline')
@@ -990,6 +996,10 @@ def _parser(only=None):
         reader.add_argument('--arms', required=True, nargs=3, metavar=('SETTING', 'BASELINE', 'CANDIDATE'),
                             help='recipe setting and two arm labels')
     for reader in (seeds, conditions, switches):
+        reader.add_argument('--verify-inputs', action='store_true',
+                            help='verify all recorded input trees and fit settings')
+        reader.add_argument('--expect-inventory', metavar='SHA256', action='append',
+                            help='verify inputs and require this products.json digest')
         reader.add_argument('--arm-type', choices=('string', 'integer', 'boolean'),
                             default=None if reader is seeds else 'string',
                             help='type of the recipe setting, default string. Use false and true for booleans')
@@ -1005,6 +1015,7 @@ def _parser(only=None):
     conditions.add_argument('--json', action='store_true', help='include evaluation identities and per-seed results')
     live_scan = add('compare-weights', [reading], 'compare SafeTensors across runs')
     saved_scan = commands.add_parser('compare-saved-weights', help='compare saved SafeTensors offline')
+    _add_comparison_pins(saved_scan, 'candidate', 'separate baseline')
     saved_scan.add_argument('directory', help='directory from products --save-to')
     saved_scan.add_argument('--other-directory', help='separate saved directory for the baseline')
     saved_scan.add_argument('--json', action='store_true', help='print the full report and saved run identities')
@@ -1280,6 +1291,13 @@ def _gpu_status(arguments):
                 print(f"Minimum free memory was {missing} short.")
             if check['exceeds_total']:
                 print('The configured requirement exceeds total VRAM even on an idle device.')
+        if clients := report.get('background_check'):
+            count = clients['client_count']
+            label = 'client' if count == 1 else 'clients'
+            excess = clients['excess_bytes']
+            over = '1 byte' if excess == 1 else memory(excess)
+            print(f"{count} compute {label} · largest {memory(clients['largest_client_bytes'])} · "
+                  f"{over} over the combined allowance")
         print(report['message'])
     if report['status'] == 'invalid-policy':
         return 2
@@ -3567,12 +3585,23 @@ def _audit_benchmark(arguments):
     return 0
 
 
+def _comparison_pins(arguments):
+    options = {}
+    for key in ('expect_inventory', 'expect_other_inventory'):
+        values = getattr(arguments, key)
+        if values:
+            if len(values) != 1:
+                raise ValueError(f"Supply --{key.replace('_', '-')} only once.")
+            options[key] = values[0]
+    return options
+
+
 def _compare_products(arguments):
     from . import v1
     try:
         report = v1.compare_saved_products(arguments.before, arguments.after, limit=arguments.limit,
-                                           check_weights=arguments.check_weights)
-    except v1.Error as exc:
+                                           check_weights=arguments.check_weights, **_comparison_pins(arguments))
+    except (ValueError, v1.Error) as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
@@ -3694,20 +3723,28 @@ def _print_saved_case_ranking(report):
         print(f"{report['omitted']} more measured pairs")
 
 
-def _compare_saved_seeds(arguments):
+def _fit_scope(report):
+    return 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+
+
+def _print_verified_inputs(report):
+    if trace := report.get('verified_inputs'):
+        print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
+              f"products.json SHA-256 {trace['inventory_sha256']}")
+        for group in report['fit_inputs']['identical_fit_trees']:
+            print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
+
+
+def _compare_saved_seeds(arguments, pin):
     from . import v1
 
     if arguments.metrics and len(arguments.metrics) != 1:
         print('Give all outcomes together in one --metrics option.', file=sys.stderr)
         return 1
-    if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
-        print('Give --expect-inventory once.', file=sys.stderr)
-        return 1
     if arguments.matrix:
         if (len(arguments.matrix) != 1 or arguments.arms or arguments.seed_key is not None or arguments.arm_type
-                or arguments.pair or arguments.paired_change or arguments.case_prefix or arguments.case_ids
-                or arguments.follow):
-            print('Use one --matrix design without manual settings, case or metric selections.', file=sys.stderr)
+                or arguments.pair or arguments.paired_change or arguments.case_prefix):
+            print('Use one --matrix design without manual settings, subsets or metric selections.', file=sys.stderr)
             return 1
     elif not arguments.benchmark or not arguments.arms:
         print('Give a benchmark and --arms, or use --matrix DESIGN.', file=sys.stderr)
@@ -3723,6 +3760,11 @@ def _compare_saved_seeds(arguments):
         except ValueError:
             print('Give the expected number of cases after the prefix.', file=sys.stderr)
             return 1
+    if arguments.paired_prefix:
+        if len(arguments.paired_prefix) != 1 or not arguments.case_prefix or arguments.paired_change != ['within-arm']:
+            print('Use --paired-prefix once with --case-prefix and --paired-change within-arm.', file=sys.stderr)
+            return 1
+        options['case_subset']['paired_prefix'] = arguments.paired_prefix[0]
     if arguments.pair:
         if not arguments.paired_change:
             print('Use --pair with --paired-change describe, by-arm, within-arm or independent-seeds.', file=sys.stderr)
@@ -3743,7 +3785,7 @@ def _compare_saved_seeds(arguments):
             report = v1.compare_saved_matrix(
                 arguments.project, arguments.directory, arguments.matrix[0],
                 benchmark=arguments.benchmark, limit=arguments.limit,
-                expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
+                case_ids=arguments.case_ids, follow=arguments.follow, expect_inventory=pin)
         else:
             compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
             report = compare(arguments.project, arguments.directory, arguments.benchmark,
@@ -3752,7 +3794,7 @@ def _compare_saved_seeds(arguments):
                              case_ids=arguments.case_ids, follow=arguments.follow,
                              limit=arguments.limit, arm_type=arguments.arm_type or 'string',
                              verify_inputs=arguments.verify_inputs,
-                             expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
+                             expect_inventory=pin,
                              **options)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
@@ -3760,11 +3802,7 @@ def _compare_saved_seeds(arguments):
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
-    if trace := report.get('verified_inputs'):
-        print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
-              f"products.json SHA-256 {trace['inventory_sha256']}")
-        for group in report['fit_inputs']['identical_fit_trees']:
-            print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
+    _print_verified_inputs(report)
     if selection := report.get('case_subset'):
         print(f"Selected {report['cases']} of {selection['declared_cases']} cases "
               f"with prefix {selection['prefix']!r}")
@@ -3772,6 +3810,8 @@ def _compare_saved_seeds(arguments):
     for change in changes:
         if change['positive_means'] == 'improvement':
             _print_within_arm(report, change)
+            if paired := change.get('paired_subset'):
+                _print_paired_subset(report, paired)
             continue
         _, base, candidate = report['arms']
         counts = change['seed']
@@ -3783,6 +3823,7 @@ def _compare_saved_seeds(arguments):
             signs = improvement['seed']
             print(f"  {label} · mean improvement {improvement['mean']:+.6g} · "
                   f"{signs['positive']} improved · {signs['negative']} worsened · {signs['tied']} tied")
+        _print_seed_sensitivity(report['runs'], counts)
         if test := change.get('sign_test'):
             p = test['p_two_sided']
             result = 'no non-ties' if p is None else f"two-sided p = {p:.6g}"
@@ -3797,12 +3838,24 @@ def _compare_saved_seeds(arguments):
     return 0
 
 
+def _print_seed_sensitivity(runs, counts):
+    if 'omit_two_range' not in counts:
+        return
+    bounds = []
+    for mean, pair in zip(counts['omit_two_range'], counts['omit_two_indices'], strict=True):
+        names = ', '.join(str(runs[i]['seed']) for i in pair)
+        bounds.append(f'{mean:+.6g} (omit {names})')
+    print(f"  Seed median {counts['median']:+.6g} · mean after omitting two seeds ranges from {bounds[0]} to {bounds[1]}")
+
+
 def _print_within_arm(report, change):
     counts = change['seed']
     print(f"{report['arms'][1]} · {change['before']} to {change['after']} · mean improvement {change['mean']:+.6g}")
     print(f"  {counts['positive']} improved · {counts['negative']} worsened · {counts['tied']} tied")
+    _print_seed_sensitivity(report['runs'], counts)
     if bounds := counts['omit_one_range']:
         print(f"  Omit one seed · [{bounds[0]:+.6g}, {bounds[1]:+.6g}]")
+    _print_case_counts(report['runs'], change['case_counts'])
     ranking = change['ranking']
     print(f"  {ranking['regressed_cases']} cases worse on average · after minus before, {change['better']} is better")
     for row in ranking['regressions']:
@@ -3811,6 +3864,23 @@ def _print_within_arm(report, change):
         print(f"  Case {case['case']!r} · mean difference {case['mean']:+.6g}")
         for run, a, b in zip(report['runs'], case['baseline'], case['candidate'], strict=True):
             print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
+
+
+def _print_case_counts(runs, counts):
+    rows = counts['by_seed']
+    wins = sum(row['improved'] for row in rows)
+    losses = sum(row['worsened'] for row in rows)
+    ties = sum(row['tied'] for row in rows)
+    gain = f" (mean gain {counts['mean_gain']:.6g})" if wins else ''
+    loss = f" (mean loss {counts['mean_loss']:.6g})" if losses else ''
+    print(f"  Case and seed pairs · {wins} improved{gain} · {losses} worsened{loss} · {ties} tied")
+    more = sum(row['improved'] > row['worsened'] for row in rows)
+    fewer = sum(row['improved'] < row['worsened'] for row in rows)
+    print(f"  By case count · {more} seeds improved more often · {fewer} worsened more often · "
+          f"{len(rows)-more-fewer} tied")
+    if counts['opposite_indices']:
+        names = ', '.join(str(runs[i]['seed']) for i in counts['opposite_indices'])
+        print(f"  Case count and mean point in opposite directions on seeds {names}")
 
 
 def _print_seed_outcomes(report, row):
@@ -3827,19 +3897,38 @@ def _print_seed_outcomes(report, row):
             print(f"  Largest {label} · seed {run['seed']} · {delta:+.6g}")
 
 
+def _print_seed_disagreement(runs, row, better):
+    evidence = row.get('seed_disagreement')
+    if not evidence or not evidence['losses_without_mean_regression']:
+        return
+    print(f"  {evidence['worse_on_any_seed']} cases worse on at least one seed · "
+          f"{evidence['losses_without_mean_regression']} without a mean loss")
+    case = evidence['largest_hidden_loss']
+    worst = max if better == 'lower' else min
+    delta, run = worst(zip(case['by_seed'], runs, strict=True), key=lambda item: item[0])
+    print(f"  Case {case['case']!r} · seed {run['seed']} · {delta:+.6g} · case mean {case['mean']:+.6g}")
+
+
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-    scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+    scope = _fit_scope(report)
     print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {scope}")
     matrix = report['format'] == 'tuldok_saved_matrix_v1'
     if matrix:
         print(f"Validation design {report['design_path']} at {report['commit']} · compute compliance unchecked")
     baseline = report['arms'][0 if matrix else 1]
+    if matrix and any(row.get('case_details') for row in report['comparisons']):
+        fits = report['fit_inputs']['by_evaluation']
+        for run in report['runs']:
+            for arm, item in run['arms'].items():
+                key = item['run_id']
+                print(f"  seed {run['seed']} · {arm} · evaluation {key} · fit {fits[key]['run_id']}")
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
         print(f"{row['candidate']} minus {baseline} · mean {row['mean']:+.6g}")
         _print_seed_outcomes(report, row)
+        _print_seed_sensitivity(report['runs'], row['seed'])
         for axis in ('seed', 'case'):
             bounds = row[axis]['omit_one_range']
             if bounds:
@@ -3847,20 +3936,31 @@ def _print_seed_comparison(report):
         print(f"  {row['regressed_cases']} cases worse on average")
         if 'unanimous_regressions' in row:
             print(f"  {row['unanimous_regressions']} cases worse on every seed")
+        _print_seed_disagreement(report['runs'], row, report['better'])
         if overlap := row.get('primary_overlap'):
             first = report['metrics'][0]['metric']
             print(f"  On mean losses for {first} · {overlap['worse']} worse · {overlap['better']} better · "
                   f"{overlap['tied']} tied · {overlap['unanimous_both']} worse on every seed for both")
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
+        prefix = '' if matrix else report['arms'][0]+'='
         for case in row.get('case_details', []):
             rank = case['regression_rank']
             position = 'no mean loss' if rank is None else f'loss rank {rank}'
             print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
             for run, base, candidate, gap in zip(report['runs'], case['baseline'], case['candidate'],
                                                   case['by_seed'], strict=True):
-                print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
-                      f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+                print(f"    seed {run['seed']} · {prefix}{baseline} {base:.6g} · "
+                      f"{prefix}{row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+
+
+def _print_paired_subset(report, paired):
+    prefix = report['case_subset']['paired_prefix']
+    print(f"  Matched {prefix!r} · mean improvement {paired['mean']:+.6g} · "
+          f"difference in improvement {paired['difference']['mean']:+.6g}")
+    if paired['opposite_indices']:
+        names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
+        print(f"  Winner changed on seeds {names}")
 
 
 def _switch_scores(report):
@@ -3892,7 +3992,7 @@ def _print_saved_grid(report):
     _, baseline, candidate = report['arms']
     summary = report['summary']
     print(f"{report['metric']} · {report['better']} is better · {report['cases']} cases · {len(report['cells'])} cells")
-    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, fit lineage unverified")
+    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, {_fit_scope(report)}")
     print('Share of variation in the gap · expected if shuffled · range after leaving out one level')
     for i, row in enumerate(summary['components']):
         shares = [o['components'][i]['share'] for o in report['omissions']]
@@ -3906,7 +4006,7 @@ def _print_saved_grid(report):
         print(f"  {row['factor']} · {row['reversals']}/{row['pairs']} single-factor changes reversed the winner")
 
 
-def _compare_saved_switches(arguments):
+def _compare_saved_switches(arguments, pin):
     from . import v1
 
     if arguments.average_over and len(arguments.average_over) != 1:
@@ -3922,7 +4022,8 @@ def _compare_saved_switches(arguments):
         print('Give --anchor with --factors.', file=sys.stderr)
         return 2
     args = arguments.project, arguments.directory, arguments.benchmark, arguments.metric
-    options = dict(arms=arguments.arms, arm_type=arguments.arm_type,
+    options = dict(arms=arguments.arms, arm_type=arguments.arm_type, verify_inputs=arguments.verify_inputs,
+                   expect_inventory=pin,
                    average_over=arguments.average_over[0] if arguments.average_over else None)
     try:
         if arguments.grid:
@@ -3936,6 +4037,7 @@ def _compare_saved_switches(arguments):
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
+    _print_verified_inputs(report)
     if arguments.grid:
         _print_saved_grid(report)
         return 0
@@ -3965,24 +4067,28 @@ def _compare_saved_switches(arguments):
             if result['failed_omissions']:
                 print(f"    Majority rule fails when omitting any one of {result['failed_omissions']}")
     _switch_scores(report)
-    print('Descriptive only. Alternatives share an anchor. Fit lineage is unverified.')
+    scope = 'Training independence unproven.' if report.get('verified_inputs') else 'Fit lineage is unverified.'
+    print(f'Descriptive only. Alternatives share an anchor. {scope}')
     return 0
 
 
-def _compare_saved_conditions(arguments):
+def _compare_saved_conditions(arguments, pin):
     from . import v1
 
     try:
         report = v1.compare_saved_conditions(arguments.project, arguments.directory, arguments.benchmark,
                                              arguments.metric, arms=arguments.arms, seed_key=arguments.seed_key,
                                              change=arguments.change, split=arguments.split, arm_type=arguments.arm_type,
-                                             case_ids=arguments.case_ids, all_cases=arguments.all_cases)
+                                             case_ids=arguments.case_ids, all_cases=arguments.all_cases,
+                                             verify_inputs=arguments.verify_inputs,
+                                             expect_inventory=pin)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
+    _print_verified_inputs(report)
     _, baseline, candidate = report['arms']
     _, before, after = report['change']
     field, first, second = report['split']
@@ -4019,7 +4125,10 @@ def _compare_saved_conditions(arguments):
             for key, method in [('before', before), ('after', after)]:
                 cell = row[key]
                 print(f"  {label} · {method} · {cell['baseline']:.6g}, {cell['candidate']:.6g}, {cell['gap']:+.6g}")
-    print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
+    if report.get('verified_inputs'):
+        print('Descriptive only. Training independence unproven.')
+    else:
+        print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
     return 0
 
 
@@ -4030,8 +4139,9 @@ def _compare_saved_weights(arguments):
         result = v1.compare_saved_weights(arguments.directory, arguments.run, arguments.path,
                                           arguments.other_run, arguments.other_path,
                                           other_directory=arguments.other_directory,
-                                          select_layers=arguments.layer, engine=arguments.engine)
-    except v1.Error as exc:
+                                          select_layers=arguments.layer, engine=arguments.engine,
+                                          **_comparison_pins(arguments))
+    except (ValueError, v1.Error) as exc:
         print(exc, file=sys.stderr)
         return 1
     return _weight_report(arguments, result)
@@ -6561,12 +6671,16 @@ def main(argv=None):
         return _compare_products(arguments)
     if arguments.command == 'compare-saved-cases':
         return _compare_saved_cases(arguments)
-    if arguments.command == 'compare-saved-seeds':
-        return _compare_saved_seeds(arguments)
-    if arguments.command == 'compare-saved-switches':
-        return _compare_saved_switches(arguments)
-    if arguments.command == 'compare-saved-conditions':
-        return _compare_saved_conditions(arguments)
+    if arguments.command in ('compare-saved-seeds', 'compare-saved-switches', 'compare-saved-conditions'):
+        if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
+            print('Give --expect-inventory once.', file=sys.stderr)
+            return 1
+        pin = arguments.expect_inventory[0] if arguments.expect_inventory else None
+        if arguments.command == 'compare-saved-seeds':
+            return _compare_saved_seeds(arguments, pin)
+        if arguments.command == 'compare-saved-switches':
+            return _compare_saved_switches(arguments, pin)
+        return _compare_saved_conditions(arguments, pin)
     if arguments.command == 'compare-saved-weights':
         return _compare_saved_weights(arguments)
     if arguments.command == 'gpu-status':

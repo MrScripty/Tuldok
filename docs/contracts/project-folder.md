@@ -4413,6 +4413,16 @@ wait for the current job. For `external`, check for competing work
 before considering a small background allowance. For `driver` or
 `timeout`, check device health before another attempt.
 
+For a `background` refusal, `background_check` explains the reading
+that exceeded the allowance. It gives `client_count`, the largest
+single allocation in `largest_client_bytes` and the combined excess
+in `excess_bytes`. For example, a 44 MiB client and a 646 MiB client
+together exceed a 128 MiB allowance by 562 MiB. In this example the
+larger client would block sharing on its own. Memory totals cannot
+tell you which client was using the GPU most heavily. Wait for other
+work to finish, then run `tu gpu-status` again. On older reports
+without this field the split between clients is unknown.
+
 For an `external` refusal with a driver allocation, `refused_compute`
 gives `bytes` for that client and a `reason`. The cause can be `disabled`
 (sharing is off), `new` (arrival after the first reading), `replaced`
@@ -4855,8 +4865,9 @@ A current product is **out of date** when:
   benchmark recipes. Whole-project status checks all current products. Each
   check walks the relevant trees again. Hashing streams in 1 MiB chunks.
   A process reuses a file hash only while the path, device, inode, size,
-  modification time and change time match. Its temporary SQLite index has a
-  2 MiB page cache and a 64 MiB size limit. If full or unavailable, Tuldok
+  modification time and change time match. The first 16,384 paths stay in
+  memory. Additional paths use a temporary SQLite index with a 2 MiB
+  page cache and a 64 MiB size limit. If full or unavailable, Tuldok
   hashes uncached files on demand and retains any usable entries. A new
   process starts cold. The index never travels with a project.
   Use a local filesystem with reliable nanosecond change times. Keep products
@@ -5258,11 +5269,14 @@ IDs must agree on all metadata, including any recorded input links.
 When both have a run, the original takes priority if its tree matches.
 Recovery never splices files within a run or substitutes a namesake.
 
-Tuldok checks copied trees against the pinned inventory and rechecks
-both inventories and their top-level membership before publishing
-the original inventory bytes. Failure can leave an incomplete private
-directory. Inspect it and retry with a fresh destination. Neither
-source is modified. No trainer or database is needed.
+Once all copies finish, Tuldok checks every destination tree against
+the pinned inventory, including runs checked in earlier batches.
+It checks the destination run list and rechecks both source inventories
+and their top-level membership before publishing the original inventory
+bytes. Keep the destination private and unchanged through publication.
+Failure can leave an incomplete private directory. Inspect it and
+retry with a fresh destination. Neither source is modified. No trainer
+or database is needed.
 
 Recovery preserves existing gaps in input history. It does not add
 runs absent from the pinned inventory or reconstruct directories
@@ -5509,9 +5523,11 @@ and check independent files of at least 1 MiB concurrently. It uses
 up to three transfer workers when CPU affinity allows, with serial
 copying on one CPU. Small files stay on the calling thread. Expect
 the same space requirement for a full independent copy. Workers read
-back the destination, and the final tree check includes every file
-and empty directory. An interruption can leave several files in
-progress. A directory without `products.json` is incomplete.
+back the destination. After all batches finish, Tuldok checks every
+copied file, empty directory and run against the requested inventory.
+Keep the new directory unchanged until the command finishes.
+An interruption can leave several files in progress. A directory
+without `products.json` is incomplete.
 
 #### Carry saved products through Git
 
@@ -5740,9 +5756,14 @@ Only dense strided CPU and CUDA tensors with accessible
 storage are supported. Unsupported tensors such as sparse, nested,
 uninitialized or meta tensors increment `skipped_tensors` for the phase.
 The counts then describe only the measurable subset. The traversal
-visits dictionary values and list or tuple items, ignoring scalar
-metadata. Pass tensors from custom objects explicitly. It stops with
-an error above 200,000 visited nodes or depth 64.
+visits mapping values and list or tuple items, ignoring scalar
+metadata. It keeps visited containers alive until it finishes the
+current category. This prevents [temporary wrappers around different
+tensors](../plans/single-computer-ai-research/g44-phase-inspection.md)
+from being mistaken for a cycle. Keep the tensors themselves live
+throughout the snapshot. Pass tensors from other custom objects
+explicitly. The walk stops with an error above 200,000 visited nodes
+or depth 64.
 
 For CUDA tensors the helper can read the existing
 [PyTorch allocator counters](https://docs.pytorch.org/docs/2.12/generated/torch.cuda.memory.memory_stats.html).
@@ -7326,7 +7347,11 @@ results in file order. At most one piece is assigned to the helper
 at a time. Small scans and systems without affinity information
 use the serial path.
 
-The NumPy scan reuses scratch arrays within a single comparison.
+The NumPy scan reads the same pieces and reduces up to 65,536
+values at a time. Each worker reuses up to 1.5 MiB of scratch
+arrays. File buffers, partial sums and the report add to that
+amount. See the [measured memory and timing](../plans/single-computer-ai-research/m17-weight-reductions.md#coverage-and-memory)
+for scans through one billion values per model.
 When storage types and bytes match and the sum of squares is
 finite, it computes that sum once for both norms and the dot
 product. It still reads both files. A nonfinite value on both
@@ -7453,6 +7478,13 @@ after the export directory. For example, use `"$copy" span-validation
 --matrix design.json`. The command refuses ambiguity, incomplete
 panels and selections spanning several evaluation commits.
 
+If the reader asks for a regular file at a commit, check the named
+path in that revision of the original repository. A symlink cannot
+stand in for a template. Confirm that the project folder has the same
+repository-relative path as it did during evaluation. If the template
+was absent at that commit, request the matching study and export.
+Editing the current checkout cannot repair the historical evidence.
+
 The design supplies the primary metric, seed order and control
 (first arm). Tuldok expands it with the historical templates and
 checks the generated validation panel and all recipes byte for byte.
@@ -7464,8 +7496,17 @@ The report ranks mean case regressions for each candidate. The
 display limit ranges from 1 to 200 and defaults to 20. Every case
 still counts. Use `--json` for [run identities and per-seed
 differences](script-v1.md#recover-a-saved-matrix-comparison).
+
+Add `--case ID` for a particular validation case. Repeat it for up to
+200 distinct IDs, including cases that improved. Alternatively, add
+`--follow` to inspect each candidate's displayed regressions. A
+candidate with no losses has an empty selection. Both options show
+each seed's scores and signed difference, with evaluation and fit
+IDs for the arms in the design. A named case keeps its full rank
+even outside the displayed list.
+
 Use the [explicit comparison](#compare-saved-seeds-offline) for
-manual labels, other metrics or selected cases. Use the managed
+manual labels or other metrics. Use the managed
 matrix report to check compute and uncertainty. This read uses
 the declared final template if present and leaves final scores alone.
 
@@ -7531,6 +7572,14 @@ ranges show the smallest and largest means after dropping one seed or
 case. They are unavailable for a single member. They are sensitivity
 checks. They do not give confidence intervals.
 
+With at least three seeds, also check the seed median and the
+range of means left after omitting any two seeds. The terminal
+names a pair attaining each end of the range. If the mean stays
+positive after any single omission but the lower end here is
+negative, two large improvements together can explain the sign.
+Review those fits. Keep the full comparison as the primary result.
+With three seeds an omission leaves just one observation.
+
 For each candidate the terminal shows how many matched seeds were
 better, worse or tied on that metric. The largest gain and loss
 name the lowest seed attaining each extreme, when present. The sign
@@ -7547,6 +7596,19 @@ lists up to `limit` of them in `regressions` (1 to 200, default 20).
 Largest mean loss comes first, ties by case ID. Check the counts of
 better, worse and tied seeds before generalizing. Limits on displayed
 examples never change the calculations.
+
+Use `seed_disagreement` to check whether averaging hides a loss.
+`worse_on_any_seed` counts cases with at least one strict loss.
+`mixed_cases` counts cases with both a strict loss and a strict gain.
+`losses_without_mean_regression` counts cases with at least one
+loss that tied or improved on average. When this count is positive,
+`largest_hidden_loss` gives the `case`, `mean` and `by_seed` deltas
+for the largest individual loss among those cases. Equal losses
+break by case ID. Otherwise the example is null. Deltas keep the
+candidate minus baseline sign and follow `runs` order. A positive
+delta is a loss for a lower-is-better metric. These are counts of
+cases, even when several seeds lose on one case. For arm comparisons, use `--case` to
+inspect the two scores on each seed.
 
 Use up to 128 evaluation products, 200,000 readings for this metric
 and 64 MiB of results files combined. The saved comparison is
@@ -7717,6 +7779,24 @@ one setting value. It cannot select one arm out of a larger study.
 For two training arms use `by-arm`. With only two outcomes, list them
 in before and after order and omit `--pair`.
 
+To check whether the same policy change helps more at higher speed,
+match each start to its faster version in the same evaluation.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" shift --arms signal clock \
+  --metrics near reverse --paired-change within-arm \
+  --case-prefix base- 2048 --paired-prefix fast- --expect-inventory "$pin"
+```
+
+Each prefix must select exactly 2,048 starts in this example. Use
+disjoint literal prefixes with identical nonempty suffixes and group
+labels. Tuldok checks the full reading budget and both selections
+in one pass. The difference is improvement on fast starts minus
+improvement on ordinary starts. A positive difference can mean a
+smaller loss. Check both improvements before choosing a policy.
+A winner change requires strictly opposite signs for the same fit.
+Case rankings and follow-up details still refer to the first prefix.
+
 Positive mean improvement always favors the second policy. Individual
 case differences are raw after minus before. Check the printed better
 direction when interpreting them. The worst cases can regress even
@@ -7724,6 +7804,13 @@ when every fit improves overall. Use `--follow` to see the first pair's
 displayed losses for every requested pair, or `--case ID` to inspect
 a particular start. Cases from the same fit do not increase the
 training seed count. This mode reports descriptive results only.
+
+A policy may win more often and still cost more. The within-arm
+report lists the seeds where those conclusions disagree. Compare
+the mean size of a gain with the mean size of a loss and inspect
+the largest regressions before choosing a rule. Ties contribute to
+neither size. The [Python result](script-v1.md#compare-policies-within-the-same-fits)
+includes the case counts for every seed in `case_counts.by_seed`.
 
 ##### Which arm benefits more from a change?
 
@@ -7833,6 +7920,10 @@ report = v1.compare_saved_switches(
 )
 print(report["mean"], report["majority"]["first"]["failed_omissions"])
 ```
+
+Both the anchored and grid forms accept `--verify-inputs` or
+`--expect-inventory "$DIGEST"` to [check saved fits and their inputs](#verify-the-inputs-behind-a-seed-comparison).
+This includes extra grid cells even when the summary uses only matched switches.
 
 Give two integer recipe settings and their shared starting value.
 For each other observed value supply both arms after switching the
@@ -7990,7 +8081,11 @@ the results. It checks project identity, the committed benchmark and
 the roster and rejects missing subjects, duplicate pairs, scratch or
 adopted runs, and mixed evaluation commits. It cannot identify a
 substituted panel with the same count and IDs across all evaluations.
-Other benchmarks and training outputs are outside this check.
+The default check excludes training outputs. To include the fit and
+its recorded dependencies, add `--verify-inputs` or supply a trusted
+`--expect-inventory "$DIGEST"`. The [seed verification rules](#verify-the-inputs-behind-a-seed-comparison)
+also apply when you select particular cases. Unrelated benchmarks
+remain outside the check.
 See [which input links are checked](#check-which-inputs-a-saved-score-names).
 
 The gap is candidate minus baseline in the metric's own units.
@@ -8022,8 +8117,8 @@ both inventory rows in ascending seed order. Each summary gives
 `omit_one_range` gives the smallest and largest mean after dropping a
 whole seed or case, or null for a singleton. These ranges measure
 sensitivity. They have no confidence level. The report is descriptive.
-Use the original project history to verify training lineage, actual
-seed use, data independence and shared fits.
+Use the original project history and training code to investigate
+actual seed use, data independence and shared fits.
 
 To inspect one family under both commands, append
 `--case scene-8000030 --case scene-8000043` to the example above.
@@ -8207,6 +8302,24 @@ tu compare-products "$before" "$after" --limit 500 --check-weights python --json
 ```
 
 Python exposes `v1.compare_saved_products(before, after, limit=50, check_weights=None)`.
+
+If you recorded SHA-256 digests of the two `products.json` files at
+export time, supply both when you compare. The first digest covers
+the **before** directory and the second covers **after**. Pass the
+digests separately from the copies you want to check.
+
+```bash
+tu compare-products "$before" "$after" --expect-inventory "$before_sha" \
+  --expect-other-inventory "$after_sha" --check-weights numpy --json
+```
+
+Tuldok checks the exact inventory bytes before reading products,
+during any requested weight scans and again before returning the
+report. A missing partner, repeated option or mismatch exits 1
+without a report. Omitting both trusts the inventories in the
+directories. A digest establishes agreement with the recorded
+bytes. It cannot identify the author.
+
 The `tuldok_product_diff_v1` report pairs products by reference and subject,
 in sorted order. Each product has both inventory rows (null for an absent
 side), `same_run`, a state of added, removed, changed or unchanged, path
@@ -8250,6 +8363,24 @@ Use the run ID for benchmarks with multiple subjects.
 tu compare-saved-weights "$copy" recipes/plume-scatter-s17 model.safetensors \
   recipes/plume-gather-s17 model.safetensors --json
 ```
+
+For two runs in one copy, add `--expect-inventory "$copy_sha"` to
+require that exact `products.json`. When comparing separate copies,
+the first digest refers to the **candidate** and the second to the
+**baseline**. Give both digests or omit both. For example, to
+compare a training run with the output of its replay, use
+
+```bash
+tu compare-saved-weights "$replay" recipes/fit model.safetensors \
+  recipes/fit model.safetensors --other-directory "$original" \
+  --expect-inventory "$replay_sha" --expect-other-inventory "$original_sha" \
+  --engine exact --json
+```
+
+Use digests recorded independently of the received files. As with
+[build comparisons](#compare-two-saved-builds), a mismatch blocks
+the report. Verification covers the full selected trees and leaves
+the contents of unselected runs unchecked.
 
 The baseline defaults to the same inventory. Supply `--other-directory`
 for a separate baseline. In Python use the same arguments in the same order.

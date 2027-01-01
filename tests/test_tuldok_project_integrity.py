@@ -109,10 +109,78 @@ class LocalProducts(unittest.TestCase):
                 self.assertEqual(reads.call_count, 1)
                 self.assertEqual(Path(reads.call_args.args[0]), file)
 
+    def test_overflow_reuses_both_tiers_and_only_opens_sqlite_when_needed(self):
+        cache = integrity._FileDigests()
+        self.addCleanup(cache.close)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, '_files', cache), \
+                mock.patch.object(integrity, 'RECENT', 2):
+            root = Path(temp)
+            a, b, c = [root/name for name in 'abc']
+            for file in (a, b):
+                file.write_bytes(b'first')
+                integrity.file_digest(file)
+            a.write_bytes(b'other')
+            self.assertEqual(integrity.file_digest(a), hashlib.sha256(b'other').digest())
+            self.assertIsNone(cache.db)
+            c.write_bytes(b'first')
+            first = integrity.tree_digest(root)
+            self.assertEqual(len(cache.recent), 2)
+            self.assertEqual(cache.db.execute('SELECT count(*) FROM hashes').fetchone(), (1,))
+            with mock.patch.object(integrity, '_digest', wraps=integrity._digest) as reads:
+                self.assertEqual(integrity.tree_digest(root), first)
+                self.assertEqual(reads.call_count, 0)
+                a.write_bytes(b'first')
+                c.write_bytes(b'other')
+                second = integrity.tree_digest(root)
+                self.assertNotEqual(second, first)
+                self.assertEqual(reads.call_count, 2)
+                self.assertEqual(integrity.tree_digest(root), second)
+                self.assertEqual(reads.call_count, 2)
+                cache.close()
+                self.assertIsNone(cache.db)
+                self.assertEqual(integrity.tree_digest(root), second)
+                self.assertEqual(reads.call_count, 5)
+
+    def test_unavailable_index_retains_memory_hits_and_reads_every_overflow_miss(self):
+        import sqlite3
+        cache = integrity._FileDigests()
+        self.addCleanup(cache.close)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, '_files', cache), \
+                mock.patch.object(integrity, 'RECENT', 1), \
+                mock.patch.object(cache, '_connect', side_effect=sqlite3.OperationalError) as opening:
+            root = Path(temp)
+            for name in ('first', 'second'):
+                (root/name).write_bytes(b'abc')
+            integrity.file_digest(root/'first')
+            opening.assert_not_called()
+            original = integrity.tree_digest(root)
+            with mock.patch.object(integrity, '_digest', wraps=integrity._digest) as reads:
+                self.assertEqual(integrity.tree_digest(root), original)
+                self.assertEqual(reads.call_count, 1)
+                (root/'second').write_bytes(b'xyz')
+                self.assertNotEqual(integrity.tree_digest(root), original)
+                self.assertEqual(reads.call_count, 2)
+            opening.assert_called_once()
+
+    def test_parallel_hashing_spills_only_the_excess_and_reuses_all_entries(self):
+        cache = integrity._FileDigests()
+        self.addCleanup(cache.close)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, '_files', cache), \
+                mock.patch.object(integrity, 'RECENT', 3), mock.patch.object(integrity, 'PARALLEL_BYTES', 1):
+            root = Path(temp)
+            for i in range(21):
+                (root/str(i)).write_bytes(bytes([i]))
+            first = integrity.tree_digest(root, ahead=integrity.ReadAhead([root]))
+            self.assertEqual(len(cache.recent), 3)
+            self.assertEqual(cache.db.execute('SELECT count(*) FROM hashes').fetchone(), (18,))
+            with mock.patch.object(integrity, '_digest', side_effect=AssertionError):
+                self.assertEqual(integrity.tree_digest(root), first)
+
     def test_an_exhausted_cache_keeps_hits_and_checks_every_miss(self):
         cache = integrity._FileDigests()
         self.addCleanup(cache.close)
-        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, '_files', cache):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, '_files', cache), \
+                mock.patch.object(integrity, 'RECENT', 0):
             root = Path(temp)
             for i in range(100):
                 (root / str(i)).write_bytes(b'abc')

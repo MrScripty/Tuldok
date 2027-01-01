@@ -119,7 +119,7 @@ for series in follow-forward follow-reverse
 do
   systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
     nice -n 10 taskset -c 4,6,8,10 python "$plan/b87_replay.py" \
-    "$WORK/before" "$ARCHIVE" "$WORK/$series.jsonl" "$series"
+    "$ARCHIVE" "$WORK/before" "$WORK/$series.jsonl" "$series"
 done
 ```
 

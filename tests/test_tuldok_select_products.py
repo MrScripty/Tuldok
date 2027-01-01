@@ -59,6 +59,39 @@ class SelectProducts(unittest.TestCase):
         integrity._files.close()
         self.assertEqual(saved_products.verify(self.out), result)
 
+    def test_small_destination_checked_while_dataset_copies_and_again_before_publication(self):
+        # The first run holds the only background worker. The second has no large files.
+        dataset = self.root/self.rows[0]['run_id']
+        (dataset/'large').write_bytes(b'a'*integrity.CHUNK)
+        self.rows[0]['content_sha256'] = integrity.tree_digest(dataset)
+        self.manifest.write_text(json.dumps(self.inventory))
+        field = self.out/self.rows[1]['run_id']/'.hidden'
+        checked = threading.Event()
+        copy = saved_products.copy_file
+        read = integrity.file_digest
+
+        def hold(fd, name, target, size):
+            if name == 'large' and not checked.wait(5):
+                raise AssertionError('Small file verification waited for the large transfer.')
+            copy(fd, name, target, size)
+
+        def change(path, **kwargs):
+            digest = read(path, **kwargs)
+            if Path(path) == field and not checked.is_set():
+                info = field.stat()
+                field.write_bytes(b'x')
+                os.utime(field, ns=(info.st_atime_ns, info.st_mtime_ns))
+                checked.set()
+            return digest
+
+        with (patch.object(os, 'sched_getaffinity', return_value={0, 1}),
+              patch.object(saved_products, 'copy_file', hold),
+              patch.object(integrity, 'file_digest', change),
+              self.assertRaisesRegex(v1.Error, 'differs')):
+            v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertTrue(checked.is_set())
+        self.assertFalse((self.out/'products.json').exists())
+
     def test_changed_destination_after_worker_read_cannot_publish(self):
         self.large_recipes()
         original = integrity.file_digest

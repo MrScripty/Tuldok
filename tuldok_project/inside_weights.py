@@ -268,19 +268,20 @@ def _reader(tensor, label, logical, stream, np=None):
 
 
 class _NumpyPieces:
-    """Scratch space for one scan, bounded by the largest piece across all tensors."""
+    """Read full pieces but reuse smaller float64 buffers for reductions."""
 
     def __init__(self, np, size):
         self.np = np
-        self.work = np.empty(size, dtype=np.float64)
-        self.buffers = np.empty((3, size), dtype=np.float64)
+        self.block = min(size, 65536)
+        self.work = np.empty(self.block, dtype=np.float64)
+        self.buffers = np.empty((2, self.block), dtype=np.float64)
 
     def _values(self, raw, descr, scratch):
-        np = self.np
         if descr != 'BF16':
-            return np.frombuffer(raw, dtype=descr)
-        words = scratch.view(np.uint32)[:len(scratch)]
-        np.left_shift(np.frombuffer(raw, dtype='<u2'), 16, out=words, dtype=np.uint32)
+            return raw
+        np = self.np
+        words = scratch.view(np.uint32)[:len(raw)]
+        np.left_shift(raw, 16, out=words, dtype=np.uint32)
         return words.view(np.float32)
 
     def partial(self, *args):
@@ -292,24 +293,33 @@ class _NumpyPieces:
 
     def add(self, sums, left, right, descr, other_descr, count):
         np = self.np
-        here, there, difference = self.buffers[:, :count]
-        work = self.work[:count]
-        # Both files have been read. Identical encodings can share a finite
-        # reduction. Nonfinite inputs still need two-sided accounting.
-        if descr == other_descr and left == right:
-            values = self._values(left, descr, here)
-            square = float(np.sum(np.square(values, out=work, dtype=np.float64)))
-            if math.isfinite(square):
-                sums.record(count, (square, square, 0.0), square, 0, 0.0)
-                return
-        here[:] = self._values(left, descr, work)
-        there[:] = self._values(right, other_descr, work)
-        np.subtract(here, there, out=difference)
-        squares = tuple(float(np.sum(np.square(x, out=work))) for x in (here, there, difference))
-        bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)
-                  if not math.isfinite(square))
-        peak = float(np.max(np.abs(difference, out=work))) if not bad else 0.0
-        sums.record(count, squares, float(np.sum(np.multiply(here, there, out=work))), bad, peak)
+        same = descr == other_descr and left == right
+        a = np.frombuffer(left, dtype='<u2' if descr == 'BF16' else descr)
+        b = np.frombuffer(right, dtype='<u2' if other_descr == 'BF16' else other_descr)
+        for start in range(0, count, self.block):
+            stop = min(start+self.block, count)
+            size = stop - start
+            here, there = self.buffers[:, :size]
+            work = self.work[:size]
+            x = self._values(a[start:stop], descr, work)
+            if same:
+                square = float(np.sum(np.square(x, out=here, dtype=np.float64)))
+                if math.isfinite(square):
+                    sums.record(size, (square, square, 0.0), square, 0, 0.0)
+                    continue
+            here[:] = x
+            there[:] = self._values(b[start:stop], other_descr, work)
+            # Direct contractions avoid writing out four arrays of products
+            # or dispatching a second pool of BLAS threads.
+            xx = float(np.einsum('i,i->', here, here))
+            yy = float(np.einsum('i,i->', there, there))
+            xy = float(np.einsum('i,i->', here, there))
+            bad = sum(int(np.count_nonzero(~np.isfinite(v))) for v, square in ((here, xx), (there, yy))
+                      if not math.isfinite(square))
+            np.subtract(here, there, out=work)
+            dd = float(np.einsum('i,i->', work, work))
+            peak = float(np.max(np.abs(work, out=work))) if not bad else 0.0
+            sums.record(size, (xx, yy, dd), xy, bad, peak)
 
 
 def _total(parts):

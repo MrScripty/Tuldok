@@ -1,0 +1,73 @@
+{
+  "c1df508a": {
+    "format": "tuldok_gpu_status_v1",
+    "policy": {
+      "reserve_mib": 6144,
+      "limit_mib": 4608,
+      "background_mib": 128
+    },
+    "samples": [
+      {
+        "total_bytes": 25651314688,
+        "free_bytes": 23376560128,
+        "utilization_pct": 91,
+        "client_bytes": 723632128
+      }
+    ],
+    "observation": {
+      "requested_seconds": 3,
+      "elapsed_seconds": 0.0,
+      "checks_passed": 0,
+      "readings": 1,
+      "min_free_bytes": 23376560128,
+      "peak_client_bytes": 723632128
+    },
+    "status": "background",
+    "message": "Existing GPU clients exceeded the combined background memory allowance.",
+    "memory_check": {
+      "min_free_bytes": 23376560128,
+      "required_free_bytes": 11274289152,
+      "shortfall_bytes": 0,
+      "available_budget_mib": 16149,
+      "exceeds_total": false
+    }
+  },
+  "7d3a0203": {
+    "format": "tuldok_gpu_status_v1",
+    "policy": {
+      "reserve_mib": 6144,
+      "limit_mib": 4608,
+      "background_mib": 128
+    },
+    "samples": [
+      {
+        "total_bytes": 25651314688,
+        "free_bytes": 23019126784,
+        "utilization_pct": 8,
+        "client_bytes": 1045626880
+      }
+    ],
+    "observation": {
+      "requested_seconds": 3,
+      "elapsed_seconds": 0.0,
+      "checks_passed": 0,
+      "readings": 1,
+      "min_free_bytes": 23019126784,
+      "peak_client_bytes": 1045626880
+    },
+    "status": "background",
+    "background_check": {
+      "client_count": 4,
+      "largest_client_bytes": 419430400,
+      "excess_bytes": 911409152
+    },
+    "message": "One client alone exceeds the background allowance. Wait for other GPU work to finish and check again.",
+    "memory_check": {
+      "min_free_bytes": 23019126784,
+      "required_free_bytes": 11274289152,
+      "shortfall_bytes": 0,
+      "available_budget_mib": 15808,
+      "exceeds_total": false
+    }
+  }
+}
