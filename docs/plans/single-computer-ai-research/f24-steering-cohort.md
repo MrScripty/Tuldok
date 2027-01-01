@@ -43,3 +43,33 @@ copy, no GPU and no training. Use one math thread, at most two workers,
 four logical CPUs, 4 GiB RAM and no swap per build. Start with 10 GiB
 free. Check distinct evaluation producers, identical fit IDs, weights
 and outputs on replay. Retain the child project and both exports.
+
+## Results
+
+[Steering cohort](../../../examples/model-families/cohort/README.md)
+met the aggregate criterion and failed individual invariance.
+The protocol at 176e0e27 preceded the evaluator at 24040041.
+The research branch b9cc2e3e descends directly from f6c1a0cb.
+Both recoveries reused the same 24 original fits at 56af89e0.
+The 48 evaluation producers were distinct. Both plans subsequently
+showed 25 built items and no further builds. The independent check
+at 770f7db7 matched all 442,368 readings per copy and the
+[summary](f24-results.json) agreed exactly. All 75 steering tests passed.
+
+Separately, the proposed within-arm reader at 0bf00e1b rejected all
+nine metrics together. Its maximum is eight. We checked five policy
+contrasts and four control contrasts in two calls per export. All
+per-fit differences, signs and means agreed with the independent
+reconstruction. No test of statistical significance was used.
+
+The reader correctly reported 86 starts worse on average. An additional
+check of the raw readings found 90 worse on at least one fit. Four had
+effects of opposite signs across fits. Report this distinction alongside
+the mean ranking to help researchers see when to inspect a seed.
+
+The private steering-cohort-2027-01-01 archive contains both inventories,
+episode traces and the verified 992-product backup. The first Map check
+incorrectly assumed the new inventory would sort last. Matching by digest
+confirmed every prior entry was preserved except the added references
+on the original training study. Browser checks followed all 24 evaluations
+to their fits and recipes and visited the parent at 390 and 1440 pixels.
