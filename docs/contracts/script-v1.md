@@ -254,6 +254,29 @@ For weights, `engine="exact"` selects the identity report. Omit unused
 options. The schemas describe JSON arguments. The reader also checks
 the requested names, historical settings and available data.
 
+### Verify the inventories behind a comparison
+
+If you have trusted SHA-256 digests of the original `products.json`
+files, give one digest for each directory argument. Both readers
+also accept unpinned copies. With one directory, use only
+`expect_inventory`. For two directories the digests follow the
+argument order. The first directory is the earlier export for
+products and the candidate for weights.
+
+```python
+diff = v1.compare_saved_products(before, after, expect_inventory=before_sha,
+                                 expect_other_inventory=after_sha)
+scan = v1.compare_saved_weights(
+    after, "recipes/fit", "model.safetensors", "recipes/fit", "model.safetensors",
+    other_directory=before, engine="exact",
+    expect_inventory=after_sha, expect_other_inventory=before_sha,
+)
+```
+
+A changed inventory raises `v1.Error`. Successful reports retain
+their existing format. See [verification scope](project-folder.md#compare-saved-weights-offline)
+before attributing a change to a particular producer.
+
 ## Compare two readings in one evaluation
 
 If an evaluator scores two policies on each start, keep the same

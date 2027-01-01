@@ -8214,6 +8214,24 @@ tu compare-products "$before" "$after" --limit 500 --check-weights python --json
 ```
 
 Python exposes `v1.compare_saved_products(before, after, limit=50, check_weights=None)`.
+
+If you recorded SHA-256 digests of the two `products.json` files at
+export time, supply both when you compare. The first digest covers
+the **before** directory and the second covers **after**. Pass the
+digests separately from the copies you want to check.
+
+```bash
+tu compare-products "$before" "$after" --expect-inventory "$before_sha" \
+  --expect-other-inventory "$after_sha" --check-weights numpy --json
+```
+
+Tuldok checks the exact inventory bytes before reading products,
+during any requested weight scans and again before returning the
+report. A missing partner, repeated option or mismatch exits 1
+without a report. Omitting both trusts the inventories in the
+directories. A digest establishes agreement with the recorded
+bytes. It cannot identify the author.
+
 The `tuldok_product_diff_v1` report pairs products by reference and subject,
 in sorted order. Each product has both inventory rows (null for an absent
 side), `same_run`, a state of added, removed, changed or unchanged, path
@@ -8257,6 +8275,24 @@ Use the run ID for benchmarks with multiple subjects.
 tu compare-saved-weights "$copy" recipes/plume-scatter-s17 model.safetensors \
   recipes/plume-gather-s17 model.safetensors --json
 ```
+
+For two runs in one copy, add `--expect-inventory "$copy_sha"` to
+require that exact `products.json`. When comparing separate copies,
+the first digest refers to the **candidate** and the second to the
+**baseline**. Give both digests or omit both. For example, to
+compare a training run with the output of its replay, use
+
+```bash
+tu compare-saved-weights "$replay" recipes/fit model.safetensors \
+  recipes/fit model.safetensors --other-directory "$original" \
+  --expect-inventory "$replay_sha" --expect-other-inventory "$original_sha" \
+  --engine exact --json
+```
+
+Use digests recorded independently of the received files. As with
+[build comparisons](#compare-two-saved-builds), a mismatch blocks
+the report. Verification covers the full selected trees and leaves
+the contents of unselected runs unchecked.
 
 The baseline defaults to the same inventory. Supply `--other-directory`
 for a separate baseline. In Python use the same arguments in the same order.
