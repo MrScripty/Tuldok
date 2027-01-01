@@ -80,6 +80,22 @@ class Switches(unittest.TestCase):
     def read(self, **kwargs):
         return v1.compare_saved_switches(self.project, self.outputs, 'score', 'error', **(self.options | kwargs))
 
+    def test_crossed_comparisons_require_recorded_links_on_request(self):
+        self.cells = {(a, b): a-b for a in (0, 1) for b in (0, 1)}
+        self.build()
+        args = ('compare-saved-switches', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--average-over', 'future', 'turn', 'stay')
+        for selection in (('--factors', 'a', 'b', '--anchor', '0'), ('--grid', 'a', 'b')):
+            for flag in (('--verify-inputs',), ('--expect-inventory', '0'*64),
+                         ('--expect-inventory', '0'*64, '--expect-inventory', '1'*64)):
+                with self.subTest(selection=selection, flag=flag):
+                    cmd = run(*args, *selection, *flag, '--json', database=False)
+                    self.assertEqual((cmd.returncode, cmd.stdout), (1, ''))
+        for name in ('conditions', 'grid', 'switches'):
+            spec = v1.capabilities()['offline_evidence']['compare_saved_'+name]
+            self.assertTrue({'verify_inputs', 'expect_inventory'} <= spec['arguments']['properties'].keys())
+            self.assertTrue({'verified_inputs', 'fit_inputs'} <= set(spec['optional_result_keys']))
+
     def test_full_grid_preserves_pairing_and_classifies_reversals(self):
         self.cells = {(a, b): (2*a-1)*(b-4) for a in (0, 1) for b in (3, 4, 5)}
         self.build()

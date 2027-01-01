@@ -294,7 +294,7 @@ def _case_details(cases, selected, panels, gaps, split):
 
 
 def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, arm_type='string',
-            case_ids=None, all_cases=False):
+            case_ids=None, all_cases=False, verify_inputs=False, expect_inventory=None):
     if type(all_cases) is not bool or (all_cases and case_ids is not None):
         raise ValueError('Choose case IDs or set all_cases=True, never both.')
     if case_ids is not None and (not isinstance(case_ids, (list, tuple)) or not case_ids
@@ -304,7 +304,8 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
     arms, change, split = (factor(k, v) for k, v in [('arms', arms), ('change', change), ('split', split)])
     if not isinstance(seed_key, str) or not seed_key.strip() or arms[0] == seed_key or change[0] == split[0]:
         raise ValueError('Choose distinct arm and seed settings and distinct change and split fields.')
-    with study(project, root, benchmark, metric, arms, (seed_key,), arm_type) as (context, roster, read, _):
+    with study(project, root, benchmark, metric, arms, (seed_key,), arm_type,
+               verify_inputs=verify_inputs, expect_inventory=expect_inventory) as (context, roster, read, _):
         count = context['cases']
         if 8 * count * len(roster) > study_limits.MAX_ROWS:
             raise ValueError('Choose at most 200,000 measurements of the selected metric.')
@@ -331,8 +332,9 @@ def compare(project, root, benchmark, metric, *, arms, seed_key, change, split, 
 
 
 @contextmanager
-def study(project, root, benchmark, metric, arms, keys, arm_type):
-    with _study(project, root, benchmark, [metric], arms, keys, arm_type) as result:
+def study(project, root, benchmark, metric, arms, keys, arm_type, *, verify_inputs=False, expect_inventory=None):
+    with _study(project, root, benchmark, [metric], arms, keys, arm_type,
+                verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, doc, directions = result
         yield dict(context, metric=metric, better=directions[metric]), roster, lambda row: read(row)[metric], doc
 
