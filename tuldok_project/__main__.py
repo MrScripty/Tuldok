@@ -3732,8 +3732,8 @@ def _print_seed_comparison(report):
             print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
             for run, base, candidate, gap in zip(report['runs'], case['baseline'], case['candidate'],
                                                   case['by_seed'], strict=True):
-                print(f"    seed {run['seed']} · {report['arms'][1]} {base:.6g} · "
-                      f"{row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+                print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
+                      f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
 
 
 def _switch_scores(report):

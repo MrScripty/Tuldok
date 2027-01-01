@@ -7324,6 +7324,36 @@ descriptive. A recorded seed does not prove independence. The export
 cannot verify training lineage or prove that the arm setting was
 the only difference. Use live `uncertainty` for fit-level inference.
 
+##### Follow a case across seeds and metrics
+
+On a decoder with two attention windows, find the three largest
+average increases in negative log likelihood. Inspect the seed rows
+to see whether both fits got worse.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
+  --arms window 0 32 --arm-type integer --limit 3 --follow --verify-inputs
+```
+
+`--follow` takes each candidate's displayed mean losses on the first
+metric and follows those cases in order across all requested metrics.
+A candidate with no primary losses has an empty selection. To inspect
+particular cases regardless of rank, replace `--follow` with one or
+more `--case ID` options (1 to 200 distinct IDs). For example, inspect
+one scene across four outcomes in the JEPA study.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" test \
+  --metrics sharp ordinary sharp_change ordinary_change \
+  --arms objective direct jepa --case scene-8000032
+```
+
+Each row shows both scores and the signed change for that seed.
+Loss rank uses all cases on that metric, even beyond `--limit`.
+A tie or improvement has no loss rank. [Python and JSON](script-v1.md#follow-individual-cases)
+also expose the scores before display rounding. Treat a case chosen
+by its loss as an example for investigation.
+
 ##### Verify the inputs behind a seed comparison
 
 First save a complete copy with `tu products "$PROJECT" --save-to "$copy" --with-lineage`.

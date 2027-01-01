@@ -931,8 +931,8 @@ class Conditions(unittest.TestCase):
         text = run(*args, database=False).stdout
         self.assertIn('seed 2', text)
         self.assertIn('seed 9', text)
-        self.assertIn('x 10', text)
-        self.assertIn('y 8', text)
+        self.assertIn('arm=x 10', text)
+        self.assertIn('arm=y 8', text)
         self.assertIn('no mean loss', text)
         for row in (a, b):
             del row['case_details']
