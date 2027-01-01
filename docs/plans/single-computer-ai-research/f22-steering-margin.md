@@ -52,3 +52,15 @@ worker, at most two concurrent jobs, four logical CPUs, 4 GiB RAM
 without swap per build and 10 GiB free to start. Compare both exports
 with independent score replay and verify parent training identities.
 Keep the child branch, backup and Map links to every original fit.
+
+## Exploratory question after primary scoring
+
+Close captured 49.29% of the benefit. Keep the original 50% threshold.
+Check whether the gain over uniform came from changing more decisions
+or from a larger net benefit per changed decision. Weight each eligible
+offer by its probability of selection for the uniform control. Compare
+the savings through the four-command horizon with the final result on
+every start where close lost to short. Retain per-fit totals and
+identify the worst fit. This is accounting on observed paths. It does
+not identify a general property of all controllers or suggest that a
+different threshold would pass on held-out panels.
