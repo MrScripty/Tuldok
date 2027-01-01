@@ -56,3 +56,51 @@ class Online(unittest.TestCase):
         result, p = self.policy.random_rule(np.array([[1, -1]]), np.array([0]), np.array([[-2., 3.]]), 0)
         self.assertEqual(p, 0)
         np.testing.assert_array_equal(result, [-2.])
+
+
+class Replay(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                raise unittest.SkipTest('Use CPU PyTorch.')
+            metadata.version('numpy')
+            metadata.version('safetensors')
+        except metadata.PackageNotFoundError as exc:
+            raise unittest.SkipTest('Needs the model family CPU environment.') from exc
+        cls.verify = load('verify')
+
+    def test_ignore_natural_coast_then_resume_normal_thrust_after_one_skip(self):
+        from unittest.mock import patch
+        import sys
+        import torch
+        policy = load('online_eval')
+        root = Path(__file__).resolve().parents[1]/'examples/model-families'
+        paths = [str(root/name) for name in ('coasting', 'code', 'timing')]
+        with patch.dict(sys.modules), patch.object(sys, 'path', paths+sys.path):
+            import coasting_eval
+            baseline = 0
+
+            def decisions(net, x, v, tick):
+                nonlocal baseline
+                if tick == 0:
+                    baseline += 1
+                return torch.full_like(x, bool(tick or baseline == 1), dtype=torch.bool), x.sign().long()
+
+            states = torch.tensor([[1., 0.], [-1., 0.]])
+            with patch.object(coasting_eval, 'decisions', decisions):
+                first, actions, _ = policy.rollout(None, states, 'both')
+            self.assertEqual(first.tolist(), [1])
+            self.assertEqual(actions[0].tolist(), [0, 0]+[1]*8)
+            self.assertEqual(actions[1].tolist(), [0, 0]+[-1]*8)
+
+    def test_new_coverage_and_earlier_actions_have_a_common_denominator(self):
+        import numpy as np
+        split = self.verify.events(np.array([10, 10, 5, 2]), np.array([2, 3, 4, 2]), np.array([4., 0., -3., 0.]))
+        self.assertEqual(split['added'], dict(benefit=1, harm=0, tie=1, contribution=1.))
+        self.assertEqual(split['earlier'], dict(benefit=0, harm=1, tie=0, contribution=-.75))
+
+    def test_control_refuses_a_mismatched_rate(self):
+        import numpy as np
+        with self.assertRaises(AssertionError):
+            self.verify.expected_random(np.array([[0, 1]]), np.array([2]), np.array([1]), np.zeros((1, 2)), .5)
