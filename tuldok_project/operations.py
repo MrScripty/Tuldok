@@ -899,6 +899,12 @@ def _intervals():
 
 # Local Python supports these extensions too. The on-disk formats have their own versions.
 RESEARCH_V2 = {
+    'run': replace(
+        _with_results('run', 'checkpoint_check'),
+        summary=_BY_NAME['run'].summary + ' Request verify_checkpoints only for an interrupted committed recipe. '
+                'Checks up to eight saves and 8 GiB of state. No selection or execution.',
+        arguments=_arguments(['run'], run=_RUN, verify_checkpoints=_FLAG),
+    ),
     'intervals': _intervals(),
     'draft_script': replace(
         _BY_NAME['draft_script'],

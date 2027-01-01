@@ -1613,6 +1613,16 @@ for item in check['checkpoints']:
           'elapsed seconds', seconds if seconds is not None else 'unknown')
 ```
 
+With an open Python project, use
+`project.call("run", run=run_id, verify_checkpoints=True)["checkpoint_check"]`
+for the same report. On the wire this requires `project.run` version 2
+and the existing `inspect` permission. A normal version 2 read returns
+`checkpoint_check: null`. Version 1 has no such field and refuses the
+argument. The operation releases the project and service locks before
+reading state, does not cache the audit, and never chooses a checkpoint
+or submits a build. Check the individual entries even after a successful
+request. A damaged slot can coexist with a verified older one.
+
 For a verified entry, the gap counts steps from the save to the last
 complete logged step. Missing or null means unknown. A zero gap can
 still omit unlogged work. The report may include `last_logged_step`

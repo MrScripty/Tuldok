@@ -154,7 +154,7 @@ SERVING_CALLS = ('served', 'serve_session', 'serve_start', 'serve_approve', 'ser
 OUTSIDE_LOCK = ANNOTATION_READS + COMPARING_READS + SERVING_CALLS + (
     'keep_annotation', 'endpoint', 'set_endpoint', 'find_endpoints', 'suggestion_models', 'suggest_annotation',
     'embeddings', 'set_embedder', 'wait_build', 'output_table', 'output_figure', 'saved_case', 'experiment_notes', 'case_followup',
-    'decision_review_proposal', 'decision_proposal_index')
+    'decision_review_proposal', 'decision_proposal_index', 'run')
 POLL_SECONDS = 1.0          # how often the worker looks for a queued request
 CLOSE_SECONDS = 30.0        # how long close() waits for the worker
 WORKER_LOCK = 'build-requests.lock'
@@ -430,6 +430,8 @@ class Service:
                     raise store.ProjectError(f'The arguments of project.{name} do not match its schema.', 'invalid',
                                              problems=problems)
                 options = dict(arguments)
+                if name == 'run' and contract_version == 2:
+                    options.setdefault('verify_checkpoints', False)
                 if name == 'intervals' and contract_version == 2:
                     options.setdefault('unit', 'case-row')
                 result = _plain(getattr(self, f'_{name}')(options, actor))
@@ -947,8 +949,11 @@ class Service:
             return self._runs_of(project, **arguments)
 
     def _run(self, arguments, actor):
-        with self._open() as project:
+        with self._lock, self._open() as project:
             row = builds.run_details(project, arguments['run'])
+        if 'verify_checkpoints' in arguments:
+            from . import continuation
+            row['checkpoint_check'] = continuation.verify_checkpoints(row) if arguments['verify_checkpoints'] else None
         row.update(step_outputs.choices(row['reference'], row['product']))
         env = row.pop('env') or {}
         row['env_names'] = sorted(env)  # the values may be secrets: they are never sent

@@ -555,6 +555,60 @@ with open("gpu.lock", "a") as slot:
   assert.ok((await readAside()).includes('Logged interval unknown.'));
   await choose(picker, checkpoint.identity);
   assert.match(await readAside(), /2 steps behind the last logged step \(6\)/);
+  const stateFile = path.join((await api('run', {run:parent.id})).directory, 'output', 'checkpoints-v1', 'step-5', 'state');
+  const beforeCheck = fs.readFileSync(stateFile);
+  assert.equal(beforeCheck.toString(), '5');
+  const checkFiles = () => click(byKey('check-checkpoints'));
+  const options = () => evaluate(`Array.from(document.querySelector('${picker}').options, o => o.value)`);
+  const checkedStep = state => until(async () => (await readAside()).includes('Step 5 · ' + state),
+                                     'checked step 5 ' + state, 100);
+  // A wrong byte keeps the manifest and length intact. Never preselect the surviving step.
+  fs.writeFileSync(stateFile, 'x');
+  try {
+    await checkFiles();
+    await checkedStep('invalid');
+    assert.deepEqual(await options(), ['', checkpoint.identity]);
+    assert.equal(await evaluate(`document.querySelector('${picker}').value`), '');
+    assert.ok(await evaluate(control('Review continuation') + '.disabled'));
+    await fits();
+    await shot('checkpoint-invalid-390');
+    await choose(picker, checkpoint.identity);
+    assert.match(await readAside(), /2 steps behind the last logged step/);
+  } finally { fs.writeFileSync(stateFile, beforeCheck); }
+  const receipt = path.join(path.dirname(stateFile), later.identity + '.json');
+  const savedReceipt = fs.readFileSync(receipt);
+  fs.writeFileSync(receipt, '{}');
+  try {
+    await load('dark', parent.id);
+    await until(async () => (await readAside()).includes('Checkpoint list invalid'), 'bad receipt');
+    assert.equal(await evaluate(`!!document.querySelector('${picker}')`), false);
+    await checkFiles();
+    await checkedStep('invalid');
+    assert.deepEqual(await options(), ['', checkpoint.identity]);
+  } finally { fs.writeFileSync(receipt, savedReceipt); }
+  const stray = path.join(path.dirname(path.dirname(stateFile)), 'unrecognized');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(failures, []);
+  fs.mkdirSync(stray);
+  try {
+    await checkFiles();
+    await until(async () => (await readAside()).includes('Could not check checkpoint files'), 'failed check');
+    assert.equal(await evaluate(`!!document.querySelector('${picker}')`), false);
+    const url = origin + '/api/project/run';
+    assert.deepEqual(failures, [{url, status:409}]);
+    failures.pop();
+    if (errors.length) {
+      assert.deepEqual(errors, ['Failed to load resource: the server responded with a status of 409 (Conflict) ' + url]);
+      errors.pop();
+    }
+  } finally { fs.rmdirSync(stray); }
+  await checkFiles();
+  await checkedStep('verified');
+  assert.deepEqual(await options(), ['', checkpoint.identity, later.identity]);
+  assert.ok(await evaluate(control('Review continuation') + '.disabled'));
+  assert.deepEqual((await api('runs')).runs.map(r => r.id), initialRuns);
+  check('Checkpoint checks excluded the damaged state, cleared stale choices and recovered without running a job');
+  await choose(picker, checkpoint.identity);
   await fits();
   await evaluate(control('Review continuation') + '.click(); true');
   await planReady();
@@ -699,7 +753,7 @@ ${resumed}`);
 
   assert.deepEqual(errors, [], 'Script errors');
   assert.deepEqual(failures, [], 'Failed requests');
-  check('No script error, no failed request');
+  check('No script errors or unexpected request failures');
   fs.writeFileSync(path.join(report, 'receipt.json'), JSON.stringify({ status: 'pass', folder, checks }, null, 2) + '\n');
   console.log('Receipt in ' + report);
 })().catch(async error => {
