@@ -938,8 +938,9 @@ def _parser(only=None):
                          help='show each displayed primary regression by seed across all requested metrics')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
-    seeds.add_argument('--paired-change', choices=['describe', 'independent-seeds'], action='append',
+    seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
+                            'by-arm also shows each arm’s own improvement. '
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
                        help='select a change within --metrics for --paired-change. Repeat for up to 8 pairs')
@@ -3653,7 +3654,7 @@ def _compare_saved_seeds(arguments):
     options = {}
     if arguments.pair:
         if not arguments.paired_change:
-            print('Use --pair with --paired-change describe or independent-seeds.', file=sys.stderr)
+            print('Use --pair with --paired-change describe, by-arm or independent-seeds.', file=sys.stderr)
             return 1
         options['metric_pairs'] = arguments.pair
     if arguments.paired_change:
@@ -3690,6 +3691,10 @@ def _compare_saved_seeds(arguments):
               f"mean improvement of {candidate} minus {base} {change['mean']:+.6g}")
         print(f"  {candidate} improved more on {counts['positive']} seeds · "
               f"{base} improved more on {counts['negative']} · {counts['tied']} tied")
+        for label, improvement in change.get('by_arm', {}).items():
+            signs = improvement['seed']
+            print(f"  {label} · mean improvement {improvement['mean']:+.6g} · "
+                  f"{signs['positive']} improved · {signs['negative']} worsened · {signs['tied']} tied")
         if test := change.get('sign_test'):
             p = test['p_two_sided']
             result = 'no non-ties' if p is None else f"two-sided p = {p:.6g}"

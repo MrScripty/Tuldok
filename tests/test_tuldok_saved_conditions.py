@@ -813,6 +813,45 @@ class Conditions(unittest.TestCase):
     def change(self, mode='describe', **options):
         return self.paired_metrics(('error', 'after'), paired_change=mode, **options)
 
+    def test_by_arm_change_is_opt_in_and_uses_one_read_per_run(self):
+        self.change_fixture('higher')
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.change('by-arm')
+        self.assertEqual(capture.call_count, 4)
+        change = report['paired_change']
+        self.assertEqual(change['by_arm']['x']['by_seed'], [0., 0.])
+        self.assertEqual(change['by_arm']['y'], dict(
+            by_seed=[-3., 1.], mean=-1.,
+            seed=dict(positive=1, negative=1, tied=0, omit_one_range=[-3., 1.])))
+        self.assertEqual(self.change('by-arm', metric_pairs=[['error', 'after']])['paired_changes'], [change])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'x', 'y', '--paired-change', 'by-arm')
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        text = run(*args, database=False).stdout
+        self.assertIn('y · mean improvement -1', text)
+        self.assertIn('1 improved · 1 worsened · 0 tied', text)
+        self.assertNotIn('sign test', text)
+        del change['by_arm']
+        self.assertEqual(report, self.change())
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
+        self.assertIn('by-arm', spec['arguments']['properties']['paired_change']['enum'])
+
+    def test_by_arm_pairs_before_rounding_even_when_both_arms_worsen(self):
+        self.change_fixture()
+        for data in self.files:
+            delta = 3 if data['subject'] in ('arm-1', 'arm-2') else 1
+            for row in data['values']:
+                row['value'] = 1e18 if row['case'] == '1' else delta*int(row['metric'] == 'after')
+        self.save()
+        report = self.change('by-arm')
+        self.assertEqual(report['metrics'][0]['levels'], report['metrics'][1]['levels'])
+        change = report['paired_change']
+        self.assertEqual(change['by_seed'], [1., 1.])
+        self.assertEqual(change['by_arm']['x']['by_seed'], [-1.5, -1.5])
+        self.assertEqual(change['by_arm']['y']['by_seed'], [-.5, -.5])
+
     def test_paired_change_matches_cases_before_averaging_and_exposes_assumptions(self):
         self.change_fixture()
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
