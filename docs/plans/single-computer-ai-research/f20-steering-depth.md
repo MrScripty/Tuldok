@@ -55,3 +55,42 @@ two-step this removes or introduces, measure gains over four, and show
 where the worst loss arose. Use float32 dynamics with sums of differences
 in float64, and break ties by preserving the ordinary veto. This check
 uses the original data and cannot select a reliable horizon for new fits.
+
+## Evidence from 1 January 2027
+
+Protocol f399c0b6 preceded both builds. The [study](../../../examples/model-families/depth/)
+passed the joint decision rule. Feedback beat both controls on all 24
+fits. The [primary results](f20-results.json) and [fifth-command
+check](f20-fifth.json) keep per-fit outcomes. The fifth-command
+analysis followed 30031bf6 and used the same starts.
+
+Two private CPU recoveries of the parent built 24 fits and 24 scores
+each at model-families revision 56af89e0. Each ran 8,640 optimizer
+steps in total. Python 3.12, torch 2.14.0+cpu and NumPy 2.3.5 reproduced
+all parameter arrays, commands, costs and scores across 96 distinct
+producers. Independent policy and dynamics replay checked both possible
+paths on every start. Every repeated plan showed 25 built and zero to
+build. Verification of the new project backup covered 944 products.
+
+The offline case reader found the same worst case for each fit in
+both exports. The paired seed reader at 9b3439de refused a single
+training arm with multiple outcomes. The study verifier therefore
+aggregates the paired outcomes by fit. A native reader should support
+this design without inventing a second arm.
+
+All 72 steering tests passed. The local Map preserved the previous
+343 entries and linked Steering depth to Steering tail. A refresh of
+a copy with the installed software left both Map files unchanged.
+Loopback Chromium with the browser sandbox and GPU disabled checked
+parent and child navigation, all 24 evaluations, their training runs
+and recipe links, reload and sign-out at 390 and 1440 pixels. The
+private archive is steering-depth-2027-01-01.
+
+The retained project bundle and both sets of scores are in
+`Reinforcement learning/Steering depth` in the local research library.
+The two saved inventories have SHA-256 digests
+
+* `716b48a62eed80d7996fdd6af7e8db65be8cd091f41e245f2f8a4a0c1511d39e`
+* `1a7b59149bdc80a6d18c95ca9d25d65055da3aa5f8143161f05c2dc65881248b`
+
+Both retained copies reproduced the verification reports byte for byte.

@@ -49,3 +49,29 @@ class Depth(unittest.TestCase):
             seen.clear()
             costs, calls = p.future(None, x, v, True, 0, 'feedback')
             self.assertEqual((seen, calls, costs.tolist()), ([], 0, []))
+
+    def test_last_offer_uses_only_the_remaining_commands(self):
+        torch = self.torch
+        p = self.policy
+        states = torch.tensor([[.01, 0.], [-.01, 0.]])
+        attempts = [torch.zeros(2, dtype=torch.long)]*8 + [torch.tensor([1, -1])]
+        attempts += [torch.tensor([1, -1])]*3
+        with patch.object(p, 'proposal', side_effect=attempts), patch.object(
+                p, 'decisions', return_value=(torch.zeros(2, dtype=torch.bool), None)):
+            run = p.predict(None, states, 'feedback')
+        self.assertEqual(run['offer'].tolist(), [8])
+        self.assertEqual(run['extra_calls'], 6)
+        self.assertEqual(run['first'].tolist(), [8])
+
+    def test_no_extra_decision_on_a_late_veto(self):
+        torch = self.torch
+        p = self.policy
+        states = torch.tensor([[.01, 0.], [-.01, 0.]])
+        with patch.object(p, 'proposal', return_value=torch.tensor([1, -1])), patch.object(
+                p, 'decisions', return_value=(torch.ones(2, dtype=torch.bool), None)):
+            for rule in ('feedback', 'drift'):
+                run = p.predict(None, states, rule)
+                self.assertEqual(run['offer'].tolist(), [10])
+                self.assertEqual(run['first'].tolist(), [0])
+                self.assertEqual(run['extra_calls'], 0)
+                self.assertEqual(run['actions'][0].tolist(), [0]+[1]*9)
