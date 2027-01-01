@@ -430,6 +430,87 @@ class Managed(BuildCase):
             self.assertEqual(error.exception.code, 'invalid')
         self.assertFalse((self.folder / 'benchmarks/study-validation.json').exists())
 
+    def test_matrix_plan_returns_the_ordinary_review_and_never_launches(self):
+        import tempfile
+        target = self.save()
+        with v1.Project(self.folder) as project:
+            usual = project.plan(target)
+        checked = self.matrix(plan=True)
+        self.assertEqual(checked['targets'], [target])
+        self.assertEqual(checked['review'], usual['review'])
+        self.assertEqual(checked['steps'], usual['steps'])
+        self.assertGreater(checked['counts']['build'], 0)
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'review.json'
+            cli = run('matrix', self.folder, self.file, '--plan', '--save-review', path, '--json')
+            self.assertEqual(cli.returncode, 0, cli.stderr)
+            self.assertEqual(json.loads(cli.stdout)['review'], checked['review'])
+            self.assertEqual(json.loads(path.read_bytes())['review'], checked['review'])
+            plain = run('matrix', self.folder, self.file, '--plan')
+            self.assertEqual(plain.returncode, 0, plain.stderr)
+            self.assertIn(target, plain.stdout)
+            bad = run('matrix', self.folder, self.file, '--save-review', Path(scratch) / 'bad')
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse((Path(scratch) / 'bad').exists())
+        for other in [dict(report=True), dict(save='a' * 64), dict(target_half_width=1)]:
+            with self.assertRaises(ProjectError):
+                self.matrix(plan=True, **other)
+        with self.assertRaises(ProjectError):
+            self.matrix(plan=1)
+        with self.assertRaises(ProjectError):
+            self.matrix(plan=True, finalist='wide')
+        self.assertFalse(self.runs())
+
+    def test_matrix_plan_refuses_the_stale_identity_before_planning(self):
+        from tuldok_project import documents
+        target = self.save()
+        for ref in [self.design['validation'], target]:
+            path = self.folder / (ref + '.json')
+            data = json.loads(path.read_bytes())
+            data['run']['command'].insert(2, 'private-evaluator-value')
+            path.write_text(documents.render_copy(data))
+        self.commit('Change both commands without regenerating the panel.')
+        with patch.object(plan, 'build_plan', side_effect=AssertionError('Too late')):
+            for check in [lambda: self.matrix(plan=True), lambda: self.matrix(report=True), self.inspect_panel]:
+                with self.assertRaises(ProjectError) as caught:
+                    check()
+                self.assertEqual(caught.exception.code, 'conflict')
+                self.assertEqual(caught.exception.references, [target])
+                self.assertIn('matrix identity', str(caught.exception))
+                self.assertNotIn('private-evaluator-value', str(caught.exception))
+        refused = run('matrix', self.folder, self.file, '--plan', '--json')
+        self.assertEqual(refused.returncode, 1)
+        self.assertFalse(refused.stdout)
+        self.assertIn('matrix identity', refused.stderr)
+        self.assertNotIn('private-evaluator-value', refused.stderr)
+        self.assertFalse(self.runs())
+
+    def test_matrix_plan_detects_unsaved_recipe_and_changed_final_panel(self):
+        target = self.build_matrix()
+        ref = 'recipes/study-wide-s2'
+        with self.opened() as project:
+            project.save()
+        self.commit('Keep validation.')
+        final = self.save(finalist='wide')
+        before = self.runs()
+        with v1.Project(self.folder) as project:
+            usual = project.plan(final)
+        self.assertEqual(self.matrix(plan=True, finalist='wide')['review'], usual['review'])
+        self.edit(final, lambda doc: doc.update(title='Edited final panel'))
+        self.commit('Change the final definition.')
+        with self.assertRaises(ProjectError) as caught:
+            self.matrix(plan=True, finalist='wide')
+        self.assertEqual(caught.exception.references, [final])
+        with self.opened() as project:
+            document = project.definition(ref)['document']
+            document['title'] = 'private-recipe-value'
+            project.set_definition(ref, json.dumps(document))
+        with self.assertRaises(ProjectError) as caught:
+            self.matrix(plan=True)
+        self.assertEqual(caught.exception.references, [ref, target])
+        self.assertNotIn('private-recipe-value', str(caught.exception))
+        self.assertEqual(self.runs(), before)
+
     def test_report_locates_changed_fit_without_rebuilding_or_leaking_paths(self):
         target = self.build_matrix()
         report = self.inspect_panel()
@@ -972,6 +1053,18 @@ doc = dict"""))
             project.create_definitions(original)
             project.save()
         self.commit('Use the original validation format.')
+        # Editing only the panel can change how old recipes would be rendered.
+        # Report the panel first even when current recipes would carry Map links.
+        target = preview['target']
+        self.edit(target, lambda doc: doc.update(title='An edited legacy panel'))
+        self.commit('Change only the legacy benchmark.')
+        for request in [dict(plan=True), dict(report=True)]:
+            with self.assertRaises(ProjectError) as caught:
+                self.matrix(**request)
+            self.assertEqual(caught.exception.references, [target])
+        (self.folder / (target + '.json')).write_text(original[target])
+        self.commit('Restore the exact legacy panel.')
+        self.assertEqual(self.matrix(plan=True)['targets'], [preview['target']])
         self.assertTrue(self.build(preview['target'], extra_env={'PYTHONPATH': str(REPOSITORY)})['ok'])
         with self.opened() as project:
             project.save()

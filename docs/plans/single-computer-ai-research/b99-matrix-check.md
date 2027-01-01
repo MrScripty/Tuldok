@@ -54,3 +54,17 @@ one math thread, CPU affinity 2,4,6,10, 4 GiB, no swap and hidden
 CUDA. Do not infer human time, training throughput or a win on the
 long GPU workloads. Keep starting digests, checks, raw elapsed times
 and any failed attempts.
+
+## Correction during the first run
+
+The first 42 decisions covered the original decoder and an edited
+recipe. On changing only the legacy benchmark, using its edited bytes
+to choose the comparison format invalidated our prepared recipe pins.
+We stopped before measuring that condition. The earlier reader and
+the first prototype both blamed an unchanged recipe. The new regression
+confirmed this on a separate project. Keep the original checkout as
+the source of the direct pins. Check the generated panel before using
+its format to judge recipes. Retain wrong answers from the earlier
+reader and exclude them from any speed claim. The candidate and pinned
+control must still agree with the known edit every time. Repeat from
+the start.

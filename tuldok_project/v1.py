@@ -716,11 +716,11 @@ def recipe_design(recipes, controls, *, change='training-policy', show_values=Fa
     return annotate(recipes, controls, change=change, show_values=show_values)
 
 
-def matrix(directory, design, *, save=None, report=False, finalist=None, target_half_width=None, dsn=None):
-    """Preview a matched study, save reviewed definitions or analyse current products without launching work."""
+def matrix(directory, design, *, save=None, report=False, plan=False, finalist=None, target_half_width=None, dsn=None):
+    """Preview, save or analyse a matched study. With plan=True, check saved definitions and return a build plan."""
     from . import builds, matrix as studies
     with builds.opened(directory, dsn) as project:
-        return studies.run(project, design, save=save, report=report, finalist=finalist,
+        return studies.run(project, design, save=save, report=report, plan_only=plan, finalist=finalist,
                            target_half_width=target_half_width)
 
 
