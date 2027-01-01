@@ -74,3 +74,67 @@ from the new rule. Report fraction of deep gain retained and per-fit
 wins and losses. Treat this as exploratory. Differences include
 allocation, simulation and batching. They cannot identify the cost
 of a network call in isolation. No new threshold or acceptance claim.
+
+## What the measurements support
+
+[Steering latency](../../../examples/model-families/latency/README.md)
+explains the decision and reproduction. The primary commitment was
+90fc3b4f. Both passes used ebe9aa04. The primary results and second
+protocol were recorded in 8a056961 before the small-batch comparison.
+Both pairs below retain every individual timing in execution order.
+
+| [Primary comparison](f23-times.json) | Forward wall | Forward thread | Reverse wall | Reverse thread |
+| --- | ---: | ---: | ---: | ---: |
+| Close / deep | 0.9244 | 0.9255 | 0.9300 | 0.9302 |
+| Fits faster | 24 | 24 | 23 | 23 |
+| Omit one fit, minimum | 0.9176 | 0.9198 | 0.9242 | 0.9242 |
+| Omit one fit, maximum | 0.9313 | 0.9312 | 0.9359 | 0.9363 |
+| Rank / short | 1.0181 | 1.0186 | 1.0239 | 1.0240 |
+| Close / rank | 1.2724 | 1.2724 | 1.2735 | 1.2742 |
+| Total close / estimated mixture | 1.0930 | 1.1021 | 1.1112 | 1.1112 |
+
+**Both targets were missed.** The ratio of paired times exceeded 0.90.
+Total close time exceeded the mixture estimate on every clock and
+pass. Work counts alone would have given a misleading cost estimate.
+A Tuldok comparison should retain both the work unit and elapsed time
+through the relevant decision, including selection and simulation.
+
+| [Exploratory comparison](f23-groups.json) | Forward wall | Forward thread | Reverse wall | Reverse thread |
+| --- | ---: | ---: | ---: | ---: |
+| Skip small batches / deep | 0.9374 | 0.9390 | 0.9399 | 0.9395 |
+| Skip small batches / close | 1.0180 | 1.0171 | 1.0110 | 1.0110 |
+
+The first verification stopped with a 54-row discrepancy before
+completing the follow-up. The check had counted two extra commands
+at tick seven, where only one remained. Correcting that count and
+restarting gave exact agreement on every output and work check.
+The intervention saved 214 network calls and just 2,454 input rows
+compared with deep. It retained 99.41% of the mean saving over short.
+That ratio describes aggregate benefit. Eight controllers did worse
+than deep. Test the fixed rule on fresh panels before generalizing.
+
+### Retention and verification
+
+The project at f6c1a0cb descends directly from a5594a87. The plan
+before and after recording the analysis showed 25 built items and
+zero requested builds. We verified 968 products in the new backup.
+The two original exports shared all 24 fit IDs and had 48 different
+score IDs. A deliberate swap of the inventory pin stopped verification.
+The [comparison script](../../../examples/model-families/latency/compare.py)
+reproduced both reports byte for byte from the retained copy.
+
+Python 3.12.3, CPU torch 2.14.0, PostgreSQL 16 and Node 24 were used.
+All 73 tests passed with
+`python -m unittest discover -s tests -p 'test_steering*.py'` on this branch. The private archive
+steering-latency-2027-01-01 contains the plans, backup, run logs,
+checksums and screenshots. The local Steering latency folder includes
+the analysis, raw observations, both score exports, project bundle
+and backup. No extra training or new score runs were needed.
+
+The installed reader on the workstation includes the
+[run reuse change](https://github.com/MrScripty/Tuldok/pull/726).
+A staged desktop refresh left both Map files unchanged. Before
+publishing, the browser checked all 24 links to the trained models
+and both their recorded evaluations at 390 and 1440 pixels. The first
+346 entries stayed identical and the new analysis is entry 347.
+This evidence covers automated navigation on that reader only.
