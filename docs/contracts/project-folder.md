@@ -7630,6 +7630,35 @@ only changes the length of the ranked list. Repeating the comparison
 for another prefix reuses the fits. Separate requests share no
 multiple-testing correction. See the [Python contract](script-v1.md#separate-fresh-and-historical-cases).
 
+##### Did the same trained models do better under a different policy?
+
+Use `within-arm` for two or more comparable outcomes recorded in
+each evaluation on one set of training seeds. For example, a steering
+study scores several policies on each starting state. Compare
+four-step feedback against two-step feedback and passive drift on
+the same countdown fits. Set `pin` to the separately recorded inventory
+SHA-256 for the trusted export.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" depth --arms signal clock \
+  --metrics lookahead feedback drift --paired-change within-arm \
+  --pair lookahead feedback --pair drift feedback --expect-inventory "$pin" \
+  --limit 3 --follow
+```
+
+This requires all subjects in the committed benchmark to use that
+one setting value. It cannot select one arm out of a larger study.
+For two training arms use `by-arm`. With only two outcomes, list them
+in before and after order and omit `--pair`.
+
+Positive mean improvement always favors the second policy. Individual
+case differences are raw after minus before. Check the printed better
+direction when interpreting them. The worst cases can regress even
+when every fit improves overall. Use `--follow` to see the first pair's
+displayed losses for every requested pair, or `--case ID` to inspect
+a particular start. Cases from the same fit do not increase the
+training seed count. This mode reports descriptive results only.
+
 ##### Which arm benefits more from a change?
 
 When two metrics measure the **same outcome** before and after an
