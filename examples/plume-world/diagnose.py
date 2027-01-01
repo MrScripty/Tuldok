@@ -12,8 +12,9 @@ from tuldok_project import builds, continuation, integrity
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'code'))
 from compare import endpoint_trace, mass_trace, scene_data, write_viewer  # noqa: E402
+from endpoint_error import guided_routes  # noqa: E402
 from evaluate import measure, relative  # noqa: E402
-from simulate import COUNTS, simulate  # noqa: E402
+from simulate import COUNTS, FORK, simulate  # noqa: E402
 from train import compatibility  # noqa: E402
 from transport import Transport  # noqa: E402
 from verify import require  # noqa: E402
@@ -92,12 +93,17 @@ def restore(output, item, key, width):
 
 
 @torch.inference_mode()
-def score(model, frames, actions):
+def score(model, frames, actions, *, feedback=False):
     x = torch.from_numpy(frames).flatten(0, 1)
     commands = torch.from_numpy(actions).flatten(0, 1)
     shape = frames[:, :, 1:].shape
-    rollout = model.rollout(x[:, 0], commands).numpy().reshape(shape)
-    forced = torch.stack([model(x[:, k], a) for k, a in enumerate(commands.unbind(1))], 1).numpy().reshape(shape)
+    free = model.rollout(x[:, 0], commands)
+    if feedback:
+        teacher, endpoints = guided_routes(model, x, commands, free)
+    else:
+        teacher = torch.stack([model(x[:, k], a) for k, a in enumerate(commands.unbind(1))], 1)
+    rollout = free.numpy().reshape(shape)
+    forced = teacher.numpy().reshape(shape)
     require(np.isfinite(rollout).all() and np.isfinite(forced).all(), 'Nonfinite forecast.')
     scores, _ = measure(frames, rollout, forced)
     real = frames.astype('f8')
@@ -109,10 +115,40 @@ def score(model, frames, actions):
     means = {key: float(values.mean()) for key, values in scores.items() if key != 'bound_fraction'}
     summary = dict(means=means, pooled_bound_fraction=float(floor.sum() / observed.sum()),
                    families_improved_by_correction=int((scores['corrected'] < scores['endpoint']).sum()))
+    if feedback:
+        target = real[:, :, -1]
+        summary['routing'] = {name: relative(value.numpy().reshape(target.shape).astype('f8'), target)
+                              for name, value in dict(free=free[:, -1], **endpoints).items()}
     return scores, summary, np.concatenate([frames[:, :, :1], rollout], axis=2)
 
 
-def diagnose(root, run, destination, *, mass_budget=False, error_budget=False):
+def routing_report(ids, endpoints, scores):
+    """Pair checkpoints within each command, then give families equal weight."""
+    require(len(ids) >= 2 and len(set(ids)) == len(ids), 'Expected distinct validation families.')
+    first, last = scores['from_step'], scores['to_step']
+    averages = {step: {name: float(values.mean()) for name, values in policies.items()}
+                for step, policies in endpoints.items()}
+    gaps = {name: values - endpoints[first][name] for name, values in endpoints[last].items()}
+    means = {name: float(values.mean()) for name, values in gaps.items()}
+    require(abs(means['free'] - scores['endpoint_change']) < 1e-12, 'Free endpoint scores disagree.')
+    effects = (gaps['free'] - gaps['full']).mean(axis=1)
+    families = {}
+    for k, scene in enumerate(ids):
+        readings = {step: {name: rows[k].tolist() for name, rows in policies.items()}
+                    for step, policies in endpoints.items()}
+        families[str(scene)] = dict(endpoint=readings, feedback_effect=float(effects[k]),
+                                    without_family=float(np.delete(effects, k).mean()))
+    return dict(scope='Validation only. Guided routing uses the previous true density. Lower error is better.',
+                data_run=scores['data_run'], data_digest=scores['data_digest'], seed=scores['seed'],
+                torch=scores['torch'], inference=scores['inference'], fork_after=FORK,
+                commands=['continue', 'turn'], families=families, mean_endpoint=averages,
+                checkpoints=[{k: row[k] for k in ('step', 'run', 'commit', 'checkpoint')}
+                             for row in scores['checkpoints'] if row['step'] in (first, last)],
+                late_minus_early=means, feedback_effect=float(effects.mean()),
+                interaction=means['full'] - means['prefix'] - means['suffix'] + means['free'])
+
+
+def diagnose(root, run, destination, *, mass_budget=False, error_budget=False, feedback=False):
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     cfg, dataset, parent, child = sources(root, run)
@@ -127,14 +163,18 @@ def diagnose(root, run, destination, *, mass_budget=False, error_budget=False):
     baseline = child['continuation']['step']
     records, predictions, budgets, contributions = [], {}, {}, {}
     history = list(trajectory(parent, child))
+    endpoints = {}
     for row, item, output in history:
         model = restore(output, item, key, cfg['width'])
-        scores, summary, fields = score(model, frames, actions)
+        selected = item.step in (baseline, history[-1][1].step)
+        scores, summary, fields = score(model, frames, actions, feedback=feedback and selected)
+        if feedback and selected:
+            endpoints[item.step] = summary.pop('routing')
         cases = {str(i): {key: float(v[k]) for key, v in scores.items()} for k, i in enumerate(ids)}
         records.append(dict(run=row['id'], commit=row['commit'], step=item.step, checkpoint=item.identity,
                             cases=cases, **summary))
         predictions[item.step] = fields
-        if item.step in (baseline, history[-1][1].step):
+        if selected:
             if mass_budget:
                 budgets[item.step] = mass_trace(model, fields, actions)
             if error_budget:
@@ -153,10 +193,15 @@ def diagnose(root, run, destination, *, mass_budget=False, error_budget=False):
                          [contributions[s][k] for s in pair] if error_budget else None)
               for k in sorted(range(len(ids)), key=lambda k: -changes[str(ids[k])])]
     runs = {str(r['step']): {key: r[key] for key in ('run', 'commit', 'checkpoint')} for r in (before, after)}
+    if feedback:
+        routing = routing_report(ids, endpoints, report)
     destination.mkdir()
     (destination / 'scores.json').write_text(json.dumps(report, allow_nan=False, indent=2) + '\n')
     write_viewer(destination / 'comparison.html', dict(seed=cfg['seed'], scenes=scenes, runs=runs,
                                                        steps=pair, validation=report))
+    if feedback:
+        (destination / 'routing.json').write_text(json.dumps(routing, indent=2, allow_nan=False) + '\n')
+        return dict(report, routing=routing)
     return report
 
 
@@ -167,7 +212,17 @@ if __name__ == '__main__':
     parser.add_argument('destination', type=Path, help='New private directory outside the project')
     parser.add_argument('--mass-budget', action='store_true', help='trace source contributions on CPU')
     parser.add_argument('--error-budget', action='store_true', help='explain final error by forecast step on CPU')
+    parser.add_argument('--feedback', action='store_true', help='test routing with previous validation densities')
     args = parser.parse_args()
-    result = diagnose(args.root, args.run, args.destination, mass_budget=args.mass_budget, error_budget=args.error_budget)
+    result = diagnose(args.root, args.run, args.destination, mass_budget=args.mass_budget,
+                      error_budget=args.error_budget, feedback=args.feedback)
     print(f"Validation endpoint error changed by {100 * result['endpoint_change']:+.2f} percentage points "
           f"across {len(result['change_by_scene'])} families.")
+    if args.feedback:
+        routing = result['routing']
+        print('Validation endpoint error with routing guided by previous true densities. Lower is better.')
+        print('Guidance           Early      Late    Late minus early')
+        for name, gap in routing['late_minus_early'].items():
+            early, late = [routing['mean_endpoint'][result[key]][name] for key in ('from_step', 'to_step')]
+            print(f'{name:<14} {early:9.3%} {late:9.3%} {100 * gap:+10.3f} points')
+        print(f"Prefix ends at step {FORK}. See routing.json for each command and family.")
