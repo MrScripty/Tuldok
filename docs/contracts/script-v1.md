@@ -313,6 +313,26 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+## Separate variation in matched evaluations
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_grid(
+    "project", "saved", "sources", "late",
+    arms=("signal", "constant", "clock"), factors=("init", "starts", "seed"),
+)
+for term in report["summary"]["components"]:
+    print(term["factors"], term["share"], term["shuffled_mean"])
+```
+
+Use two to four integer recipe settings and two arms. Both arms must
+be present at every combination of levels. In the steering example
+`seed` controls action sampling. See [complete grids](project-folder.md#separate-variation-across-a-complete-grid)
+for the calculation, group handling, limits and omissions. The
+descriptive report checks historical declarations and saved scores.
+Verify fit ancestry separately. A failed check raises `v1.Error`.
+
 ## Diagnose a saved export
 
 ```python

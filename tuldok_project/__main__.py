@@ -927,9 +927,12 @@ def _parser(only=None):
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
     switches = commands.add_parser('compare-saved-switches', help='separate two changes in a paired gap offline')
-    switches.add_argument('--factors', required=True, nargs=2, metavar=('FIRST', 'SECOND'),
-                          help='two integer settings with matching alternatives')
-    switches.add_argument('--anchor', type=int, required=True, help='starting value shared by both settings')
+    design = switches.add_mutually_exclusive_group(required=True)
+    design.add_argument('--factors', nargs=2, metavar=('FIRST', 'SECOND'),
+                        help='two integer settings with matching alternatives, requires --anchor')
+    design.add_argument('--grid', nargs='+', action='append', metavar='FACTOR',
+                        help='partition paired gaps on a complete grid of two to four integer settings')
+    switches.add_argument('--anchor', type=int, help='starting value shared by both settings')
     switches.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
                           help='sole group field and every level to average within each case')
     switches.add_argument('--majority', choices=('increase', 'decrease'),
@@ -3645,22 +3648,59 @@ def _switch_scores(report):
             print(f'Switch · {a} · {b} · {x:.6g} · {y:.6g}{note}')
 
 
+def _print_saved_grid(report):
+    def share(value):
+        return 'undefined' if value is None else f'{value:.1%}'
+
+    _, baseline, candidate = report['arms']
+    summary = report['summary']
+    print(f"{report['metric']} · {report['better']} is better · {report['cases']} cases · {len(report['cells'])} cells")
+    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, fit lineage unverified")
+    print('Share of variation in the gap · expected if shuffled · range after leaving out one level')
+    for i, row in enumerate(summary['components']):
+        shares = [o['components'][i]['share'] for o in report['omissions']]
+        valid = [v for v in shares if v is not None]
+        bounds = f'{share(min(valid))} to {share(max(valid))}' if valid else 'undefined'
+        print(f"  {' × '.join(row['factors'])} · {share(row['share'])} · {share(row['shuffled_mean'])}"
+              f" · {bounds} · {len(valid)}/{len(shares)} defined")
+    print(f"All interactions · {share(summary['interaction_share'])} · {share(summary['interaction_shuffled_mean'])}")
+    print('The shuffle reference accounts for grid size. It is not a significance test.')
+    for row in summary['changes']:
+        print(f"  {row['factor']} · {row['reversals']}/{row['pairs']} single-factor changes reversed the winner")
+
+
 def _compare_saved_switches(arguments):
     from . import v1
 
     if arguments.average_over and len(arguments.average_over) != 1:
         print('Give one group field and all levels together in --average-over.', file=sys.stderr)
         return 2
+    if arguments.grid and len(arguments.grid) != 1:
+        print('Give all factors together in one --grid option.', file=sys.stderr)
+        return 2
+    if arguments.grid and (arguments.anchor is not None or arguments.majority):
+        print('Use --anchor and --majority only with --factors.', file=sys.stderr)
+        return 2
+    if arguments.factors and arguments.anchor is None:
+        print('Give --anchor with --factors.', file=sys.stderr)
+        return 2
+    args = arguments.project, arguments.directory, arguments.benchmark, arguments.metric
+    options = dict(arms=arguments.arms, arm_type=arguments.arm_type,
+                   average_over=arguments.average_over[0] if arguments.average_over else None)
     try:
-        report = v1.compare_saved_switches(
-            arguments.project, arguments.directory, arguments.benchmark, arguments.metric,
-            arms=arguments.arms, factors=arguments.factors, anchor=arguments.anchor, arm_type=arguments.arm_type,
-            average_over=arguments.average_over[0] if arguments.average_over else None, majority=arguments.majority)
+        if arguments.grid:
+            report = v1.compare_saved_grid(*args, factors=arguments.grid[0], **options)
+        else:
+            report = v1.compare_saved_switches(*args, factors=arguments.factors, anchor=arguments.anchor,
+                                               majority=arguments.majority, **options)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
+        return 0
+    if arguments.grid:
+        _print_saved_grid(report)
         return 0
     _, baseline, candidate = report['arms']
     first, second = report['factors']
