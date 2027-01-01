@@ -1,4 +1,5 @@
 """Recover only trusted B42 fixtures. Damage or remove files only inside temporary copies."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import itertools
 import json
@@ -21,15 +22,29 @@ def direct(primary, peer, target, pin, parallel):
     assert full['project_id'] == partial['project_id'] and full['format'] == partial['format']
     left, right = (set(path.iterdir()) for path in (primary, peer))
     rows = {r['run_id']: r for r in full['products']}
-    sources = {run: primary for run in rows}
-    for row in partial['products']:
-        run = row['run_id']
+    supplied = {r['run_id']: r for r in partial['products']}
+    for run, row in supplied.items():
         assert rows[run] == row and full['inputs'][run] == partial['inputs'][run]
-        if primary/run not in left or integrity.tree_digest(primary/run) != row['content_sha256']:
-            sources[run] = peer
+
+    def source(run):
+        if run in supplied and (primary/run not in left or
+                integrity.tree_digest(primary/run, ahead=integrity.ReadAhead(()) if parallel == 'runs' else None)
+                != rows[run]['content_sha256']):
+            return peer
+        return primary
+
+    def copy_one(run):
+        shutil.copytree(source(run)/run, target/run, copy_function=shutil.copyfile)
+        assert integrity.tree_digest(target/run, ahead=integrity.ReadAhead(())) == rows[run]['content_sha256']
+
     target.mkdir(mode=0o700)
-    for run, source in sources.items():
-        shutil.copytree(source/run, target/run)
+    if parallel == 'runs':
+        order = sorted(rows, key=lambda k: not rows[k]['reference'].startswith('datasets/'))
+        with ThreadPoolExecutor(4) as workers:
+            list(workers.map(copy_one, order))
+    else:
+        for run in rows:
+            shutil.copytree(source(run)/run, target/run)
     ahead = integrity.ReadAhead([target/run for run in rows]) if parallel else None
     for run, row in rows.items():
         assert integrity.tree_digest(target/run, ahead=ahead) == row['content_sha256']
@@ -56,8 +71,10 @@ def measure(original, pin, base):
     methods = dict(tuldok=lambda: v1.restore_products(primary, target, recover_from=peer, expect_inventory=pin),
                    sequential=lambda: direct(primary, peer, target, pin, False),
                    parallel=lambda: direct(primary, peer, target, pin, True))
+    if len(sys.argv) == 4:
+        methods['concurrent'] = lambda: direct(primary, peer, target, pin, 'runs')
     rounds = []
-    for order in [tuple(methods), *list(itertools.permutations(methods))*2]:
+    for order in [tuple(methods), *list(itertools.permutations(methods))*(2 if len(methods) == 3 else 1)]:
         times = {}
         for method in order:
             integrity._files.close()
@@ -99,10 +116,13 @@ def measure(original, pin, base):
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('Assertions required')
-    archive, output = map(Path, sys.argv[1:])
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ['forward'], ['reverse']):
+        raise SystemExit('Expected ARCHIVE OUTPUT [forward|reverse]')
+    archive, output = map(Path, sys.argv[1:3])
     records = json.loads(Path(__file__).with_name('b71-times.json').read_bytes())
     results = {}
-    for study in ('byte-decoder', 'character-flow', 'plume-world'):
+    names = ('byte-decoder', 'character-flow', 'plume-world')
+    for study in reversed(names) if sys.argv[3:] == ['reverse'] else names:
         with tempfile.TemporaryDirectory() as work:
             results[study] = measure(archive/study/'lineage', records[study]['inventory_sha256'], Path(work))
         print(study, results[study]['median_ms'], flush=True)

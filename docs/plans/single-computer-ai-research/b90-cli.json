@@ -1,0 +1,26 @@
+{
+  "byte-decoder": {
+    "sha256": "f7600fd50d27611cfddad4224dad901753d849508dccee65662a20894a1e0514",
+    "score": "aca2cc59195b4a21adef5a7867cf6751",
+    "fit": "300fbea633cd4b6296b829b956088c3d",
+    "changed_file_bytes": 202264728,
+    "patch_bytes": 202275334,
+    "verified_runs": 3
+  },
+  "character-flow": {
+    "sha256": "23fcaf668ba9b1cfd0d7f86a07af9de416843df4dbf9b96aa4cb82f6646c3532",
+    "score": "ccbd2ca8c9104399a82ce4673dc3e203",
+    "fit": "d532df5fe5c543b6b7f9b46897b789c4",
+    "changed_file_bytes": 5600704,
+    "patch_bytes": 13734123,
+    "verified_runs": 3
+  },
+  "plume-world": {
+    "sha256": "40a74cbfb8fe51fcce76b068fbfae92e6b47b87e634f1f32832fee34fca596cd",
+    "score": "7596d85231064535b7c375b92fbdf9da",
+    "fit": "74e39902d3114a0bb39852f813698125",
+    "changed_file_bytes": 84335,
+    "patch_bytes": 8172010,
+    "verified_runs": 3
+  }
+}
