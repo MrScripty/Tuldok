@@ -72,3 +72,17 @@ paired reports to direct reductions within 1e-12. Require independent
 producer IDs, matching numerical results, a verified backup and zero
 planned rebuilds on repeat. Keep the parent and training links in the
 Map.
+
+## Follow-up after seeing the first copy
+
+Countdown seeds 202 and 228 did worse with lookahead than cheap. Both
+remained above intact. The largest drop was at 228, also the largest
+decline in the original pilot. To understand this failure, separate the
+two-step margin from the rest of the trip. Compare rejected and accepted
+opportunities on each fit and pool them within each arm. Split by whether
+the proposed thrust pointed toward the target, using the position just
+before the decision. Keep zero position separate. Report counts, net
+saving from coasting in each time interval and sign reversals. Check the
+sums against the main analysis on both copies. These are exploratory
+comparisons on the same trajectories. Do not use the observed direction
+to modify the rule or its acceptance criteria.
