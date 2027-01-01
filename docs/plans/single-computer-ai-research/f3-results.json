@@ -1,0 +1,106 @@
+{
+  "revision": "487aeef56399e67b8603053ed8f370c34a4cdaaf",
+  "backup_sha256": [
+    "b1028fdd6f4bc5eaa06a96ec6a25821406f36d174e816089a96d442a8880c43c",
+    "282c057bed7ce0535296f0691f3f5fb666bd0759bfaad52c7cfb6484561f345f"
+  ],
+  "matching_values": 6144,
+  "panels": [
+    {
+      "panel": "steering-original",
+      "subject": "control-s17",
+      "weights": "2bb2170ed49f7f92c8fac34eecac1be69e92e8b69cc1023fae5f885180dbaba8",
+      "count": 128,
+      "fit": "4a549a8214fe4d2898524a3cf6caeb2c",
+      "evaluation": "a8cd00dc30b44ca7bb6f5a155df427f9",
+      "means": {
+        "policy": 1.1647815899190306,
+        "rounded": 1.1174831067492557,
+        "optimal": 1.112235727209195,
+        "difference": 0.047298483169774766,
+        "early": 0.02802305499761021,
+        "late": 0.024522807712225272,
+        "excess": 0.05254586270983545
+      },
+      "wins": 1,
+      "ties": 0,
+      "early_share": 0.5333065926114273,
+      "worst_index": 5,
+      "worst_excess": 0.13159043505655893,
+      "replay_fit": "4daa618234c241c4a181367f8a0a2c89",
+      "replay_evaluation": "0f184203491648e9bf773e2ed7cc68f9"
+    },
+    {
+      "panel": "steering-original",
+      "subject": "control-s29",
+      "weights": "7a21683683f78411498688d7daaaaa0c5e29cfc363f02db37cc19bbdcc6318e4",
+      "count": 128,
+      "fit": "387faa8267df42f28d1556d769f66627",
+      "evaluation": "b7c39feada144f389ccecca7d3f02456",
+      "means": {
+        "policy": 1.1365575678430808,
+        "rounded": 1.1174831067492557,
+        "optimal": 1.112235727209195,
+        "difference": 0.01907446109382504,
+        "early": 0.0186006380100684,
+        "late": 0.005721202623817311,
+        "excess": 0.024321840633885723
+      },
+      "wins": 10,
+      "ties": 11,
+      "early_share": 0.7647709846496397,
+      "worst_index": 67,
+      "worst_excess": 0.10278892135017192,
+      "replay_fit": "ed77587f9769485892eb256e7b90cd15",
+      "replay_evaluation": "f39348e93e8f4cc5a8fbd54f3fce3940"
+    },
+    {
+      "panel": "steering-repeat",
+      "subject": "control-s17",
+      "weights": "2bb2170ed49f7f92c8fac34eecac1be69e92e8b69cc1023fae5f885180dbaba8",
+      "count": 256,
+      "fit": "4a549a8214fe4d2898524a3cf6caeb2c",
+      "evaluation": "8ad3775f17834d4296b026838fe97c01",
+      "means": {
+        "policy": 1.0538471751487501,
+        "rounded": 1.0039164241180245,
+        "optimal": 0.9975074563175697,
+        "difference": 0.049930751030725806,
+        "early": 0.032169094470456405,
+        "late": 0.024170624360724084,
+        "excess": 0.05633971883118048
+      },
+      "wins": 3,
+      "ties": 0,
+      "early_share": 0.5709842920382634,
+      "worst_index": 64,
+      "worst_excess": 0.15452522966031856,
+      "replay_fit": "4daa618234c241c4a181367f8a0a2c89",
+      "replay_evaluation": "9e5b94f4566b4a2d994e11ea24b59741"
+    },
+    {
+      "panel": "steering-repeat",
+      "subject": "control-s29",
+      "weights": "7a21683683f78411498688d7daaaaa0c5e29cfc363f02db37cc19bbdcc6318e4",
+      "count": 256,
+      "fit": "387faa8267df42f28d1556d769f66627",
+      "evaluation": "52b3228b891b4a349ab332022413fdd9",
+      "means": {
+        "policy": 1.0187791894925158,
+        "rounded": 1.0039164241180245,
+        "optimal": 0.9975074563175697,
+        "difference": 0.014862765374491306,
+        "early": 0.015404298541649398,
+        "late": 0.005867434633296579,
+        "excess": 0.02127173317494598
+      },
+      "wins": 38,
+      "ties": 24,
+      "early_share": 0.7241675332686434,
+      "worst_index": 166,
+      "worst_excess": 0.11430490163702588,
+      "replay_fit": "ed77587f9769485892eb256e7b90cd15",
+      "replay_evaluation": "40dce8a69f9b4b2aa96eb86c12acd42f"
+    }
+  ]
+}

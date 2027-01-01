@@ -7249,6 +7249,13 @@ ranges show the smallest and largest means after dropping one seed or
 case. They are unavailable for a single member. They are sensitivity
 checks. They do not give confidence intervals.
 
+For each candidate the terminal shows how many matched seeds were
+better, worse or tied on that metric. The largest gain and loss
+name the lowest seed attaining each extreme, when present. The sign
+is always candidate minus baseline. A negative change is a gain for
+lower-is-better metrics. These counts describe the recorded fits and
+do not establish independence.
+
 `--json` and Python include run identities in `runs` by increasing
 seed, absolute scores in `levels` and a `comparisons` entry per
 candidate in the requested order. The `by_seed` lists follow the
@@ -7395,6 +7402,67 @@ one alternative the verdict is unavailable. The alternatives share
 the anchor, so this sensitivity check establishes neither statistical
 significance nor independent replication. Inspect the training code
 for coupled changes before attributing a result to one component.
+
+##### Separate variation across a complete grid
+
+Use `--grid` when each setting was varied independently across all
+levels. For example, in a steering experiment the policy sees either
+a constant or a clock. Each pair uses the same initial weights,
+training starts and action sampling stream. To find out which
+setting most often changes the winner, run
+
+```sh
+tu compare-saved-switches project saved sources late \
+  --arms signal constant clock --grid init starts seed
+```
+
+Give two to four integer settings in the desired order. Each must
+have at least two distinct levels. Different factors can have
+different levels. Include both arms at every combination, up to 64
+pairs. A missing cell stops the report. The other execution settings
+and subject argument must match across arms and cells. Use the same
+`--average-over` rule as for anchored switches on grouped readings.
+The anchored form still takes `--factors` and `--anchor`. Its
+`--majority` rule applies only to those switches.
+
+For each cell Tuldok subtracts matched readings, then averages them
+to get the candidate minus baseline gap. A reversal means two gaps
+have strictly opposite signs when only one setting changes. Each
+unordered pair counts once, including ties in the denominator.
+Every cell has equal weight. The reader splits squared deviations
+from the overall mean gap into main effects and interactions. For
+a subset of settings it groups cells by those coordinates, sums the
+squared deviations of the group means weighted by group size and
+subtracts all lower-order components. Dividing by total variation
+gives the share. An interaction means a setting's effect depends
+on another setting. Constant gaps have undefined shares.
+
+A large interaction share alone can mislead. For example, on a
+4 × 4 × 4 grid interactions occupy 54 of 63 degrees of freedom.
+Even if the same gaps were randomly reassigned to cells, the
+expected interaction share would be 54/63, or 85.7%. For a
+nonconstant grid the expected share of each component is its
+number of independent contrasts divided by the cell count minus
+one. Each factor contributes its level count minus one contrasts.
+Multiply those counts for an interaction. This is the exact mean
+over uniform permutations, a reference for the scale of each term.
+It gives neither a significance test nor a null model for training.
+
+Python and `--json` return `tuldok_saved_grid_v1`. Read `levels` and
+each cell's `coordinates` in `factors` order. Each component records
+`degrees`, `share` and `shuffled_mean`. The corresponding totals for
+all interactions are `interaction_share` and `interaction_shuffled_mean`. The `cells` retain
+both evaluation identities, arm means and the gap. The `summary`
+contains the mean gap, component shares, total interaction share
+and reversal counts. Each entry in `omissions` removes one level of
+one factor and recomputes the summary on the remaining grid. A
+factor reduced to one level has no contrasts left. Shares are
+`null` if all remaining gaps are equal.
+
+These summaries describe the chosen levels and observed cases.
+They cannot establish that settings were applied as declared.
+Cells can share random streams, data and weights. Omission ranges
+measure sensitivity. They are not confidence intervals.
 
 #### Compare saved conditions offline
 
@@ -8521,6 +8589,71 @@ synchronize the device. They return plain data to the script. They do
 not publish an artifact or prove which checkpoint was loaded. Record the
 exact run, save identity and inputs with observations. For a worked
 comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
+
+### Find the first difference after a restart
+
+Use a successful resumed recipe run and a separate uninterrupted log
+from the same experiment. Choose the final step in advance. For a
+48-update decoder run, for example, keep the original control log
+outside every attempt's output directory.
+
+```sh
+tu run FOLDER RUN --check-trace control.jsonl 48
+tu run FOLDER RUN --check-trace control.jsonl 48 --trace-tolerance loss 1e-7 1e-6 --json
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.check_restart_trace(folder, run_id, "control.jsonl", through=48,
+                                tolerances={"loss": (1e-7, 1e-6)})
+print(report["first_retained_mismatch"])
+```
+
+Each trainer writes `trace.jsonl` under its own output. Log one JSON
+object per update starting at 1, or at the restored step plus one.
+Include the integer `step` and the same 1–64 fields throughout.
+Log the sample sequence or a digest alongside loss and optimizer
+measurements so that a changed batch can be distinguished from a
+numerical difference. For example, a run restoring step 26 could start
+with this line.
+
+```json
+{"step":27,"offsets":[342,754],"lr":0.0002,"loss":2.314}
+```
+
+Use strings, booleans, integers, finite floats or flat arrays of
+these values. Each UTF-8 line including its final newline must fit
+in 64 KiB. All traces together must fit in 512 MiB. Use distinct
+regular files. Keep each attempt and its restoration confirmation.
+The check requires a complete confirmed history with increasing
+positive checkpoint steps before the final update. Missing or extra
+control steps, incomplete retained steps and malformed logs fail
+the check. Sparse progress logs cannot substitute for these traces.
+
+The `tuldok_restart_trace_v1` result lists attempts from oldest to
+newest with run IDs, commits, selected checkpoints, file digests,
+retained ranges and counts. Each row past the selected checkpoint
+counts as repeated work. If a parent logged through 30 and the child
+restored step 26, both attempts are checked against control steps
+27–30. Only the child's rows for those steps were retained.
+
+- `first_difference` includes differences allowed by a tolerance.
+  Comparison uses decoded values and types. Set absolute and relative
+  tolerances only for scalar float fields. The larger of the absolute
+  limit and the relative limit times the larger magnitude applies.
+  All other fields, including arrays and integer offsets, must match.
+- `first_mismatch` identifies the earliest step outside tolerance,
+  breaking ties by oldest attempt. The CLI exits 3 for `different`,
+  even when only discarded work changed. Exit 0 means `exact` or
+  `within-tolerance`. Invalid evidence or usage gives no verdict.
+- `first_retained_mismatch` isolates changes on the final training
+  path. It is null when `retained_match` is true. Inspect the named
+  fields and run before attributing cause.
+
+The check reads trainer records without loading weights or executing
+the trainer. Agreement covers only recorded values. Verify checkpoint
+integrity and compare final models separately.
 
 ### Which objective changes the optimizer update?
 

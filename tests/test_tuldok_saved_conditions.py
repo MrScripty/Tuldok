@@ -398,7 +398,12 @@ class Conditions(unittest.TestCase):
                 '{recipe}': dict(reference='recipes/'+row['subject'], output=None, run_id=str(index+5)*32)}
         inventory.update(format=saved_products.WITH_INPUTS, inputs=edges)
         path.write_text(json.dumps(inventory))
-        self.assertEqual((self.seeds(), self.read()), expected)
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(self.seeds(), expected[0])
+        # The extra pair is the external settings file in this fixture.
+        self.assertEqual([call.args[2] for call in git.call_args_list],
+                         ['rev-parse', 'ls-tree', 'cat-file', 'ls-tree', 'cat-file'])
+        self.assertEqual(self.read(), expected[1])
         x, y = [edges[self.rows[i]['run_id']] for i in (0, 2)]
         x['{recipe}'], y['{recipe}'] = y['{recipe}'], x['{recipe}']
         path.write_text(json.dumps(inventory))
@@ -533,6 +538,13 @@ class Conditions(unittest.TestCase):
         self.manifest.write_text(json.dumps(inventory))
         digest = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
         answer = self.seeds(expect_inventory=digest)
+        catalog = v1.capabilities()['offline_evidence']
+        spec = catalog['compare_saved_seeds']
+        for field in ('expect_inventory', 'verify_inputs'):
+            self.assertEqual(spec['arguments']['properties'][field],
+                             catalog['compare_saved_seed_metrics']['arguments']['properties'][field])
+        self.assertEqual(set(answer) - set(spec['result_keys']), {'verified_inputs', 'fit_inputs'})
+        self.assertTrue(set(answer) <= set(spec['result_keys'] + spec['optional_result_keys']))
         self.assertNotIn(key, {r['run_id'] for r in answer['verified_inputs']['products']})
         args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error', '--arms', 'arm', 'x', 'y',
                 '--json', '--expect-inventory')
@@ -689,6 +701,12 @@ class Conditions(unittest.TestCase):
         self.assertEqual(json.loads(cli.stdout), report)
         self.assertEqual([r['candidate'] for r in report['comparisons']], ['y', 'z'])
         self.assertEqual(report['comparisons'][1]['seed']['tied'], 2)
+        text = run(*args, database=False).stdout
+        self.assertIn('Matched seeds · 0 better · 2 worse · 0 tied', text)
+        self.assertIn('Largest loss · seed 9 · +2.125', text)
+        self.assertIn('Matched seeds · 0 better · 0 worse · 2 tied', text)
+        self.assertEqual(text.count('Largest loss'), 1)
+        self.assertNotIn('Largest gain', text)
         agreement = v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error'],
                                                   arms=['arm', 'x', 'y', 'z'])
         self.assertEqual([r['unanimous_regressions'] for r in agreement['metrics'][0]['comparisons']], [2, 0])
@@ -722,11 +740,26 @@ class Conditions(unittest.TestCase):
         self.definition.write_text(json.dumps(doc))
         self.commit()
         self.save()
+        text = run('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                   '--arms', 'arm', 'x', 'y', database=False).stdout
+        self.assertIn('Matched seeds · 2 better · 0 worse · 0 tied', text)
+        self.assertIn('Largest gain · seed 9 · +2.125', text)
+        self.assertNotIn('Largest loss', text)
         report = self.seeds(arms=['arm', 'y', 'x'])
         self.assertEqual(report['levels']['x'], dict(mean=150., by_seed=[150., 150.]))
         self.assertEqual(report['levels']['y']['by_seed'], [150.375, 152.125])
         self.assertEqual(report['comparisons'][0]['regressions'][0]['case'], '2')
         self.assertEqual(report['comparisons'][0]['regressions'][0]['worse'], 2)
+
+    def test_terminal_seed_examples_preserve_signed_losses_and_gains(self):
+        for value in self.files[3]['values']:
+            value['value'] -= 1
+        self.save()
+        text = run('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                   '--arms', 'arm', 'x', 'y', database=False).stdout
+        self.assertIn('Matched seeds · 1 better · 1 worse · 0 tied', text)
+        self.assertIn('Largest gain · seed 2 · -0.625', text)
+        self.assertIn('Largest loss · seed 9 · +2.125', text)
 
     def test_small_paired_change_survives_large_case_scores(self):
         for doc in self.files:
@@ -781,7 +814,11 @@ class Conditions(unittest.TestCase):
         result = run(*args, '--json', database=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), report)
-        self.assertIn('every seed', run(*args, database=False).stdout)
+        text = run(*args, database=False).stdout
+        self.assertIn('every seed', text)
+        self.assertEqual(text.count('Matched seeds ·'), 2)
+        self.assertIn('Largest loss · seed 2 · -0.5', text)
+        self.assertIn('Largest loss · seed 9 · +2.125', text)
         for invalid in [(*args, '--metrics', 'seconds'), (*args[:4], 'error', *args[4:])]:
             bad = run(*invalid, '--json', database=False)
             self.assertNotEqual(bad.returncode, 0)

@@ -934,11 +934,31 @@ def committed_code_root(prefix, declaration):
     return '' if root == '.' else root
 
 
+def _exact_repository(directory, commit):
+    """Locate a project and check its unaliased commit with a single Git process."""
+    if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
+        raise SnapshotError(f'{commit!r} is not a full commit id.', 'invalid')
+    try:
+        data = _git(directory, 'locate the project revision', 'rev-parse', '--is-inside-work-tree',
+                    '--show-toplevel', '--show-prefix', '--verify', '--quiet', '--end-of-options',
+                    f'{commit}^{{commit}}')
+        inside, top, prefix, resolved = _text(data).split('\n')
+        if inside == 'true' and resolved == commit:
+            return top, prefix.rstrip('/')
+    except (SnapshotError, ValueError):
+        pass
+    # Preserve diagnostics and the fallback for directory names containing newlines.
+    top, prefix = _repository(directory)
+    require_commit(top, commit, exact=True)
+    return top, prefix
+
+
 class ProjectDocuments:
     """One Git revision for a project manifest, its definitions and accompanying reports."""
 
-    def __init__(self, directory, *, commit=None):
-        self.top, self.prefix = _repository(directory)
+    def __init__(self, directory, *, commit=None, exact=False):
+        self.top, self.prefix = _exact_repository(directory, commit) if exact else _repository(directory)
+        self._following = {}
         self.commit = head(self.top) if commit is None else commit
 
     def read_regular(self, limits):
@@ -960,14 +980,32 @@ class ProjectDocuments:
             entries[path] = entry
         return _required_contents(self.top, [entries[path] for path in paths])
 
-    def required(self, local, root):
-        """Read in request order. No blob is needed if any required document is absent."""
+    def required(self, local, root, *, following=None):
+        """Read required files in order. Optional hints describe the next local request only."""
         limits = {self._local(name): size for name, size in local.items()}
         limits.update(root)
-        entries = list(_file_entries(self.top, self.commit, limits, regular_only=True))
-        if None in entries:
+        ready, self._following = self._following, {}
+        if ready and ready.keys() == limits.items():
+            return (ready[key] for key in limits.items())
+        hints = {}
+        if following and len(limits) + len(following) <= 64:
+            hints = {self._local(name): size for name, size in following.items()}
+            if not hints.keys().isdisjoint(limits):
+                hints = {}
+        # Look up hint metadata without requiring those files or applying their limits yet.
+        paths = limits | dict.fromkeys(hints)
+        entries = list(_file_entries(self.top, self.commit, paths, regular_only=True))
+        required, extra = entries[:len(limits)], entries[len(limits):]
+        if None in required:
             return None
-        return _required_contents(self.top, entries)
+        if (not extra or None in extra or sum(size for _, size, _ in entries) > 1 << 20
+                or any(size > limit for (_, size, _), limit in zip(extra, hints.values(), strict=True))):
+            return _required_contents(self.top, required)
+        pending = [(blob, size, limit) for (blob, size, _), limit in zip(extra, hints.values(), strict=True)]
+        bodies = _required_contents(self.top, required + pending)
+        result = [next(bodies) for _ in required]
+        self._following = dict(zip(hints.items(), bodies, strict=True))
+        return iter(result)
 
     def _local(self, name):
         return f'{self.prefix}/{name}' if self.prefix else name

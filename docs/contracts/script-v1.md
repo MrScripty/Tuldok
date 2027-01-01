@@ -313,6 +313,26 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+## Separate variation in matched evaluations
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_grid(
+    "project", "saved", "sources", "late",
+    arms=("signal", "constant", "clock"), factors=("init", "starts", "seed"),
+)
+for term in report["summary"]["components"]:
+    print(term["factors"], term["share"], term["shuffled_mean"])
+```
+
+Use two to four integer recipe settings and two arms. Both arms must
+be present at every combination of levels. In the steering example
+`seed` controls action sampling. See [complete grids](project-folder.md#separate-variation-across-a-complete-grid)
+for the calculation, group handling, limits and omissions. The
+descriptive report checks historical declarations and saved scores.
+Verify fit ancestry separately. A failed check raises `v1.Error`.
+
 ## Diagnose a saved export
 
 ```python
@@ -371,6 +391,23 @@ Each entry's optional `savedResults` list holds `project`, `revision`,
 `sha256` of products.json, and output counts for `recipes`, `benchmarks`
 and `other` for that revision. It omits paths and training history.
 Search the library by digest to locate every matched revision.
+
+### Follow exact runs in the research library
+
+Pass `include_runs=True` to `v1.map_results` or `--include-runs` to
+`tu map-results`. Each matching study gains a `runGraphs` object keyed
+by the original products.json SHA-256. Each value contains the full
+decoded v2 inventory, including any upstream products from other
+commits. Match the digest against the original file bytes before reuse.
+The Map can reformat embedded JSON. Counts in `savedResults` remain
+specific to the matched revision. A later counts-only update retains
+the graphs. Preview with `check=True` before publishing.
+
+Each inventory must be complete on its own. Scratch runs, adopted
+products, conflicting identities or edges for one project and run ID,
+and references outside the copy fail the update. Keep the Map private.
+The graph cannot authenticate the records, supply missing checkpoints
+or identify which inputs the program actually used.
 
 ### Match committed analysis files to saved outputs
 

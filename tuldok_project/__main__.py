@@ -771,6 +771,8 @@ def _parser(only=None):
     results.add_argument('map', help='existing private research library JSON')
     results.add_argument('--products', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                          help='saved products and separately recorded products.json digest (repeatable)')
+    results.add_argument('--include-runs', action='store_true',
+                         help='keep complete private v2 inventories and input links in the Map')
     results.add_argument('--match-inputs', nargs=2, metavar=('PROJECT', 'REVISION'),
                          help='match committed analysis files by content against all declared exports')
     results.add_argument('--check', action='store_true', help='preview changes and exit 3 if results are missing')
@@ -808,6 +810,10 @@ def _parser(only=None):
                              help='include up to the last 8192 bytes of each local log, which may contain private data')
     showing_run.add_argument('--lineage', action='store_true',
                              help='follow original input runs and recorded checkpoint selections for successful fits')
+    showing_run.add_argument('--check-trace', nargs=2, action='append', metavar=('CONTROL', 'THROUGH'),
+                             help='compare trace.jsonl across confirmed restarts through the final step')
+    showing_run.add_argument('--trace-tolerance', nargs=3, action='append', metavar=('FIELD', 'ABS', 'REL'),
+                             help='allow a float field to differ in --check-trace (repeat for each field)')
     showing_run.add_argument('run', help='a run id, or at least its first six characters')
     watching = add('progress', [reading], "show a run's last progress event and the end of its logs")
     watching.add_argument('run', help='a run id, or at least its first six characters')
@@ -921,9 +927,12 @@ def _parser(only=None):
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
     switches = commands.add_parser('compare-saved-switches', help='separate two changes in a paired gap offline')
-    switches.add_argument('--factors', required=True, nargs=2, metavar=('FIRST', 'SECOND'),
-                          help='two integer settings with matching alternatives')
-    switches.add_argument('--anchor', type=int, required=True, help='starting value shared by both settings')
+    design = switches.add_mutually_exclusive_group(required=True)
+    design.add_argument('--factors', nargs=2, metavar=('FIRST', 'SECOND'),
+                        help='two integer settings with matching alternatives, requires --anchor')
+    design.add_argument('--grid', nargs='+', action='append', metavar='FACTOR',
+                        help='partition paired gaps on a complete grid of two to four integer settings')
+    switches.add_argument('--anchor', type=int, help='starting value shared by both settings')
     switches.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
                           help='sole group field and every level to average within each case')
     switches.add_argument('--majority', choices=('increase', 'decrease'),
@@ -2703,11 +2712,54 @@ def _follow_pass(item, first):
     sys.stdout.flush()
 
 
+def _check_restart_trace(arguments, dsn, options):
+    from . import v1
+
+    if (not arguments.check_trace or len(arguments.check_trace) != 1 or arguments.logs
+            or arguments.lineage or arguments.verify_checkpoints or getattr(arguments, 'verify_restores', False)):
+        raise UsageError('Use --check-trace CONTROL THROUGH once, separately from logs, lineage and checkpoint verification.')
+    control, through = arguments.check_trace[0]
+    if not through.isascii() or not through.isdecimal() or len(through) > 19 or not 1 <= int(through) < 2**63:
+        raise UsageError('Supply a positive final training step below 2**63.')
+    limits = {}
+    for field, absolute, relative in arguments.trace_tolerance or ():
+        if field in limits:
+            raise UsageError('Give each --trace-tolerance field once.')
+        try:
+            limits[field] = [float(absolute), float(relative)]
+        except ValueError:
+            raise UsageError('Supply absolute and relative tolerances as numbers.') from None
+    report = v1.check_restart_trace(arguments.folder, arguments.run, control, through=int(through),
+                                    tolerances=limits, dsn=dsn, **options)
+    if arguments.json:
+        _json(report)
+    else:
+        print(f"Training trace · {report['status']} through step {report['through']} · "
+              f"{report['repeated']} repeated updates")
+        for row in report['attempts']:
+            print(f"{row['run']} · kept steps {row['first_step']}–{row['retained_through']} · "
+                  f"{row['mismatched_rows']} rows outside tolerance")
+        if mismatch := report['first_mismatch']:
+            kind = 'retained' if mismatch['retained'] else 'superseded'
+            print(f"First mismatch at step {mismatch['step']} · {kind} · {mismatch['run']} · "
+                  + ', '.join(mismatch['fields']))
+            if not mismatch['retained']:
+                if kept := report['first_retained_mismatch']:
+                    print(f"First retained mismatch at step {kept['step']} · {kept['run']} · "
+                          + ', '.join(kept['fields']))
+                else:
+                    print('Retained steps agree within the specified tolerances.')
+        print(report['scope'])
+    return 3 if report['first_mismatch'] else 0
+
+
 def _single_run(arguments, dsn):
     """run, progress and cancel: open the project for a moment, close it, then read the run's files."""
     from . import builds, launcher
 
     options = {'rebind': arguments.rebind, 'on_conflict': arguments.on_conflict}
+    if arguments.command == 'run' and (arguments.check_trace or arguments.trace_tolerance):
+        return _check_restart_trace(arguments, dsn, options)
     if arguments.command == 'progress' and arguments.follow:
         first = True
         waiting = False
@@ -3551,6 +3603,20 @@ def _compare_saved_seeds(arguments):
     return 0
 
 
+def _print_seed_outcomes(report, row):
+    higher = report['better'] == 'higher'
+    counts = row['seed']
+    gains = counts['positive' if higher else 'negative']
+    losses = counts['negative' if higher else 'positive']
+    print(f"  Matched seeds · {gains} better · {losses} worse · {counts['tied']} tied")
+    changes = list(zip(row['by_seed'], report['runs'], strict=True))
+    for label, count, choose in [('gain', gains, max if higher else min),
+                                 ('loss', losses, min if higher else max)]:
+        if count:
+            delta, run = choose(changes, key=lambda change: change[0])
+            print(f"  Largest {label} · seed {run['seed']} · {delta:+.6g}")
+
+
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
     scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
@@ -3559,6 +3625,7 @@ def _print_seed_comparison(report):
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
         print(f"{row['candidate']} minus {report['arms'][1]} · mean {row['mean']:+.6g}")
+        _print_seed_outcomes(report, row)
         for axis in ('seed', 'case'):
             bounds = row[axis]['omit_one_range']
             if bounds:
@@ -3596,22 +3663,59 @@ def _switch_scores(report):
             print(f'Switch · {a} · {b} · {x:.6g} · {y:.6g}{note}')
 
 
+def _print_saved_grid(report):
+    def share(value):
+        return 'undefined' if value is None else f'{value:.1%}'
+
+    _, baseline, candidate = report['arms']
+    summary = report['summary']
+    print(f"{report['metric']} · {report['better']} is better · {report['cases']} cases · {len(report['cells'])} cells")
+    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, fit lineage unverified")
+    print('Share of variation in the gap · expected if shuffled · range after leaving out one level')
+    for i, row in enumerate(summary['components']):
+        shares = [o['components'][i]['share'] for o in report['omissions']]
+        valid = [v for v in shares if v is not None]
+        bounds = f'{share(min(valid))} to {share(max(valid))}' if valid else 'undefined'
+        print(f"  {' × '.join(row['factors'])} · {share(row['share'])} · {share(row['shuffled_mean'])}"
+              f" · {bounds} · {len(valid)}/{len(shares)} defined")
+    print(f"All interactions · {share(summary['interaction_share'])} · {share(summary['interaction_shuffled_mean'])}")
+    print('The shuffle reference accounts for grid size. It is not a significance test.')
+    for row in summary['changes']:
+        print(f"  {row['factor']} · {row['reversals']}/{row['pairs']} single-factor changes reversed the winner")
+
+
 def _compare_saved_switches(arguments):
     from . import v1
 
     if arguments.average_over and len(arguments.average_over) != 1:
         print('Give one group field and all levels together in --average-over.', file=sys.stderr)
         return 2
+    if arguments.grid and len(arguments.grid) != 1:
+        print('Give all factors together in one --grid option.', file=sys.stderr)
+        return 2
+    if arguments.grid and (arguments.anchor is not None or arguments.majority):
+        print('Use --anchor and --majority only with --factors.', file=sys.stderr)
+        return 2
+    if arguments.factors and arguments.anchor is None:
+        print('Give --anchor with --factors.', file=sys.stderr)
+        return 2
+    args = arguments.project, arguments.directory, arguments.benchmark, arguments.metric
+    options = dict(arms=arguments.arms, arm_type=arguments.arm_type,
+                   average_over=arguments.average_over[0] if arguments.average_over else None)
     try:
-        report = v1.compare_saved_switches(
-            arguments.project, arguments.directory, arguments.benchmark, arguments.metric,
-            arms=arguments.arms, factors=arguments.factors, anchor=arguments.anchor, arm_type=arguments.arm_type,
-            average_over=arguments.average_over[0] if arguments.average_over else None, majority=arguments.majority)
+        if arguments.grid:
+            report = v1.compare_saved_grid(*args, factors=arguments.grid[0], **options)
+        else:
+            report = v1.compare_saved_switches(*args, factors=arguments.factors, anchor=arguments.anchor,
+                                               majority=arguments.majority, **options)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
+        return 0
+    if arguments.grid:
+        _print_saved_grid(report)
         return 0
     _, baseline, candidate = report['arms']
     first, second = report['factors']
@@ -6168,7 +6272,7 @@ def main(argv=None):
         from . import v1
         try:
             result = v1.map_results(arguments.map, arguments.products, check=arguments.check,
-                                    match_inputs=arguments.match_inputs)
+                                    match_inputs=arguments.match_inputs, include_runs=arguments.include_runs)
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1

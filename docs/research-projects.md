@@ -719,10 +719,35 @@ that project at that exact commit. One inventory can appear under
 several revisions. Copies can overlap. A recorded count describes the
 time of verification. Verify the copy again before relying on it.
 
-The Map keeps counts and inventory digests. Store locations privately
+By default the Map keeps counts and inventory digests. Store locations privately
 alongside the original digests. A saved product can survive without
 a project backup. To recover run history, see
 [private project backups](#make-a-private-project-backup).
+
+To follow an evaluation to the exact fit and dataset, use a complete
+copy made with `tu products "$PROJECT" --save-to "$new" --with-lineage`.
+Keep its own products.json SHA-256. Add `--include-runs` to both the
+preview and the update for that copy.
+
+```sh
+tu map-results "$LIBRARY" --products "$new" "$NEW_SHA256" --include-runs --check
+tu map-results "$LIBRARY" --products "$new" "$NEW_SHA256" --include-runs
+```
+
+Reopen the project with that library. In **Map → Research library**,
+search for **Recorded runs** or paste a full run ID. **Produced this run**
+identifies the matching project revision. Other results can be analyses
+that cite the run. Choose **Subject model** to follow an evaluation to
+its fit. Each **Inputs** button follows one recorded producer. **Used by**
+goes back to consumers. **Open recipe** visits a matching model when its
+project, commit and reference identify a single entry in that library.
+Several runs can use the same recipe, so check the full ID.
+
+This option keeps complete private inventories in the Map, including
+references, run IDs, subjects, commits, output digests and input roles
+across revisions. Exports must contain every recorded input and only
+committed runs. The library still has an 8 MiB limit. These records
+describe saved products. Confirm checkpoint ancestry separately.
 
 To find a model or evaluation by name, run `tu verify-products "$copy" --index`
 and open `first-fit.html` beside the copy. Expand a run for filenames and
