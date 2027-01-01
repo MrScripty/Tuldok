@@ -36,3 +36,17 @@ training probe with continuous logging in old, new, new, old order,
 then both implementations at every fifth step. Use the original checks
 for state and timing and retain all results. These are CPU checks.
 The CUDA target requires separate candidate measurements.
+
+## Follow-up after the first reader comparison
+
+The first two ratios of medians were 0.9434 and 0.9432, and the
+third was 1.0554. In that third process the new reader was quicker
+in 83 of 100 matched pairs. Median paired ratios were 0.944 in
+both orders. Preserve the original flag. To check the discrepancy,
+record both elapsed and calling-thread CPU time over another three
+fresh processes. Compare two separately loaded original readers as
+a timing control alongside the proposed reader. Rotate all six
+orders 20 times after two warmup rotations. Report both the ratio
+of medians and the median paired ratio for each clock against both
+originals. Verify all reports. Investigate further if the candidate
+is over 5% slower on median paired CPU time in any process.
