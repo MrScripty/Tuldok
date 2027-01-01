@@ -1,8 +1,11 @@
 # How close is Tuldok to the single-computer research goal?
 
-**30 December 2026 · Active, acceptance pending.** This assessment covers
-work merged through `94c2bb62`. Private library counts below describe
-the local desktop separately. The three studies cleared the training
+**1 January 2027 · Active, acceptance pending.** This update covers
+[merged work through d7ec7b7c](https://github.com/MrScripty/Tuldok/tree/d7ec7b7c17e3b4d7278c128271bcb52f82061615).
+Results below retain their original revisions, hardware and endpoints.
+Library counts describe specific local snapshots.
+
+The three studies cleared the training
 speed floor on individual revisions. Only the image project cleared
 the CPU restart target. The decoder and plume projects still need a
 competitive advantage in recovery, iteration or diagnosis. All three
@@ -34,6 +37,35 @@ right folder supplied was faster still.
 command cut the median time for the image and plume case lists by
 42% compared with the previous Tuldok commands. Direct Python took
 26–30 ms given the correct file, digest and producer IDs.
+
+## Which comparisons still need a win?
+
+The table above uses one common restart experiment. Later CPU studies
+changed the endpoint or the starting evidence. Keep those results
+separate when choosing what to work on next.
+
+* **Decoder.** Including private staging and measuring through step
+  27, [empty allocation](b64-staged-resume.md) took 6.383 seconds
+  against 5.938 for Accelerate with empty allocation. All 42 launches
+  agreed on the updates and final state fingerprints. The 7.49%
+  slowdown leaves staging and recovery together as the relevant cost.
+* **Plume.** A [fresh restart comparison](b67-plume-restart.md)
+  found a 1.8% slowdown against PyTorch. The median restore itself
+  took only 3.98 ms. With [a damaged newest save](b68-damaged-recovery.md),
+  Tuldok took 1.960 seconds through update 603 against 1.956 for
+  Accelerate. Neither reached the 10% advantage.
+* **All three.** [Diagnosing a damaged transfer](b71-diagnose-exports.md)
+  matched all 225 answers. [Overlapping verification and reading](b82-input-prefetch.md)
+  matched all 3,600 answers across three prototypes and refused all
+  432 damaged inputs. Neither experiment cleared the competitive
+  target on any of the three pilots. The prototypes are research
+  evidence and remain separate from the released reader.
+
+For the next comparison, start from a research question and an
+unfamiliar project. Include locating the right run, confirming the
+inputs and reaching a correct decision. Give competing tools the same
+starting information. Keep the existing measurements with paths
+supplied as controls for the cost of reading alone.
 
 ## Where is the researcher advantage?
 
@@ -78,6 +110,36 @@ or receipt changed during another hash and a replaced inventory
 directory. These timings cover verification alone. The recovery
 comparison still needs to include selecting a safe parent and
 resuming through the first new update.
+
+## What has changed since the December 30 assessment?
+
+* **Continuation.** The [score reader](r52-confirmations.md)
+  previously reported an exact match even when a restoration record
+  disappeared mid-read. It now refuses all 16 controlled replacements
+  across four histories. The original reader accepted all 16.
+* **GPU scheduling.** [Admission after waiting for a project](g42-admission.md)
+  now checks capacity again. The delayed CPU fixtures caught a conflict
+  before launch. Actual desktop GPU behavior still needs a candidate run.
+* **Model inspection.** [Large NumPy scans](m15-changed-tensors.md)
+  cut changed-decoder comparison time by 14.3% and 21.9% across two
+  orders. The complete saved comparison improved 7.4% in one order and
+  slowed 1.5% in the other. Faster mapped controls assumed stable,
+  finite FP32 files and omitted export checks.
+* **Data and replay.** [Decoder verification](d15-decoder-inputs.md)
+  now checks the sampled sequence and its input links. The CPU
+  iterator reproduced the hashes for both small studies. Recheck
+  older retained products before claiming equivalent input evidence.
+* **Agent workflow.** The [interface review](../../research/agent-interface-review.md)
+  supports continuing research. Both handoff routes reported the two
+  missed objectives despite the author's positive claim. How reliably
+  an unfamiliar agent interprets this evidence remains open.
+* **Reinforcement learning.** The [steering Map check](a69-episode-links.md)
+  followed 128 source links for 64 evaluations back to earlier
+  results, including on a narrow screen. In a [matched random control](f13-steering-lottery.md),
+  20 of 32 countdown seeds favored the learned rule, one favored
+  random and 11 tied. Timing accounted for 0.001792 of the 0.002020
+  mean cost advantage on the fresh panel. This describes those
+  trained controllers.
 
 ## Evidence and remaining checks
 
