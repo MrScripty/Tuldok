@@ -7347,7 +7347,11 @@ results in file order. At most one piece is assigned to the helper
 at a time. Small scans and systems without affinity information
 use the serial path.
 
-The NumPy scan reuses scratch arrays within a single comparison.
+The NumPy scan reads the same pieces and reduces up to 65,536
+values at a time. Each worker reuses up to 1.5 MiB of scratch
+arrays. File buffers, partial sums and the report add to that
+amount. See the [measured memory and timing](../plans/single-computer-ai-research/m17-weight-reductions.md#coverage-and-memory)
+for scans through one billion values per model.
 When storage types and bytes match and the sum of squares is
 finite, it computes that sum once for both norms and the dot
 product. It still reads both files. A nonfinite value on both
