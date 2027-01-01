@@ -848,6 +848,96 @@ class Conditions(unittest.TestCase):
     def change(self, mode='describe', **options):
         return self.paired_metrics(('error', 'after'), paired_change=mode, **options)
 
+    def one_arm(self, direction='lower'):
+        self.change_fixture(direction)
+        doc = json.loads(self.definition.read_bytes())
+        doc['subjects'] = [doc['subjects'][i] for i in (0, 3)]
+        self.definition.write_text(json.dumps(doc))
+        for row in self.rows[1:3]:
+            shutil.rmtree(self.outputs/row["run_id"])
+        self.rows = [self.rows[i] for i in (0, 3)]
+        self.files = [self.files[i] for i in (0, 3)]
+        self.commit()
+        self.save()
+
+    def single(self, **kwargs):
+        return v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error', 'after'],
+                                             arms=['arm', 'y'], paired_change='within-arm', **kwargs)
+
+    def test_one_arm_weights_cases_equally_and_follows_declines(self):
+        self.one_arm('higher')
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.single(follow=True)
+        self.assertEqual(capture.call_count, 2)
+        self.assertEqual([r['seed'] for r in report['runs']], [2, 9])
+        self.assertEqual(report['metrics'][0]['comparisons'], [])
+        change = report['paired_change']
+        self.assertEqual(change['by_seed'], [-3., 1.])
+        self.assertEqual(change['mean'], -1.)
+        self.assertEqual(change['seed']['omit_one_range'], [-3., 1.])
+        self.assertNotIn('sign_test', change)
+        self.assertEqual(change['ranking']['case_details'][0]['by_seed'], [-6., 2.])
+        self.assertEqual(change['ranking']['regressions'][0]['case'], '2')
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'y', '--paired-change', 'within-arm', '--follow')
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), report)
+        text = run(*args, database=False).stdout
+        self.assertIn('y · error to after · mean improvement -1', text)
+        self.assertIn('1 improved · 1 worsened · 0 tied', text)
+        self.assertIn("Case '2'", text)
+
+    def test_one_arm_lower_is_better_and_checks_the_full_panel(self):
+        self.one_arm()
+        report = self.single(metric_pairs=[['error', 'after']], case_ids=['2'])
+        change, = report['paired_changes']
+        self.assertEqual(change['by_seed'], [3., -1.])
+        self.assertEqual(change['ranking']['case_details'][0]['by_seed'], [-6., 2.])
+        self.assertEqual(self.single(case_subset=dict(prefix='1', count=1))['paired_change']['mean'], 0.)
+        with self.assertRaisesRegex(v1.Error, 'readings'):
+            self.single(reading_limit=7)
+        with self.assertRaises(v1.Error):
+            self.single(case_ids=['absent'])
+        for row in self.files:
+            row['values'] = [v for v in row['values'] if not (
+                v['metric'] == 'after' and v['case'] == '1' and v['group'] == dict(read='a', move='turn'))]
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'group labels'):
+            self.single(case_subset=dict(prefix='2', count=1))
+
+    def test_within_arm_follows_the_first_pair_and_keeps_raw_differences(self):
+        self.one_arm('higher')
+        doc = json.loads(self.definition.read_bytes())
+        doc['metrics'].append(dict(doc['metrics'][1], id='reverse'))
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            extra = [dict(v, metric='reverse', value=v['value']+(-8 if v['case'] == '1' else 4))
+                     for v in data['values'] if v['metric'] == 'error']
+            data['values'].extend(extra)
+        self.save()
+        report = v1.compare_saved_seed_metrics(
+            self.project, self.outputs, 'score', ['error', 'after', 'reverse'], arms=['arm', 'y'],
+            paired_change='within-arm', metric_pairs=[['error', 'after'], ['error', 'reverse']], follow=True)
+        first, second = report['paired_changes']
+        self.assertEqual(first['ranking']['regressions'][0]['case'], '2')
+        self.assertEqual(second['ranking']['regressions'][0]['case'], '1')
+        case, = second['ranking']['case_details']
+        self.assertEqual((case['case'], case['regression_rank'], case['by_seed']), ('2', None, [4., 4.]))
+        self.assertEqual(second['by_seed'], [-2., -2.])
+
+    def test_single_arm_must_be_explicit_and_complete(self):
+        self.change_fixture()
+        with self.assertRaises(v1.Error):
+            self.change('within-arm')
+        with self.assertRaises(v1.Error):
+            self.single()
+        for mode in (None, 'independent-seeds', 'describe', 'by-arm'):
+            with self.subTest(mode=mode), self.assertRaises(v1.Error):
+                v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error', 'after'],
+                                              arms=['arm', 'y'], paired_change=mode)
+
     def test_by_arm_change_is_opt_in_and_uses_one_read_per_run(self):
         self.change_fixture('higher')
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:

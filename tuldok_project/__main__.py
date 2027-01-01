@@ -773,8 +773,8 @@ def _parser(only=None):
                               help='create a private DIRECTORY.html beside the verified copy')
     verification.add_argument('--layout', action='store_true',
                               help='save empty directories in DIRECTORY.layout.json for Git transfers')
-    verify_products.add_argument('--expect-inventory', metavar='SHA256',
-                                 help='require this products.json digest with --trace-benchmark')
+    verify_products.add_argument('--expect-inventory', metavar='SHA256', action='append',
+                                 help='require this products.json digest with --diagnose or --trace-benchmark')
     verification.add_argument('--trace-benchmark', metavar='NAME',
                               help='trace all saved subjects of one benchmark, up to 256, in a --with-lineage export')
     verification.add_argument('--trace', metavar='RUN', action='append',
@@ -944,7 +944,8 @@ def _parser(only=None):
                           help='compare 1 to 8 outcomes and count losses on every seed')
     outcomes.add_argument('--matrix', action='append', metavar='DESIGN',
                           help='use the repository-relative validation design at the saved commit and verify inputs')
-    seeds.add_argument('--arms', nargs='+', help='setting name, baseline and every candidate label')
+    seeds.add_argument('--arms', nargs='+',
+                       help='setting name, baseline and candidate labels, or just setting and value for within-arm')
     details = seeds.add_mutually_exclusive_group()
     details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
                          help='show both scores and differences by seed for a case on every metric, repeat for more')
@@ -957,8 +958,9 @@ def _parser(only=None):
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
-    seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds'], action='append',
+    seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds', 'within-arm'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
+                            'within-arm compares outcomes on one arm (--arms SETTING VALUE). '
                             'by-arm also shows each arm’s own improvement. '
                             'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--pair', nargs=2, action='append', metavar=('BEFORE', 'AFTER'),
@@ -2398,12 +2400,15 @@ def _saved_products(arguments, selection=None):
                                               benchmark=arguments.benchmark[0] if arguments.benchmark else None)
         elif selection is None:
             path = arguments.directory
-            if arguments.expect_inventory is not None and arguments.trace_benchmark is None:
-                raise ValueError('--expect-inventory requires --trace-benchmark.')
+            if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
+                raise ValueError('Supply --expect-inventory only once.')
+            expect = arguments.expect_inventory[0] if arguments.expect_inventory else None
+            if expect is not None and not arguments.diagnose and arguments.trace_benchmark is None:
+                raise ValueError('--expect-inventory requires --trace-benchmark or --diagnose.')
             if arguments.trace is not None or arguments.trace_benchmark is not None:
                 if arguments.trace_benchmark is not None:
                     report = saved_products.verify_benchmark_inputs(path, arguments.trace_benchmark,
-                                                                   expect=arguments.expect_inventory)
+                                                                   expect=expect)
                 elif len(arguments.trace) == 1:
                     report = saved_products.verify_inputs(path, arguments.trace[0])
                 else:
@@ -2433,11 +2438,13 @@ def _saved_products(arguments, selection=None):
                             print(f'  {digest}  {name}')
                 return 0
             if arguments.diagnose:
-                report = saved_products.diagnose(path)
+                report = saved_products.diagnose(path, expect=expect)
                 if arguments.json:
                     _json(report)
                 else:
                     print(report['scope'])
+                    if expect is not None:
+                        print('products.json SHA-256', report['inventory_sha256'])
                     print('Project', report['project_id'])
                     for row in report['products']:
                         print(_run_name(row), row['run_id'], '· output', row['tree'], '· inputs', row['inputs'])
@@ -3718,7 +3725,7 @@ def _compare_saved_seeds(arguments):
             return 1
     if arguments.pair:
         if not arguments.paired_change:
-            print('Use --pair with --paired-change describe, by-arm or independent-seeds.', file=sys.stderr)
+            print('Use --pair with --paired-change describe, by-arm, within-arm or independent-seeds.', file=sys.stderr)
             return 1
         options['metric_pairs'] = arguments.pair
     if arguments.paired_change:
@@ -3763,6 +3770,9 @@ def _compare_saved_seeds(arguments):
               f"with prefix {selection['prefix']!r}")
     changes = [report['paired_change']] if 'paired_change' in report else report.get('paired_changes', [])
     for change in changes:
+        if change['positive_means'] == 'improvement':
+            _print_within_arm(report, change)
+            continue
         _, base, candidate = report['arms']
         counts = change['seed']
         print(f"Paired change · {change['before']} to {change['after']} · "
@@ -3796,6 +3806,23 @@ def _print_seed_sensitivity(runs, counts):
         names = ', '.join(str(runs[i]['seed']) for i in pair)
         bounds.append(f'{mean:+.6g} (omit {names})')
     print(f"  Seed median {counts['median']:+.6g} · mean after omitting two seeds ranges from {bounds[0]} to {bounds[1]}")
+
+
+def _print_within_arm(report, change):
+    counts = change['seed']
+    print(f"{report['arms'][1]} · {change['before']} to {change['after']} · mean improvement {change['mean']:+.6g}")
+    print(f"  {counts['positive']} improved · {counts['negative']} worsened · {counts['tied']} tied")
+    _print_seed_sensitivity(report['runs'], counts)
+    if bounds := counts['omit_one_range']:
+        print(f"  Omit one seed · [{bounds[0]:+.6g}, {bounds[1]:+.6g}]")
+    ranking = change['ranking']
+    print(f"  {ranking['regressed_cases']} cases worse on average · after minus before, {change['better']} is better")
+    for row in ranking['regressions']:
+        print(f"  {row['case']!r} · {row['mean']:+.6g} · worse on {row['worse']} of {len(report['runs'])} seeds")
+    for case in ranking.get('case_details', []):
+        print(f"  Case {case['case']!r} · mean difference {case['mean']:+.6g}")
+        for run, a, b in zip(report['runs'], case['baseline'], case['candidate'], strict=True):
+            print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
 
 
 def _print_seed_outcomes(report, row):

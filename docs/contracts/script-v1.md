@@ -480,11 +480,45 @@ candidate minus baseline over paired readings within each seed.
 Subtracting displayed means can give a different result through
 rounding. The `mean` weights seeds equally.
 
+## Compare policies within the same fits
+
+When a benchmark covers one training arm and scores several policies
+per fit, set `paired_change="within-arm"` and give the arm setting and
+its only value. For a trusted steering export use
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "depth", ["lookahead", "feedback"],
+    arms=["signal", "clock"], paired_change="within-arm",
+    expect_inventory=pin, limit=3, follow=True,
+)
+change = report["paired_change"]
+print(change["mean"], change["seed"]["omit_one_range"])
+for row in change["ranking"]["case_details"]:
+    print(row["case"], row["by_seed"])
+```
+
+The metrics keep their levels and have empty between-arm
+`comparisons`. The change has `positive_means="improvement"`, the
+common `better` direction, `mean`, `by_seed` and a `seed` sign and
+omission summary. Differences are paired before averaging groups
+within a case, cases within a seed and seeds equally. Both metrics
+must have matching units, direction, cases and group labels, including
+outside a selected case prefix. No sign test is implied.
+
+The nested `ranking` has `regressed_cases`, `unanimous_regressions`
+and limited `regressions`. Its differences use raw after minus before,
+including when lower is better. With `case_ids` or `follow=True` the
+ranking also includes `case_details` where baseline means before and
+candidate means after. Explicit `metric_pairs` return `paired_changes`
+in request order. Follow uses the same cases from the first pair for
+every pair. See [the command example](project-folder.md#did-the-same-trained-models-do-better-under-a-different-policy).
+
 ## Compare paired improvements
 
 For [two measurements of the same outcome](project-folder.md#which-arm-benefits-more-from-a-change)
 use the existing multi-metric reader. The optional `paired_change`
-argument accepts `"describe"`, `"by-arm"` or `"independent-seeds"`. Omitting
+argument for two arms accepts `"describe"`, `"by-arm"` or `"independent-seeds"`. Omitting
 it preserves the original ranking and response shape.
 
 ```python
@@ -595,6 +629,13 @@ for row in report["products"]:
               row["tree"], row["inputs"], row["blocked_by"])
 ```
 
+If you have a trusted inventory digest, use
+`v1.diagnose_saved_products("study", expect=trusted_sha256)`. The
+optional argument must match the lowercase SHA-256 of the original
+`products.json` bytes. A mismatch raises `v1.Error` before reading
+runs. A match adds `inventory_sha256` to the report even when a run
+is missing or damaged. Check `complete` separately.
+
 The [offline check](project-folder.md#diagnose-an-incomplete-transfer)
 returns `tuldok_saved_diagnosis_v1` in `format`, with `project_id`,
 `scope`, `products` in inventory order, an `unexpected_entries`
@@ -624,7 +665,7 @@ from tuldok_project import v1
 inventory = v1.restore_products(
     "study", "restored", recover_from="patch", expect_inventory=trusted_sha256,
 )
-report = v1.diagnose_saved_products("restored")
+report = v1.diagnose_saved_products("restored", expect=trusted_sha256)
 ```
 
 Find both keywords under `v1.capabilities()["product_layout"]["recovery_arguments"]`.

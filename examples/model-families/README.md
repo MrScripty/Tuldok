@@ -244,6 +244,8 @@ integrates the saved actions and recomputes cumulative cost. The
 untrained network and zero thrust are weak controls.
 The [steering follow-up](steering/) compares the same policies with
 feedback and optimal actions on the original and fresh starts.
+The [forecast budget study](margin/) tests where a limited number of
+extra predictions help on new starts with the same trained models.
 The [veto experiment](veto/) tests which controller can choose
 useful occasions to skip thrust given the same vehicle history.
 The [steering forecast comparison](packing/) measures how much CPU time
