@@ -825,7 +825,10 @@ class Handle:
         if self.ready is None and not self.lost and time.monotonic()-self.started > preparation_seconds(self.spec):
             self.close_control(wait=False)
             raise ProcessError('Custodian readiness deadline exceeded.', 'unavailable')
-        self.process.poll()
+        # An empty read can race with READY followed by immediate cancellation.
+        # Reaping here would remove the /proc identity needed on the next read.
+        if self.ready is not None or self.lost:
+            self.process.poll()
         return events
 
     def go(self, expected_ready_identity):
