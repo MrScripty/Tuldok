@@ -510,6 +510,21 @@ def _paired_change(metrics, changes, mode):
     return result
 
 
+def _check_seed_metric_budget(evaluations, cases, metrics):
+    # A complete panel needs every case on every fit for each outcome.
+    # Groups may add readings, so the reader must still count the actual rows.
+    minimum = evaluations * cases * metrics
+    if minimum <= study_limits.MAX_ROWS:
+        return
+    detail = (f"{evaluations:,} evaluations × {cases:,} cases × {metrics} metric{'s' if metrics > 1 else ''} "
+              f"require at least {minimum:,} readings. The limit is {study_limits.MAX_ROWS:,}. ")
+    if evaluations * cases <= study_limits.MAX_ROWS:
+        detail += 'Choose fewer metrics. Keep paired outcomes and any joint tests together.'
+    else:
+        detail += 'Even one metric exceeds the limit. Use a smaller complete benchmark.'
+    raise ValueError(detail + ' The display limit only changes the ranking length.')
+
+
 def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
                          verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None):
     """Match readings within a metric, then compare the same cases across outcomes."""
@@ -528,6 +543,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
     with _study(project, root, benchmark, metrics, arms, (seed_key,), arm_type,
                 verify_inputs=verify_inputs, expect_inventory=expect_inventory) as result:
         context, roster, read, doc, directions = result
+        _check_seed_metric_budget(len(roster) * (len(arms)-1), context['cases'], len(metrics))
         changes = {pair: [] for pair in pairs}
         signs = {pair: _change_direction(doc, pair, directions) for pair in pairs}
         if paired_change == 'independent-seeds':

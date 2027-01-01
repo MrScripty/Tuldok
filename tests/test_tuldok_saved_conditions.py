@@ -1026,6 +1026,28 @@ class Conditions(unittest.TestCase):
         self.assertIn(self.rows[0]['run_id'], failed.stderr)
         self.assertIn(self.rows[0]['subject'], failed.stderr)
 
+    def test_seed_metric_budget_checks_declared_minimum_before_parsing_then_counts_groups(self):
+        self.with_second_metric()
+        with patch.object(saved_cases, 'measurements', wraps=saved_cases.measurements) as reads:
+            with patch.object(study_limits, 'MAX_ROWS', 15), self.assertRaises(v1.Error) as caught:
+                self.paired_metrics(limit=1)
+            self.assertEqual(caught.exception.code, 'invalid')
+            self.assertIn('at least 16', str(caught.exception))
+            self.assertIn('4 evaluations', str(caught.exception))
+            self.assertIn('2 cases', str(caught.exception))
+            self.assertIn('2 metrics', str(caught.exception))
+            self.assertIn('15', str(caught.exception))
+            reads.assert_not_called()
+            with patch.object(study_limits, 'MAX_ROWS', 16), self.assertRaisesRegex(v1.Error, 'readings'):
+                self.paired_metrics(limit=1)
+            self.assertGreater(reads.call_count, 0)
+            reads.reset_mock()
+            with patch.object(study_limits, 'MAX_ROWS', 7), self.assertRaises(v1.Error) as single:
+                self.paired_metrics(['error'])
+            self.assertIn('at least 8 ', str(single.exception))
+            self.assertNotIn('fewer metrics', str(single.exception))
+            reads.assert_not_called()
+
     def test_seed_metrics_refuse_invalid_selection_incomplete_group_or_shifted_cases(self):
         self.with_second_metric()
         for metrics in (None, [], 'error', ['error', 'error'], [None], ['unknown'], list('abcdefghi')):
