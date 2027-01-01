@@ -49,3 +49,55 @@ CPU environment and at most two concurrent evaluations, with CUDA hidden.
    tick of the trip. Report where the aggregate lead comes from. This
    identifies decision consequences, not which training features caused
    the policies to differ.
+
+## Observations on 1 January 2027
+
+[Steering choice](../../../examples/model-families/choice/README.md)
+passed the frozen criteria. The protocol at 71e42ff7 preceded the
+evaluator at 071a2be8. Both recoveries used the same research
+revision f910d1da, a child of e1b4f77d. Tuldok included the merged
+within-arm reader at 966d4c6b. Each CPU plan reused all 24 fits
+from 56af89e0 and built only 24 evaluations. Both subsequent plans
+required zero builds. The calibration and new sets had 4,096
+distinct initial states. No new training or GPU use was needed.
+
+Both reports reproduced 245,760 readings each with 48 distinct
+evaluation IDs across them. Independent reconstruction checked
+the weights, both trajectories, reflections, all rule decisions,
+network work and costs. All seven Tuldok paired contrasts agreed
+to 1e-12 on each controller. The selected rule correctly predicted
+22 winners. It beat near by 20.90 millionths and reverse by 23.01
+millionths per trip. The lowest advantage on any single omission
+was 15.31 millionths against reverse, dropping panel 720501.
+Rows cleared the budget by 0.78 percentage points. These estimates
+apply to the same 24 controllers on further validation starts.
+
+[The recorded data](f26-results.json) retain each omission in
+ascending order of seed or panel and all eight eligible ticks
+starting at zero. Positive gaps favor reverse. The comparison
+between earlier and fresh counts and sizes was exploratory after
+seeing the reversal. A second enumeration based on swapping labels
+found one equal assignment with zero swaps, six at least as good
+with one swap and two with two swaps.
+
+The new study exercised the three comparison branches after merging
+main into each. At 91919c8a, 193e5ebb and 8064c39b the three main
+contrasts with followed cases matched the original seed vectors
+on each copy. At 8064c39b all reported extreme omissions matched
+enumeration of all 276 pairs per contrast. Dropping 320 and 321
+changed reverse's mean advantage to +6.61 millionths. The chosen
+policy still led both fixed rules under every pair omission. The
+pair check is exploratory. All 86 steering tests passed.
+
+The local research library retains the two score exports and a
+verified backup with 1,040 products. The private archive
+`steering-choice-2027-01-01` preserves plans, pins, replay reports,
+test logs and browser checks. On the staged 350-study Map all
+48 runs connected to their original revisions. Browser checks at
+1440 and 390 pixels followed the family and each evaluation back
+to the fit. The only prior study entry changed was Steering depth
+to attach the new evidence for its reused fits.
+
+Next test whether past choices remain useful under a changed start
+distribution, and control network rows or elapsed time directly
+before concluding there is a compute advantage.

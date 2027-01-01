@@ -20,6 +20,9 @@ traces the steering studies from the first two policies through
 the later experiments on coasting and correcting mistakes. It
 shows which studies trained new policies and which reused fits.
 
+The [steering choice study](choice/) tests whether past results predict
+which forecast rule will work best for each trained controller.
+
 The [online steering study](online/) tests whether the controller
 can recognize useful extra skips before seeing the next command.
 
