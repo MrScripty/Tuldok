@@ -1318,8 +1318,8 @@ Use an existing private Map. This command works offline without a
 database or checkout.
 
 ```sh
-tu map-backups "$LIBRARY" --backup "$BACKUP" "$SAVED_SHA256" --check
-tu map-backups "$LIBRARY" --backup "$BACKUP" "$SAVED_SHA256"
+tu map-backups "$LIBRARY" --backup "$BACKUP" "$SAVED_SHA256" --checkpoints --check
+tu map-backups "$LIBRARY" --backup "$BACKUP" "$SAVED_SHA256" --checkpoints
 ```
 
 Repeat `--backup DIRECTORY SHA256` for more copies. Tuldok verifies
@@ -1333,10 +1333,19 @@ the corresponding checkout is missing from the Map.
 
 Reopen the file in **Map → Research library**. When records are present,
 choose **Backup recorded**, **With checkpoints** or **No backup listed**.
-Search by study title or paste a backup digest. Each record shows the
-project's run, product and interrupted training checkpoint counts. The
-Map saves the digest and counts with the project and revision. It omits
-archive paths. Keep the original receipts and locations separately.
+Search by study title or paste a backup digest. Each record shows
+run and product counts. The receipt counts checkpoints from interrupted
+runs. With `--checkpoints`, Tuldok also verifies the published states
+and manifests in completed products and saves a total by backup digest.
+The total includes interrupted runs. A valid backup payload can still
+contain a damaged training save, which makes this extra check fail.
+
+**With checkpoints** includes a study when either count is positive.
+For older entries the total across all outputs may read **unchecked**.
+Run the commands above again to fill it in. Omitting `--checkpoints`
+preserves any previously checked total. Earlier clients show only the
+interrupted count. The Map omits archive paths. Keep original receipts
+and locations separately. Verify trainer compatibility before continuing.
 
 Records survive refresh even if an archive moves or disappears. Verify
 the original again [before recovery](#recover-a-private-project-in-one-command).
