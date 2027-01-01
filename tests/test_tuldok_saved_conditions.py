@@ -829,6 +829,61 @@ class Conditions(unittest.TestCase):
         return v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error', 'after'],
                                              arms=['arm', 'y'], paired_change='within-arm', **kwargs)
 
+    def test_one_arm_counts_cases_after_pairing_groups_and_names_disagreements(self):
+        self.one_arm()
+        doc = json.loads(self.definition.read_bytes())
+        doc['cases']['count'] = 3
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            rows = data['values']
+            rows.extend(dict(r, case='3') for r in list(rows) if r['case'] == '2')
+            for r in rows:
+                # Four readings of case 1 count only once, despite its large loss.
+                r['value'] = (9 if r['case'] == '1' else -2) if r['metric'] == 'after' else 0
+        self.save()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.single(case_ids=['2'], limit=1)
+        self.assertEqual(capture.call_count, 2)
+        change = report['paired_change']
+        counts = change['case_counts']
+        self.assertEqual(counts['by_seed'], [dict(improved=2, worsened=1, tied=0)]*2)
+        self.assertEqual(counts['opposite_indices'], [0, 1])
+        self.assertEqual((counts['mean_gain'], counts['mean_loss']), (2., 9.))
+        self.assertLess(change['mean'], 0)
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'y', '--paired-change', 'within-arm', '--case', '2', '--limit', '1')
+        self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), report)
+        text = run(*args, database=False).stdout
+        self.assertIn('4 improved (mean gain 2)', text)
+        self.assertIn('2 worsened (mean loss 9)', text)
+        self.assertIn('opposite directions on seeds 2, 9', text)
+        subset = self.single(case_subset=dict(prefix='1', count=1))['paired_change']['case_counts']
+        self.assertIsNone(subset['mean_gain'])
+        self.assertEqual(subset['by_seed'], [dict(improved=0, worsened=1, tied=0)]*2)
+        self.assertFalse(subset['opposite_indices'])
+
+    def test_equal_frequency_or_equal_mean_is_not_a_reversal(self):
+        gaps = [[1., -5., 0.], [2., -1., -1.]]
+        counts = saved_conditions._case_counts(gaps, 1, [-4/3, 0.])
+        self.assertFalse(counts['opposite_indices'])
+        self.assertEqual(counts['mean_gain'], 1.5)
+        self.assertAlmostEqual(counts['mean_loss'], 7/3)
+        large = saved_conditions._case_counts([[1e308, -1e308]]*2, -1, [0., 0.])
+        self.assertEqual((large['mean_gain'], large['mean_loss']), (1e308, 1e308))
+
+    def test_higher_metric_counts_ties_and_reverses_the_direction(self):
+        self.one_arm('higher')
+        counts = self.single()['paired_change']['case_counts']
+        self.assertEqual(counts['by_seed'], [dict(improved=0, worsened=1, tied=1),
+                                             dict(improved=1, worsened=0, tied=1)])
+        self.assertEqual((counts['mean_gain'], counts['mean_loss']), (2., 6.))
+        self.assertFalse(counts['opposite_indices'])
+        subset = self.single(case_subset=dict(prefix='1', count=1))['paired_change']['case_counts']
+        self.assertEqual(subset['by_seed'], [dict(improved=0, worsened=0, tied=1)]*2)
+        self.assertIsNone(subset['mean_gain'])
+        self.assertIsNone(subset['mean_loss'])
+
     def test_one_arm_weights_cases_equally_and_follows_declines(self):
         self.one_arm('higher')
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
