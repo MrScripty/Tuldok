@@ -402,6 +402,28 @@ every seed on both outcomes. These counts precede `limit`. See the
 The results are descriptive and fit lineage is unverified.
 A failed check raises `v1.Error` without a partial report.
 
+### Check whether two seeds determine the direction
+
+For three or more matched seeds, the `seed` summary of a saved
+comparison or paired change includes the `median` of its `by_seed`
+differences. The `omit_two_range` gives the lowest and highest
+remaining means. Each pair in `omit_two_indices` gives zero-based
+positions in the same order as `by_seed`. For example, given a
+single-metric report, recover the seed labels and all arm run IDs.
+
+```python
+counts = report["comparisons"][0]["seed"]
+if "omit_two_range" in counts:
+    for bound, pair in zip(counts["omit_two_range"], counts["omit_two_indices"], strict=True):
+        print(bound, [report["runs"][i] for i in pair])
+```
+
+Both bounds use the original sign convention. Sorting is stable.
+The low bound omits the last two entries in ascending order and
+the high bound omits the first two. Ties can give several valid
+pairs. This diagnostic keeps the recorded fits fixed and makes no
+claim about independent replication or confidence.
+
 ### Separate fresh and historical cases
 
 If a benchmark labels fresh cases with `fresh-`, both saved seed
