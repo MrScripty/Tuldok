@@ -7488,6 +7488,22 @@ average groups within each case, then cases within each seed and
 finally seeds with equal weight. The display limit only affects
 the separate case rankings.
 
+Use `--paired-change by-arm` when you also need to know whether each
+arm improved. For example, on the steering schedule export, compare
+the learned timing rule with the best fixed target separately for
+constant and countdown training.
+
+```sh
+tu compare-saved-seeds PROJECT DIRECTORY schedule --metrics best learned \
+  --arms signal constant clock --paired-change by-arm --verify-inputs
+```
+
+This adds each arm’s mean improvement and counts of seeds that
+improved, worsened or tied. JSON also includes each seed's improvement
+and the range of means after dropping one seed under `by_arm` for
+each requested change. The mode is descriptive. It makes no
+independence claim and runs no significance tests.
+
 Use `--paired-change independent-seeds` only if the seed pairs are
 independent conditional on this evaluation panel and the null
 gives either direction equal probability for each non-tied pair.
