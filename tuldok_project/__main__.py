@@ -947,6 +947,9 @@ def _parser(only=None):
     details.add_argument('--follow', action='store_true',
                          help='show each displayed primary regression by seed across all requested metrics')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
+    seeds.add_argument('--reading-limit', type=int, action='append', metavar='N',
+                       help='bound selected readings with --metrics (default 200,000, up to 1,000,000 total, '
+                            '200,000 per matched seed)')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
@@ -3694,6 +3697,11 @@ def _compare_saved_seeds(arguments):
             print('Use --paired-change once with --metrics BEFORE AFTER or selected pairs.', file=sys.stderr)
             return 1
         options['paired_change'] = arguments.paired_change[0]
+    if arguments.reading_limit:
+        if not arguments.metrics or len(arguments.reading_limit) != 1:
+            print('Use --reading-limit once with --metrics.', file=sys.stderr)
+            return 1
+        options['reading_limit'] = arguments.reading_limit[0]
     try:
         compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
         report = compare(arguments.project, arguments.directory, arguments.benchmark,

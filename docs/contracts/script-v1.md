@@ -295,6 +295,15 @@ for metric in report["metrics"]:
               pair["unanimous_regressions"], pair.get("primary_overlap"))
 ```
 
+Use `reading_limit` on `compare_saved_seed_metrics` to set the total
+number of selected readings allowed. The default is 200,000. Use an
+integer from 1 to 1,000,000. The [Steering veto example](project-folder.md#compare-mean-losses-with-losses-on-every-seed)
+uses `reading_limit=262144` for eight outcomes. A matched seed still
+has a 200,000-reading ceiling across its arms. The 64 MiB results
+budget applies to the complete request. All groups count before case
+selection, even with `limit=1`. A larger budget changes neither the
+report format nor the statistical assumptions.
+
 For a complete export saved with `--with-lineage`, request the
 [recorded input checks](project-folder.md#verify-the-inputs-behind-a-seed-comparison)
 with either `compare_saved_seeds` or `compare_saved_seed_metrics`.
