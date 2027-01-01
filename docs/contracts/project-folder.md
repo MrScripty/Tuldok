@@ -7155,6 +7155,14 @@ pieces of up to 262,144 values per side, compute in float64 and use
 `math.fsum` across pieces. Reduction order within a piece can change
 low-order bits. Relative change uses the baseline norm.
 
+For large NumPy comparisons the caller can use one helper thread.
+This requires at least two CPUs in the reported affinity mask and
+at least eight million matched values in tensors with two or more
+full pieces each. The caller reads the files and merges partial
+results in file order. At most one piece is assigned to the helper
+at a time. Small scans and systems without affinity information
+use the serial path.
+
 The NumPy scan reuses scratch arrays within a single comparison.
 When storage types and bytes match and the sum of squares is
 finite, it computes that sum once for both norms and the dot
