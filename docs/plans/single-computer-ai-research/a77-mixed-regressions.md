@@ -1,4 +1,4 @@
-# A75 · Find losses hidden by the average across seeds
+# A77 · Find losses hidden by the average across seeds
 
 On the retained Steering cohort validation runs, the mean ranking
 identified 86 starts that cost more when interleaved. Direct reading
