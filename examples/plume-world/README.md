@@ -403,6 +403,36 @@ checkpoint compatibility. If these changed, use the original trusted
 version of the example and its runtime. The [S7 instructions](../../docs/plans/single-computer-ai-research/s7-plume-mass.md)
 describe using the newer diagnostic with the earlier trainer.
 
+### Test whether prediction errors change subsequent routing
+
+Add `--feedback` to the diagnosis command for an intervention on
+the routing network. In a normal forecast it sees the model's own
+density. During guidance it sees the previous simulator density.
+The five weights it computes still move the model's predicted density.
+This requires extra validation observations unavailable at inference.
+
+The terminal compares the selected restore point and the last retained
+checkpoint. Read both error columns before interpreting the difference.
+In [the retained example](../../docs/plans/single-computer-ai-research/s9-plume-routing.md)
+guidance narrowed the gap because it hurt the earlier checkpoint more.
+
+| Guidance | Steps that use the previous simulator field for routing |
+| --- | --- |
+| free | None |
+| prefix | 1–8, before the commands diverge |
+| suffix | 9–48, after the fork |
+| full | 1–48 |
+
+`routing.json` includes checkpoint identities and step 48 errors for
+each family in Continue, Turn order. Values are fractions. Multiply
+differences by 100 for percentage points. A positive `feedback_effect`
+means the gap between late and early errors was larger under free
+routing than under full guidance. Each `without_family` recomputes
+that effect with both commands for that scene removed. Ordinary
+forecast scores and the viewer stay unchanged.
+
+### Inspect the checkpoint comparison
+
 Open `comparison.html` to compare the selected restore point with the
 last verified save in the child. The first scene has the largest signed
 increase in endpoint error, averaged over both commands. Expand **All
