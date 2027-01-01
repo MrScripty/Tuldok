@@ -749,6 +749,14 @@ def _parser(only=None):
                            help='trusted backup and separately recorded digest, repeat for each copy')
     histories.add_argument('--check', action='store_true', help='preview only, exit 3 if records are missing')
     histories.add_argument('--json', action='store_true', help='print updated study IDs and unmatched digests')
+    origins = commands.add_parser('audit-benchmark', help='find shared fits and differing inputs in saved scores')
+    origins.add_argument('directory', help='trusted saved products with recorded lineage')
+    origins.add_argument('benchmark', help='benchmark name, for example test')
+    origins.add_argument('--against', action='append', metavar='DIRECTORY', help='include a second export')
+    origins.add_argument('--expect-inventory', action='append', metavar='SHA256', help='pin the first products.json')
+    origins.add_argument('--expect-against', action='append', metavar='SHA256', help='pin the second products.json')
+    origins.add_argument('--fit-file', action='append', metavar='PATH', help='compare one file in every subject fit')
+    origins.add_argument('--json', action='store_true', help='include all selected producer identities and edges')
     verify_products = commands.add_parser('verify-products', help='check saved outputs offline')
     verify_products.add_argument('directory', help='directory made by products --save-to')
     verify_products.add_argument('--json', action='store_true', help='print the inventory or selected hashes as JSON')
@@ -3458,6 +3466,50 @@ def _product_origin(item):
         return '-'
     origin = 'scratch' if item['scratch'] else 'adopted' if item['adopted'] else item['commit'][:12]
     return f"{item['run_id']} ({origin})"
+
+
+def _audit_benchmark(arguments):
+    from . import v1
+
+    options = {}
+    for key, values in [('against', arguments.against), ('fit_file', arguments.fit_file),
+                        ('expect', arguments.expect_inventory),
+                        ('expect_against', arguments.expect_against)]:
+        if values:
+            if len(values) != 1:
+                raise UsageError('Supply each audit option only once.')
+            options[key] = values[0]
+    try:
+        report = v1.audit_saved_benchmark(arguments.directory, arguments.benchmark, **options)
+    except v1.Error as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if arguments.json:
+        _compact_json(report, ensure_ascii=True, allow_nan=False)
+        return 0
+    print(f"{report['benchmark']} · {len(report['subjects'])} scores · {len(report['products'])} distinct runs")
+    for key, row in report['subjects'].items():
+        print(f"{key} · evaluation {row['evaluation']} · fit {row['fit']}")
+    for run in report['repeated_evaluations']:
+        print('Repeated evaluation', run)
+    for run in report['shared_fits']:
+        print('Shared fit', run)
+    for group in report['matching_evaluation_trees']:
+        print('Matching evaluation trees', *group)
+    if report['fit_file'] is not None:
+        print(f"Checked {ascii(report['fit_file'])} in {len(report['fit_digests'])} distinct fits")
+        for group in report['matching_fit_files']:
+            print('Matching fit files', *group)
+    for group in report['matching_fit_trees']:
+        print('Matching fit trees', *group)
+    for role in report['roles']:
+        print(f"{role['stage']} input {role['name']}")
+        if role['missing']:
+            print('  Missing for', *role['missing'])
+        for variant in role['variants']:
+            print(' ', variant['output'] or 'whole product', variant['content_sha256'], *variant['members'])
+    print(report['scope'])
+    return 0
 
 
 def _compare_products(arguments):
@@ -6296,6 +6348,8 @@ def main(argv=None):
                     for row in item['runs']:
                         print(f"  {row['run']} · {row['reference']} {row['subject']}".rstrip())
         return 3 if arguments.check and result['updated'] else 0
+    if arguments.command == 'audit-benchmark':
+        return _audit_benchmark(arguments)
     if arguments.command in ('verify-products', 'select-products', 'restore-products'):
         return _saved_products(arguments)
     if arguments.command == 'compare-products':

@@ -523,6 +523,25 @@ original Git revisions and a full trusted run list offline. See the
 A failed check raises `v1.Error`. The capability is listed separately
 from the read-only `offline_evidence` operations.
 
+## Audit the inputs of one saved benchmark
+
+```python
+from tuldok_project import v1
+
+audit = v1.audit_saved_benchmark("study", "test", against="replay",
+                                 fit_file="probe.safetensors")
+for label, subject in audit["subjects"].items():
+    print(label, subject["evaluation"], subject["fit"])
+print(audit["shared_fits"], audit["matching_fit_files"])
+```
+
+Optional `expect` and `expect_against` pin the inventory hashes.
+The `tuldok_benchmark_origins_v1` result keys `products` by full run ID,
+including each run's recorded inputs. The file group is null when no
+path was supplied. An empty list means no distinct fits shared that
+file's digest. Check `roles` for differing output keys or missing
+subjects. See [CLI scope and limitations](project-folder.md#did-the-scores-use-different-fits).
+
 ## Verify files in a saved export
 
 ```python

@@ -900,6 +900,16 @@ def verify_saved_benchmark_inputs(directory, benchmark, *, expect=None):
         raise Error(f'Cannot verify saved benchmark inputs: {exc}', 'invalid') from exc
 
 
+def audit_saved_benchmark(directory, benchmark, *, against=None, expect=None, expect_against=None, fit_file=None):
+    """Identify repeated evaluations, shared fits and differing recorded inputs in one or two exports."""
+    from . import benchmark_origins
+    try:
+        return benchmark_origins.audit(directory, benchmark, against=against, expect=expect,
+                                       expect_against=expect_against, fit_file=fit_file)
+    except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot audit saved benchmark. {exc}', 'invalid') from exc
+
+
 def verify_saved_files(directory, files):
     """Return verified digests for (saved run selector, relative file path) pairs offline."""
     from . import saved_products
@@ -1247,7 +1257,19 @@ def _offline_evidence_capabilities(actions):
                           ['directory', 'benchmark'], traces['result_format'], traces['result_keys'])
     benchmark['arguments']['properties']['expect'] = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
     benchmark['atomic'] = True
+    origins = operation('audit_saved_benchmark', 'tu audit-benchmark', ['directory', 'benchmark'],
+                        'tuldok_benchmark_origins_v1',
+                        ['format', 'project_id', 'benchmark', 'inventories', 'subjects', 'products',
+                         'repeated_evaluations', 'shared_fits', 'matching_fit_trees', 'roles', 'scope',
+                         'matching_evaluation_trees', 'fit_file', 'fit_digests', 'matching_fit_files'])
+    properties = origins['arguments']['properties']
+    properties['against'] = {'type': 'string'}
+    properties['fit_file'] = {'type': 'string'}
+    for name in ('expect', 'expect_against'):
+        properties[name] = dict(benchmark['arguments']['properties']['expect'])
+    origins['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
+            'audit_saved_benchmark': origins,
             **_saved_comparison_capabilities(operation),
             'verify_saved_files': files,
             'verify_saved_inputs_many': traces,
