@@ -372,6 +372,38 @@ class Sharded(ReaderCase):
             self.refused('stale', self.scan, engine='numpy')
 
     @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
+    def test_numpy_scratch_is_bounded_across_mixed_blocks_and_partial_tail(self):
+        import numpy as np
+
+        block = 65536
+        n = 3 * block + 3
+        # Extend the two sides independently. A change at the last value of
+        # a block must survive a later unchanged block and a short tail.
+        left = np.ones(n, dtype='<f4')
+        right = np.ones(n, dtype='<f2')
+        right[block-1] = -4
+        right[block] = 3
+        right[-1] = 2
+        encoded = (left.view('<u4') >> 16).astype('<u2').tobytes()
+        worker = inside_weights._NumpyPieces(np, 262144)
+        arrays = [a for a in vars(worker).values() if isinstance(a, np.ndarray)]
+        self.assertLessEqual(sum(a.nbytes for a in arrays), 2 << 20)
+        report = worker.partial(encoded, right.tobytes(), 'BF16', '<f2', n).result()
+        self.assertEqual(report['parameters'], n)
+        self.assertEqual(report['norm'], math.sqrt(n))
+        self.assertEqual(report['other_norm'], math.sqrt(n+26))
+        self.assertEqual(report['largest_change'], 5)
+        self.assertEqual(report['difference_norm'], math.sqrt(30))
+        self.assertAlmostEqual(report['cosine'], (n-2) / math.sqrt(n*(n+26)))
+        right[block+2] = np.nan
+        right[-1] = np.inf
+        report = worker.partial(encoded, right.tobytes(), 'BF16', '<f2', n).result()
+        self.assertEqual(report['nonfinite'], 2)
+        self.assertEqual(report['norm'], math.sqrt(n))
+        for key in ('difference_norm', 'other_norm', 'largest_change', 'cosine'):
+            self.assertIsNone(report[key])
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional NumPy engine')
     def test_numpy_scan_reuses_only_identical_finite_pieces(self):
         import numpy as np
 
