@@ -1017,9 +1017,11 @@ def _parser(only=None):
     audit.add_argument('--limit', type=int, default=20, help='show 1 to 1000 matching benchmark cases (default 20)')
     audit.add_argument('--fail-on-overlap', action='store_true',
                        help='exit with status 3 for overlap or requested image review candidates')
-    budget = add('budget', [reading], 'forecast training time, work and storage from completed runs')
+    budget = add('budget', [reading], 'forecast training or evaluation costs from completed runs')
     budget.add_argument('runs', nargs='+', metavar='RUN', help='one to sixteen measured run IDs or prefixes')
     budget.add_argument('--hours', type=float, default=8, help='time available in hours (default 8)')
+    budget.add_argument('--evaluation-jobs', type=int, action='append', metavar='N',
+                        help='forecast a complete benchmark repeat from one run with 1 to 4 jobs')
     budget.add_argument('--units', type=int, help='total work target in the measured unit')
     budget.add_argument('--checkpoint-every', type=int, action='append', metavar='STEPS',
                         help='compare save intervals for one counted pilot with --units (repeatable)')
@@ -4054,13 +4056,34 @@ def _contamination(arguments, dsn):
 def _budget(arguments, dsn):
     from . import builds, work_budget
 
+    if arguments.evaluation_jobs and len(arguments.evaluation_jobs) != 1:
+        raise UsageError('Supply --evaluation-jobs once.')
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
         result = work_budget.budget(project, arguments.runs, hours=arguments.hours,
                                     units=arguments.units, actual=arguments.actual,
                                     flops=arguments.flops, verify=arguments.verify, repeats=arguments.repeats,
-                                    checkpoint_every=arguments.checkpoint_every)
+                                    checkpoint_every=arguments.checkpoint_every,
+                                    evaluation_jobs=arguments.evaluation_jobs[0] if arguments.evaluation_jobs else None)
     if arguments.json:
         _json(result)
+        return 0
+    if 'evaluation_jobs' in result:
+        estimate = result['forecast']
+        print(f"{result['reference']} · {result['subjects']} subjects · {result['evaluation_jobs']} jobs")
+        print(f"Estimated {_duration(estimate['seconds'])} and {_size(estimate['bytes'])} output per panel, "
+              f"{estimate['repeats']} complete repeats in {result['hours']:g} h.")
+        groups = result['group_seconds']
+        print(f"Pilot grouped into {groups['count']} batches of jobs. Median {_duration(groups['median'])}, "
+              f"slowest {_duration(groups['maximum'])}.")
+        print('One pilot only. Assumes unchanged durations and excludes gaps between groups and build setup.')
+        if not result['pilot_matches_schedule']:
+            print('Pilot timing differs from this schedule. Parallel contention may change.')
+        if 'actual' in result:
+            seen = result['actual']
+            print(f"Observed {_duration(seen['seconds'])} and {_size(seen['bytes'])} output. "
+                  f"Forecast minus actual {seen['seconds_error']:+.3g} s and {seen['bytes_error']:+d} bytes.")
+            if seen['sources_changed']:
+                print('Recorded source files changed between evaluations.')
         return 0
     unit = result['unit']
     compute = 'target_flops' in result

@@ -5673,6 +5673,47 @@ Missing data omits the field. Inspect `tu run PROJECT RUN --json`,
 choose a phase in the workspace run drawer, or compare reports alongside
 [training budgets](#measured-training-budgets) for timed pilots.
 
+### Budget a complete benchmark repeat
+
+Choose a run ID from any subject of a completed benchmark. To
+forecast the cost of repeating every subject with two CPU workers
+and later compare that estimate with a separate build, use
+
+```sh
+tu budget PROJECT PILOT_RUN --evaluation-jobs 2 --hours 1
+tu budget PROJECT PILOT_RUN --evaluation-jobs 2 --hours 1 --actual REPEAT_RUN --json
+```
+
+This reads local history, including superseded runs. It does not
+inspect the current plan, run code, authorize work or decide which
+subjects need rebuilding. Supply one pilot, 1 to 4 workers (1 for
+a GPU benchmark), optional hours and an optional actual run. Omit
+training options. Both panels must include exactly one successful
+committed run for each declared subject in the same respective
+build, with saved timing, source records, environment and byte
+counts. The limit is 4,096 subjects.
+
+The estimate groups subjects in their original definition order.
+Each group waits for its slowest member. The forecast sums these
+maxima using pilot start-to-finish durations. Compare the median
+and slowest group before trusting a single pilot. The repeat count
+rounds down and considers time alone. Check free disk separately.
+Bytes cover recorded outputs of one evaluation panel, excluding
+reused fits, temporary files, database and backups.
+
+An actual panel must match the benchmark, definition, recorded
+environment (apart from the snapshot commit) and per-subject input
+links. Its recorded intervals must overlap within each parallel group
+and stay separate between groups. Observed time spans first start to
+last finish, including gaps. Both measures exclude outer build setup.
+Forecast minus actual is positive for an overestimate. Review any
+source changes before attributing a difference to performance.
+
+The [Python report](script-v1.md#budget-a-complete-benchmark-repeat)
+estimates one scenario. Machine load, device, changed code and
+contention at different worker counts can change the answer.
+See the [steering measurements](../plans/single-computer-ai-research/g43-evaluation-budget.md).
+
 ### Measured training budgets
 
 Use `tu budget PROJECT RUN... --hours 8 --units 1000000 --json` or

@@ -29,3 +29,23 @@ These are workload-specific checks on one machine. They cannot
 establish prediction intervals, speedup from changing worker count,
 or accuracy on different workloads. Output excludes database,
 backup and temporary space. An estimate never authorizes a build.
+
+## First results and follow-up protocol
+
+The first two forecasts missed high by 38.84% and 23.24%. Both
+predicted output bytes exactly. The first pilot's slowest group
+took 16.86 seconds against a median of 4.00. The second pilot's
+slowest took 6.18 against 4.21. Slower individual commands and
+different system load are plausible contributors. Tests ran during
+both repeats, and backup and verification work overlapped the second.
+These observations cannot identify the cause.
+
+Repeat once more per copy using the newest complete panel as
+the only pilot. Keep the estimator, scoring criteria, worker count
+and machine fixed. Save both CLI forecasts and independently check
+them against the SQL calculation before starting either evaluation.
+Defer our tests and backups until both builds finish. External load
+remains uncontrolled. Recheck every score and both backups. Report
+separately as a follow-up chosen after seeing the first two errors.
+Do not replace the first results or treat this as a controlled
+comparison of recent versus older pilots.
