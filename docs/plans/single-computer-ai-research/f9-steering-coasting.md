@@ -57,3 +57,45 @@ commands independently from saved weights. Check per-case costs
 within 1e-5, paired seed changes within 1e-12, and exact agreement
 of commands and scores across copies. Keep the new Git child in
 the native Map and retain the project, evaluator and evidence.
+
+## Results and verification on December 31
+
+Protocol bfadf25d preceded the evaluations. Tuldok 50f79054 with
+the protocol added built model-families revision 80617f15 from
+23b26488. The [example and commands](../../../examples/model-families/coasting/)
+explain each rule. [Results](f9-results.json) list paired differences
+in training seed order 201 through 232.
+
+| Predeclared contrast | Extra cost saved by clock | Positive | Negative | Ties | Two-sided sign p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zero to gate | +0.005613 | 24 | 5 | 3 | 0.000546 |
+| Direction to gate | +0.005704 | 27 | 5 | 0 | 0.000113 |
+| Zero to veto | +0.005630 | 21 | 2 | 9 | 0.000066 |
+| Zero to once | +0.001339 | 21 | 2 | 9 | 0.000066 |
+
+All four passed in order. The last two have identical sign counts
+but different effect sizes. They are correlated interventions.
+
+* Restored two backups in separate private PostgreSQL 16 databases.
+  The parent plan required no work. Each new plan reused all 64
+  fits and ran 64 evaluations with no outstanding builds afterwards.
+  Each verified backup contains 320 products including 256 inherited
+  ones.
+* Checked 3,932,160 new actions per copy against the saved weights.
+  All costs agreed within 1e-5. Both original-panel action arrays
+  per policy matched F8. The independent rebuild matched all 64
+  model files, all episode array hashes and all 196,608 new scores.
+  Eight focused tests passed in the CPU environment.
+* The [paired reader](https://github.com/MrScripty/Tuldok/pull/664)
+  at f51ad2f2 reproduced all 128 differential savings and all four
+  p-values exactly per copy. It used a smaller verified selection
+  containing the 64 evaluations and their 64 training runs.
+* The desktop library now contains 333 studies. Its new entry links
+  to reflection as the Git parent and to timing for the original
+  fit runs. All 64 scores led to the correct fit, commit and recipe
+  in an isolated browser at 1440 and 390 pixels. Refresh found no
+  further changes. This checks navigation only.
+
+The full local evidence is in steering-coasting-2026-12-31 under
+Tuldok Research on OrangeCream. The desktop project copy includes
+the source bundle, complete export, focused selection and backup.
