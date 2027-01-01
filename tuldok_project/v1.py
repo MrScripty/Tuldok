@@ -1097,10 +1097,11 @@ def compare_saved_weights(directory, run, path, other_run, other_path, *, other_
 
 def contamination(directory, training, benchmark, *, train_split=None, benchmark_split=None,
                   group_by=None, phrase_words=None, image_pixels=True, image_rmse=None, image_review=None,
-                  image_offset=0, limit=20, corpus_mib=None, dsn=None):
+                  image_offset=0, limit=20, corpus_mib=None, phrase_details=False, dsn=None):
     """Check overlap. corpus_mib bounds each manifest and each product's referenced text separately.
 
     Use 1 to 4096 MiB (default 32). Set image_rmse to review similar thumbnails separately.
+    With phrase_words, request phrase_details for normalized word coverage and example locations.
     """
     from . import builds, contamination as checks
     with builds.opened(directory, dsn) as project:
@@ -1108,7 +1109,7 @@ def contamination(directory, training, benchmark, *, train_split=None, benchmark
     return checks.compare(*products, train_split=train_split, benchmark_split=benchmark_split,
                           group_by=group_by, phrase_words=phrase_words, image_pixels=image_pixels,
                           image_rmse=image_rmse, image_review=image_review, image_offset=image_offset, limit=limit,
-                          corpus_mib=corpus_mib)
+                          corpus_mib=corpus_mib, phrase_details=phrase_details)
 
 
 def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False,
@@ -1434,7 +1435,8 @@ def capabilities():
                                   'cli': 'tu compare-saved-weights', 'requires_database': False,
                                   'executes_project_code': False},
             'contamination': {'format': 'tuldok_contamination_v1', 'python': 'contamination',
-                              'cli': 'tu contamination', 'requires_database': True, 'executes_project_code': False},
+                              'cli': 'tu contamination', 'phrase_details': True,
+                              'requires_database': True, 'executes_project_code': False},
             'work_budget': {'format': 'tuldok_budget_v1', 'python': 'budget', 'cli': 'tu budget',
                             'compute_format': 'tuldok_compute_budget_v1', 'checkpoint_every': True,
                             'requires_database': True, 'executes_project_code': False},

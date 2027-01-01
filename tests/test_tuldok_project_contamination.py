@@ -98,6 +98,49 @@ class Contamination(unittest.TestCase):
         with self.assertRaisesRegex(ProjectError, 'No selected text'):
             contamination.compare(left, right, phrase_words=4)
 
+    def test_phrase_details_union_across_training_sources_and_separate_passages(self):
+        train = [text('z', 'one two three', split='train'),
+                 text('a', 'Straße four three FOUR', split='train', path='body'),
+                 text('0', 'one two three four', split='dev')]
+        exam = self.product([text('b', 'two three'),
+                             text('a', 'one two three four Straße four', path='part'),
+                             text('c', 'four new'),
+                             text('d', 'one')], {'part': b'new two three'})
+        for order in (train, train[::-1]):
+            source = self.product(order, {'body': b'x NEW two three'})
+            args = dict(train_split='train', phrase_words=2, limit=1)
+            original = contamination.compare(source, exam, **args)
+            report = contamination.compare(source, exam, phrase_details=True, **args)
+            self.assertTrue(report['truncated'])
+            self.assertEqual(report.pop('phrase_coverage'), dict(words=14, covered_words=11, matched_windows=7))
+            hit, = report['examples']
+            self.assertEqual(hit['training_by_reason']['phrase'], 'a')
+            self.assertEqual(hit.pop('phrase_detail'), dict(
+                words=9, covered_words=9, matched_windows=6,
+                benchmark=dict(passage='inline', start=1),
+                training=dict(passage='file', start=2)))
+            self.assertEqual(report, original)
+
+    def test_phrase_positions_survive_chunk_boundaries_and_unicode(self):
+        source = self.product([text('z', 'X ｙ STRASSE y strasse')])
+        case = self.product([text('c', 'short', path='part')], {'part': ('a '*2047+'Y Straße').encode()})
+        report = contamination.compare(source, case, phrase_words=2, phrase_details=True)
+        hit, = report['examples']
+        self.assertEqual(hit['phrase_detail'], dict(
+            words=2050, covered_words=2, matched_windows=1,
+            benchmark=dict(passage='file', start=2047), training=dict(passage='inline', start=1)))
+        self.assertNotIn('strasse', json.dumps(report).lower())
+        self.assertNotIn(str(self.root), json.dumps(report))
+
+    def test_phrase_details_require_explicit_width_and_allow_no_match(self):
+        a, b = self.product([text('y', 'secret content')]), self.product([text('b', 'held out text')])
+        for invalid in [dict(phrase_details=True), dict(phrase_words=2, phrase_details=1)]:
+            with self.assertRaises(ProjectError):
+                contamination.compare(a, b, **invalid)
+        report = contamination.compare(a, b, phrase_words=2, phrase_details=True)
+        self.assertEqual(report['phrase_coverage'], dict(words=3, covered_words=0, matched_windows=0))
+        self.assertEqual(report['status'], 'no_match')
+
     def test_phrase_witnesses_match_pairwise_search(self):
         rng = random.Random(791)
         rows = [text(f'x{i}', ' '.join(rng.choices('abcdef', k=10))) for i in range(100)]

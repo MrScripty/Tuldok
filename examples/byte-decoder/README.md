@@ -323,7 +323,7 @@ compares every record with itself.
 audit=VALIDATION_AUDIT_RUN_ID
 decoder_project run "$audit" --json
 decoder_project contamination "$audit" "$audit" --train-split train \
-  --benchmark-split validation --group-by meta.source --phrase-words 5 --limit 32
+  --benchmark-split validation --group-by meta.source --phrase-words 5 --phrase-details --limit 32
 ```
 
 Training IDs are file names. The validation ID `asyncio.queues.py.521`
@@ -338,6 +338,12 @@ On [one CPython installation](../../docs/plans/single-computer-ai-research/plan.
 five consecutive normalized words matched training text in 2 of 32
 validation cases. With three words, 16 matched. These are whitespace
 words, including punctuation. The five-word matches were prose.
+[Checking the same panel](../../docs/plans/single-computer-ai-research/d13-phrase-evidence.md)
+found that those matches covered 15 of 446 words. The three-word
+matches covered 108. To inspect a location, apply Unicode NFKC,
+case folding and whitespace splitting within the named passage.
+Read the requested number of words from the reported zero-based
+start. The byte offset in the case ID refers to the original source.
 The audit covers the full training corpus, including documents a short
 fit may never sample. Review the findings alongside the original
 scores. Keep the panel fixed and report any exclusions separately.

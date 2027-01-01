@@ -681,6 +681,30 @@ ID, `training_by_reason` gives the first matching training ID in lexical
 order for each reason. `--limit` (1–1,000, default 20) caps the example
 list in benchmark ID order. `truncated` applies only to that list.
 
+With `--phrase-words N`, add `--phrase-details` to measure the extent of
+the overlap. Python accepts `phrase_details=True` with `phrase_words=N`.
+The default report stays unchanged. The additional `phrase_coverage`
+object describes **all selected benchmark records**, even with `--limit 1`.
+
+| Field | Meaning |
+| --- | --- |
+| `words` | Normalized benchmark words, including passages shorter than N. |
+| `matched_windows` | Benchmark starts whose N words occur in any selected training passage. Each start counts once regardless of repeats in training. |
+| `covered_words` | Benchmark word positions in the union of those windows. Overlapping windows share positions. |
+
+For instance, two matching three-word windows starting at 2 and 3
+cover four words. Each shown phrase match has a `phrase_detail` with
+the same counts for that benchmark record and one matching pair of
+locations. Use the training ID in `training_by_reason.phrase`.
+Both `benchmark` and `training` give the `passage` (`inline` text or
+`file`) and zero-based `start` in normalized words. To locate the
+match, normalize that passage as above and take `words[start:start+N]`.
+For the chosen training ID, the first matching benchmark window wins,
+then the first matching training window. Inline passages precede files.
+The counts include matches to other records as well. No passage text
+is returned. Corpus overlap alone cannot establish which examples
+a trainer sampled or whether a model memorized them.
+
 The [image checks](#images-saved-in-different-encodings) also run on
 historical products even if the original split used only bytes. Each
 side with image records includes its own `image_pixels` coverage.
