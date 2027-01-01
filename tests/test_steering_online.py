@@ -104,3 +104,29 @@ class Replay(unittest.TestCase):
         import numpy as np
         with self.assertRaises(AssertionError):
             self.verify.expected_random(np.array([[0, 1]]), np.array([2]), np.array([1]), np.zeros((1, 2)), .5)
+
+
+class CostAttribution(unittest.TestCase):
+    def test_last_step_has_no_rebound_and_original_veto_is_not_new(self):
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise unittest.SkipTest('Needs NumPy') from exc
+        feedback = load('feedback')
+        # Half the starts already skip the last thrust. Adding it on the rest
+        # costs nothing at rest and saves exactly one transition.
+        states = np.zeros((1024, 2), np.float32)
+        original = np.full(512, 10)
+        original[::2] = 9
+        actions = np.zeros((1024, 10), np.int8)
+        actions[1::2, 9] = 1
+        actions[512:] = -actions[:512]
+        gains = np.zeros((512, 10))
+        gains[:, 9] = .045**2*1.4+.002
+        cheap = np.full(512, 9)
+        values, events = feedback.parts(dict(states=states, gains=gains, intact_actions=actions,
+                                             cheap_actions=np.zeros_like(actions), intact_first=original,
+                                             both_first=original, cheap_first=cheap, last_first=cheap))
+        self.assertEqual(events, dict(early=0, final=256, blocked=256, delayed=0))
+        self.assertEqual(values['later'], 0.)
+        self.assertAlmostEqual(values['immediate'], (.045**2*1.4+.002)/2)
