@@ -473,6 +473,14 @@ def _matched_capacity(rows, predictions, hours, total):
             upper = min(upper, (steps + cost['warmup_steps']) * int(cost['flops_per_step']))
     result = dict(minimum_flops=str(minimum), flops=None, runs=pilots, unchecked_disk=unchecked)
     if upper < minimum:
+        for row, pilot, cost in zip(rows, pilots, costs, strict=True):
+            steps = minimum // int(cost['flops_per_step']) - cost['warmup_steps']
+            w = row['work_report']['window']
+            estimate = _project(row, hours, steps * (w['units'] // w['steps']))
+            schedule = estimate.get('schedule', {})
+            rotation = schedule.get('target_rotation')
+            size = rotation['output_bytes'] if rotation else schedule.get('target_output_bytes')
+            pilot.update(minimum_steps=steps, minimum_seconds=estimate['target_seconds'], minimum_output_bytes=size)
         return dict(result, status='insufficient')
     if any(p['max_steps'] is None for p in pilots):
         return dict(result, status='unknown')

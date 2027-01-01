@@ -111,6 +111,45 @@ class Comparisons(unittest.TestCase):
         reader.start()
         self.addCleanup(reader.stop)
 
+    def test_scheduled_match_against_independent_enumeration(self):
+        def candidate(key, price, warmup, skip, overhead, disk):
+            row = observation(key, 8)
+            report = row['work_report']
+            w = report['window']
+
+            def costs(steps):
+                writes = sum((i + warmup) % 3 == 0 for i in range(1, steps + 1)
+                             if not skip or i < steps)
+                # Retain one save, plus an incoming replacement during later writes.
+                return overhead+steps+2*writes, 9+3*steps+7*min(2, writes), writes
+
+            seconds, _, writes = costs(8)
+            phase = dict(every=3, offset=warmup, skip_last=skip, count=writes, keep_last=1,
+                         elapsed_ns=2*writes*budget.NS, retained_bytes=7)
+            w.update(format=work.GROWING, phases={'save': phase}, step_output_bytes=24,
+                     elapsed_ns=(seconds-overhead)*budget.NS, compute_ns=8*budget.NS, data_wait_ns=0,
+                     training=TrainingCost('dense', key, price, warmup).report(8))
+            work.validate(w)
+            report.update(output_bytes=40, outside_ns=overhead*budget.NS)
+            row.update(resources=dict(disk_gb=(disk+0.5)/1e9), seconds=seconds)
+            self.rows[key] = row
+            return {(n+warmup)*price: costs(n) for n in range(1, 121) if (n+warmup)*price <= 120}
+
+        for price in (3, 4, 7):
+            for offset in (0, 1, 2):
+                for skip in (False, True):
+                    for disk in (15, 24, 32, 40, 100):
+                        a = candidate('pilot', price, offset, skip, 1, disk)
+                        b = candidate('actual', 6, 1, not skip, 0, disk)
+                        for seconds in (2, 5, 8, 11, 14, 20, 60):
+                            allowed = [n for n in a.keys() & b.keys()
+                                       if all(t <= seconds and size <= disk for t, size, _ in (a[n], b[n]))]
+                            cap = budget.budget(None, ['pilot', 'actual'], flops=120,
+                                                hours=seconds/3600)['matched_capacity']
+                            self.assertEqual(cap['flops'], str(max(allowed)) if allowed else None,
+                                             (price, offset, skip, disk, seconds, cap))
+                            self.assertEqual(cap['status'], 'estimated' if allowed else 'insufficient')
+
     def test_matching_respects_whole_updates_and_each_launch_deadline(self):
         for name, price, warmup in [('pilot', 10, 2), ('actual', 15, 1)]:
             row = self.rows[name]
@@ -133,6 +172,9 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(failed['runs'][1]['limit'], 'wall')
         self.assertEqual((failed['status'], failed['flops']), ('insufficient', None))
         self.assertNotIn('planned_steps', failed['runs'][0])
+        self.assertEqual(failed['runs'][1]['minimum_steps'], 1)
+        self.assertEqual(failed['runs'][1]['minimum_seconds'], 1.000000001)
+        self.assertIsNone(failed['runs'][1]['minimum_output_bytes'])
 
     def test_unmeasured_checkpoint_cannot_support_a_matched_recommendation(self):
         self.rows['pilot'] = observation('pilot', 2, schedule={'checkpoint': 4})
@@ -157,6 +199,16 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(cap['runs'][0]['limit'], 'disk')
         self.assertEqual(cap['runs'][0]['max_steps'], 3)
         self.assertEqual(result['runs'][0]['planned_steps'], 8)
+        self.rows['other'] = observation('other', 3)
+        self.rows['other']['work_report']['window']['training'] = TrainingCost('dense', 'other', 20, 2).report(3)
+        failed = budget.budget(None, ['pilot', 'other'], flops=100)['matched_capacity']
+        self.assertEqual(failed['status'], 'insufficient')
+        self.assertEqual(failed['runs'][0]['minimum_steps'], 4)
+        self.assertEqual(failed['runs'][0]['minimum_output_bytes'], 10)
+        self.rows['pilot']['resources'] = dict(disk_gb=4e-9)
+        failed = budget.budget(None, ['pilot'], flops=100)['matched_capacity']
+        self.assertEqual(failed['status'], 'estimated')  # one timed update still fits before the first save
+        self.assertEqual(failed['flops'], '30')
         with self.assertRaisesRegex(ProjectError, 'Expected 100'):
             budget.budget(None, ['pilot'], flops=100, verify=['actual'])
 

@@ -488,12 +488,29 @@ window.LabTraining = (() => {
 
   const budgetLimits = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit', checkpoint:'checkpoint request'};
 
-  function budgetResult(forecast) {
+  function budgetResult(forecast, review) {
     const box = h('div', 'budget-results'), {unit, hours, actual, target_units, target_flops} = forecast;
     const target = target_units != null || !!target_flops;
     const heading = target_flops ? target_flops + ' FLOPs per run · ' + forecast.convention :
       target ? target_units.toLocaleString('en-US') + ' ' + unit : 'Estimated capacity';
     box.appendChild(h('h4', null, heading + ' · ' + hours + ' h'));
+    const matched = forecast.matched_capacity;
+    if (matched) {
+      if (matched.status === 'insufficient') {
+        box.appendChild(h('strong', 'reason', 'No equal total fits the estimated limits. At least ' +
+          matched.minimum_flops + ' FLOPs per run are needed.'));
+      } else if (matched.status === 'estimated') {
+        box.appendChild(h('strong', null, 'Estimated matched capacity · ' + matched.flops + ' FLOPs per run including warmup'));
+        if (matched.flops !== target_flops) {
+          const smaller = button('btn sm', 'Review smaller plan', () => review(matched.flops));
+          smaller.dataset.key = 'budget-smaller';
+          box.append(smaller, h('span', 'small', 'Updates the ceiling and recalculates the forecast. No training starts.'));
+        }
+      } else {
+        box.appendChild(h('span', 'reason', 'Matched capacity unknown. Measure each scheduled phase and its retained output.'));
+      }
+      box.appendChild(h('span', 'small', 'Hours apply to each launch separately. Check free space and temporary files.'));
+    }
     if (forecast.repeats) {
       const r = forecast.repeats;
       box.append(h('strong', null, 'Median ' + duration(r.median_seconds) + ' · Range ' +
@@ -538,6 +555,20 @@ window.LabTraining = (() => {
       card.dataset.pilot = item.run;
       card.append(h('strong', null, shape(w)), h('span', 'small', item.device + ' · ' + item.reference),
         h('span', 'mono small', item.run + (item.scratch ? ' · working files' : '')));
+      const match = matched?.runs.find(row => row.run === item.run);
+      if (match) {
+        const label = {ceiling:'FLOP ceiling', unmeasured:'missing measurements', ...budgetLimits}[match.limit];
+        const count = match.max_steps == null ? 'Capacity unknown' : 'Up to ' + match.max_steps.toLocaleString('en-US') + ' timed steps';
+        card.appendChild(h('span', 'small', count + ' · ' + label));
+        if (match.planned_steps != null) card.appendChild(h('strong', null, 'Matched plan · ' +
+          match.planned_steps.toLocaleString('en-US') + ' timed steps · ' + match.planned_units.toLocaleString('en-US') + ' ' + unit));
+        if (match.minimum_steps != null) {
+          const space = match.minimum_output_bytes == null ? '' : ' · ' + storage(match.minimum_output_bytes) + ' including rotation';
+          card.appendChild(h('span', 'small', 'Smallest equal run · ' + match.minimum_steps.toLocaleString('en-US') +
+            ' timed steps · ' + duration(match.minimum_seconds) + space));
+        }
+        if (matched.unchecked_disk.includes(item.run)) card.appendChild(h('span', 'reason', 'Disk use unmodeled for this pilot.'));
+      }
       const capacity = item.budget_units == null ? 'Capacity unavailable' : item.budget_units.toLocaleString('en-US') + ' ' + unit;
       const rate = Number(item.units_per_second.toPrecision(5)) + ' ' + unit + '/s';
       card.appendChild(h('span', null, capacity + ' in ' + hours + ' h · ' + rate));
@@ -552,7 +583,8 @@ window.LabTraining = (() => {
           item.target_fits ? 'Within requested hours' : 'Over requested hours';
         const planned = item.planned_units ?? (schedule && schedule.target_steps * schedule.units_per_step);
         const rounding = planned != null && planned !== target_units ? ' · ' + planned.toLocaleString('en-US') + ' ' + unit : '';
-        card.appendChild(h('strong', null, fit + ' · ' + duration(item.target_seconds) + rounding));
+        const prefix = matched && matched.flops !== target_flops ? 'Requested target · ' : '';
+        card.appendChild(h('strong', null, prefix + fit + ' · ' + duration(item.target_seconds) + rounding));
       }
       const limits = item.pilot_limits;
       if (limits) {
@@ -785,7 +817,12 @@ window.LabTraining = (() => {
           setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         });
         save.dataset.key = 'budget-save';
-        result.append(budgetResult(reply.forecast), save);
+        result.append(budgetResult(reply.forecast, ceiling => {
+          if (!live() || ticket !== serial || mode.value !== 'flops') return;
+          flops.value = ceiling;
+          calculate.focus();
+          estimate();
+        }), save);
       } catch (error) {
         if (live() && ticket === serial) status.textContent = error.message;
       }

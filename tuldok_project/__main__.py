@@ -3069,6 +3069,12 @@ def _show_compute_budget(result):
             line += f" · up to {pilot['max_steps']} timed steps"
         if 'planned_steps' in pilot:
             line += f" · matched {pilot['planned_steps']} timed steps · {pilot['planned_units']} {result['unit']}"
+        if 'minimum_steps' in pilot:
+            line += f" · smallest equal run {pilot['minimum_steps']} timed steps"
+            if pilot['minimum_seconds'] is not None:
+                line += f" · {pilot['minimum_seconds']:.6g} s"
+            if pilot['minimum_output_bytes'] is not None:
+                line += f" · {_size(pilot['minimum_output_bytes'])} including rotation"
         if pilot['run'] in match['unchecked_disk']:
             line += ' · disk use unmodeled'
         print(line)
