@@ -477,6 +477,9 @@ with open("gpu.lock", "a") as slot:
     assert.ok((await readAside()).includes('Observed ') && (await readAside()).includes(observed));
     const sections = await evaluate("document.querySelector('.budget-results').innerText");
     assert.equal((sections.match(/Outside training .*write-model .*unassigned /g) || []).length, 2);
+    await evaluate(`Array.from(document.querySelectorAll('.budget-results span'))
+      .find(e => e.textContent.startsWith('Outside training ')).scrollIntoView({block:'start'})`);
+    await shot('budget-overhead-' + width);
     assert.match(await readAside(), /Measured window .*Outside window /);
     assert.match(await readAside(), /% of observed time/);
     await fits();

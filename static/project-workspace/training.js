@@ -484,19 +484,18 @@ window.LabTraining = (() => {
     if (n > 0 && n < 1) return Number((n * 1000).toPrecision(3)) + ' ms';
     return Number(n.toPrecision(4)) + ' s';
   }
+  function outsideTime(item) {
+    const {sections_ns, unassigned_ns, rounding_ns} = item.overhead;
+    const total = item.outside_seconds ?? item.outside_ns / 1e9;
+    const parts = Object.keys(sections_ns).sort().map(name => name + ' ' + duration(sections_ns[name] / 1e9));
+    parts.push('unassigned ' + duration(unassigned_ns / 1e9));
+    if (rounding_ns) parts.push('rounding −' + rounding_ns + ' ns');
+    return 'Outside training ' + duration(total) + ' · ' + parts.join(' · ');
+  }
+
   const storage = n => n == null ? 'unknown' : window.LabScreens.parts.bytes(n);
 
   const budgetLimits = {hours:'requested time', wall:'pilot wall limit', disk:'pilot disk limit', checkpoint:'checkpoint request'};
-
-  function outsideTime(item) {
-    const {sections_ns, unassigned_ns, rounding_ns} = item.overhead;
-    const seconds = n => Number(n.toPrecision(4)) + ' s';
-    const total = item.outside_seconds ?? item.outside_ns / 1e9;
-    const parts = Object.keys(sections_ns).sort().map(name => name + ' ' + seconds(sections_ns[name] / 1e9));
-    parts.push('unassigned ' + seconds(unassigned_ns / 1e9));
-    if (rounding_ns) parts.push('rounding −' + rounding_ns + ' ns');
-    return 'Outside training ' + seconds(total) + ' · ' + parts.join(' · ');
-  }
 
   function budgetResult(forecast) {
     const box = h('div', 'budget-results'), {unit, hours, actual, target_units, target_flops} = forecast;
