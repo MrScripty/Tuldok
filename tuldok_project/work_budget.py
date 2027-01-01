@@ -370,11 +370,16 @@ def _observation(project, run):
     return dict(zip(names, row, strict=True))
 
 
-def _common_cost(costs, ceiling):
-    """Greatest feasible common total with one or more timed steps in each arm."""
+def _cost_bounds(costs):
     multiple = math.lcm(*(int(c['flops_per_step']) for c in costs))
     minimum = max((c['warmup_steps'] + 1) * int(c['flops_per_step']) for c in costs)
     minimum = (minimum + multiple - 1) // multiple * multiple
+    return multiple, minimum
+
+
+def _common_cost(costs, ceiling):
+    """Greatest feasible common total with one or more timed steps in each arm."""
+    multiple, minimum = _cost_bounds(costs)
     if minimum > work.MAX_FLOPS:
         raise ProjectError('No supported common FLOP total. Change the update sizes.', 'invalid')
     if ceiling < minimum:
@@ -425,6 +430,60 @@ def _verify_cost(project, pilots, predictions, verify, total):
     return checked
 
 
+def _pilot_capacity(row, projection, hours):
+    """Bound measured steps by the requested total, including any launch cutoff."""
+    report = row['work_report']
+    window = report['window']
+    limits = run_limits.for_run(row.get('resources') or {})
+    seconds = limits['wall_seconds']
+    hours_limit = 'wall'
+    if run_limits.CHECKPOINT_MARGIN in limits:
+        seconds -= limits[run_limits.CHECKPOINT_MARGIN]
+        hours_limit = 'checkpoint'
+    if hours * 3600 <= seconds:
+        hours_limit = 'hours'
+    else:
+        hours = seconds / 3600
+    units = _capacity(window, report['outside_ns'], hours)
+    if units is None:
+        return None, 'unmeasured'
+    if units >= projection['planned_units']:
+        units, hours_limit = projection['planned_units'], 'ceiling'
+    steps = units // (window['units'] // window['steps'])
+    if 'phases' not in window:
+        return steps, hours_limit
+    capacity = _joint_capacity(report, units, hours_limit, limits['disk_bytes'])
+    if capacity is None:
+        return (0, hours_limit) if not steps else (None, 'unmeasured')
+    return capacity['steps'], capacity['limit']
+
+
+def _matched_capacity(rows, predictions, hours, total):
+    """Find a common alternative without changing the target or its verification."""
+    costs = [p['window']['training'] for p in predictions]
+    multiple, minimum = _cost_bounds(costs)
+    upper = total
+    pilots, unchecked = [], []
+    for row, prediction, cost in zip(rows, predictions, costs, strict=True):
+        steps, limit = _pilot_capacity(row, prediction, hours)
+        if 'phases' not in prediction['window']:
+            unchecked.append(row['id'])
+        pilots.append(dict(run=row['id'], max_steps=steps, limit=limit))
+        if steps is not None:
+            upper = min(upper, (steps + cost['warmup_steps']) * int(cost['flops_per_step']))
+    result = dict(minimum_flops=str(minimum), flops=None, runs=pilots, unchecked_disk=unchecked)
+    if upper < minimum:
+        return dict(result, status='insufficient')
+    if any(p['max_steps'] is None for p in pilots):
+        return dict(result, status='unknown')
+    matched = upper // multiple * multiple
+    for pilot, prediction, cost in zip(pilots, predictions, costs, strict=True):
+        steps = matched // int(cost['flops_per_step']) - cost['warmup_steps']
+        window = prediction['window']
+        pilot.update(planned_steps=steps, planned_units=steps * (window['units'] // window['steps']))
+    return dict(result, status='estimated', flops=str(matched))
+
+
 def _compute_budget(project, rows, hours, ceiling, verify):
     _check_cost_controls(rows)
     windows = [r['work_report']['window'] for r in rows]
@@ -441,6 +500,7 @@ def _compute_budget(project, rows, hours, ceiling, verify):
     checked = _verify_cost(project, rows, predictions, verify, total) if verify is not None else None
     return dict(format='tuldok_compute_budget_v1', hours=hours, workload=windows[0]['workload'], unit=windows[0]['unit'],
                 convention=windows[0]['training']['convention'], ceiling_flops=str(ceiling), target_flops=str(total),
+                matched_capacity=_matched_capacity(rows, predictions, hours, total),
                 unused_flops=str(ceiling - total), runs=predictions, verified=checked)
 
 

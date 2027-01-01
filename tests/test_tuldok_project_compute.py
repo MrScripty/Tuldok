@@ -111,6 +111,55 @@ class Comparisons(unittest.TestCase):
         reader.start()
         self.addCleanup(reader.stop)
 
+    def test_matching_respects_whole_updates_and_each_launch_deadline(self):
+        for name, price, warmup in [('pilot', 10, 2), ('actual', 15, 1)]:
+            row = self.rows[name]
+            w = row['work_report']['window']
+            w.update(elapsed_ns=w['steps']*budget.NS, compute_ns=w['steps']*budget.NS,
+                     training=TrainingCost('dense', name, price, warmup).report(w['steps']))
+        self.rows['actual']['resources'] = dict(wall_hours=7/3600, checkpoint_before_timeout_seconds=3)
+        result = budget.budget(None, ['pilot', 'actual'], flops=127, hours=9/3600)
+        self.assertEqual(result['target_flops'], '120')
+        cap = result['matched_capacity']
+        self.assertEqual((cap['status'], cap['flops'], cap['minimum_flops']), ('estimated', '60', '30'))
+        self.assertEqual(cap['unchecked_disk'], ['pilot', 'actual'])
+        self.assertEqual([(r['run'], r['limit'], r['max_steps'], r['planned_steps'], r['planned_units'])
+                          for r in cap['runs']], [('pilot', 'hours', 9, 4, 32), ('actual', 'checkpoint', 4, 3, 24)])
+        self.rows['actual']['resources'] = dict(wall_hours=1/3600)
+        exact = budget.budget(None, ['pilot', 'actual'], flops=120)['matched_capacity']
+        self.assertEqual(exact['flops'], '30')
+        self.rows['actual']['work_report']['outside_ns'] = 1
+        failed = budget.budget(None, ['pilot', 'actual'], flops=120)['matched_capacity']
+        self.assertEqual(failed['runs'][1]['limit'], 'wall')
+        self.assertEqual((failed['status'], failed['flops']), ('insufficient', None))
+        self.assertNotIn('planned_steps', failed['runs'][0])
+
+    def test_unmeasured_checkpoint_cannot_support_a_matched_recommendation(self):
+        self.rows['pilot'] = observation('pilot', 2, schedule={'checkpoint': 4})
+        result = budget.budget(None, ['pilot'], flops=100)
+        self.assertEqual(result['target_flops'], '100')
+        cap = result['matched_capacity']
+        self.assertEqual((cap['status'], cap['flops']), ('unknown', None))
+        self.assertIsNone(cap['runs'][0]['max_steps'])
+        self.assertEqual(cap['runs'][0]['limit'], 'unmeasured')
+
+    def test_matching_preserves_rotation_and_verifies_only_the_chosen_ceiling(self):
+        for key in ('pilot', 'actual'):
+            self.rows[key] = observation(key, 3, schedule={'save': 2})
+            self.rows[key]['work_report']['window']['format'] = work.PERIODIC
+            p = self.rows[key]['work_report']['window']['phases']['save']
+            p.update(retained_bytes=5, keep_last=1, offset=0, skip_last=False)
+            work.validate(self.rows[key]['work_report']['window'])
+            self.rows[key]['resources'] = dict(disk_gb=9e-9)
+        result = budget.budget(None, ['pilot'], flops=100)
+        cap = result['matched_capacity']
+        self.assertEqual((cap['status'], cap['flops'], cap['unchecked_disk']), ('estimated', '50', []))
+        self.assertEqual(cap['runs'][0]['limit'], 'disk')
+        self.assertEqual(cap['runs'][0]['max_steps'], 3)
+        self.assertEqual(result['runs'][0]['planned_steps'], 8)
+        with self.assertRaisesRegex(ProjectError, 'Expected 100'):
+            budget.budget(None, ['pilot'], flops=100, verify=['actual'])
+
     def test_forecast_checks_data_and_math_threads_without_disclosing_values(self):
         actual = self.rows['actual']
         for key in ('inputs', 'omp_threads', 'mkl_threads', 'openblas_threads'):
