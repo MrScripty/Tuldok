@@ -27,3 +27,16 @@ CPU stand-in, CUDA hidden and private PostgreSQL. Include a smaller
 estimate checked against new timed work when possible. Report actual
 forecast errors separately from arithmetic. Host load is uncontrolled.
 No GPU training, throughput or free-space claim.
+
+### Managed check fixed before the three trials
+
+Use [the toy CPU decoder](g48_decoder.py) with scheduled validation
+every 40 timed steps and additive snapshots every 100. Measure
+160, 120 and 320 steps at batch and context (8,96), (16,96) and
+(8,48), with five warmup steps per arm. Start at six trillion
+estimated training FLOPs and 12 seconds per run. Save both forecasts
+before training the three alternatives. Require exact matched totals,
+unchanged projections, report whether each duration fits and check
+scheduled storage. This short forecast exercise has no speed threshold.
+Use one thread per fit, a 4 GiB cap without swap, a 60-second
+per-command stop and no reserved data.
