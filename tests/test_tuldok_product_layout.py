@@ -43,6 +43,48 @@ class Layout(unittest.TestCase):
         options = dict(recover_from=self.peer, expect_inventory=self.pin)
         return v1.restore_products(self.source, self.target, **{**options, **changes})
 
+    def test_earlier_output_changed_while_copying_next_batch_cannot_publish(self):
+        rows = self.inventory['products']
+        for i in range(15):
+            key = f'{i:032x}'
+            (self.source/key).mkdir()
+            rows.append(dict(rows[1], run_id=key, reference=f'recipes/trial{i}'))
+        self.manifest.write_text(json.dumps(self.inventory))
+        self.pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        v1.select_saved_products(self.source, self.peer, runs=[EMPTY])
+        last = rows[-1]['run_id']
+        copy = saved_products._copy
+
+        def damage(directory, target, transfer=None):
+            if target.name == last:
+                (self.target/FIT/'weights').write_bytes(b'corrupt!')
+            copy(directory, target, transfer)
+
+        for method in ('select', 'restore'):
+            with self.subTest(method=method):
+                self.target = self.home/method
+                with patch.object(saved_products, '_copy', damage), self.assertRaises(v1.Error):
+                    if method == 'select':
+                        v1.select_saved_products(self.source, self.target, recipes=True)
+                    else:
+                        self.recovery()
+                self.assertEqual((self.target/FIT/'weights').read_bytes(), b'corrupt!')
+                self.assertFalse((self.target/'products.json').exists())
+                self.assertEqual((self.fit/'weights').read_bytes(), b'original')
+
+    def test_undeclared_destination_entry_prevents_publication(self):
+        copy = saved_products._copy
+
+        def add_entry(directory, target, transfer=None):
+            copy(directory, target, transfer)
+            if target == self.target/FIT:
+                (self.target/'unexpected').mkdir()
+
+        with patch.object(saved_products, '_copy', add_entry), self.assertRaises(v1.Error):
+            v1.select_saved_products(self.source, self.target, recipes=True)
+        self.assertTrue((self.target/'unexpected').is_dir())
+        self.assertFalse((self.target/'products.json').exists())
+
     def test_reassemble_incomplete_transfers_offline(self):
         shutil.copytree(self.source, self.peer)
         (self.peer/EMPTY).rmdir()
