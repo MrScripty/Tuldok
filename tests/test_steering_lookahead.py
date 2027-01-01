@@ -1,0 +1,80 @@
+"""Check the one-extra-attempt policy and the matched control."""
+from importlib import metadata, util
+from itertools import combinations
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+
+class Lookahead(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                raise unittest.SkipTest('Use a CPU-only PyTorch interpreter.')
+            metadata.version('numpy')
+            metadata.version('safetensors')
+        except metadata.PackageNotFoundError as exc:
+            raise unittest.SkipTest('Use the model family CPU environment.') from exc
+        import numpy, torch, safetensors  # Keep native modules loaded when restoring the fixture imports.
+        root = Path(__file__).resolve().parents[1]/'examples/model-families'
+        paths = [str(root/name) for name in ('coasting', 'code', 'timing')]
+        with patch.dict(sys.modules), patch.object(sys, 'path', paths+sys.path):
+            spec = util.spec_from_file_location('lookahead', root/'lookahead/lookahead_eval.py')
+            cls.policy = util.module_from_spec(spec)
+            spec.loader.exec_module(cls.policy)
+
+    def test_compare_against_all_equal_size_subsets_and_include_unchanged_rows(self):
+        import numpy as np
+        base = np.array([4., 1., 3., 2.])
+        cheap = np.array([1., 1., 8., 0.])
+        early = np.array([True, False, True, True])
+        for count in range(4):
+            actual = self.policy.matched(base, cheap, early, count)
+            outcomes = []
+            for selected in combinations([0, 2, 3], count):
+                outcome = base.copy()
+                outcome[list(selected)] = cheap[list(selected)]
+                outcomes.append(outcome)
+            np.testing.assert_allclose(actual, np.mean(outcomes, axis=0))
+        np.testing.assert_array_equal(self.policy.matched(base, base, ~np.ones(4, bool), 0), base)
+        with self.assertRaises(ValueError):
+            self.policy.matched(base, cheap, early, 4)
+
+    def test_rejection_preserves_original_veto_but_never_retries(self):
+        import torch
+        calls = []
+
+        def decisions(net, x, v, tick):
+            # Reject a cheap first coast. At the next opportunity the intact veto fires.
+            return torch.full_like(x, tick < 0 and len(calls) > 0, dtype=torch.bool), x.sign().long()
+
+        def loss(net, x, v, available):
+            calls.append(available)
+            return torch.full_like(x, 0. if available else 1.)
+
+        states = torch.tensor([[.01, 0.], [-.01, 0.]])
+        with patch.object(self.policy, 'decisions', decisions), patch.object(self.policy, 'next_cost', loss):
+            result = self.policy.rollout(None, states, 'lookahead')
+        self.assertEqual(calls, [True, False])
+        self.assertEqual(result['offer'].tolist(), [0])
+        self.assertEqual(result['first'].tolist(), [1])
+        self.assertEqual(result['actions'][0].tolist(), [1, 0]+[1]*8)
+        self.assertEqual(result['extra_calls'], 6)
+
+    def test_never_reconsider_a_rejected_skip(self):
+        import torch
+
+        def decisions(net, x, v, tick):
+            return torch.zeros_like(x, dtype=torch.bool), x.sign().long()
+
+        def loss(net, x, v, available):
+            return torch.full_like(x, 0. if available else 1.)
+
+        states = torch.tensor([[.01, 0.], [-.01, 0.]])
+        with patch.object(self.policy, 'decisions', decisions), patch.object(self.policy, 'next_cost', loss):
+            result = self.policy.rollout(None, states, 'lookahead')
+        self.assertEqual(result['offer'].tolist(), [0])
+        self.assertEqual(result['first'].tolist(), [10])
+        self.assertEqual(result['extra_calls'], 6)
