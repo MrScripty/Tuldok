@@ -4855,8 +4855,9 @@ A current product is **out of date** when:
   benchmark recipes. Whole-project status checks all current products. Each
   check walks the relevant trees again. Hashing streams in 1 MiB chunks.
   A process reuses a file hash only while the path, device, inode, size,
-  modification time and change time match. Its temporary SQLite index has a
-  2 MiB page cache and a 64 MiB size limit. If full or unavailable, Tuldok
+  modification time and change time match. The first 16,384 paths stay in
+  memory. Additional paths use a temporary SQLite index with a 2 MiB
+  page cache and a 64 MiB size limit. If full or unavailable, Tuldok
   hashes uncached files on demand and retains any usable entries. A new
   process starts cold. The index never travels with a project.
   Use a local filesystem with reliable nanosecond change times. Keep products
