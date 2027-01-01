@@ -7249,6 +7249,13 @@ ranges show the smallest and largest means after dropping one seed or
 case. They are unavailable for a single member. They are sensitivity
 checks. They do not give confidence intervals.
 
+For each candidate the terminal shows how many matched seeds were
+better, worse or tied on that metric. The largest gain and loss
+name the lowest seed attaining each extreme, when present. The sign
+is always candidate minus baseline. A negative change is a gain for
+lower-is-better metrics. These counts describe the recorded fits and
+do not establish independence.
+
 `--json` and Python include run identities in `runs` by increasing
 seed, absolute scores in `levels` and a `comparisons` entry per
 candidate in the requested order. The `by_seed` lists follow the

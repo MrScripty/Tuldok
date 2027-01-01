@@ -3603,6 +3603,20 @@ def _compare_saved_seeds(arguments):
     return 0
 
 
+def _print_seed_outcomes(report, row):
+    higher = report['better'] == 'higher'
+    counts = row['seed']
+    gains = counts['positive' if higher else 'negative']
+    losses = counts['negative' if higher else 'positive']
+    print(f"  Matched seeds · {gains} better · {losses} worse · {counts['tied']} tied")
+    changes = list(zip(row['by_seed'], report['runs'], strict=True))
+    for label, count, choose in [('gain', gains, max if higher else min),
+                                 ('loss', losses, min if higher else max)]:
+        if count:
+            delta, run = choose(changes, key=lambda change: change[0])
+            print(f"  Largest {label} · seed {run['seed']} · {delta:+.6g}")
+
+
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
     scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
@@ -3611,6 +3625,7 @@ def _print_seed_comparison(report):
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:
         print(f"{row['candidate']} minus {report['arms'][1]} · mean {row['mean']:+.6g}")
+        _print_seed_outcomes(report, row)
         for axis in ('seed', 'case'):
             bounds = row[axis]['omit_one_range']
             if bounds:
