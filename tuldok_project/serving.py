@@ -112,6 +112,7 @@ class Session:
         self.tail = collections.deque()  # (bytes) of the output's last TAIL_BYTES
         self.tail_size = 0
         self.exited = threading.Event()
+        self.exit_recorded = False  # protected by the supervisor lock
         self.stopping = threading.Event()   # set by a stop; a process started after it is stopped at once
         self.runtime_lock = threading.Lock()
         self.runtime = {}                # the backend's own: process, pipes, threads
@@ -604,7 +605,13 @@ class Supervisor:
                 word = 'signal ' + str(-status) if isinstance(status, int) and status < 0 else f'exit status {status}'
                 problem = f'The served process ended ({word}).'
                 session.state, session.problem, session.reason, session.ended_at = 'failed', problem, problem, _now()
+            self._record_exit(session)
+
+    def _record_exit(self, session):
+        """With the lock held, publish the drained log tail once, even if close won the race."""
+        if not session.exit_recorded:
             self._write(session)
+            session.exit_recorded = True
 
     # ---------------------------------------------------------------- stopping
 
@@ -627,7 +634,8 @@ class Supervisor:
         if session.launch is not None:
             BACKENDS[session.backend].stop(session)
         with self._lock:
-            self._write(session)
+            # The exit callback owns the final write. A concurrent close may
+            # already have handed the session directory back to its caller.
             return session.to_dict()
 
     def close(self):
@@ -643,6 +651,13 @@ class Supervisor:
         for session in list(self._sessions.values()):   # a failed one may still be being stopped
             if session.launch is not None and not session.exited.is_set():
                 BACKENDS[session.backend].stop(session)
+
+        # The local backend signals process exit after draining the log but
+        # before calling _on_exit. Finish that handoff if it is still pending.
+        with self._lock:
+            for session in self._sessions.values():
+                if session.exited.is_set():
+                    self._record_exit(session)
 
     # ---------------------------------------------------------------- requests
 
