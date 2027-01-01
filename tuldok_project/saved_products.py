@@ -3,6 +3,7 @@ from bisect import bisect_left
 from collections import deque
 from contextlib import contextmanager
 from functools import partial
+import errno
 import hashlib
 import json
 import os
@@ -101,6 +102,18 @@ def copy_file(directory, name, target, size):
     """Copy a bounded regular file below an open directory without following links."""
     with folder.regular_file(directory, name, size) as source, target.open('xb') as out:
         remaining = size
+        if size >= integrity.CHUNK and hasattr(os, 'copy_file_range'):
+            while remaining:
+                try:
+                    copied = os.copy_file_range(source, out.fileno(), min(remaining, 8*integrity.CHUNK))
+                except OSError as exc:
+                    if exc.errno not in {errno.EXDEV, errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL}:
+                        raise
+                    break
+                if not copied:
+                    break
+                remaining -= copied
+        # Both descriptors are positioned after any successful kernel transfers.
         while remaining:
             chunk = os.read(source, min(remaining, integrity.CHUNK))
             if not chunk:
@@ -111,20 +124,73 @@ def copy_file(directory, name, target, size):
             raise OSError(f'Output {name!r} grew during the copy.')
 
 
-def _copy(directory, target):
+def _copy(directory, target, transfer=None):
     target.mkdir(mode=0o700)
     for name in os.listdir(directory):
         info = os.stat(name, dir_fd=directory, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
             child = os.open(name, folder.DIRECTORY_FLAGS, dir_fd=directory)
             try:
-                _copy(child, target / name)
+                _copy(child, target / name, transfer)
             finally:
                 os.close(child)
         elif stat.S_ISREG(info.st_mode):
-            copy_file(directory, name, target / name, info.st_size)
+            (transfer or copy_file)(directory, name, target / name, info.st_size)
         else:
             raise OSError(f'Cannot save link or special file {name!r}.')
+
+
+def _copy_and_hash(directory, name, target, size):
+    copy_file(directory, name, target, size)
+    # Warm only the destination. The final tree walk still checks file identity.
+    integrity.file_digest(target)
+
+
+@contextmanager
+def _transfers():
+    """Keep at most three large leaves outstanding, even across directory boundaries."""
+    try:
+        workers = min(3, len(os.sched_getaffinity(0))-1)
+    except OSError:
+        workers = 0
+    if workers < 1:
+        yield copy_file
+        return
+
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    pending = {}
+
+    def collect():
+        # A large dataset can take longer than several later checkpoints.
+        wait(pending.values(), return_when=FIRST_COMPLETED)
+        for fd, job in list(pending.items()):
+            if job.done():
+                job.result()
+                del pending[fd]
+                os.close(fd)
+
+    def submit(directory, name, target, size):
+        if size < integrity.CHUNK:
+            return copy_file(directory, name, target, size)
+        if len(pending) == workers:
+            collect()
+        # The traversal can close its parent before this worker starts.
+        fd = os.dup(directory)
+        pending[fd] = None
+        try:
+            pending[fd] = pool.submit(_copy_and_hash, fd, name, target, size)
+        except RuntimeError as exc:
+            raise OSError('Cannot start an output copy worker.') from exc
+
+    try:
+        with ThreadPoolExecutor(workers, thread_name_prefix='tuldok-copy') as pool:
+            yield submit
+            while pending:
+                collect()
+    finally:
+        # Shutdown joins all workers before releasing even a failed submission's fd.
+        for fd in pending:
+            os.close(fd)
 
 
 def _verify_run(root, item, *, record=None, on_entry=None, ahead=None):
@@ -161,13 +227,20 @@ def _publish(destination, project_id, rows, protected, *, inputs=None, before_pu
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
     protected.extend(Path(row['directory']).resolve() for row in rows)
     with _destination(destination, protected, raw) as target:
-        for row in rows:
-            directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
-            try:
-                _copy(directory, target / row['run_id'])
-            finally:
-                os.close(directory)
-            _verify_run(target, row)
+        # Start shared data early without changing the requested inventory order.
+        ordered = sorted(rows, key=lambda r: not r['reference'].startswith('datasets/'))
+        # Check bounded groups so one corrupt run cannot waste a whole large export.
+        for start in range(0, len(ordered), 16):
+            batch = ordered[start:start+16]
+            with _transfers() as transfer:
+                for row in batch:
+                    directory = os.open(row['directory'], folder.DIRECTORY_FLAGS)
+                    try:
+                        _copy(directory, target / row['run_id'], transfer)
+                    finally:
+                        os.close(directory)
+            for row in batch:
+                _verify_run(target, row)
         if before_publish is not None:
             before_publish()
     return inventory
