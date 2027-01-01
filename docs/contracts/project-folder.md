@@ -8118,12 +8118,20 @@ interrupted committed recipe locally, run
 tu run FOLDER RUN --verify-checkpoints
 ```
 
-This reads the eight newest published slots, newest first, charging
-at most 8 GiB of state across the request. A failed hash counts toward
-the limit. An oversized slot is skipped and smaller earlier slots can
-still be checked. Nothing is deserialized or staged. The project is
-closed before reading state. Keep the files stationary. A busy or
-unrecognizable checkpoint directory prevents a trustworthy inventory.
+This checks up to eight published slots. It allocates the 8 GiB
+state budget newest first and returns results in that order.
+A failed hash counts toward the limit. An oversized slot is skipped
+and smaller earlier slots can still be checked. With at least two
+eligible states of 64 MiB or more and two available CPUs, the check
+can read two states concurrently. Nothing is deserialized or staged.
+The project is closed before reading state.
+
+After hashing, the check reopens the slots to confirm their receipts
+and file metadata. A changed state loses its verified identity.
+A busy, unrecognizable or replaced checkpoint directory prevents
+a trustworthy inventory.
+Keep files stationary. These checks can detect changes during review,
+but files can still change after their final check.
 
 With `--json`, the run includes `checkpoint_check` in place of the
 unchecked `recovery` listing. [Python returns the same check](script-v1.md#check-recent-training-checkpoints).

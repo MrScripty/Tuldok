@@ -70,6 +70,14 @@ answers. Neither task reached the target of a 10% reduction against
 the faster direct Python control. Both supplied the starting inputs
 and excluded the time to prepare the direct readers.
 
+[Reviewing two decoder checkpoints](r43-multiple-saves.md) took
+403 ms by median on two logical CPUs, down from 772 ms. Direct Python
+with both paths supplied took 389 ms. The review now detects a state
+or receipt changed during another hash and a replaced inventory
+directory. These timings cover verification alone. The recovery
+comparison still needs to include selecting a safe parent and
+resuming through the first new update.
+
 ## Evidence and remaining checks
 
 1. **Protect runs.** The [issue register](issues.md) records regression
