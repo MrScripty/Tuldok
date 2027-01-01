@@ -913,6 +913,9 @@ def _parser(only=None):
     seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
+    seeds.add_argument('--verify-inputs', action='store_true', help='verify all recorded input trees and fit settings')
+    seeds.add_argument('--expect-inventory', metavar='SHA256', action='append',
+                       help='verify inputs and require this products.json digest')
     seeds.add_argument('--json', action='store_true', help='include every seed difference and saved run identity')
     conditions = commands.add_parser('compare-saved-conditions', help='compare paired changes by group offline')
     switches = commands.add_parser('compare-saved-switches', help='separate two changes in a paired gap offline')
@@ -3492,18 +3495,28 @@ def _compare_saved_seeds(arguments):
     if arguments.metrics and len(arguments.metrics) != 1:
         print('Give all outcomes together in one --metrics option.', file=sys.stderr)
         return 1
+    if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
+        print('Give --expect-inventory once.', file=sys.stderr)
+        return 1
     try:
         compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
         report = compare(arguments.project, arguments.directory, arguments.benchmark,
                          arguments.metrics[0] if arguments.metrics else arguments.metric,
                          arms=arguments.arms, seed_key=arguments.seed_key,
-                         limit=arguments.limit, arm_type=arguments.arm_type)
+                         limit=arguments.limit, arm_type=arguments.arm_type,
+                         verify_inputs=arguments.verify_inputs,
+                         expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
     if arguments.json:
         _compact_json(report, ensure_ascii=True, allow_nan=False)
         return 0
+    if trace := report.get('verified_inputs'):
+        print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
+              f"products.json SHA-256 {trace['inventory_sha256']}")
+        for group in report['fit_inputs']['identical_fit_trees']:
+            print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
     if 'metrics' in report:
         for metric in report['metrics']:
             _print_seed_comparison(dict(report, **metric))
@@ -3514,7 +3527,8 @@ def _compare_saved_seeds(arguments):
 
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, fit lineage unverified")
+    scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+    print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {scope}")
     for arm, level in report['levels'].items():
         print(f"  {arm} · mean {level['mean']:.6g}")
     for row in report['comparisons']:

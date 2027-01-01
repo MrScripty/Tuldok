@@ -279,6 +279,26 @@ for metric in report["metrics"]:
               pair["unanimous_regressions"], pair.get("primary_overlap"))
 ```
 
+For a complete export saved with `--with-lineage`, request the
+[recorded input checks](project-folder.md#verify-the-inputs-behind-a-seed-comparison)
+with either `compare_saved_seeds` or `compare_saved_seed_metrics`.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_seeds(
+    project, directory, "span-validation", "nll",
+    arms=["window", "0", "32"], arm_type="integer", verify_inputs=True,
+)
+print(report["verified_inputs"]["inventory_sha256"])
+for evaluation, fit in report["fit_inputs"]["by_evaluation"].items():
+    print(evaluation, fit["run_id"], fit["commit"])
+```
+
+The added `verified_inputs` follows `verify_saved_benchmark_inputs` and
+includes the digest of the inventory used for the comparison. Passing
+`expect_inventory=digest` enables the checks and requires the given SHA-256.
+
 The `tuldok_saved_seed_metrics_v1` report shares the ordered `runs`,
 `arms`, seed setting, benchmark and provenance of
 [the single-metric comparison](project-folder.md#compare-saved-seeds-offline).

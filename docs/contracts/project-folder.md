@@ -7226,6 +7226,40 @@ descriptive. A recorded seed does not prove independence. The export
 cannot verify training lineage or prove that the arm setting was
 the only difference. Use live `uncertainty` for fit-level inference.
 
+##### Verify the inputs behind a seed comparison
+
+First save a complete copy with `tu products "$PROJECT" --save-to "$copy" --with-lineage`.
+Keep the Git history for the evaluation and fit revisions. Then run
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
+  --arms window 0 32 --arm-type integer --verify-inputs --json
+```
+
+The same option works with `--metrics`. To require a particular copy,
+supply `--expect-inventory "$DIGEST"` once with a separately recorded
+lowercase SHA-256 of `products.json`. This also enables verification.
+
+The comparison checks each evaluation and every distinct upstream output
+tree in its recorded graph. It checks the fit's input links against the
+recipe and compares execution definitions including resolved settings
+when the fit and evaluation commits differ. The JSON report adds
+`verified_inputs` with the project ID, scope, root run IDs, products and
+`inventory_sha256`. Unrelated output trees are outside the check.
+Missing links, damaged files or a changed inventory fail with exit code
+1 and no report. Omit both options for descriptive use of partial copies.
+
+The report also maps each evaluation run ID to a saved fit identity in
+`fit_inputs.by_evaluation`. Inspect `fit_inputs.identical_fit_trees` for
+groups of fit run IDs with matching output digests. This compares the
+complete fit output. Two identical models may have different logs.
+Historical fit manifests, recipe definitions and external settings share
+one additional 64 MiB allowance across all older revisions.
+
+These checks depend on trusted records. They cannot establish who made
+the export, which inputs the trainer actually used, or whether the fits
+were independent. The report keeps `fit_lineage_verified` false.
+
 ##### Compare mean losses with losses on every seed
 
 Use `--metrics` in place of the single metric argument to see
