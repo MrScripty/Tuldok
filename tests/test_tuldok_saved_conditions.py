@@ -1045,7 +1045,52 @@ class Conditions(unittest.TestCase):
         self.assertEqual(report, self.single(case_subset=dict(prefix='base-', count=2), follow=True))
         with self.assertRaisesRegex(v1.Error, 'readings'):
             self.single(case_subset=selection, reading_limit=39)
+        details = paired['difference']['ranking'].pop('case_details')
+        self.assertEqual([row['case'] for row in details], ['base-1'])
         self.assertEqual(self.single(case_subset=selection, reading_limit=40)['paired_change']['paired_subset'], paired)
+
+    def test_paired_prefixes_trace_lost_benefits_across_pairs(self):
+        selection = self.speed_panels()
+        doc = json.loads(self.definition.read_bytes())
+        doc['metrics'].append(dict(doc['metrics'][1], id='alternate'))
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for data in self.files:
+            data['values'].extend([dict(r, metric='alternate', value=r['value']+
+                                        {'fast-1': -1, 'fast-2': 5}.get(r['case'], 0))
+                                   for r in data['values'] if r['metric'] == 'error'])
+        self.save()
+        report = v1.compare_saved_seed_metrics(
+            self.project, self.outputs, 'score', ['error', 'after', 'alternate'], arms=['arm', 'y'],
+            paired_change='within-arm', metric_pairs=[['error', 'after'], ['error', 'alternate']],
+            case_subset=selection, follow=True, limit=1)
+        first, other = [r['paired_subset']['difference']['ranking'] for r in report['paired_changes']]
+        self.assertEqual(first['regressions'], [dict(case='base-1', paired_case='fast-1', mean=-4.,
+                                                      worse=2, tied=0, better=0)])
+        self.assertEqual(first['unanimous_regressions'], 1)
+        self.assertEqual(other['regressions'][0]['case'], 'base-2')
+        self.assertEqual(other['case_details'], [dict(case='base-1', paired_case='fast-1', regression_rank=None,
+                                                       mean=1., by_seed=[1., 1.], baseline=[0., 0.], candidate=[1., 1.])])
+        named = self.single(case_subset=selection, case_ids=['base-2', 'base-1'])
+        kept, lost = named['paired_change']['paired_subset']['difference']['ranking']['case_details']
+        self.assertEqual((kept['case'], kept['regression_rank'], kept['baseline'], kept['candidate']),
+                         ('base-2', None, [6., -2.], [6., -2.]))
+        self.assertEqual((lost['case'], lost['regression_rank'], lost['by_seed']), ('base-1', 1, [-4., -4.]))
+
+    def test_paired_prefixes_preserve_hidden_declines_under_a_higher_direction(self):
+        selection = self.speed_panels('higher')
+        for data, loss in zip(self.files, (1, -1), strict=True):
+            for row in data['values']:
+                row['value'] = 1e18 if row['metric'] == 'after' else loss*float(row['case'] == 'fast-1')
+        self.save()
+        change = self.single(case_subset=selection, case_ids=['base-1'])['paired_change']['paired_subset']
+        ranking = change['difference']['ranking']
+        self.assertEqual(ranking['regressed_cases'], 0)
+        case, = ranking['case_details']
+        self.assertEqual(case['baseline'], case['candidate'])
+        self.assertEqual(case['by_seed'], [1., -1.])
+        self.assertEqual(ranking['seed_disagreement']['largest_hidden_loss'],
+                         dict(case='base-1', paired_case='fast-1', mean=0., by_seed=[1., -1.]))
 
     def test_paired_prefix_direction_cli_and_winner_changes(self):
         selection = self.speed_panels('higher')
@@ -1065,6 +1110,7 @@ class Conditions(unittest.TestCase):
         text = run(*args, *prefix, database=False).stdout
         self.assertIn("Matched 'fast-'", text)
         self.assertIn('difference in improvement +4', text)
+        self.assertIn('0 cases with less improvement', text)
         self.assertIn('Winner changed on seeds 2', text)
         for bad in (prefix[-2:], (*prefix, *prefix[-2:])):
             cmd = run(*args, *bad, '--json', database=False)

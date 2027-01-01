@@ -1257,7 +1257,7 @@ def _with_paired_change(spec):
         'else': dict(properties=dict(arms=dict(minItems=3))),
     }]
     args['properties']['case_subset']['properties']['paired_prefix'] = dict(
-        type='string', minLength=1, description='Match nonempty case suffixes in another within-arm condition.')
+        type='string', minLength=1, description='Match nonempty case suffixes within one arm. Rank losses of benefit under paired_subset.difference.ranking.')
     args['allOf'].append({
         'if': dict(required=['case_subset'], properties=dict(case_subset=dict(required=['paired_prefix']))),
         'then': dict(required=['paired_change'], properties=dict(paired_change=dict(const='within-arm'))),
