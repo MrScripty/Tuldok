@@ -735,13 +735,23 @@ tu map-results "$LIBRARY" --products "$new" "$NEW_SHA256" --include-runs
 ```
 
 Reopen the project with that library. In **Map → Research library**,
-search for **Recorded runs** or paste a full run ID. **Produced this run**
+search for **Recorded runs** or paste a full run ID. **Produced the searched run**
 identifies the matching project revision. Other results can be analyses
 that cite the run. Choose **Subject model** to follow an evaluation to
 its fit. Each **Inputs** button follows one recorded producer. **Used by**
-goes back to consumers. **Open recipe** visits a matching model when its
-project, commit and reference identify a single entry in that library.
-Several runs can use the same recipe, so check the full ID.
+lists each recorded input role across inventories in the same Map file
+and project. A second export of the same link counts once. For example,
+open a later evaluation and follow its subject to a reused fit. You can
+now see the original evaluation alongside the later one. Select either
+to inspect its exact run.
+
+**Open recipe** keeps the full run ID selected even when the same recipe
+ran twice at that revision. **View recipe design** identifies a recipe
+without promising a match to a recorded run. If a consumer is outside
+the current study and no single producing study can be identified, the
+Map shows its ID without choosing a destination. Expand **Output and
+inventory digests** to see the distinct exports that contain the run.
+The Map can only show uses included in the saved inventories.
 
 This option keeps complete private inventories in the Map, including
 references, run IDs, subjects, commits, output digests and input roles
