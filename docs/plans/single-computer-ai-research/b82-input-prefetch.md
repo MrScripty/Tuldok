@@ -37,3 +37,21 @@ one CPU separately to detect slowdowns over 10%. Keep prototypes
 that miss the release criterion in a private bundle for diagnosis.
 Do not infer human time or reference-scale acceptance from pilot
 performance. Retain the runner, exact revisions and all results.
+## Follow-up protocol before changing the schedule
+
+The initial two-worker reader missed the two-CPU threshold on four
+of six comparisons with the existing reader. The plume pilot includes
+four evaluation trees of about 8 MB each. A score read can start
+its own worker pool while the two new workers are still busy.
+
+Test a shared queue with one helper on two CPUs. The caller reads
+scores serially while the helper is active and takes remaining
+input work when it finishes. Reuse the same file limits and full
+verification. Compare the revised schedule against the released
+reader and both direct methods again, using the same driver, CPU
+limits and thresholds. Preserve the first trial. Treat results
+as exploratory because the earlier timings informed the change.
+Do not attribute differences between trials to the worker count
+alone. Check the combined change for a slowdown over 10% on one
+CPU and for exactly matching answers. If the two-CPU target is
+missed, retain both trial revisions separately from released code.
