@@ -171,6 +171,10 @@ def _transfers():
 
     def submit(directory, name, target, size):
         if size < integrity.CHUNK:
+            # Use the caller while the workers are busy. The final walk
+            # still checks identity and re-reads any changed destination.
+            if pending:
+                return _copy_and_hash(directory, name, target, size)
             return copy_file(directory, name, target, size)
         if len(pending) == workers:
             collect()
