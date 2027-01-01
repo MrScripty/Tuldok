@@ -7388,6 +7388,18 @@ Inspect individual groups before attributing a finding to one readout.
 
 The request shares the 64 MiB results and 200,000 selected reading
 limits across all outcomes. Any failed check stops the entire request.
+Multiply evaluations by declared cases by selected metrics for a
+lower bound. A panel of 64 evaluations × 512 cases × 8 metrics needs
+at least 262,144 readings. Tuldok can refuse it before parsing scores.
+Grouped readings may still exceed the budget during parsing. Reducing
+`--limit` only shortens the displayed rankings.
+
+For separate descriptive questions, select fewer outcomes per request
+and pin the same inventory. Keep each before/after pair together.
+Separate requests cannot establish joint regression counts or provide
+a common correction for multiple tests. Each request still needs
+the results files to fit within the byte limit.
+
 See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
 
 ##### Which arm benefits more from a change?
