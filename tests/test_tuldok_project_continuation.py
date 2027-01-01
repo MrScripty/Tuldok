@@ -606,8 +606,13 @@ if step == 2:
             self.assertNotEqual(error.returncode, 0)
             self.assertEqual(error.stdout, '')
         (traces[middle].parent/'continuation.json').write_text('{}')
-        with self.assertRaises(ProjectError):
+        with self.assertRaisesRegex(ProjectError, middle):
             v1.check_restart_trace(self.folder, finished, control, through=10)
+        stale = self.cli('run', self.folder, score, '--check-trace', control, '10', '--json')
+        self.assertEqual(stale.returncode, 1)
+        self.assertEqual(stale.stdout, '')
+        self.assertIn(middle, stale.stderr)
+        self.assertIn('continuation.json', stale.stderr)
 
     def test_scored_cases_follow_both_checkpoint_selections(self):
         middle, later, finished = self.score_after_two_stops()

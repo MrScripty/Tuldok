@@ -9,7 +9,7 @@ import time
 
 from tuldok_log import checkpoints
 
-from . import documents, folder, launcher, snapshot
+from . import documents, folder, integrity, launcher, snapshot
 from .errors import ProjectError
 
 _FLAGS = ('--resume-from', '--step', '--identity')
@@ -381,12 +381,21 @@ def prepare(project, prepared, choice):
 
 def confirm(output, choice):
     """The trainer attests to restoration. This cannot prove the semantics of arbitrary Python."""
+    timings, _ = read_confirmation(output, choice)
+    return timings
+
+
+def read_confirmation(output, choice):
+    """Return validated timings and a private snapshot for checking a long read."""
+    limit = 4096
     try:
-        directory = os.open(output, folder.DIRECTORY_FLAGS)
-        try:
-            report = documents.decode(folder.read(directory, 'continuation.json', 4096))
-        finally:
-            os.close(directory)
+        with folder.relative_parent(output, 'continuation.json') as (directory, name), \
+                folder.regular_file(directory, name, limit) as fd, os.fdopen(fd, 'rb', closefd=False) as stream:
+            stamp = integrity._identity(os.fstat(fd))
+            raw = stream.read(limit + 1)
+            if len(raw) > limit or len(raw) != stamp[2] or integrity._identity(os.fstat(fd)) != stamp:
+                raise ValueError('The file changed during the read.')
+        report = documents.decode(raw)
     except (OSError, folder.Unsafe, ValueError, RecursionError) as exc:
         raise ProjectError(f'Cannot verify the trainer confirmation in continuation.json. {exc}', 'stale') from None
     if (report.get('parent_run') != choice['run'] or report.get('parent_checkpoint') != choice['identity']
@@ -395,7 +404,7 @@ def confirm(output, choice):
     timings = {'restore_seconds': _duration(report.get('restore_seconds'))}
     if 'construction_seconds' in report:
         timings['construction_seconds'] = _duration(report['construction_seconds'])
-    return timings
+    return timings, (stamp, raw)
 
 
 def _duration(elapsed):

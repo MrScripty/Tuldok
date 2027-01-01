@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from . import continuation, documents, folder, integrity
+from .errors import ProjectError
 
 MAX_BYTES = 512 << 20
 LINE_BYTES = 64 << 10
@@ -130,6 +131,14 @@ def _within(a, b, limits):
     return math.isclose(a, b, abs_tol=absolute, rel_tol=relative)
 
 
+def _confirmation(root, choice, run):
+    try:
+        _, snapshot = continuation.read_confirmation(root, choice)
+        return snapshot
+    except ProjectError as exc:
+        raise ProjectError(f'Run {run}. {exc}', exc.code) from None
+
+
 def compare(control, chain, through, tolerances=None):
     """Visit all attempts at each control step, including superseded observations."""
     if type(through) is not int or not 1 <= through < 2**63:
@@ -138,11 +147,12 @@ def compare(control, chain, through, tolerances=None):
     reports = []
     with ExitStack() as stack:
         baseline = _Trace(stack, Path(control), 'Control')
-        traces = []
+        traces, confirmations = [], []
         previous = None
         for root, item in chain:
             if previous:
-                continuation.confirm(root, previous)
+                snapshot = _confirmation(root, previous, item['run'])
+                confirmations.append((root, previous, item['run'], snapshot))
             start = previous['step'] if previous else 0
             previous = item['selected']
             stop = previous['step'] if previous else through
@@ -195,6 +205,10 @@ def compare(control, chain, through, tolerances=None):
         for trace, report in zip(traces, reports):
             report.update(sha256=trace.finish(), rows=trace.count)
         digest = baseline.finish()
+        for root, choice, run, snapshot in confirmations:
+            if _confirmation(root, choice, run) != snapshot:
+                raise ProjectError(f'The trainer confirmation in continuation.json changed for {run}. '
+                                   'Restore the original evidence and retry.', 'stale')
     status = 'different' if first_mismatch else 'within-tolerance' if first_difference else 'exact'
     return dict(format='tuldok_restart_trace_v1', status=status, control_sha256=digest, through=through,
                 retained_match=first_retained is None, first_retained_mismatch=first_retained,

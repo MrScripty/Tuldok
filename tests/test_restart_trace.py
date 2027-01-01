@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from tuldok_project import folder, restart_trace as traces
+from tuldok_project.errors import ProjectError
 
 
 class Trace(unittest.TestCase):
@@ -35,6 +36,53 @@ class Trace(unittest.TestCase):
 
     def compare(self, through=5, limits=None):
         return traces.compare(self.control, self.chain, through, limits)
+
+    def test_confirmation_must_survive_the_whole_comparison(self):
+        path = self.last.parent/'continuation.json'
+        raw = path.read_bytes()
+        copy = self.root/'copy'
+        line = traces._Trace.line
+
+        def change(reader):
+            if reader.label == 'Control' and reader.count == 3:
+                if action == 'edit':
+                    stat = path.stat()
+                    path.write_bytes(raw.replace(b'0.1', b'0.2'))
+                    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                elif action == 'replace':
+                    copy.write_bytes(raw)
+                    copy.replace(path)
+                else:
+                    path.unlink()
+                    if action == 'link':
+                        copy.write_bytes(raw)
+                        path.symlink_to(copy)
+            return line(reader)
+
+        for action in ('replace', 'edit', 'link', 'remove'):
+            with self.subTest(action=action), patch.object(traces._Trace, 'line', change):
+                with self.assertRaisesRegex(ProjectError, 'continuation.json') as failure:
+                    self.compare()
+                self.assertEqual(failure.exception.code, 'stale')
+            path.unlink(missing_ok=True)
+            path.write_bytes(raw)
+            self.assertEqual(self.compare()['status'], 'exact')
+
+    def test_confirmation_growth_after_open_cannot_bypass_the_limit(self):
+        path = self.last.parent/'continuation.json'
+        raw = path.read_bytes()
+        path.write_bytes(raw.ljust(4096))
+        self.assertEqual(self.compare()['status'], 'exact')
+        opened = os.fdopen
+
+        def grow(fd, *args, **kwargs):
+            if os.path.samestat(os.fstat(fd), path.stat()):
+                path.write_bytes(raw.ljust(4097))
+            return opened(fd, *args, **kwargs)
+
+        with patch.object(os, 'fdopen', grow), self.assertRaisesRegex(ProjectError, 'continuation.json'):
+            self.compare()
+        self.assertEqual(path.stat().st_size, 4097)
 
     def test_counts_digests_and_numeric_tolerances(self):
         result = self.compare()
