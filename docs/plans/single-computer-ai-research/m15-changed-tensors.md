@@ -33,3 +33,34 @@ the public saved API separately with full integrity checks, clearing
 file digest state before each call. Measure sharded scale and peak
 memory with the existing eight versus nine shard checker. Report
 limited scope. Scan-only timing cannot establish a researcher win.
+
+## Additional protocol before parallel work
+
+The first complete forward order missed the changed-decoder target.
+A prototype with direct views also required more time on FP16 in
+an exploratory check. Keep the existing conversions. Test a bounded
+helper processing one full piece while the caller processes another,
+only for large NumPy scans with at least two CPUs available. Retain
+the existing file handling, limits and exact arithmetic order, including
+for changed BF16 values and nonfinite inputs. Check refusal of a file
+replacement, worker exceptions and unavailable workers. Require no
+more than one outstanding task and under 128 MiB peak process RSS
+on the billion-parameter checker.
+
+Repeat both orders on CPUs 4 and 6. Include worker launch and join
+in every call. Give both direct methods two threads on the same CPUs.
+Use mapped PyTorch tensors as NumPy arrays with one task per tensor,
+either measuring with einsum or computing float64 dot products in
+blocks of 65,536 values. Include each file open and the per-layer
+results. Direct methods can assume stable, finite FP32 files. Keep
+one BLAS thread per task. Use the same M13 accuracy checks. Report
+both the faster parallel control and the faster of the one-CPU
+controls. Repeat the saved API check separately in each series.
+
+Require the same 10% reduction against released Tuldok on the changed
+decoder in both orders. A second gate applies to unchanged decoder
+and image. Flag more than 10% slower in both orders on either task.
+Check that the one-CPU and small scans avoid creating a pool.
+Report each miss, including the 10% competitive target. These
+exploratory comparisons use a shared desktop, with other activity
+on the GPU. No device load is requested by the benchmark.
