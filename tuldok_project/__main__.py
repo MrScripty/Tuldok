@@ -965,6 +965,8 @@ def _parser(only=None):
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
+    seeds.add_argument('--paired-prefix', metavar='PREFIX', action='append',
+                       help='match another set by case suffix with --case-prefix and --paired-change within-arm')
     seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds', 'within-arm'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
                             'within-arm compares outcomes on one arm (--arms SETTING VALUE). '
@@ -3748,6 +3750,11 @@ def _compare_saved_seeds(arguments):
         except ValueError:
             print('Give the expected number of cases after the prefix.', file=sys.stderr)
             return 1
+    if arguments.paired_prefix:
+        if len(arguments.paired_prefix) != 1 or not arguments.case_prefix or arguments.paired_change != ['within-arm']:
+            print('Use --paired-prefix once with --case-prefix and --paired-change within-arm.', file=sys.stderr)
+            return 1
+        options['case_subset']['paired_prefix'] = arguments.paired_prefix[0]
     if arguments.pair:
         if not arguments.paired_change:
             print('Use --pair with --paired-change describe, by-arm, within-arm or independent-seeds.', file=sys.stderr)
@@ -3798,6 +3805,8 @@ def _compare_saved_seeds(arguments):
     for change in changes:
         if change['positive_means'] == 'improvement':
             _print_within_arm(report, change)
+            if paired := change.get('paired_subset'):
+                _print_paired_subset(report, paired)
             continue
         _, base, candidate = report['arms']
         counts = change['seed']
@@ -3920,6 +3929,15 @@ def _print_seed_comparison(report):
                                                   case['by_seed'], strict=True):
                 print(f"    seed {run['seed']} · {prefix}{baseline} {base:.6g} · "
                       f"{prefix}{row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+
+
+def _print_paired_subset(report, paired):
+    prefix = report['case_subset']['paired_prefix']
+    print(f"  Matched {prefix!r} · mean improvement {paired['mean']:+.6g} · "
+          f"difference in improvement {paired['difference']['mean']:+.6g}")
+    if paired['opposite_indices']:
+        names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
+        print(f"  Winner changed on seeds {names}")
 
 
 def _switch_scores(report):

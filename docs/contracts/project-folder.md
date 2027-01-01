@@ -7779,6 +7779,24 @@ one setting value. It cannot select one arm out of a larger study.
 For two training arms use `by-arm`. With only two outcomes, list them
 in before and after order and omit `--pair`.
 
+To check whether the same policy change helps more at higher speed,
+match each start to its faster version in the same evaluation.
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" shift --arms signal clock \
+  --metrics near reverse --paired-change within-arm \
+  --case-prefix base- 2048 --paired-prefix fast- --expect-inventory "$pin"
+```
+
+Each prefix must select exactly 2,048 starts in this example. Use
+disjoint literal prefixes with identical nonempty suffixes and group
+labels. Tuldok checks the full reading budget and both selections
+in one pass. The difference is improvement on fast starts minus
+improvement on ordinary starts. A positive difference can mean a
+smaller loss. Check both improvements before choosing a policy.
+A winner change requires strictly opposite signs for the same fit.
+Case rankings and follow-up details still refer to the first prefix.
+
 Positive mean improvement always favors the second policy. Individual
 case differences are raw after minus before. Check the printed better
 direction when interpreting them. The worst cases can regress even

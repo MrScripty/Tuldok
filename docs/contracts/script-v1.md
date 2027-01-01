@@ -546,6 +546,32 @@ candidate means after. Explicit `metric_pairs` return `paired_changes`
 in request order. Follow uses the same cases from the first pair for
 every pair. See [the command example](project-folder.md#did-the-same-trained-models-do-better-under-a-different-policy).
 
+To measure how the policy effect changes under another condition,
+pair two sets of cases within each evaluation.
+
+```python
+report = v1.compare_saved_seed_metrics(
+    project, directory, "shift", ["near", "reverse"],
+    arms=["signal", "clock"], paired_change="within-arm",
+    case_subset=dict(prefix="base-", count=2048, paired_prefix="fast-"),
+    expect_inventory=pin,
+)
+first = report["paired_change"]
+second = first["paired_subset"]
+print(first["mean"], second["mean"], second["difference"]["mean"])
+print([report["runs"][i]["seed"] for i in second["opposite_indices"]])
+```
+
+Only `within-arm` accepts `paired_prefix`. Both disjoint prefixes must
+match the requested number of cases with identical nonempty suffixes
+and group labels. Each change gains a `paired_subset` containing the
+second improvement and its `difference` from the first. Both include
+`by_seed`, `mean` and `seed`. Tuldok combines the four readings per
+group before averaging, so subtracting rounded means can differ.
+`opposite_indices` excludes ties. Levels and rankings describe the
+first selection. Matching IDs cannot establish that the inputs really
+are comparable or that the observations are independent.
+
 ## Compare paired improvements
 
 For [two measurements of the same outcome](project-folder.md#which-arm-benefits-more-from-a-change)
