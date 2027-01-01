@@ -2937,6 +2937,13 @@ preview = v1.matrix("project", design)
 # For the test panel add finalist="relu" to each of those calls.
 ```
 
+If a report stops with `not-ready` during its build check, look at
+the first unfinished dependency it names. For example, a changed
+dataset can make every fit and the benchmark out of date. Check the
+saved output against a verified backup before deciding to rebuild.
+Use `tu plan project benchmarks/curves-validation` to see the other
+affected steps. Requesting the report starts no training.
+
 ### Design and budget
 
 `tuldok_matrix_v1` takes a JSON object, at most 1 MiB. Use a file or
