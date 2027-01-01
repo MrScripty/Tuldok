@@ -129,7 +129,13 @@ def recover(archive, destination, expect, dsn):
                 or home.resolve().is_relative_to(source) or target.is_relative_to(home.resolve())
                 or home.resolve().is_relative_to(target)):
             raise ProjectError('Choose a new checkout and unused project storage outside the backup.', 'invalid')
-        with store.lock_project(report['project'], dsn) as project:
+        try:
+            opened = store.lock_project(report['project'], dsn)
+        except psycopg.Error:
+            raise ProjectError('Cannot open the PostgreSQL database for recovery. Check that the server is running '
+                               'and verify the host or socket, port, database and login in the selected profile '
+                               'or TULDOK_DATABASE_URL.', 'unavailable') from None
+        with opened as project:
             if project._schema_exists():
                 raise ProjectError('This project already exists in this database. Use a fresh local profile.', 'busy')
             home.mkdir(mode=0o700, parents=True, exist_ok=True)
