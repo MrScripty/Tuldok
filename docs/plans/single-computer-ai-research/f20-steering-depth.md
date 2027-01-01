@@ -44,3 +44,14 @@ Require matching commands and scores, distinct producers and verified
 inputs. Bound each build to four cores, 4 GiB without swap and two
 concurrent jobs per stage. Leave at least 10 GiB free on the volume.
 Keep the project on a child branch with its own Map and backup evidence.
+
+## Exploratory check after seeing the primary result
+
+Four-step feedback beat two-step on each fit but lost on 1,451 starts
+where their decisions differed. Rank these losses using saved case
+comparisons. For all starts simulate the decision using five commands
+from the same two paths instead of four. Check how many losses against
+two-step this removes or introduces, measure gains over four, and show
+where the worst loss arose. Use float32 dynamics with sums of differences
+in float64, and break ties by preserving the ordinary veto. This check
+uses the original data and cannot select a reliable horizon for new fits.
