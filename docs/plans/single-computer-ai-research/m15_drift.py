@@ -1,12 +1,17 @@
 """Compare the resolved scans separately from offline export verification on R14."""
+from concurrent.futures import ThreadPoolExecutor
 from importlib.util import module_from_spec, spec_from_file_location
 from itertools import permutations
 import json
+import math
 from pathlib import Path
 from statistics import median
 import sys
 from time import perf_counter_ns
 from unittest.mock import patch
+
+import numpy as np
+from safetensors import safe_open
 
 from m13_drift import check, direct, require
 from tuldok_project import inside, inside_weights, integrity, v1
@@ -30,6 +35,57 @@ def tasks(r14, g30):
     ]
 
 
+def parallel(left, right, method):
+    """Two mapped-reader workers. Inputs here are known stable FP32 files."""
+    def layer(pair):
+        x, y = pair
+        if method == 'mapped':
+            first = math.sqrt(np.einsum('i,i->', x, x, dtype=np.float64))
+            if np.array_equal(x, y):
+                second, distance, peak, dot = first, 0.0, 0.0, first*first
+            else:
+                difference = np.subtract(x, y, dtype=np.float64)
+                second = math.sqrt(np.einsum('i,i->', y, y, dtype=np.float64))
+                distance = math.sqrt(np.einsum('i,i->', difference, difference))
+                dot = float(np.einsum('i,i->', x, y, dtype=np.float64))
+                peak = float(np.abs(difference).max())
+        else:
+            xx, yy, dd, xy, peak = [], [], [], [], 0.0
+            for start in range(0, len(x), 65536):
+                a = x[start:start+65536]
+                b = y[start:start+65536]
+                same = np.array_equal(a.view('u4'), b.view('u4'))
+                a = a.astype('f8')
+                xx.append(float(a @ a))
+                if same:
+                    yy.append(xx[-1])
+                    dd.append(0.0)
+                    xy.append(xx[-1])
+                else:
+                    b = b.astype('f8')
+                    delta = a-b
+                    yy.append(float(b @ b))
+                    dd.append(float(delta @ delta))
+                    xy.append(float(a @ b))
+                    peak = max(peak, float(np.abs(delta).max()))
+            first, second, distance = (math.sqrt(math.fsum(z)) for z in (xx, yy, dd))
+            dot = math.fsum(xy)
+        return dict(parameters=len(x), norm=first, other_norm=second, difference_norm=distance,
+                    largest_change=peak, relative_change=distance/second if second else None,
+                    cosine=dot/(first*second) if first and second else None, nonfinite=0)
+
+    with safe_open(left, framework='pt') as a, safe_open(right, framework='pt') as b:
+        keys = list(a.keys())
+        require(set(keys) == set(b.keys()), 'Names')
+        def pairs():
+            for k in keys:
+                x, y = (f.get_tensor(k).numpy().reshape(-1) for f in (a, b))
+                require(x.shape == y.shape and x.dtype == y.dtype == np.float32, k)
+                yield x, y
+        with ThreadPoolExecutor(2) as pool:
+            return dict(zip(keys, pool.map(layer, pairs()), strict=True))
+
+
 def timed(methods, reverse, validate):
     orders = list(permutations(methods))
     if reverse:
@@ -48,7 +104,7 @@ def timed(methods, reverse, validate):
                 warmup_ns=elapsed[0], rounds_ns=elapsed[1:])
 
 
-def measure(case, left, right, readers, reverse, baseline):
+def measure(case, left, right, readers, reverse, baseline, control):
     a = inside.Product(left.parent.name, left.parent)
     b = inside.Product(right.parent.name, right.parent)
     opts = dict(path=left.name, other=b, other_path=right.name, engine='numpy')
@@ -68,7 +124,7 @@ def measure(case, left, right, readers, reverse, baseline):
     if baseline:
         return
     methods = {k: lambda f=f: f(a, **opts) for k, f in readers.items()}
-    methods.update({k: lambda k=k: direct(left, right, k) for k in ('mapped', 'blocks')})
+    methods.update({k: lambda k=k: control(left, right, k) for k in ('mapped', 'blocks')})
     result = timed(methods, reverse, validate)
     print(json.dumps(dict(task=case, reverse=reverse, **result)), flush=True)
     if case == 'windows':
@@ -93,4 +149,4 @@ if __name__ == '__main__':
     readers = dict(original=old.scan_weights, revised=inside_weights.scan_weights)
     work = tasks(r14, g30)
     for task in reversed(work) if mode == 'reverse' else work:
-        measure(*task, readers, mode == 'reverse', mode == 'baseline')
+        measure(*task, readers, mode == 'reverse', mode == 'baseline', parallel if '--pair' in sys.argv else direct)
