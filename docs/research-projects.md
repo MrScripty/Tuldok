@@ -784,6 +784,32 @@ The new project treats those weights as adopted inputs. Keep the source
 project for training history. Results that depend on the import stay
 local as exploratory work.
 
+### Follow a file derived from evaluations
+
+In the [steering swap study](plans/single-computer-ai-research/a69-episode-links.md),
+each new score used a trained policy and a committed file of episodes
+drawn from two earlier evaluations. The **Subject model** button
+leads to the fit. Under **Declared source evaluations**, choose either
+earlier evaluation. Follow **Declared uses in later evaluations**
+to return. Each link shows the full ID and lets you inspect the
+committed file digest.
+
+To add these links for your own study, prepare a
+[source declaration](contracts/script-v1.md#trace-a-benchmark-file-to-prior-evaluations)
+using your analysis records. Include both the consumer and source
+runs in the verified exports. Set `PROJECT` to the project folder
+in a checkout that contains the relevant Git history.
+
+```sh
+tu map-results "$LIBRARY" --include-runs --source-links "$PROJECT" links.json \
+  --products "$earlier" "$EARLIER_SHA256" --products "$later" "$LATER_SHA256" --check
+```
+
+Exit 3 means the preview found changes. Review them and repeat without
+`--check` to save. Tuldok checks the file and the evaluations. To verify
+how the file was made, reproduce the transformation and compare it
+with the committed bytes or inspect its contents independently.
+
 ### Which saved runs match files in an analysis?
 
 An analysis can rename a trained probe or combine several experiments.

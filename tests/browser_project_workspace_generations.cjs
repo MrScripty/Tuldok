@@ -328,9 +328,12 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
     const producer = {commit,reference:recipe.id,subject:'',run_id:'5'.repeat(32),content_sha256:digest,scratch:false,adopted:false};
     const score = {...producer,reference:'benchmarks/test',subject:'left',run_id:'6'.repeat(32)};
     const inputs = {[score.run_id]:{'{recipe}':{reference:recipe.id,run_id:producer.run_id,output:null}},[producer.run_id]:{}};
+    const prior = {...score,reference:'benchmarks/prior',run_id:'8'.repeat(32)};
+    inputs[prior.run_id] = {};
+    withRuns[0].sourceLinks = [{run:score.run_id,sha256:digest,sources:[prior.run_id]}];
     withRuns[0].revision = commit;
-    withRuns[0].savedResults = [{project:project.id,revision:commit,sha256:digest,recipes:1,benchmarks:1,other:0}];
-    withRuns[0].runGraphs = {[digest]:{format:'tuldok_saved_products_v2',project_id:project.id,products:[producer,score],inputs}};
+    withRuns[0].savedResults = [{project:project.id,revision:commit,sha256:digest,recipes:1,benchmarks:2,other:0}];
+    withRuns[0].runGraphs = {[digest]:{format:'tuldok_saved_products_v2',project_id:project.id,products:[producer,score,prior],inputs}};
   }
   await load('<script id="data" type="application/json">'+JSON.stringify(withRuns)+'</script><script>window.injected=true</script>');
   await until(() => evaluate("document.querySelectorAll('.library-studies button').length===3"), 'loaded both studies');
@@ -342,6 +345,10 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   const pickedRun = () => evaluate("document.querySelector('.library-run-id').textContent");
   assert.equal(await pickedRun(),'5'.repeat(32));
   assert.ok(await press('.library-run-consumer'));
+  assert.equal(await pickedRun(),'6'.repeat(32));
+  assert.ok(await press('.library-run-declared-source'));
+  assert.equal(await pickedRun(),'8'.repeat(32));
+  assert.ok(await press('.library-run-derived'));
   assert.equal(await pickedRun(),'6'.repeat(32));
   assert.ok(await press('.library-run-input'));
   assert.equal(await pickedRun(),'5'.repeat(32));
