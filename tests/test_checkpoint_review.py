@@ -105,3 +105,45 @@ class RecentReview(unittest.TestCase):
                     self.assertEqual(cp.verify_recent(self.out,self.run_id),expected)
                     self.assertEqual(start.call_count,len(cpus)-1)
                     self.assertEqual(reads.call_count,2)
+
+    def test_newer_slot_appearing_during_payload_check_requires_another_review(self):
+        slot = (self.out/self.last.path).parent
+        waiting = self.out/'waiting'
+        slot.rename(waiting)
+        with self.assertRaisesRegex(cp.CheckpointError, 'inventory changed'):
+            self.during_second_read(lambda: waiting.rename(slot))
+        report = cp.verify_recent(self.out, self.run_id)
+        self.assertEqual([row['step'] for row in report['checkpoints']], [2, 1])
+
+    def test_a_change_to_an_omitted_slot_still_changes_the_inventory(self):
+        root = self.out/'checkpoints-v1'
+        (root/'step-0').mkdir()
+        with patch.object(cp, '_AUDIT_STEPS', 2), self.assertRaisesRegex(cp.CheckpointError, 'inventory changed'):
+            self.during_second_read(lambda: (root/'step-0').rmdir())
+
+    def test_new_private_write_is_counted_only_after_fresh_review(self):
+        pending = self.out/'checkpoints-v1'/('.writing-'+'a'*32)
+        with self.assertRaisesRegex(cp.CheckpointError, 'inventory changed'):
+            self.during_second_read(pending.mkdir)
+        self.assertEqual(cp.verify_recent(self.out, self.run_id)['unpublished_writes'], 1)
+
+    def test_discovery_checks_membership_after_reading_receipts(self):
+        inspect = cp._inspect
+
+        def added(root, step):
+            item = inspect(root, step)
+            if step == 2:
+                (self.out/'checkpoints-v1'/'other').mkdir()
+            return item
+
+        with patch.object(cp, '_inspect', added), self.assertRaisesRegex(cp.CheckpointError, 'Unrecognized'):
+            cp.discover(self.out)
+
+    def test_an_empty_inventory_must_still_be_absent_at_return(self):
+        empty = self.out/'empty'
+        empty.mkdir()
+        with self.assertRaisesRegex(cp.CheckpointError, 'inventory changed'):
+            with cp._inventory(empty) as (_, steps, _):
+                self.assertEqual(steps, [])
+                (empty/'checkpoints-v1').mkdir()
+        self.assertEqual(cp.discover(empty), ())
