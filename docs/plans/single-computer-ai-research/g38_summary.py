@@ -63,6 +63,8 @@ def summarize(cost):
     print('ratio', round(median(second) / median(first), 4),
           'total %', round(100 * (sum(second) / sum(first) - 1), 3))
     print(order, [round(median(ds) / 1e6, 4) for ds in (diff, selected, selected[::2], selected[1::2])])
+    step, gap = max(enumerate(diff, 1), key=lambda item: abs(item[1]))
+    print(f'Largest gap at timed step {step}, second minus first {gap / 1e6:+.3f} ms')
     for label, group in zip(labels, (selected, other), strict=True):
         if group:
             print(f'Sum of paired differences, {label} ({len(group)}) {sum(group) / 1e6:+.3f} ms')

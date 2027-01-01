@@ -34,6 +34,7 @@ class PairedTiming(unittest.TestCase):
 
     def test_signed_totals_and_absent_groups(self):
         text = summary_text(self.control)
+        self.assertIn('Largest gap at timed step 11, second minus first -6.000 ms', text)
         self.assertIn('scheduled positions (10) +2.000 ms', text)
         self.assertIn('other positions (40) -6.000 ms', text)
         self.assertIn('scheduled positions (50) -4.000 ms', summary_text(dict(self.control, every=1)))
