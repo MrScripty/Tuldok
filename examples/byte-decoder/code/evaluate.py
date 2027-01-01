@@ -22,23 +22,42 @@ def load_model(path):
 
 
 @torch.inference_mode()
-def evaluate(data, weights, subject, benchmark, out):
+def evaluate(data, weights, subject, benchmark, out, *, trace=False):
     torch.set_num_threads(4)
     torch.use_deterministic_algorithms(True)
     model = load_model(weights)
     with np.load(data, allow_pickle=False) as panel:
         ids = panel['ids'].tolist()
         rows = torch.from_numpy(panel['data'].astype(np.int64))
-    losses = []
+    losses, points = [], []
     for batch in rows.split(4):
         logits = model(batch[:, :-1])
         nll = F.cross_entropy(logits.flatten(0, 1), batch[:, 1:].flatten(), reduction='none')
-        losses.extend(nll.reshape(len(batch), -1).double().mean(-1).tolist())
+        per_byte = nll.reshape(len(batch), -1).double()
+        means = per_byte.mean(-1).tolist()
+        if trace:
+            guesses = logits.argmax(dim=-1).tolist()
+            for i, case in enumerate(ids[len(losses):len(losses)+len(batch)]):
+                prefix = 0.0
+                targets = batch[i, 1:].tolist()
+                for step, (target, prediction, loss) in enumerate(
+                        zip(targets, guesses[i], per_byte[i].tolist(), strict=True), 1):
+                    prefix += loss
+                    points.append(dict(case=case, step=step, target=target, prediction=prediction,
+                                       byte_nll=loss, nll=prefix/step))
+                # The inspector requires exact agreement with the original reduction.
+                points[-1]['nll'] = means[i]
+        losses.extend(means)
     values = [dict(case=key, metric='nll', value=value) for key, value in zip(ids, losses, strict=True)]
     doc = dict(format='tuldok_results_v1', benchmark=benchmark, subject=subject, commit='',
                produced=date.today().isoformat(), values=values)
     out.mkdir(exist_ok=True)
     (out / 'results.json').write_text(json.dumps(doc, allow_nan=False))
+    if trace:
+        raw = json.dumps(points, allow_nan=False, separators=(',', ':')).encode()
+        if rows.shape[1] - 1 > 512 or len(raw) > 4 * 1024**2:
+            raise ValueError('Prediction trace exceeds the case inspector limits.')
+        (out / 'predictions.json').write_bytes(raw)
     prompt = 'def count(items):\n    '
     sample = generate(model, prompt.encode(), 32, 23)
     (out / 'sample.json').write_text(json.dumps(dict(prompt=prompt, seed=23, hex=sample.hex(),
@@ -46,4 +65,6 @@ def evaluate(data, weights, subject, benchmark, out):
 
 
 if __name__ == '__main__':
-    evaluate(*sys.argv[1:5], Path(sys.argv[5]))
+    # Keep the existing matrix command and emit the inspector's optional
+    # sidecar only for the validation panel produced by corpus.py.
+    evaluate(*sys.argv[1:5], Path(sys.argv[5]), trace=Path(sys.argv[1]).name == 'validation.npz')

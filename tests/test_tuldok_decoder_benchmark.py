@@ -189,7 +189,10 @@ class Evidence(unittest.TestCase):
                 for field in ('standard', 'recompute', 'settings', 'packages', 'storage', 'profile', 'runner', 'harness'):
                     self.assertEqual(before[field], after[field], field)
 
-        latest, _ = evidence('g44')
+        prior, _ = evidence('g44')
+        latest, _ = evidence('l4')
+        self.assertEqual(prior.keys(), latest.keys())
+        self.assertEqual([k for k in prior if prior[k] != latest[k]], ['code/evaluate.py'])
         bundled = {k: v for k, v in latest.items() if k.startswith('code/tuldok_log/')}
         root = study.b1.ROOT / 'tuldok_log'
         current = {f'code/tuldok_log/{p.name}': study.b1.file_digest(p)
@@ -232,7 +235,10 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('g44-sources.json')))
+            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('l4-sources.json')))
+            previous = study.b1.read(study.REFERENCE.with_name('g44-sources.json'))
+            sources['code/evaluate.py'] = previous['code/evaluate.py']
+            self.assertEqual(sources, previous)
             review = study.b1.read(study.REFERENCE.with_name('r58-sources.json'))
             sources['code/tuldok_log/memory.py'] = review['code/tuldok_log/memory.py']
             self.assertEqual(sources, review)
@@ -370,11 +376,26 @@ class Evidence(unittest.TestCase):
             with patch.object(study.b1, 'read', return_value=forged), self.assertRaises(ValueError):
                 study.verified_reference(current['sources'], original)
 
+    def test_byte_traces_preserve_both_checkpoint_histories(self):
+        read = study.b1.read
+        original = read(study.REFERENCE)['studies']['byte-decoder']
+        before = read(study.REFERENCE.with_name('g44-decoder.json'))
+        after = read(study.REFERENCE.with_name('l4-decoder.json'))
+        self.assertNotEqual(after['sources'], before['sources'])
+        for recompute, mode in [(False, 'standard'), (True, 'recompute')]:
+            result = study.verified_reference(after['sources'], original, recompute=recompute)
+            self.assertEqual(result['fingerprint'], before[mode])
+        changed = copy.deepcopy(after)
+        changed['trials'][-1]['validation_trace'] = '0' * 64
+        with patch.object(study.b1, 'read', lambda p: changed if p.name == 'l4-decoder.json' else read(p)), \
+                self.assertRaisesRegex(ValueError, 'validation trace'):
+            study.verified_reference(after['sources'], original)
+
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
         verification = ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json',
                         'r28-decoder.json', 'r28-memory-decoder.json', 'b48-decoder.json', 'b48-joint-decoder.json',
                         'g39-decoder.json', 'r39-decoder.json', 'r43-decoder.json', 'r58-decoder.json',
-                        'g44-decoder.json')
+                        'g44-decoder.json', 'l4-decoder.json')
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', *verification)
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):
