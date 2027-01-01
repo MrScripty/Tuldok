@@ -510,17 +510,6 @@ def _paired_change(metrics, changes, mode):
     return result
 
 
-def _case_subset(selection):
-    if not isinstance(selection, dict) or selection.keys() != {'prefix', 'count'}:
-        raise ValueError('Give a case prefix and expected count.')
-    prefix, count = selection['prefix'], selection['count']
-    if not isinstance(prefix, str) or not prefix.strip() or not prefix.isprintable():
-        raise ValueError('Give a nonempty printable case prefix.')
-    if type(count) is not int or count < 1:
-        raise ValueError('Expect a positive number of matching cases.')
-    return dict(prefix=prefix, count=count)
-
-
 def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, limit, arm_type='string',
                          verify_inputs=False, expect_inventory=None, paired_change=None, metric_pairs=None,
                          case_subset=None):
@@ -607,6 +596,17 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                             comparisons=comparisons))
     return dict(format='tuldok_saved_seed_metrics_v1', **context, metrics=reports,
                 runs=[dict(seed=seed, arms=group) for seed, group in roster.items()])
+
+
+def _case_subset(selection):
+    if not isinstance(selection, dict) or selection.keys() != {'prefix', 'count'}:
+        raise ValueError('Give a case prefix and expected count.')
+    prefix, count = selection['prefix'], selection['count']
+    if not isinstance(prefix, str) or not prefix.strip() or not prefix.isprintable():
+        raise ValueError('Give a nonempty printable case prefix.')
+    if type(count) is not int or count < 1:
+        raise ValueError('Expect a positive number of matching cases.')
+    return dict(prefix=prefix, count=count)
 
 
 def readings(row, read, labels):
