@@ -418,15 +418,26 @@ def select(directory, destination, *, runs=None, recipes=False, with_inputs=Fals
     return _publish(destination, inventory['project_id'], rows, [root.resolve()], inputs=inputs, before_publish=recheck)
 
 
-def selected(root, *selectors):
-    """Check the inventory and all output bytes of each selected run once."""
-    rows, checked = [], set()
-    for row in _resolve(root, selectors):
-        if row['run_id'] not in checked:
-            _verify_run(root, row)
-            checked.add(row['run_id'])
-        rows.append(row)
-    return rows
+def _read_ahead(roots):
+    if any(not stat.S_ISDIR(os.lstat(root).st_mode) for root in roots):
+        raise ValueError('Expected saved run directories without links.')
+    return integrity.ReadAhead(roots)
+
+
+def selected_pair(left, run, right, other_run):
+    """Verify both selections together, even across copies of the same run."""
+    if left == right:
+        first, second = _resolve(left, (run, other_run))
+    else:
+        first, = _resolve(left, (run,))
+        second, = _resolve(right, (other_run,))
+    pair = [(left, first)]
+    if left != right or first['run_id'] != second['run_id']:
+        pair.append((right, second))
+    ahead = _read_ahead([root / row['run_id'] for root, row in pair])
+    for root, row in pair:
+        _verify_run(root, row, ahead=ahead)
+    return [first, second]
 
 
 def selected_files(root, requests):
@@ -643,9 +654,7 @@ def paired_trees(left, right):
     for start in range(0, len(keys), 8):
         batch = keys[start:start + 8]
         roots = [base / rows[key]['run_id'] for base, rows in ((left, a), (right, b)) for key in batch if key in rows]
-        if any(not stat.S_ISDIR(os.lstat(root).st_mode) for root in roots):
-            raise ValueError('Expected saved run directories without links.')
-        ahead = integrity.ReadAhead(roots)
+        ahead = _read_ahead(roots)
         for key in batch:
             yield first['project_id'], tree(left, a.get(key), ahead), tree(right, b.get(key), ahead)
     if first != _inventory(left) or second != _inventory(right):

@@ -1077,20 +1077,15 @@ def compare_saved_weights(directory, run, path, other_run, other_path, *, other_
     """Compare saved SafeTensors offline. Use engine='exact' for stored byte identity instead of numerical analysis."""
     from . import inside, inside_weights, saved_products
 
-    def capture():
-        if here == there:
-            return saved_products.selected(here, run, other_run)
-        return saved_products.selected(here, run) + saved_products.selected(there, other_run)
-
     try:
         here = Path(directory)
         there = here if other_directory is None else Path(other_directory)
-        candidate, baseline = capture()
+        candidate, baseline = saved_products.selected_pair(here, run, there, other_run)
         left = inside.Product(candidate['run_id'], here / candidate['run_id'])
         right = inside.Product(baseline['run_id'], there / baseline['run_id'])
         result = inside_weights.scan_weights(left, path=path, other=right, other_path=other_path,
                                              select_layers=select_layers, engine=engine)
-        if capture() != [candidate, baseline]:
+        if saved_products.selected_pair(here, run, there, other_run) != [candidate, baseline]:
             raise ValueError('Saved run metadata changed during the comparison.')
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot compare saved products: {exc}', 'invalid') from exc
