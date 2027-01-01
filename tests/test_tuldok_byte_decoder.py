@@ -443,6 +443,51 @@ class ByteDecoder(unittest.TestCase):
         with self.assertRaises(OSError):
             self.verify.data_files(data)
 
+    def test_next_byte_predictions_match_every_target_and_running_loss(self):
+        from safetensors.torch import save_file
+        from tuldok_project import case_inspection
+        cfg = dict(self.cfg, context=512, window=128, layers=1, width=24)
+        torch, np = self.torch, self.np
+        model = self.model.Decoder(cfg).eval()
+        weights = self.root / 'model.safetensors'
+        save_file(model.state_dict(), str(weights), metadata=dict(settings=json.dumps(cfg)))
+        ids = [f'unittest/example.py@{i}' for i in range(32)]
+        rows = np.random.default_rng(17).integers(0, 256, (32, 513), dtype='u1')
+        panel = self.root / 'validation.npz'
+        np.savez(panel, ids=ids, data=rows)
+        args = (panel, weights, 'subject', 'bench')
+        self.evaluate.evaluate(*args, self.root)
+        self.assertFalse((self.root / 'predictions.json').exists())
+        dest = self.root / 'trace'
+        self.evaluate.evaluate(*args, dest, trace=True)
+        for name in ['sample.json', 'results.json']:
+            self.assertEqual(json.loads((dest / name).read_bytes()), json.loads((self.root / name).read_bytes()))
+        scores = json.loads((dest / 'results.json').read_bytes())['values']
+        raw = (dest / 'predictions.json').read_bytes()
+        self.assertLessEqual(len(raw), case_inspection.TRACE_BYTES)
+        records = json.loads(raw)
+        self.assertEqual(len(records), 32 * 512)
+        with torch.inference_mode():
+            for offset in range(0, 32, 4):
+                x = torch.tensor(rows[offset:offset + 4], dtype=torch.long)
+                logits = model(x[:, :-1]).double().numpy()
+                for j, table in enumerate(logits):
+                    i = offset+j
+                    points = records[i*512:(i+1)*512]
+                    targets = rows[i, 1:]
+                    nll = np.logaddexp.reduce(table, axis=1) - table[np.arange(512), targets]
+                    self.assertEqual([p['case'] for p in points], [ids[i]]*512)
+                    self.assertEqual([p['step'] for p in points], list(range(1, 513)))
+                    self.assertEqual([p['prediction'] for p in points], table.argmax(1).tolist())
+                    self.assertEqual([p['target'] for p in points], targets.tolist())
+                    np.testing.assert_allclose([p['byte_nll'] for p in points], nll, atol=1e-5, rtol=0)
+                    np.testing.assert_allclose([p['nll'] for p in points], nll.cumsum()/np.arange(1, 513),
+                                               atol=1e-5, rtol=0)
+                    self.assertEqual(points[-1]['nll'], scores[i]['value'])
+        trace, reason = case_inspection._trace(raw, ids[-1], 'nll', scores[-1]['value'])
+        self.assertIsNone(reason)
+        self.assertEqual(len(trace), 512)
+
     def test_verifier_scores_beyond_the_attention_window(self):
         from safetensors.torch import save_file
         cfg = dict(self.cfg, context=512, window=128, layers=1, width=24)
