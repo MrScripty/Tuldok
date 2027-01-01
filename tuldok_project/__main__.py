@@ -921,6 +921,9 @@ def _parser(only=None):
     seeds.add_argument('--arms', required=True, nargs='+', help='setting name, baseline and every candidate label')
     seeds.add_argument('--seed-key', default='seed', help='integer recipe setting to match on')
     seeds.add_argument('--limit', type=int, default=20, help='show 1 to 200 worst cases per candidate')
+    seeds.add_argument('--paired-change', choices=['describe', 'independent-seeds'], action='append',
+                       help='compare improvement on --metrics BEFORE AFTER with matching units. '
+                            'independent-seeds assumes independent pairs, verifies inputs and tests signs')
     seeds.add_argument('--verify-inputs', action='store_true', help='verify all recorded input trees and fit settings')
     seeds.add_argument('--expect-inventory', metavar='SHA256', action='append',
                        help='verify inputs and require this products.json digest')
@@ -3576,6 +3579,12 @@ def _compare_saved_seeds(arguments):
     if arguments.expect_inventory and len(arguments.expect_inventory) != 1:
         print('Give --expect-inventory once.', file=sys.stderr)
         return 1
+    options = {}
+    if arguments.paired_change:
+        if not arguments.metrics or len(arguments.paired_change) != 1:
+            print('Use --paired-change once with --metrics BEFORE AFTER.', file=sys.stderr)
+            return 1
+        options['paired_change'] = arguments.paired_change[0]
     try:
         compare = v1.compare_saved_seed_metrics if arguments.metrics else v1.compare_saved_seeds
         report = compare(arguments.project, arguments.directory, arguments.benchmark,
@@ -3583,7 +3592,8 @@ def _compare_saved_seeds(arguments):
                          arms=arguments.arms, seed_key=arguments.seed_key,
                          limit=arguments.limit, arm_type=arguments.arm_type,
                          verify_inputs=arguments.verify_inputs,
-                         expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
+                         expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None,
+                         **options)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -3595,6 +3605,17 @@ def _compare_saved_seeds(arguments):
               f"products.json SHA-256 {trace['inventory_sha256']}")
         for group in report['fit_inputs']['identical_fit_trees']:
             print(f"  {len(group)} fits with identical output trees · {', '.join(group)}")
+    if change := report.get('paired_change'):
+        _, base, candidate = report['arms']
+        counts = change['seed']
+        print(f"Paired change · {change['before']} to {change['after']} · "
+              f"mean improvement of {candidate} minus {base} {change['mean']:+.6g}")
+        print(f"  {candidate} improved more on {counts['positive']} seeds · "
+              f"{base} improved more on {counts['negative']} · {counts['tied']} tied")
+        if test := change.get('sign_test'):
+            p = test['p_two_sided']
+            result = 'no non-ties' if p is None else f"two-sided p = {p:.6g}"
+            print(f"  Assuming independent seed pairs · exact sign test on {test['non_ties']} non-ties · {result}")
     if 'metrics' in report:
         for metric in report['metrics']:
             _print_seed_comparison(dict(report, **metric))

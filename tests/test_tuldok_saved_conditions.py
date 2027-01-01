@@ -787,6 +787,124 @@ class Conditions(unittest.TestCase):
         return v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', metrics,
                                              arms=['arm', 'x', 'y'], **options)
 
+    def change_fixture(self, direction='lower', units=None):
+        doc = json.loads(self.definition.read_bytes())
+        before, after = doc['metrics']
+        before['better'] = after['better'] = direction
+        after['id'] = 'after'
+        if units is None:
+            del after['units']
+        else:
+            after['units'] = units
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        for i, data in enumerate(self.files):
+            # Case 2 has one reading, case 1 has four. Seed 2 improves by 3 and
+            # seed 9 worsens by 1 after equal case weighting in the lower direction.
+            before = [r for r in data['values'] if r['case'] == '1' or r['group'] == dict(read='a', move='stay')]
+            delta = [2, 0, 0, -6][i]
+            data['values'] = before + [dict(r, metric='after', value=r['value']+(delta if r['case'] == '2' else 0))
+                                       for r in reversed(before)]
+        self.save()
+
+    def change(self, mode='describe', **options):
+        return self.paired_metrics(('error', 'after'), paired_change=mode, **options)
+
+    def test_paired_change_matches_cases_before_averaging_and_exposes_assumptions(self):
+        self.change_fixture()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            report = self.change()
+        self.assertEqual(capture.call_count, 4)
+        change = report.pop('paired_change')
+        self.assertEqual(report, self.change(None))
+        self.assertEqual(change['by_seed'], [3., -1.])
+        self.assertEqual(change['mean'], 1.)
+        self.assertEqual(change['seed']['omit_one_range'], [-1., 3.])
+        self.assertNotIn('sign_test', change)
+        with self.assertRaises(v1.Error):
+            self.change('independent-seeds')
+        inventory = self.complete_copy()
+        with self.assertRaisesRegex(v1.Error, 'across seeds'):
+            self.change('independent-seeds')
+        for r in inventory['products']:
+            if r['reference'].startswith('recipes/'):
+                tree = self.outputs/r['run_id']
+                (tree/'payload').write_text(r['reference'])
+                r['content_sha256'] = integrity.tree_digest(tree)
+        self.manifest.write_text(json.dumps(inventory))
+        tested = self.change('independent-seeds')
+        self.assertEqual(tested['paired_change']['sign_test']['p_two_sided'], 1.)
+        self.assertIn('verified_inputs', tested)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
+        self.assertIn('paired_change', spec['optional_result_keys'])
+        self.assertIn('independent-seeds', spec['arguments']['properties']['paired_change']['enum'])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'x', 'y', '--paired-change', 'independent-seeds')
+        result = run(*args, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), tested)
+        text = run(*args, database=False).stdout
+        self.assertIn('y improved more', text)
+        self.assertIn('independent seed pairs', text)
+        self.assertIn('two-sided p', text)
+        (tree/'payload').write_text('damaged')
+        with self.assertRaises(v1.Error):
+            self.change('independent-seeds')
+
+    def test_paired_change_reverses_direction_and_rejects_misalignment(self):
+        self.change_fixture('higher')
+        self.assertEqual(self.change()['paired_change']['by_seed'], [-3., 1.])
+        for bad in (False, True, 'automatic', []):
+            with self.assertRaises(v1.Error):
+                self.change(bad)
+        with self.assertRaisesRegex(v1.Error, 'two metrics'):
+            self.paired_metrics(['error'], paired_change='describe')
+        with self.assertRaisesRegex(v1.Error, 'two arms'):
+            v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error', 'after'],
+                                          arms=('arm', 'x', 'y', 'z'), paired_change='describe')
+        for data in self.files:
+            for row in data['values']:
+                if row['metric'] == 'after':
+                    row['group'] = dict(row['group'], move=row['group']['move'] + '-new')
+        self.save()
+        self.change(None)
+        with self.assertRaisesRegex(v1.Error, 'group'):
+            self.change()
+
+    def test_paired_change_cli_refuses_ambiguous_requests(self):
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--arms', 'arm', 'x', 'y',
+                '--paired-change', 'describe')
+        for option in (('error',), ('--metrics', 'error', 'after', '--paired-change', 'independent-seeds')):
+            failure = run(*args, *option, '--json', database=False)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertEqual(failure.stdout, '')
+            self.assertIn('--paired-change', failure.stderr)
+
+    def test_paired_change_refuses_mixed_units_or_directions(self):
+        self.change_fixture(units='s')
+        with self.assertRaisesRegex(v1.Error, 'units'):
+            self.change()
+        doc = json.loads(self.definition.read_bytes())
+        del doc['metrics'][1]['units']
+        doc['metrics'][1]['better'] = 'higher'
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+        with self.assertRaisesRegex(v1.Error, 'direction'):
+            self.change()
+
+    def test_paired_change_preserves_small_changes_and_excludes_ties(self):
+        self.change_fixture()
+        for data in self.files:
+            for row in data['values']:
+                row['value'] = 1e18 if data['subject'] in ('arm-0', 'arm-3') else int(row['metric'] == 'after')
+        self.save()
+        self.assertEqual(self.change()['paired_change']['by_seed'], [1., 1.])
+        test = saved_conditions._sign_test
+        self.assertIsNone(test([0.]*32)['p_two_sided'])
+        self.assertEqual(test([1.]*7+[-1.]+[0.]*24)['p_two_sided'], 18/256)
+        self.assertEqual(test([1.]*32)['p_two_sided'], 2/2**32)
+
     def test_seed_metrics_join_cases_before_limit_and_check_each_output_once(self):
         self.with_second_metric()
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:

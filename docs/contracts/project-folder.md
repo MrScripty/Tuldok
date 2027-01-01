@@ -7338,6 +7338,49 @@ The request shares the 64 MiB results and 200,000 selected reading
 limits across all outcomes. Any failed check stops the entire request.
 See [the Python report](script-v1.md#compare-seed-agreement-in-a-saved-export).
 
+##### Which arm benefits more from a change?
+
+When two metrics measure the **same outcome** before and after an
+intervention on each fit, compare improvement on the same case and
+group. For example, the steering reflection study recorded cost
+before and after enforcing left–right symmetry. To see whether the
+clock policy benefited more than the constant policy, use
+
+```bash
+tu compare-saved-seeds "$PROJECT" "$copy" reflection --metrics zero symmetric \
+  --arms signal constant clock --paired-change describe
+```
+
+Give exactly two metrics in before, after order and two arm labels
+in baseline, candidate order. The better directions and declared
+units must match. Two missing units are allowed. Confirm that the
+outcomes have the same meaning and scale yourself. The comparison
+refuses different case or group identities, even when the two
+metrics could be ranked separately.
+
+A positive value means **more improvement for the candidate**.
+For lower cost, subtract after from before in each arm. For higher
+scores, subtract before from after. Subtract the baseline improvement
+from the candidate improvement. This can be positive even if both
+arms got worse. Calculate this difference at each matched reading,
+average groups within each case, then cases within each seed and
+finally seeds with equal weight. The display limit only affects
+the separate case rankings.
+
+Use `--paired-change independent-seeds` only if the seed pairs are
+independent conditional on this evaluation panel and the null
+gives either direction equal probability for each non-tied pair.
+This requests input verification and requires a complete export
+with lineage. Identical fit output trees across different seeds
+stop the test. Different output trees cannot establish independence.
+Use `describe` when the assumptions are uncertain.
+
+The exact two-sided sign test drops ties. With no non-ties it has
+no p-value. It tests the balance of directions, leaving the size
+and mean of the change open. Replays add no independent observations.
+Preselect the contrast or account for testing multiple hypotheses.
+For details see [the Python report](script-v1.md#compare-paired-improvements).
+
 #### Compare saved switches offline
 
 Did changing the encoder or the predictor alter the gap between two

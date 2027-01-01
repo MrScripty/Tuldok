@@ -1010,13 +1010,14 @@ def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key
 
 
 def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, seed_key='seed', limit=20,
-                               arm_type='string', verify_inputs=False, expect_inventory=None):
+                               arm_type='string', verify_inputs=False, expect_inventory=None, paired_change=None):
     """Compare one to eight saved outcomes on matched seeds and count joint losses before truncation."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
                                                      seed_key=seed_key, limit=limit, arm_type=arm_type,
-                                                     verify_inputs=verify_inputs, expect_inventory=expect_inventory)
+                                                     verify_inputs=verify_inputs, expect_inventory=expect_inventory,
+                                                     paired_change=paired_change)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
 
@@ -1166,6 +1167,15 @@ def _saved_comparison_capabilities(operation):
     return {spec['python'].removeprefix('v1.'): spec for spec in (cases, seeds, switches, products, weights)}
 
 
+def _with_paired_change(spec):
+    args = spec['arguments']
+    args['properties']['paired_change'] = dict(type='string', enum=['describe', 'independent-seeds'])
+    args['if'] = dict(required=['paired_change'])
+    args['then'] = dict(properties=dict(metrics=dict(minItems=2, maxItems=2), arms=dict(minItems=3, maxItems=3)))
+    spec['optional_result_keys'].append('paired_change')
+    return spec
+
+
 def _offline_evidence_capabilities(actions):
     def operation(name, cli, fields, result_format, result_keys):
         return {'python': 'v1.' + name, 'cli': cli,
@@ -1257,7 +1267,7 @@ def _offline_evidence_capabilities(actions):
             'diagnose_saved_products': operation('diagnose_saved_products', 'tu verify-products --diagnose',
                 ['directory'], 'tuldok_saved_diagnosis_v1',
                 ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
-            'compare_saved_seed_metrics': seeds,
+            'compare_saved_seed_metrics': _with_paired_change(seeds),
             'compare_saved_conditions': conditions,
             'compare_saved_grid': grid,
             'compare_saved_evidence_many': batch,
