@@ -5269,11 +5269,14 @@ IDs must agree on all metadata, including any recorded input links.
 When both have a run, the original takes priority if its tree matches.
 Recovery never splices files within a run or substitutes a namesake.
 
-Tuldok checks copied trees against the pinned inventory and rechecks
-both inventories and their top-level membership before publishing
-the original inventory bytes. Failure can leave an incomplete private
-directory. Inspect it and retry with a fresh destination. Neither
-source is modified. No trainer or database is needed.
+Once all copies finish, Tuldok checks every destination tree against
+the pinned inventory, including runs checked in earlier batches.
+It checks the destination run list and rechecks both source inventories
+and their top-level membership before publishing the original inventory
+bytes. Keep the destination private and unchanged through publication.
+Failure can leave an incomplete private directory. Inspect it and
+retry with a fresh destination. Neither source is modified. No trainer
+or database is needed.
 
 Recovery preserves existing gaps in input history. It does not add
 runs absent from the pinned inventory or reconstruct directories
@@ -5520,9 +5523,11 @@ and check independent files of at least 1 MiB concurrently. It uses
 up to three transfer workers when CPU affinity allows, with serial
 copying on one CPU. Small files stay on the calling thread. Expect
 the same space requirement for a full independent copy. Workers read
-back the destination, and the final tree check includes every file
-and empty directory. An interruption can leave several files in
-progress. A directory without `products.json` is incomplete.
+back the destination. After all batches finish, Tuldok checks every
+copied file, empty directory and run against the requested inventory.
+Keep the new directory unchanged until the command finishes.
+An interruption can leave several files in progress. A directory
+without `products.json` is incomplete.
 
 #### Carry saved products through Git
 
