@@ -162,3 +162,33 @@ conflicts and one stopped before the training PID appeared. All
 phase-inspection-2027-01-01 keeps the original failures, timing
 profiles, oracle results and rerun logs. The test fixtures are
 addressed separately from this storage change.
+
+## Decoder source qualification
+
+The first CI run at aca46d93 refused the bundled memory helper.
+The CPU inspection trials above did not qualify the full decoder
+against its pinned training and checkpoint comparison. The
+[updated inventory](g44-sources.json) differs from the
+[prior inventory](r58-sources.json) only in the memory helper.
+
+Eight [new profiles](g44-decoder.json) at aca46d93 matched R58 in
+standard and recomputed training. Direct PyTorch and Tuldok each ran
+both modes twice in opposite orders. Each fit had 50,563,072 parameters,
+48 updates and a save at update 24. Dataset, trace, weights, artifacts,
+evaluation, ranking and the checkpoint fingerprint for each mode matched.
+The two modes keep distinct continuation keys. Seven profiles recorded
+host CPU pressure. Use these observations only for correctness.
+
+On the reference CPU environment with a disposable local database,
+repeat outside the Tuldok checkout with a new destination.
+
+```sh
+CUDA_VISIBLE_DEVICES='' python -m scripts.benchmark_decoder_recompute \
+  /path/to/new-output --core 8 --verify-only
+```
+
+The lightweight source test failed before this qualification and
+passed afterward without PyTorch. The CPU environment passed 43
+decoder tests and 83 related memory, checkpoint and diagnostic tests.
+The private memory-qualification-2027-01-01 archive keeps the original
+report, independent checks of the generated project and test logs.
