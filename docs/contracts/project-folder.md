@@ -7599,7 +7599,7 @@ tu compare-saved-seeds project saved chars-validation --metrics energy mse agree
   --arms gated false true --arm-type boolean --limit 5
 ```
 
-Choose one to eight distinct directed metrics in one option. The
+Choose one to 16 distinct directed metrics in one option. The
 first is primary. Every metric gets its own ranking. A case counts
 as worse on every seed only when the candidate strictly loses on
 that case's mean within each matched seed. A tie on one seed rules
@@ -7738,7 +7738,7 @@ tu compare-saved-seeds "$PROJECT" "$copy" feedback \
 
 This ranks all five outcomes and computes two paired improvements
 using one read of each evaluation. The first metric still determines
-the primary case ranking. Specify one to eight pairs in the order you
+the primary case ranking. Specify one to 16 pairs in the order you
 want them reported. Both names must appear in `--metrics`. Reversing
 a pair counts as repeating it. Units, direction and group labels
 must agree within each pair. One incompatible pair stops the request.
