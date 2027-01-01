@@ -63,6 +63,32 @@ class MapResults(unittest.TestCase):
         self.assertEqual(run(*args, '--check', database=False).returncode, 0)
         self.assertEqual(self.path.read_bytes(), after)
 
+    def test_next_update_keeps_compact_map_on_one_line(self):
+        pair = self.save('second', ('datasets/end', self.next, ''))
+        data = json.loads(self.before)
+        data['studies'][0].update(title='Δ  fit', models=[
+            dict(id='recipe', title='Fit', links={}, fields={'values': 'numbers'})])
+        encoded = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()
+        compact = encoded.replace(b'"numbers"', b'[1.00,-0,1e+01]') + b'\n'
+        self.path.write_bytes(compact)
+        with patch.object(maps.documents, 'render_copy', wraps=maps.documents.render_copy) as render:
+            preview = research_results.record(self.path, [pair], check=True)
+            self.assertEqual(self.path.read_bytes(), compact)
+            applied = research_results.record(self.path, [pair])
+            self.assertEqual(preview, dict(applied, check=True))
+            self.assertEqual(render.call_count, 2)
+        after = self.path.read_bytes()
+        self.assertIn(b'[1.00,-0,1e+01]', after)
+        self.assertIn('"Δ  fit"'.encode(), after)
+        self.assertEqual(after.count(b'\n'), 1)
+        self.assertTrue(after.endswith(b'\n'))
+        self.path.write_bytes(compact)
+        with patch.object(maps, 'MAP_LIMIT', len(after) - 1):
+            for check in (True, False):
+                with self.assertRaisesRegex(ValueError, '8 MiB'):
+                    research_results.record(self.path, [pair], check=check)
+                self.assertEqual(self.path.read_bytes(), compact)
+
     def test_compact_only_when_needed_and_check_exact_byte_limit(self):
         pair = self.save('data', ('datasets/data', self.first, ''))
         title = '  Δ:  "quoted"\n\u2028  '

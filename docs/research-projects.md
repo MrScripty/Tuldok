@@ -751,8 +751,10 @@ ancestry separately.
 
 The library has an 8 MiB limit. When a Map update would exceed it,
 Tuldok tries compact JSON before refusing the update. This drops
-formatting whitespace and keeps all studies, runs and links. A preview
-with `--check` applies the same size test without rewriting your file.
+formatting whitespace and keeps all studies, runs and links. Later
+updates keep the compact layout when the file has just one line
+ending in a newline. A preview with `--check` applies the same size test
+without rewriting your file.
 If the compact Map still exceeds the limit, the original stays intact.
 
 To keep a growing Map smaller, select the benchmark and its recorded
