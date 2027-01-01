@@ -212,12 +212,19 @@ class Picker:
                 return
             self.discovering = False
             try:
-                count = future.result()['studies']
+                result = future.result()
+                count = result['studies']
+                changed = any(result.get(key) for key in ('added', 'updated', 'linked'))
             except Exception as error:
                 self.discovery.set(f'Library scan failed. {str(error)[:180] or type(error).__name__}')
             else:
                 label = '1 study' if count == 1 else f'{count} studies'
-                action = 'Choose Reload library to use this copy.' if self.workspace else 'Open a project to use it.'
+                if not changed and (not self.workspace or self.workspace.library_count == count):
+                    action = 'No changes found.'
+                elif self.workspace:
+                    action = 'Choose Reload library to use this copy.'
+                else:
+                    action = 'The next project will use this copy.'
                 self.discovery.set(f'Scan complete · {label}. {action}')
             self.refresh()
 
@@ -361,6 +368,8 @@ class Picker:
             self.title.set('Research projects')
             self.location.set('Create a project or open an existing tuldok.json.')
             self.status.set('Project closed.')
+            if not self.discovering:
+                self.discovery.set('')
             self.refresh()
         return True
 

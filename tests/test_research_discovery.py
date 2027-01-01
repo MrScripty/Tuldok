@@ -66,7 +66,7 @@ class Discovery(unittest.TestCase):
             if not gate.wait(10):
                 raise TimeoutError('Blocked the desktop')
             save(original, extra)
-            return {'studies': 2}
+            return {'studies': 2, 'added': ['Next']}
 
         def finish():
             deadline = time.monotonic()+5
@@ -101,6 +101,13 @@ class Discovery(unittest.TestCase):
         self.assertEqual(workspace.library_count, 2)
         extra.pop('report')
         self.assertEqual(read(), [original, extra])
+        picker.discover(lambda: dict(studies=2, added=[], updated=[], linked=[]))
+        finish()
+        self.assertIn('No changes', picker.discovery.get())
+        self.assertNotIn('Reload', picker.discovery.get())
+        picker.discover(lambda: dict(studies=2, updated=['Branch name']))
+        finish()
+        self.assertIn('Reload library', picker.discovery.get())
         path.write_text('damaged')
         picker.buttons['reload'].invoke()
         picker.dialog.showerror.assert_called_once()

@@ -86,6 +86,29 @@ You can also supply the collection at launch.
 tu profile desktop --research-library "$HOME/Documents/Tuldok Research/Research comparisons.map.json"
 ```
 
+To discover studies during startup, select a trusted directory and a
+private JSON destination. This writes the library. The plain command
+above only reads the file.
+
+```sh
+tu profile desktop --research-library "$HOME/studies.map.json" --refresh-from "$HOME/studies"
+```
+
+You can open a project as soon as the picker appears. The scan includes
+committed projects and local branch tips under the selected root, like
+[`refresh-map --branches`](#find-experiments-on-other-branches).
+Keep the JSON private since it includes branch names. Discovery runs
+once and can finish after you close the window. The profile command
+leaves any separate HTML map alone.
+
+If the scan finds changes while a project is open, choose **Reload
+library** in the picker. Save browser edits, then refresh your browser.
+The project, worker and running jobs stay open. If the file did not
+exist when you opened the project, use the same steps after the scan
+creates it. If discovery fails, you can still use the previously
+loaded Map. Check the picker message and the selected directory.
+To change the selected file, wait for discovery and close the project.
+
 Sign in as the local owner. Enter `JEPA` in the **Map** search box and
 choose **Search library** beside it. Or open **Research library** first
 and search there. A study can match by ID even when its title uses a
@@ -167,8 +190,9 @@ The library shows a read-only snapshot captured when you open the
 project. The project tree and its build commands still belong to
 the open project. Each saved diagram shows the whole study up to 256
 nodes. Use the list and relationship links for larger studies.
-Sign-out clears the browser's collection. Reopen the project to capture a
-refreshed file. For a one-off view use **Map → Research library
+Sign-out clears the browser's collection. Only reopening the project or
+choosing **Reload library** locally captures a refreshed file. A failed
+reload preserves the open snapshot. For a one-off view use **Map → Research library
 → Open maps** and select the JSON manually.
 
 Keep this JSON private. The desktop serves its map data to the local
