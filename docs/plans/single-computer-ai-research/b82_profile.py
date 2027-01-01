@@ -1,4 +1,5 @@
 """Trace verified comparison phases on trusted B42 exports in disposable storage."""
+import argparse
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -55,14 +56,16 @@ def trace(package, project, root, key, metric, expected):
                 helper_files=len(helper))
 
 
-def main(trial, archive):
+def main(trial, archive, nested):
     from tuldok_project import v1, saved_conditions, saved_products, saved_cases, integrity
     sys.path.insert(0, str(trial.parent))
     from trial.tuldok_project import v1 as api, saved_conditions as reader, saved_products as products
     from trial.tuldok_project import saved_cases as cases, integrity as alternate
     assert Path(api.__file__).is_relative_to(trial.resolve()) and alternate is not integrity
-    versions = dict(released=(v1, saved_conditions, saved_products, saved_cases, integrity),
-                    queue=(api, reader, products, cases, alternate))
+    reference = (v1, saved_conditions, saved_products, saved_cases, integrity)
+    comparison = (api, reader, products, cases, alternate)
+    assert hasattr(integrity, '_warm_input') == nested and hasattr(alternate, '_warm_input')
+    versions = dict(queue=reference, nested=comparison) if nested else dict(released=reference, queue=comparison)
     rows = Path(__file__).with_name('b82-queue.jsonl').read_text().splitlines()
     expected = {row['study']: row['report_sha256'] for row in map(json.loads, rows)}
     with tempfile.TemporaryDirectory() as temp:
@@ -79,4 +82,8 @@ def main(trial, archive):
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('Enable assertions for this replay.')
-    main(*map(Path, sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('trial', type=Path)
+    parser.add_argument('archive', type=Path)
+    parser.add_argument('--nested', action='store_true', help='compare flat and nested queues')
+    main(**vars(parser.parse_args()))
