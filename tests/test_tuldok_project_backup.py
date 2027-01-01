@@ -107,6 +107,14 @@ class Backup(BuildCase):
         self.assertIn('2 published checkpoints', text.stdout)
         self.assertIn(run, text.stdout)
         self.assertIn(expected[0]['identity'], text.stdout)
+        library = self.temporary / 'library.json'
+        from tuldok_project import research_collection
+        research_collection.refresh(library, [self.root], branches=True)
+        result = self.cli('map-backups', library, '--backup', self.target, receipt['sha256'], '--checkpoints')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        entry, = json.loads(library.read_bytes())['studies']
+        self.assertEqual(entry['publishedCheckpoints'], {receipt['sha256']: 2})
+        self.assertEqual(entry['projectBackups'][0]['checkpoints'], 0)
 
     def test_inventory_refuses_a_valid_backup_with_a_damaged_product_save(self):
         code = TRAINER.split('    sys.exit(8)')[0] + """
@@ -121,6 +129,14 @@ class Backup(BuildCase):
         self.assertEqual(receipt, v1.verify_backup(self.target))
         with self.assertRaisesRegex(v1.Error, 'checkpoint'):
             v1.verify_backup(self.target, checkpoints=True)
+        library = self.temporary / 'library.json'
+        from tuldok_project import research_collection
+        research_collection.refresh(library, [self.root], branches=True)
+        original = library.read_bytes()
+        result = self.cli('map-backups', library, '--backup', self.target, receipt['sha256'], '--checkpoints')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('checkpoint', result.stderr)
+        self.assertEqual(library.read_bytes(), original)
 
     def test_interrupted_branch_and_offline_verification(self):
         self.git('checkout', '-b', 'fit')

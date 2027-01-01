@@ -747,6 +747,8 @@ def _parser(only=None):
     histories.add_argument('map', help='existing research library JSON')
     histories.add_argument('--backup', nargs=2, action='append', required=True, metavar=('DIRECTORY', 'SHA256'),
                            help='trusted backup and separately recorded digest, repeat for each copy')
+    histories.add_argument('--checkpoints', action='store_true',
+                           help='verify and count published saves in all outputs, including completed fits')
     histories.add_argument('--check', action='store_true', help='preview only, exit 3 if records are missing')
     histories.add_argument('--json', action='store_true', help='print updated study IDs and unmatched digests')
     origins = commands.add_parser('audit-benchmark', help='find shared fits and differing inputs in saved scores')
@@ -6306,7 +6308,8 @@ def main(argv=None):
     if arguments.command == 'map-backups':
         from . import folder as project_folder, research_collection
         try:
-            result = research_collection.map_backups(arguments.map, arguments.backup, check=arguments.check)
+            result = research_collection.map_backups(arguments.map, arguments.backup, check=arguments.check,
+                                                     checkpoints=arguments.checkpoints)
         except (ValueError, OSError, RecursionError, project_folder.Unsafe) as exc:
             print(f'Cannot record project backups. {exc}', file=sys.stderr)
             return 1
