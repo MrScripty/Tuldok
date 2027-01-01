@@ -3779,6 +3779,8 @@ def _compare_saved_seeds(arguments):
     for change in changes:
         if change['positive_means'] == 'improvement':
             _print_within_arm(report, change)
+            if paired := change.get('paired_subset'):
+                _print_paired_subset(report, paired)
             continue
         _, base, candidate = report['arms']
         counts = change['seed']
@@ -3810,13 +3812,6 @@ def _print_within_arm(report, change):
     print(f"  {counts['positive']} improved · {counts['negative']} worsened · {counts['tied']} tied")
     if bounds := counts['omit_one_range']:
         print(f"  Omit one seed · [{bounds[0]:+.6g}, {bounds[1]:+.6g}]")
-    if paired := change.get('paired_subset'):
-        prefix = report['case_subset']['paired_prefix']
-        print(f"  Matched {prefix!r} · mean improvement {paired['mean']:+.6g} · "
-              f"difference in improvement {paired['difference']['mean']:+.6g}")
-        if paired['opposite_indices']:
-            names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
-            print(f"  Winner changed on seeds {names}")
     ranking = change['ranking']
     print(f"  {ranking['regressed_cases']} cases worse on average · after minus before, {change['better']} is better")
     for row in ranking['regressions']:
@@ -3825,6 +3820,15 @@ def _print_within_arm(report, change):
         print(f"  Case {case['case']!r} · mean difference {case['mean']:+.6g}")
         for run, a, b in zip(report['runs'], case['baseline'], case['candidate'], strict=True):
             print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
+
+
+def _print_paired_subset(report, paired):
+    prefix = report['case_subset']['paired_prefix']
+    print(f"  Matched {prefix!r} · mean improvement {paired['mean']:+.6g} · "
+          f"difference in improvement {paired['difference']['mean']:+.6g}")
+    if paired['opposite_indices']:
+        names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
+        print(f"  Winner changed on seeds {names}")
 
 
 def _print_seed_outcomes(report, row):
