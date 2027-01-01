@@ -56,3 +56,43 @@ explicit enumeration on a small fixture. Compare all three per-fit
 means and three paired changes across both panels to Tuldok within
 1e-12. Require matching scores and actions from independent exports,
 verify backups and trace each score to its fit on the research Map.
+
+## Findings on 1 January 2027
+
+The primary comparison passed all three criteria. Countdown saved
+0.002019502 more cost than random. Of 32 training seeds, 20 favored
+learned timing and start selection together, one favored random and
+11 tied. Mean advantage after removing each seed in turn ranged
+from 0.001909742 to 0.002084820. This describes sensitivity to the
+sample, without an interval for retraining.
+
+| Fresh panel | Better choice of starts | Better timing on those starts | Total gain over lottery |
+| --- | ---: | ---: | ---: |
+| Countdown | +0.000227523 | +0.001791980 | +0.002019502 |
+| Constant | +0.000297292 | +0.000164293 | +0.000461585 |
+
+The difference in advantage was +0.001557917 (19 positive, four
+negative and nine ties). On the old panel countdown gained
+0.001843829 over its lottery, including 0.001677700 from timing.
+The [full results](f13-results.json) contain paired differences in
+seed order 201 to 232. The [example](../../../examples/model-families/lottery/README.md)
+reports absolute savings and reconciles this result with the
+comparison between the two learned vetoes.
+
+## Verification
+
+Tuldok `6c3a5ddc` evaluated study revision `003ccdf9` on CPU in two
+isolated PostgreSQL restores. Each ran 64 evaluations and reused all
+64 fits. Each verified backup held 576 products. The verifier checked
+15,728,640 commands per copy, including forced zero on inactive steps
+which the lottery excludes. It matched all 196,608 savings and the
+prior learned decisions. All three pooled paired changes agreed
+within 1e-12 per seed. Both copies had identical weights, actions,
+scores and summaries, with 384 distinct fit and evaluation IDs.
+The 60 targeted tests passed, including the explicit lottery.
+
+The private archive is `steering-lottery-2027-01-01`. The library
+retains **Reinforcement learning / Steering lottery** on branch
+`study/steering-lottery` below `study/steering-veto`. All 64 new
+scores led to their original fits, recipe and revision on the
+337-study Map at widths 390 and 1,440 pixels.
