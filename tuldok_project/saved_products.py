@@ -157,26 +157,28 @@ def _transfers():
         yield copy_file
         return
 
-    from concurrent.futures import ThreadPoolExecutor
-    pending = deque()
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    pending = {}
 
-    def wait_one():
-        fd, job = pending.popleft()
-        try:
-            job.result()
-        finally:
-            os.close(fd)
+    def collect():
+        # A large dataset can take longer than several later checkpoints.
+        wait(pending.values(), return_when=FIRST_COMPLETED)
+        for fd, job in list(pending.items()):
+            if job.done():
+                job.result()
+                del pending[fd]
+                os.close(fd)
 
     def submit(directory, name, target, size):
         if size < integrity.CHUNK:
             return copy_file(directory, name, target, size)
         if len(pending) == workers:
-            wait_one()
+            collect()
         # The traversal can close its parent before this worker starts.
         fd = os.dup(directory)
-        pending.append((fd, None))
+        pending[fd] = None
         try:
-            pending[-1] = fd, pool.submit(_copy_and_hash, fd, name, target, size)
+            pending[fd] = pool.submit(_copy_and_hash, fd, name, target, size)
         except RuntimeError as exc:
             raise OSError('Cannot start an output copy worker.') from exc
 
@@ -184,10 +186,10 @@ def _transfers():
         with ThreadPoolExecutor(workers, thread_name_prefix='tuldok-copy') as pool:
             yield submit
             while pending:
-                wait_one()
+                collect()
     finally:
         # Shutdown joins all workers before releasing even a failed submission's fd.
-        for fd, _ in pending:
+        for fd in pending:
             os.close(fd)
 
 

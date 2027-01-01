@@ -102,6 +102,33 @@ class SelectProducts(unittest.TestCase):
             with self.assertRaises(OSError):
                 os.fstat(fd)
 
+    def test_slow_first_transfer_does_not_hold_up_a_free_worker(self):
+        self.large_recipes()
+        original = saved_products.copy_file
+        first = self.rows[0]['run_id']
+        second = self.rows[1]['run_id']
+        path = self.root/second
+        (path/'third').write_bytes(b'x'*integrity.CHUNK)
+        self.rows[1]['content_sha256'] = integrity.tree_digest(path)
+        self.manifest.write_text(json.dumps(self.inventory))
+        done = threading.Event()
+        seen = []
+
+        def hold(fd, name, target, size):
+            if size >= integrity.CHUNK:
+                if first in target.parts:
+                    self.assertTrue(done.wait(5), 'A free worker never received the next file.')
+                else:
+                    seen.append(name)
+                    if len(seen) == 2:
+                        done.set()
+            original(fd, name, target, size)
+
+        with (patch.object(os, 'sched_getaffinity', return_value={0, 1, 2}),
+              patch.object(saved_products, 'copy_file', hold)):
+            result = v1.select_saved_products(self.root, self.out, recipes=True)
+        self.assertEqual(saved_products.verify(self.out), result)
+
     def test_worker_start_failure_closes_handle_without_publishing(self):
         self.large_recipes()
         handles = []
