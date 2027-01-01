@@ -469,6 +469,7 @@ class Conditions(unittest.TestCase):
         self.assertEqual(json.loads(run(*args, '--json', database=False).stdout), result)
         text = run(*args, database=False).stdout
         self.assertIn('9 output trees', text)
+        self.assertIn('independence unproven', text)
         self.assertIn('4 fits with identical output trees', text)
         self.assertIn(pin, text)
         trace = result.pop('verified_inputs')

@@ -3693,6 +3693,10 @@ def _print_saved_case_ranking(report):
         print(f"{report['omitted']} more measured pairs")
 
 
+def _fit_scope(report):
+    return 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+
+
 def _print_verified_inputs(report):
     if trace := report.get('verified_inputs'):
         print(f"Verified {len(trace['products'])} output trees and checked fit settings · "
@@ -3810,7 +3814,7 @@ def _print_seed_outcomes(report, row):
 
 def _print_seed_comparison(report):
     print(f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-    scope = 'independence unproven' if report.get('verified_inputs') else 'fit lineage unverified'
+    scope = _fit_scope(report)
     print(f"{len(report['runs'])} matched seeds · {report['cases']} cases · descriptive only, {scope}")
     matrix = report['format'] == 'tuldok_saved_matrix_v1'
     if matrix:
@@ -3873,7 +3877,7 @@ def _print_saved_grid(report):
     _, baseline, candidate = report['arms']
     summary = report['summary']
     print(f"{report['metric']} · {report['better']} is better · {report['cases']} cases · {len(report['cells'])} cells")
-    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, fit lineage unverified")
+    print(f"{candidate} minus {baseline} · mean {summary['mean']:+.6g} · descriptive only, {_fit_scope(report)}")
     print('Share of variation in the gap · expected if shuffled · range after leaving out one level')
     for i, row in enumerate(summary['components']):
         shares = [o['components'][i]['share'] for o in report['omissions']]
@@ -3948,7 +3952,8 @@ def _compare_saved_switches(arguments, pin):
             if result['failed_omissions']:
                 print(f"    Majority rule fails when omitting any one of {result['failed_omissions']}")
     _switch_scores(report)
-    print('Descriptive only. Alternatives share an anchor. Fit lineage is unverified.')
+    scope = 'Training independence unproven.' if report.get('verified_inputs') else 'Fit lineage is unverified.'
+    print(f'Descriptive only. Alternatives share an anchor. {scope}')
     return 0
 
 
@@ -4005,7 +4010,10 @@ def _compare_saved_conditions(arguments, pin):
             for key, method in [('before', before), ('after', after)]:
                 cell = row[key]
                 print(f"  {label} · {method} · {cell['baseline']:.6g}, {cell['candidate']:.6g}, {cell['gap']:+.6g}")
-    print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
+    if report.get('verified_inputs'):
+        print('Descriptive only. Training independence unproven.')
+    else:
+        print('Descriptive only. Checked the saved evaluations. Fit lineage and independence remain unverified.')
     return 0
 
 
