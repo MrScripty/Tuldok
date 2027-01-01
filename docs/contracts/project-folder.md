@@ -8590,6 +8590,13 @@ a save may leave such an entry. It has no verified step or identity
 and cannot be selected. Only published slots affect `count`, `omitted`
 and the verification status.
 
+The reader checks the published step numbers and the number of
+in-progress saves again before returning. If they change during the
+check, wait for the transfer or restore to finish and retry. This
+also applies to steps outside the selected range. A result describes
+the saves at inspection time. Continuation still has to verify the
+selected identity during staging.
+
 | Status | Meaning |
 | --- | --- |
 | `verified` | Manifest, run binding, size and state digest agreed. Includes `identity` and `bytes`. |
