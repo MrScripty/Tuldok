@@ -146,13 +146,17 @@ def save(destination, project, project_id, code_root, rows, inputs=None):
     return _publish(destination, project_id, rows, [_checkout(project), _checkout(code_root)], inputs=inputs)
 
 
+def _inventory_bytes(inventory):
+    return (json.dumps(inventory, indent=2) + '\n').encode()
+
+
 def _publish(destination, project_id, rows, protected, *, inputs=None, before_publish=None):
     inventory = dict(format=FORMAT, project_id=project_id,
                      products=[product_identity(row) for row in rows])
     if inputs is not None:
         inventory.update(format=WITH_INPUTS, inputs=inputs)
     _check(inventory)
-    raw = (json.dumps(inventory, indent=2) + '\n').encode()
+    raw = _inventory_bytes(inventory)
     if len(raw) > LIMIT:
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
     protected.extend(Path(row['directory']).resolve() for row in rows)
@@ -213,7 +217,10 @@ def _inventory(root, *, checked=None, expect=None):
 
 def evaluation_metadata(root, benchmark, subjects=None):
     """Locate committed evaluations. The caller must verify each tree while capturing its values."""
-    inventory = _inventory(root)
+    return _evaluation_rows(_inventory(root), benchmark, subjects)
+
+
+def _evaluation_rows(inventory, benchmark, subjects=None):
     index = {row['subject']: row for row in inventory['products'] if row['reference'] == benchmark}
     if subjects is None:
         if not index:
@@ -230,6 +237,37 @@ def evaluation_metadata(root, benchmark, subjects=None):
             row = dict(row, inputs=inventory['inputs'][row['run_id']])
         rows.append(row)
     return inventory['project_id'], rows
+
+
+@contextmanager
+def comparison_inputs(root, reference, *, verify_inputs, expect_inventory):
+    """The comparison captures each evaluated tree. Verify the remaining dependencies once."""
+    if type(verify_inputs) is not bool:
+        raise ValueError('Choose True or False for verify_inputs.')
+    if not verify_inputs and expect_inventory is None:
+        project, rows = evaluation_metadata(root, reference)
+        yield project, rows, None
+        if evaluation_metadata(root, reference) != (project, rows):
+            raise ValueError('Saved evaluation identities changed during comparison.')
+        return
+
+    checked = {}
+    inventory = _inventory(root, checked=checked, expect=expect_inventory)
+    # The per-request inventory cache is keyed by the exact bytes we parsed.
+    raw, = checked
+    digest = hashlib.sha256(raw).hexdigest()
+    project, rows = _evaluation_rows(inventory, reference)
+    roots = [row['run_id'] for row in inventory['products'] if row['reference'] == reference]
+    products = _input_chain(inventory, roots)
+    linked = [dict(row, inputs=inventory['inputs'][row['run_id']]) for row in products]
+    trace = _input_report(project, roots, linked)
+    trace['inventory_sha256'] = digest
+    yield project, rows, trace
+    # The scores have already been captured under their recorded digests.
+    # Start the pinned verification at their direct dependencies. Traversal
+    # deduplicates shared datasets and rechecks the inventory after hashing.
+    sources = dict.fromkeys(edge['run_id'] for row in rows for edge in row['inputs'].values())
+    _verified_inputs(root, list(sources), expect=digest)
 
 
 def product_identity(row):

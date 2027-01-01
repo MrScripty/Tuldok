@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -59,10 +60,63 @@ class Progress(unittest.TestCase):
         self.assertEqual(observed(10, dict(sample, logged_step_gap=0, logged_interval_seconds=1)),
                          dict(sample, logged_step_gap=0))
 
-    def test_samples_ignore_partial_lines_and_stop_after_new_work(self):
-        from tempfile import TemporaryDirectory
+    def test_first_logged_steps_can_precede_the_first_poll(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            path.write_bytes(b'{"step":8,"time":0}\n{"step":9,"time":0.2}\n{"step":10,"time":0.3}\n'
+                             b'{"step":13,"time":0.6}\n{"step":19,"time":1}\n')
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=10)
+            with mock.patch.object(continuation.time, 'monotonic', return_value=5):
+                seen.observe()
+            self.assertEqual(seen.first_after_checkpoint, dict(step=19, seconds=4))
+            self.assertEqual(seen.first_after_parent, seen.first_after_checkpoint)
+            self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=.2), dict(step=13, log_seconds=.6)))
 
-        with TemporaryDirectory() as root:
+    def test_first_logged_stops_at_an_ambiguous_or_incomplete_prefix(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=10)
+            first = b'{"step":9,"time":0.2}\n'
+            last = b'{"step":12,"time":1}\n'
+            for invalid in [b'bad\n', b'{"step":10,"time":-1}\n', b'{"step":10,"time":0.1}\n',
+                            b'{"step":9,"time":0.4}\n', b'{"step":8,"time":0.5}\n', b' ' * 65537 + last]:
+                path.write_bytes(first + invalid + last)
+                self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=.2), None))
+            path.write_bytes(b'bad\n' + first + last)
+            self.assertEqual(seen.first_logged(), (None, None))
+            path.write_bytes(first + last[:-1])
+            self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=.2), None))
+
+    def test_first_logged_is_bounded_and_refuses_linked_metrics(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'training')
+            logs.mkdir()
+            path = logs / 'metrics.jsonl'
+            seen = continuation.Progress(root, started=1, checkpoint=8, parent=1500)
+            with path.open('wb') as stream:
+                for step in range(10000):
+                    stream.write(json.dumps(dict(step=step, time=step)).encode() + b'\n')
+            with mock.patch.object(os, 'pread', wraps=os.pread) as read:
+                self.assertEqual(seen.first_logged(), (dict(step=9, log_seconds=9), None))
+                self.assertEqual(read.call_count, 1)
+                self.assertLessEqual(read.call_args.args[1], 128 * 1024)
+            outside = Path(root, 'outside')
+            path.rename(outside)
+            path.symlink_to(outside)
+            self.assertEqual(seen.first_logged(), (None, None))
+            path.unlink()
+            os.link(outside, path)
+            self.assertEqual(seen.first_logged(), (None, None))
+            path.unlink()
+            os.mkfifo(path)
+            self.assertEqual(seen.first_logged(), (None, None))
+
+    def test_samples_ignore_partial_lines_and_stop_after_new_work(self):
+        with tempfile.TemporaryDirectory() as root:
             logs = Path(root, 'training')
             logs.mkdir()
             path = logs / 'metrics.jsonl'
@@ -180,7 +234,7 @@ class Continuation(RequestCase):
         logs.mkdir(exist_ok=True)
         path = logs / 'metrics.jsonl'
         path.write_bytes(b'{"step":2,"time":0.25}\n{"step":4,"time":0.5}\n{"step":7,"time":1}\n{"step":8')
-        with mock.patch.object(continuation, '_metric_tail', wraps=continuation._metric_tail) as read:
+        with mock.patch.object(continuation, '_metric_block', wraps=continuation._metric_block) as read:
             listed = training.recovery(training.Run(run, 'failed', self.source))
             read.assert_called_once()
             for state in ('running', 'queued', 'succeeded'):
@@ -451,6 +505,60 @@ if step == 2:
         self.build_all()
         return middle['run_id'], later, last['run_id']
 
+    def test_restart_trace_follows_both_selections_and_finds_superseded_work(self):
+        middle, later, finished = self.score_after_two_stops()
+        first = self.selection['run']
+        traces = {row['id']: Path(row['directory'])/'output/trace.jsonl' for row in self.runs(FIT)}
+        rows = [json.dumps(dict(step=i, offsets=[i, i+1], loss=1.0/i))+'\n' for i in range(1, 11)]
+        control = self.temporary/'control.jsonl'
+        control.write_text(''.join(rows))
+        traces[first].write_text(''.join(rows[:3]))
+        traces[middle].write_text(''.join(rows[2:8]))
+        traces[finished].write_text(''.join(rows[6:]))
+        args = ('run', self.folder, finished, '--check-trace', control, '10')
+        report = v1.check_restart_trace(self.folder, finished[:12], control, through=10)
+        self.assertEqual([item['run'] for item in report['attempts']], [first, middle, finished])
+        self.assertEqual([item['selected'] for item in report['attempts']], [self.selection, later, None])
+        self.assertEqual(report['repeated'], 3)
+        self.assertEqual(report['status'], 'exact')
+        good = self.cli(*args, '--json')
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertEqual(json.loads(good.stdout), report)
+        traces[middle].write_text(''.join(rows[2:7])+json.dumps(dict(step=8, offsets=[8, 9], loss=1.0))+'\n')
+        bad = self.cli(*args, '--json')
+        self.assertEqual(bad.returncode, 3, bad.stderr)
+        mismatch = json.loads(bad.stdout)
+        self.assertTrue(mismatch['retained_match'])
+        self.assertEqual(mismatch['first_mismatch'], dict(run=middle, step=8, fields=['loss'], retained=False))
+        self.assertIsNone(mismatch['first_retained_mismatch'])
+        console = self.cli(*args).stdout
+        self.assertIn(middle, console)
+        self.assertIn('Retained steps agree', console)
+        original = traces[finished].read_bytes()
+        traces[finished].write_text(''.join(rows[6:9])+json.dumps(dict(step=10, offsets=[2], loss=0.1))+'\n')
+        both = self.cli(*args, '--json')
+        self.assertEqual(both.returncode, 3)
+        self.assertEqual(json.loads(both.stdout)['first_retained_mismatch'],
+                         dict(run=finished, step=10, fields=['offsets'], retained=True))
+        self.assertIn('First retained mismatch at step 10', self.cli(*args).stdout)
+        traces[finished].write_bytes(original)
+        allowed = self.cli(*args, '--trace-tolerance', 'loss', '1', '0', '--json')
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        self.assertEqual(json.loads(allowed.stdout)['status'], 'within-tolerance')
+        tolerance = ('--trace-tolerance', 'loss', '1', '0')
+        for invalid in ((*args[:-1], '0'), (*args[:-1], '-1'), (*args[:-1], '1.5'), (*args, *tolerance, *tolerance),
+                        (*args[:3], *tolerance), (*args, '--check-trace', control, '10')):
+            result = self.cli(*invalid, '--json')
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, '')
+        for more in (('--trace-tolerance', 'offsets', '1', '0'), ('--logs',), ('--lineage',)):
+            error = self.cli(*args, *more, '--json')
+            self.assertNotEqual(error.returncode, 0)
+            self.assertEqual(error.stdout, '')
+        (traces[middle].parent/'continuation.json').write_text('{}')
+        with self.assertRaises(ProjectError):
+            v1.check_restart_trace(self.folder, finished, control, through=10)
+
     def test_scored_cases_follow_both_checkpoint_selections(self):
         middle, later, finished = self.score_after_two_stops()
         # Keep the real selection and status. Fix observations independently of polling speed.
@@ -503,6 +611,64 @@ if step == 2:
         self.assertTrue(all('checkpoint_history' not in r for r in current['lineage']))
         historical = json.loads(self.cli(*args, '--json').stdout)
         self.assertEqual(historical['lineage'], result['lineage'])
+        with mock.patch.object(checkpoints, '_audit_state', side_effect=AssertionError):
+            self.assertEqual(v1.verify_restores(self.folder, current['lineage'][0]['run'])['status'], 'empty')
+        prior = v1.verify_restores(self.folder, scored)
+        self.assertEqual(prior['status'], 'incomplete')
+        self.assertEqual(prior['checks'][0]['fit'], finished)
+
+    def test_check_scored_restores_verifies_only_selected_steps_and_rechecks_bytes(self):
+        middle, later, finished = self.score_after_two_stops()
+        with v1.Project(self.folder) as project:
+            score = project.compare('score', 'fit-a', 'zero', 'error')['lineage'][0]['run']
+        runs = self.runs()
+        # A newer save unrelated to this score has been damaged.
+        (self.payload.parent.parent / 'step-4' / 'state').write_bytes(b'!')
+        report = v1.verify_restores(self.folder, score[:10])
+        self.assertEqual(report['format'], v1.capabilities()['verify_restores']['format'])
+        self.assertEqual((report['run'], report['status']), (score, 'verified'))
+        self.assertEqual([(row['fit'], row['child'], row['run'], row['step'], row['identity'],
+                           row['status'], row['bytes']) for row in report['checks']], [
+            (finished, finished, middle, 6, later['identity'], 'verified', 1),
+            (finished, middle, self.selection['run'], 2, self.selection['identity'], 'verified', 1)])
+        args = ('run', self.folder, score, '--verify-restores')
+        result = self.cli(*args, '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['restore_check'], report)
+        with mock.patch.object(checkpoints, '_AUDIT_BYTES', 1):
+            limited = v1.verify_restores(self.folder, score)
+            self.assertEqual(limited['status'], 'incomplete')
+            self.assertEqual([r['status'] for r in limited['checks']], ['verified', 'over-budget'])
+        before = self.payload.stat()
+        self.payload.write_bytes(b'x')
+        os.utime(self.payload, ns=(before.st_atime_ns, before.st_mtime_ns))
+        damaged = self.cli(*args)
+        self.assertEqual(damaged.returncode, 1, damaged.stderr)
+        self.assertIn(self.selection['run'], damaged.stdout)
+        self.assertIn('invalid', damaged.stdout)
+        self.assertIn('incomplete', damaged.stdout)
+        self.payload.unlink()
+        self.assertEqual(v1.verify_restores(self.folder, score)['checks'][1]['status'], 'invalid')
+        self.payload.parent.rename(self.payload.parent.with_name('retired'))
+        self.assertEqual(v1.verify_restores(self.folder, score)['checks'][1]['status'], 'unavailable')
+        self.assertEqual(self.runs(), runs)
+
+    def test_restore_check_rejects_partial_and_unconfirmed_histories(self):
+        middle, _, finished = self.score_after_two_stops()
+        with mock.patch.object(continuation, 'MAX_SELECTIONS', 1), \
+                mock.patch.object(checkpoints, '_audit_state', side_effect=AssertionError):
+            report = v1.verify_restores(self.folder, finished)
+            self.assertEqual(report['status'], 'incomplete')
+            self.assertEqual(report['issues'], [{'fit': finished, 'state': 'truncated'}])
+            self.assertEqual(report['checks'], [])
+        with self.opened() as project:
+            project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (middle,))
+        report = v1.verify_restores(self.folder, finished)
+        self.assertEqual(report['status'], 'incomplete')
+        self.assertEqual(report['checks'][1]['restoration'], 'unrecorded')
+        with self.opened() as project:
+            project._execute('UPDATE {schema}.runs SET restoration = NULL WHERE id = %s', (finished,))
+        self.assertEqual(v1.verify_restores(self.folder, finished)['issues'][0]['state'], 'unavailable')
 
     def test_history_bounds_and_inconsistent_selections(self):
         middle, later, finished = self.score_after_two_stops()
@@ -804,6 +970,12 @@ with Logger(out) as log:
         self.assertEqual(report['first_after_checkpoint']['step'], 9)
         self.assertGreaterEqual(report['first_after_checkpoint']['seconds'], report['staging_seconds'])
         self.assertIsNone(report['first_after_parent'])
+        self.assertIsNone(report['first_logged_after_parent'])
+        self.assertEqual(report['first_logged_after_checkpoint']['step'], 9)
+        shown = self.cli('run', self.folder, result['steps'][0]['run_id'])
+        self.assertRegex(shown.stdout, r'first metric past checkpoint\s+step 9 at .* s on trainer log clock')
+        self.assertIn('from staging (launcher sample)', shown.stdout)
+        self.assertRegex(shown.stdout, r'first metric past parent\s+unknown')
 
     def test_timing_is_optional_and_cannot_change_the_verified_selection(self):
         self.interrupt(TRAINER.replace('restore_seconds=0.01', 'restore_seconds=True, construction_seconds=-1'))

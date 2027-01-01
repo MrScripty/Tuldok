@@ -4278,7 +4278,9 @@ so elapsed time alone cannot establish when the command exited.
 The supervisor measures the run directory every five seconds and
 once more when the command has ended. A
 run past either limit, a run whose `cancel` file appears, and a run whose
-`build` receives `SIGINT` (Ctrl-C) or `SIGTERM` is stopped: `SIGTERM` to every
+`build` receives `SIGTERM` or ordinary `SIGINT` (Ctrl+C) is stopped.
+See [checkpoint on interrupt](#stopping-at-a-safe-training-boundary)
+for the opt-in exception. The supervisor sends `SIGTERM` to every
 process of the run, up to ten seconds of grace, then `SIGKILL`. After the
 command has ended, however it ended, every process of this user that still
 carries the run's `TULDOK_RUN_ID` is killed; such a process does not change a
@@ -4287,9 +4289,14 @@ strays.
 
 ### The GPU lock
 
-Managed GPU builds, CUDA checks, estimates and local serving sessions that share a
-projects home use one exclusive lock at `<projects home>/gpu.lock`.
-CPU commands do not acquire it. A build step declaring `gpu: true`
+Managed GPU builds, CUDA checks, estimates and local serving sessions
+share one slot across project homes for the same Linux account in
+the same network namespace. This assumes one GPU. Tuldok reserves
+an abstract Unix socket name without listening or sending data.
+It also takes the exclusive lock at `<projects home>/gpu.lock` so
+older clients using that home still wait. CPU commands skip both locks.
+
+A build step declaring `gpu: true`
 waits without holding the project open. The start event identifies the
 attempt, including any wait. During contention, the workspace and CLI
 show “Waiting for the GPU”. The optional `waiting_for_gpu: true` appears
@@ -4312,9 +4319,11 @@ and retry. A busy CUDA interpreter check or connection also fails before
 starting the probe and preserves the prior binding. A device query error
 fails the check even if torch initially reported CUDA available.
 A serving process holds the slot even when idle because its
-model can remain resident. The lock coordinates Tuldok processes using
-that home. Other homes, external programs and the desktop can still use
-the device. Taking the lock does not measure free memory or driver health.
+model can remain resident. Older versions using another home, separate
+accounts or network namespaces with distinct homes, external programs
+and the desktop can still use the device. Taking the slot does not
+measure free memory or driver health. Run managed builds directly.
+Wrapping a build in another reservation can make it wait on itself.
 
 ### GPU memory checks
 
@@ -4344,7 +4353,7 @@ The local policy does not travel with the project.
 
 Run `tu gpu-status` in the same shell and project home to test admission
 before choosing a training command. For scripts use `tu gpu-status --json`
-or `v1.gpu_status()`. This takes the project-home GPU lock without waiting,
+or `v1.gpu_status()`. This takes the GPU slot without waiting,
 checks the current policy through the isolated NVML helper and releases
 the lock. It can create the project home and lock file. It requires no
 project or database connection. With monitoring disabled it skips the
@@ -4614,6 +4623,9 @@ different clocks and can overlap in the work they describe.
 Each selection includes the supplying run, Git commit, step and checkpoint
 identity. These reads use recorded metadata. They cannot tell you whether
 the files are still present or intact.
+
+To [check the exact saves behind a score](#verify-the-selected-checkpoints-behind-a-result),
+run `tu run FOLDER SCORE_RUN --verify-restores`.
 
 A file-only summary cannot supply individual measurements. Connect the
 runtime and choose **Review committed rebuild** to reconstruct them.
@@ -4913,6 +4925,7 @@ run's build is alive; use `cancel` for that.
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
 | `select-products DIRECTORY (--recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
+| `select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW [--json]` | Recover recorded inputs in a private copy of a complete v1 export. |
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
 | `compare-saved-switches PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --factors FIRST SECOND --anchor VALUE` | [Separate paired changes and their interaction offline](#compare-saved-switches-offline). |
@@ -5140,6 +5153,44 @@ and the selected output bytes. Protect the inventory separately. These
 links cannot authenticate a modified inventory, establish independent
 fits or recover unrecorded dependencies, design parents or checkpoint
 restores. Older exports alone cannot supply this history.
+
+#### Recover recorded links for an older export
+
+Use this when you have a complete v1 copy, the Git project including
+the producing revisions, and a trusted list from `tu runs PROJECT --json`.
+Keep the original list private. It can contain local paths, command
+lines and environment details. For new studies use
+[`products --with-lineage`](#follow-inputs-in-a-saved-copy) directly.
+
+```bash
+tu select-products saved --link-runs project runs.json --save-to linked --json
+tu verify-products linked --index
+```
+
+The first command works offline. It checks every saved producer against
+its own committed project ID, definition and declared inputs, verifies
+the copied output trees and publishes a v2 inventory. For each product
+it needs one successful, committed run with the exact ID, reference,
+subject and revision. The run list may include other attempts. Run IDs
+must be unique. Keep the original and destination separate. Choose a
+fresh destination outside the Git checkout and local product storage
+with enough space for **all** trees including private datasets.
+
+Use a regular JSON file of at most 16 MiB. Reports that omit `scratch`
+or `inputs`, scratch runs, adopted files and links to runs outside the
+copy cannot establish the complete history required here. Supply the
+original full history and export if available. Never invent missing
+links from names. This mode takes no `--run`, `--recipes` or
+`--with-inputs`. Select a subset from the new copy afterwards.
+
+The JSON receipt has format `tuldok_linked_runs_v1`. It includes
+`inventory` and three SHA-256 digests. Keep `source_sha256` for the
+original products.json, `history_sha256` for the supplied list and
+`inventory_sha256` for the new products.json. The command copies
+only the links from the run list. It cannot authenticate the records,
+recover unrecorded inputs or restore a training database. A failed
+check exits 1 without a receipt. If copying has started, inspect the
+incomplete directory and retry with a new destination.
 
 #### Trace a saved result offline
 
@@ -7062,6 +7113,13 @@ pieces of up to 262,144 values per side, compute in float64 and use
 `math.fsum` across pieces. Reduction order within a piece can change
 low-order bits. Relative change uses the baseline norm.
 
+The NumPy scan reuses scratch arrays within a single comparison.
+When storage types and bytes match and the sum of squares is
+finite, it computes that sum once for both norms and the dot
+product. It still reads both files. A nonfinite value on both
+sides counts twice. A zero difference norm describes the values
+after float64 conversion. It cannot establish byte identity.
+
 Only direct `.safetensors` files and `.safetensors.index.json` indexes
 are accepted. The local scan reads every matched value up to one
 billion parameters per side. For a larger pair, repeat `--layer NAME`
@@ -7225,6 +7283,13 @@ ranges show the smallest and largest means after dropping one seed or
 case. They are unavailable for a single member. They are sensitivity
 checks. They do not give confidence intervals.
 
+For each candidate the terminal shows how many matched seeds were
+better, worse or tied on that metric. The largest gain and loss
+name the lowest seed attaining each extreme, when present. The sign
+is always candidate minus baseline. A negative change is a gain for
+lower-is-better metrics. These counts describe the recorded fits and
+do not establish independence.
+
 `--json` and Python include run identities in `runs` by increasing
 seed, absolute scores in `levels` and a `comparisons` entry per
 candidate in the requested order. The `by_seed` lists follow the
@@ -7240,6 +7305,40 @@ and 64 MiB of results files combined. The saved comparison is
 descriptive. A recorded seed does not prove independence. The export
 cannot verify training lineage or prove that the arm setting was
 the only difference. Use live `uncertainty` for fit-level inference.
+
+##### Verify the inputs behind a seed comparison
+
+First save a complete copy with `tu products "$PROJECT" --save-to "$copy" --with-lineage`.
+Keep the Git history for the evaluation and fit revisions. Then run
+
+```sh
+tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
+  --arms window 0 32 --arm-type integer --verify-inputs --json
+```
+
+The same option works with `--metrics`. To require a particular copy,
+supply `--expect-inventory "$DIGEST"` once with a separately recorded
+lowercase SHA-256 of `products.json`. This also enables verification.
+
+The comparison checks each evaluation and every distinct upstream output
+tree in its recorded graph. It checks the fit's input links against the
+recipe and compares execution definitions including resolved settings
+when the fit and evaluation commits differ. The JSON report adds
+`verified_inputs` with the project ID, scope, root run IDs, products and
+`inventory_sha256`. Unrelated output trees are outside the check.
+Missing links, damaged files or a changed inventory fail with exit code
+1 and no report. Omit both options for descriptive use of partial copies.
+
+The report also maps each evaluation run ID to a saved fit identity in
+`fit_inputs.by_evaluation`. Inspect `fit_inputs.identical_fit_trees` for
+groups of fit run IDs with matching output digests. This compares the
+complete fit output. Two identical models may have different logs.
+Historical fit manifests, recipe definitions and external settings share
+one additional 64 MiB allowance across all older revisions.
+
+These checks depend on trusted records. They cannot establish who made
+the export, which inputs the trainer actually used, or whether the fits
+were independent. The report keeps `fit_lineage_verified` false.
 
 ##### Compare mean losses with losses on every seed
 
@@ -7337,6 +7436,67 @@ one alternative the verdict is unavailable. The alternatives share
 the anchor, so this sensitivity check establishes neither statistical
 significance nor independent replication. Inspect the training code
 for coupled changes before attributing a result to one component.
+
+##### Separate variation across a complete grid
+
+Use `--grid` when each setting was varied independently across all
+levels. For example, in a steering experiment the policy sees either
+a constant or a clock. Each pair uses the same initial weights,
+training starts and action sampling stream. To find out which
+setting most often changes the winner, run
+
+```sh
+tu compare-saved-switches project saved sources late \
+  --arms signal constant clock --grid init starts seed
+```
+
+Give two to four integer settings in the desired order. Each must
+have at least two distinct levels. Different factors can have
+different levels. Include both arms at every combination, up to 64
+pairs. A missing cell stops the report. The other execution settings
+and subject argument must match across arms and cells. Use the same
+`--average-over` rule as for anchored switches on grouped readings.
+The anchored form still takes `--factors` and `--anchor`. Its
+`--majority` rule applies only to those switches.
+
+For each cell Tuldok subtracts matched readings, then averages them
+to get the candidate minus baseline gap. A reversal means two gaps
+have strictly opposite signs when only one setting changes. Each
+unordered pair counts once, including ties in the denominator.
+Every cell has equal weight. The reader splits squared deviations
+from the overall mean gap into main effects and interactions. For
+a subset of settings it groups cells by those coordinates, sums the
+squared deviations of the group means weighted by group size and
+subtracts all lower-order components. Dividing by total variation
+gives the share. An interaction means a setting's effect depends
+on another setting. Constant gaps have undefined shares.
+
+A large interaction share alone can mislead. For example, on a
+4 × 4 × 4 grid interactions occupy 54 of 63 degrees of freedom.
+Even if the same gaps were randomly reassigned to cells, the
+expected interaction share would be 54/63, or 85.7%. For a
+nonconstant grid the expected share of each component is its
+number of independent contrasts divided by the cell count minus
+one. Each factor contributes its level count minus one contrasts.
+Multiply those counts for an interaction. This is the exact mean
+over uniform permutations, a reference for the scale of each term.
+It gives neither a significance test nor a null model for training.
+
+Python and `--json` return `tuldok_saved_grid_v1`. Read `levels` and
+each cell's `coordinates` in `factors` order. Each component records
+`degrees`, `share` and `shuffled_mean`. The corresponding totals for
+all interactions are `interaction_share` and `interaction_shuffled_mean`. The `cells` retain
+both evaluation identities, arm means and the gap. The `summary`
+contains the mean gap, component shares, total interaction share
+and reversal counts. Each entry in `omissions` removes one level of
+one factor and recomputes the summary on the remaining grid. A
+factor reduced to one level has no contrasts left. Shares are
+`null` if all remaining gaps are equal.
+
+These summaries describe the chosen levels and observed cases.
+They cannot establish that settings were applied as declared.
+Cells can share random streams, data and weights. Omission ranges
+measure sensitivity. They are not confidence intervals.
 
 #### Compare saved conditions offline
 
@@ -7839,6 +7999,21 @@ For a planned interruption of a running committed recipe, use
 when it can save all the state needed for continuation. The default
 `tu cancel FOLDER RUN` still requests immediate cancellation.
 
+For a committed foreground fit, start with
+`tu build FOLDER recipes/fit --checkpoint-on-interrupt`. On the first
+Ctrl+C the supervisor gives a registered trainer up to ten seconds to
+save. A second Ctrl+C, SIGTERM or ordinary cancellation ends the wait
+and starts the usual termination procedure. Disk and wall limits stay
+in force. Unregistered commands still stop immediately. Use one recipe
+job and no sweep. This choice applies only to this build.
+
+Check `tu run FOLDER RUN --verify-checkpoints` for the saved step.
+A confirmed stop is cancelled and the build returns exit code 1.
+An ordinary zero exit after the interrupt cannot publish a fit or
+launch downstream tasks. If the trainer cannot save in ten seconds,
+use `tu cancel FOLDER RUN --checkpoint` from another terminal in
+advance to give it more time within the run limits.
+
 In **Train**, open the running recipe and choose **Save checkpoint and
 stop** once the trainer registers. Confirm the request. You can reload
 the run while it waits for the trainer. **Cancel run** can interrupt a
@@ -8118,12 +8293,20 @@ interrupted committed recipe locally, run
 tu run FOLDER RUN --verify-checkpoints
 ```
 
-This reads the eight newest published slots, newest first, charging
-at most 8 GiB of state across the request. A failed hash counts toward
-the limit. An oversized slot is skipped and smaller earlier slots can
-still be checked. Nothing is deserialized or staged. The project is
-closed before reading state. Keep the files stationary. A busy or
-unrecognizable checkpoint directory prevents a trustworthy inventory.
+This checks up to eight published slots. It allocates the 8 GiB
+state budget newest first and returns results in that order.
+A failed hash counts toward the limit. An oversized slot is skipped
+and smaller earlier slots can still be checked. With at least two
+eligible states of 64 MiB or more and two available CPUs, the check
+can read two states concurrently. Nothing is deserialized or staged.
+The project is closed before reading state.
+
+After hashing, the check reopens the slots to confirm their receipts
+and file metadata. A changed state loses its verified identity.
+A busy, unrecognizable or replaced checkpoint directory prevents
+a trustworthy inventory.
+Keep files stationary. These checks can detect changes during review,
+but files can still change after their final check.
 
 With `--json`, the run includes `checkpoint_check` in place of the
 unchecked `recovery` listing. [Python returns the same check](script-v1.md#check-recent-training-checkpoints).
@@ -8319,6 +8502,25 @@ observation. The timings cannot establish exact update durations or
 prove the use of new samples. A missing observation is null. Older records
 and unconfirmed restorations omit these fields.
 
+For confirmed continuations, compare these observations with
+`first_logged_after_checkpoint` and `first_logged_after_parent`
+in the run's `restoration` object. Each gives the first recorded
+`step` above that boundary and `log_seconds` from the metric's `time`
+field. Tuldok's Logger starts this clock when the trainer creates it.
+For example, a child restored at 600 can log 601 first, while the
+launcher first sees 609. If the parent logged through 750, the first
+metric past the parent might be 751. Sparse logging can skip earlier
+optimizer steps. Do not subtract the trainer's log time from the
+launcher's staging clock to estimate recovery cost.
+
+After the child exits, the builder reads up to the first 128 KiB
+and examines at most 1,024 complete metric lines in order. It stops at
+an invalid step or time, repeated or decreasing step, or decreasing
+time. A missing boundary, unsafe file or insufficient prefix leaves
+the corresponding answer null. The check never fills gaps from later
+samples. Older reports omit the fields. Inspect both readings using
+`tu run FOLDER RUN` or the restoration details in the workspace.
+
 To continue again from an interrupted child, select a later save than
 the restored step. The child's confirmation must still match. A recorded
 verification failure rules out that child even if someone later edits
@@ -8329,6 +8531,52 @@ earlier verified attempt. Published products retain the
 usual freshness checks. Replay of an experiment can reuse a current product
 or build the declared recipe from the beginning. A portable evidence
 receipt does not grant access to the author's private training state.
+
+### Verify the selected checkpoints behind a result
+
+Start with the run ID of a successful evaluation or a committed
+fit. To get the evaluation ID, look for the benchmark row in
+`tu cases` or the matching subject in `tu products`.
+
+```sh
+tu run project SCORE_RUN --verify-restores
+tu run project SCORE_RUN --verify-restores --json
+```
+
+This includes `--lineage`. The reader follows original input IDs,
+even after later training replaces a product. It closes the project,
+then hashes the exact selected states in the interrupted attempts.
+It checks the manifest identity, producing run, step, size and content
+digest, and reopens each slot after all hashes to detect replacement.
+The reader neither runs model code nor deserializes trainer state.
+
+Read `restore_check` in JSON. `verified` means all recorded selections
+had confirmed restoration reports and their files passed this check.
+`empty` means the complete lineage recorded no restores. `incomplete`
+means the evidence was insufficient. Only `verified` exits zero.
+A truncated or unavailable history prevents all file checks.
+Inspect `lineage_state` and `issues` first. The bounds are 64 input
+runs, 64 checkpoint selections and 8 GiB of state across all selections.
+
+Each check identifies the successful `fit`, the restoring `child`
+and the interrupted `run` that supplied the state. The child can
+itself be an interrupted attempt. A verified file includes its
+`bytes` and `manifest_parent`. That digest can point to an earlier
+save in the same attempt, even one since retired. Trace the recorded
+selections to follow actual continuations across attempts.
+
+Check `status` for a file problem and `restoration` for confirmation
+by the trainer. A missing slot or busy file may be `unavailable`.
+A partial slot or changed state may be `invalid`. An unexpected
+producer or manifest gives `wrong-run` or `wrong-identity`.
+`unsupported` and `over-budget` mean the file could not be checked
+under this format or budget. Inspect the named run and retain the
+original receipt. No alternative step is chosen.
+
+Use `--verify-checkpoints` separately on a stopped recipe to inspect
+recent saves for recovery. Verifying the history of a score does
+not check unrelated slots, confirm the score or prove the trainer
+restored its internal state correctly.
 
 ### Inspect one optimizer update
 
@@ -8375,6 +8623,71 @@ synchronize the device. They return plain data to the script. They do
 not publish an artifact or prove which checkpoint was loaded. Record the
 exact run, save identity and inputs with observations. For a worked
 comparison see [the decoder study](../../examples/byte-decoder/README.md#inspect-an-intermediate-checkpoint).
+
+### Find the first difference after a restart
+
+Use a successful resumed recipe run and a separate uninterrupted log
+from the same experiment. Choose the final step in advance. For a
+48-update decoder run, for example, keep the original control log
+outside every attempt's output directory.
+
+```sh
+tu run FOLDER RUN --check-trace control.jsonl 48
+tu run FOLDER RUN --check-trace control.jsonl 48 --trace-tolerance loss 1e-7 1e-6 --json
+```
+
+```python
+from tuldok_project import v1
+
+report = v1.check_restart_trace(folder, run_id, "control.jsonl", through=48,
+                                tolerances={"loss": (1e-7, 1e-6)})
+print(report["first_retained_mismatch"])
+```
+
+Each trainer writes `trace.jsonl` under its own output. Log one JSON
+object per update starting at 1, or at the restored step plus one.
+Include the integer `step` and the same 1–64 fields throughout.
+Log the sample sequence or a digest alongside loss and optimizer
+measurements so that a changed batch can be distinguished from a
+numerical difference. For example, a run restoring step 26 could start
+with this line.
+
+```json
+{"step":27,"offsets":[342,754],"lr":0.0002,"loss":2.314}
+```
+
+Use strings, booleans, integers, finite floats or flat arrays of
+these values. Each UTF-8 line including its final newline must fit
+in 64 KiB. All traces together must fit in 512 MiB. Use distinct
+regular files. Keep each attempt and its restoration confirmation.
+The check requires a complete confirmed history with increasing
+positive checkpoint steps before the final update. Missing or extra
+control steps, incomplete retained steps and malformed logs fail
+the check. Sparse progress logs cannot substitute for these traces.
+
+The `tuldok_restart_trace_v1` result lists attempts from oldest to
+newest with run IDs, commits, selected checkpoints, file digests,
+retained ranges and counts. Each row past the selected checkpoint
+counts as repeated work. If a parent logged through 30 and the child
+restored step 26, both attempts are checked against control steps
+27–30. Only the child's rows for those steps were retained.
+
+- `first_difference` includes differences allowed by a tolerance.
+  Comparison uses decoded values and types. Set absolute and relative
+  tolerances only for scalar float fields. The larger of the absolute
+  limit and the relative limit times the larger magnitude applies.
+  All other fields, including arrays and integer offsets, must match.
+- `first_mismatch` identifies the earliest step outside tolerance,
+  breaking ties by oldest attempt. The CLI exits 3 for `different`,
+  even when only discarded work changed. Exit 0 means `exact` or
+  `within-tolerance`. Invalid evidence or usage gives no verdict.
+- `first_retained_mismatch` isolates changes on the final training
+  path. It is null when `retained_match` is true. Inspect the named
+  fields and run before attributing cause.
+
+The check reads trainer records without loading weights or executing
+the trainer. Agreement covers only recorded values. Verify checkpoint
+integrity and compare final models separately.
 
 ### Which objective changes the optimizer update?
 

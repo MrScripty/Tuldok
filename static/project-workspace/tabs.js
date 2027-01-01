@@ -3901,7 +3901,7 @@
       if (r.bytes != null) su.put('Size', bytes(r.bytes));
       if (r.continuation) {
         const source = h('div');
-        source.append(h('pre', 'evtext', S.parts.restorationReading(r.continuation, r.restoration)),
+        source.append(h('pre', 'evtext restoration-report', S.parts.restorationReading(r.continuation, r.restoration)),
           button('btn sm', 'Inspect parent run', () => act.select('run:' + r.continuation.run)));
         ins.appendChild(block('Checkpoint continuation', source));
       }

@@ -82,13 +82,8 @@ async function api(name, body = {}) {
 }
 
 // ---- The page's requests, from the browser's network ---------------------------------------------------------------------
-const { projectCall, answered } = require('./workspace_reads.cjs');
-const calls = new Map(), finished = [];
-function network(event) {
-  const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request, true));
-  if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
-}
+const { projectNetwork, answered } = require('./workspace_reads.cjs');
+const { calls, finished, network } = projectNetwork(true);
 const asked = (name, since = 0) => finished.concat([...calls.values()]).filter(f => f.name === name && f.sent >= since);
 async function settled(label) {
   await until(() => evaluate(`(() => { const a = document.getElementById('aside'), m = document.getElementById('main'); return ![...a.querySelectorAll('.note'), ...m.querySelectorAll('.note')].some(n => n.textContent === 'Reading…') && !a.querySelector('[aria-busy]') && !m.hasAttribute('aria-busy'); })()`).then(ok => ok && !calls.size), 'settled: ' + label);
@@ -606,6 +601,15 @@ with open("gpu.lock", "a") as slot:
     assert.match(reading, /Trainer-reported restore 0.015 s/);
     assert.match(reading, /Trainer-reported construction 0.125 s/);
     assert.match(reading, /First log seen past checkpoint · step 5 at [\d.]+ s from staging/);
+    assert.match(reading, /First metric past checkpoint · step 5 at [0-9.e+-]+ s on trainer log clock/);
+    assert.match(reading, /First metric past parent · unknown/);
+    assert.ok(reading.includes('from staging (launcher sample)'));
+    assert.ok(await evaluate(`(() => {
+      const report = document.querySelector('#aside .restoration-report');
+      report.scrollIntoView({block:'center'});
+      return report.scrollHeight <= report.clientHeight + 1 && report.scrollWidth <= report.clientWidth + 1;
+    })()`), 'the full recovery report fits without a nested scroll area');
+    await shot('recovery-clocks-' + width);
     assert.match(reading, /First log seen past parent · unknown/);
     assert.ok(await evaluate(`document.querySelector('#aside').scrollWidth <= document.querySelector('#aside').clientWidth + 1`));
     await evaluate(`[...document.querySelectorAll('#aside button')].find(b => b.textContent === 'Inspect parent run').click(); true`);
@@ -689,6 +693,7 @@ ${resumed}`);
   assert.ok(confirmation.includes(liveSave.id) && confirmation.includes(saved.identity));
   assert.match(confirmation, /Trainer confirmed restoration/);
   assert.match(confirmation, /First log seen past checkpoint · step 5/);
+  assert.match(confirmation, /First metric past parent · step 5 at [0-9.e+-]+ s on trainer log clock/);
   await fits();
   check('9. Requested a stop after live registration, reloaded while pending and continued the verified step with no logged gap');
 

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from tuldok_log import checkpoints as cp
-from tuldok_project import continuation
+from tuldok_project import checkpoint_selections, continuation
 from tuldok_project.errors import ProjectError
 
 
@@ -23,6 +23,45 @@ class PayloadAudit(unittest.TestCase):
     def save(self, step, data=b'checkpoint', run=None):
         with patch.dict(os.environ, TULDOK_RUN_ID=run or self.run_id):
             return cp.publish(self.out, step, lambda f: f.write(data), compatibility='private-key')
+
+    def test_selected_manifest_tracks_a_prior_save_even_if_retired(self):
+        with patch.dict(os.environ, TULDOK_RUN_ID=self.run_id):
+            writer = cp.CheckpointWriter(self.out, compatibility='private-key', keep_last=1)
+            first = writer.save(1, lambda f: f.write(b'a'))
+            second = writer.save(2, lambda f: f.write(b'b'))
+        self.assertFalse((self.out / first.path).exists())
+        choice = dict(output=self.out, run=self.run_id, step=2, identity=second.identity)
+        verified, foreign, different = checkpoint_selections.verify_selections(
+            [choice, dict(choice, run='b'*32), dict(choice, identity=first.identity)])['checks']
+        self.assertEqual(verified, dict(status='verified', bytes=1, manifest_parent=first.identity))
+        self.assertEqual(foreign, dict(status='wrong-run'))
+        self.assertEqual(different, dict(status='wrong-identity'))
+
+        # A new internally consistent manifest with a different link is still the wrong selection.
+        folder = (self.out / second.path).parent
+        receipt = folder / (second.identity + '.json')
+        changed = receipt.read_bytes().replace(first.identity.encode(), b'0'*64)
+        receipt.unlink()
+        (folder / (hashlib.sha256(changed).hexdigest() + '.json')).write_bytes(changed)
+        self.assertEqual(checkpoint_selections.verify_selections([choice])['checks'], [different])
+
+    def test_later_selection_cannot_hide_an_earlier_replacement(self):
+        saves = [self.save(1), self.save(2)]
+        choices = [dict(output=self.out, run=self.run_id, step=s.step, identity=s.identity) for s in saves]
+        audit = cp._audit_state
+
+        def replace(root, item):
+            audit(root, item)
+            if item.step == 2:
+                payload = self.out / saves[0].path
+                new = self.out / 'new'
+                new.write_bytes(payload.read_bytes())
+                new.replace(payload)
+
+        with patch.object(cp, '_audit_state', replace):
+            prior, last = checkpoint_selections.verify_selections(choices)['checks']
+        self.assertEqual(prior, dict(status='invalid'))
+        self.assertEqual(last['status'], 'verified')
 
     def audit(self):
         result = cp.verify_recent(self.out, self.run_id)

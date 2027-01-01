@@ -25,6 +25,44 @@ def validate(study):
         seen.add(row['sha256'])
 
 
+def _complete(inventory):
+    if not isinstance(inventory, dict) or inventory.get('format') != saved_products.WITH_INPUTS:
+        raise ValueError('Use a complete --with-lineage export to include run inputs.')
+    saved_products._check(inventory)
+    saved_products._input_chain(inventory, list(inventory['inputs']))
+
+
+def check_graphs(studies):
+    """Bind each saved graph to its revision counts and keep run identities consistent across copies."""
+    identities, copies = {}, {}
+    for study in studies:
+        graphs = study.get('runGraphs', {})
+        if not isinstance(graphs, dict):
+            raise ValueError('Expected run graphs keyed by inventory digest.')
+        counts = {r['sha256']: r for r in study.get('savedResults', [])}
+        for digest, inventory in graphs.items():
+            _complete(inventory)
+            if digest not in counts or inventory['project_id'] != study['project']:
+                raise ValueError('Match the run graph to a saved inventory for this project.')
+            if copies.setdefault(digest, inventory) != inventory:
+                raise ValueError('Conflicting copies of a saved run graph.')
+            local = Counter()
+            for item in inventory['products']:
+                key = inventory['project_id'], item['run_id']
+                record = item, inventory['inputs'][item['run_id']]
+                if identities.setdefault(key, record) != record:
+                    raise ValueError('Conflicting output or inputs for the same saved run.')
+                if item['commit'] == study['revision']:
+                    local[_category(item)] += 1
+            if any(counts[digest][k] != local[k] for k in ('recipes', 'benchmarks', 'other')):
+                raise ValueError('Run graph counts disagree with the saved revision.')
+
+
+def _category(item):
+    kind = item['reference'].split('/')[0]
+    return kind if kind in ('recipes', 'benchmarks') else 'other'
+
+
 def _read(number, root, expected, matching):
     if not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected):
         raise ValueError(f'Supply the separately recorded SHA-256 of products.json for directory {number}.')
@@ -41,7 +79,7 @@ def _read(number, root, expected, matching):
                          'digest and run verify-products on that directory.') from exc
 
 
-def record(destination, products, *, check=False, match_inputs=None):
+def record(destination, products, *, check=False, match_inputs=None, include_runs=False):
     """Verify all supplied copies before publishing a single update. Never save local paths."""
     from . import research_collection as maps
 
@@ -67,6 +105,8 @@ def record(destination, products, *, check=False, match_inputs=None):
         inventory = _read(number, root, expected, matching)
         if expected in inventories:
             continue
+        if include_runs:
+            _complete(inventory)
         inventories.add(expected)
         project = inventory['project_id']
         counts = defaultdict(Counter)
@@ -82,8 +122,7 @@ def record(destination, products, *, check=False, match_inputs=None):
                 unmapped += 1
                 continue
             matched += 1
-            kind = item['reference'].split('/')[0]
-            counts[revision][kind if kind in ('recipes', 'benchmarks') else 'other'] += 1
+            counts[revision][_category(item)] += 1
         for revision, c in counts.items():
             row = dict(project=project, revision=revision, sha256=expected,
                        recipes=c['recipes'], benchmarks=c['benchmarks'], other=c['other'])
@@ -92,6 +131,15 @@ def record(destination, products, *, check=False, match_inputs=None):
                 if row not in records:
                     records.append(row)
                     changed.add(s['id'])
+                if include_runs:
+                    graphs = s.setdefault('runGraphs', {})
+                    if expected not in graphs:
+                        graphs[expected] = inventory
+                        changed.add(s['id'])
+                    elif graphs[expected] != inventory:
+                        raise ValueError('Conflicting saved run graph for this digest.')
+    if include_runs:
+        check_graphs(data['studies'])
     details = {}
     if matching:
         report = matching.report()

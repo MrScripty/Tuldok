@@ -63,6 +63,43 @@ class Repository(unittest.TestCase):
         if root.exists():
             os.chmod(root, 0o755)
 
+    def test_exact_project_documents_check_object_identity_during_discovery(self):
+        commit = self.git('rev-parse', 'HEAD')
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            docs = snapshot.ProjectDocuments(self.repo/'lab', commit=commit, exact=True)
+        self.assertEqual(git.call_count, 1)
+        self.assertEqual((docs.top, docs.prefix, docs.commit), (str(self.repo), 'lab', commit))
+        self.git('tag', '-a', 'test', '-m', 'indirect')
+        for bad in [self.git('rev-parse', 'test'), self.git('rev-parse', 'HEAD^{tree}'),
+                    commit[:12], '0'*40, commit+'\n']:
+            with self.subTest(bad=bad), self.assertRaises(SnapshotError):
+                snapshot.ProjectDocuments(self.repo/'lab', commit=bad, exact=True)
+
+    def test_following_documents_require_regular_files_and_matching_limits(self):
+        docs = snapshot.ProjectDocuments(self.repo/'lab')
+        hints = {'train.py': 50, 'run.sh': 50}
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(list(docs.required({}, {'README.md': 10}, following=hints)), [b'top\n'])
+            self.assertEqual(list(docs.required({'run.sh': 50, 'train.py': 50}, {})),
+                             [b'#!/bin/sh\necho run\n', b'print("train")\n'])
+        self.assertEqual([c.args[2] for c in git.call_args_list], ['ls-tree', 'cat-file'])
+        for path in ('missing', 'link.py'):
+            self.assertEqual(list(docs.required({'run.sh': 50}, {}, following={path: 50})), [b'#!/bin/sh\necho run\n'])
+            self.assertIsNone(docs.required({path: 50}, {}))
+        list(docs.required({'run.sh': 50}, {}, following={'train.py': 50}))
+        with self.assertRaisesRegex(SnapshotError, 'at most 3'):
+            docs.required({'train.py': 3}, {})
+
+    def test_large_following_documents_wait_for_a_separate_request(self):
+        self.write('lab/large', 'a'*(1 << 20))
+        self.commit('large file')
+        docs = snapshot.ProjectDocuments(self.repo/'lab')
+        with mock.patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(list(docs.required({'run.sh': 50}, {}, following={'large': 1 << 20})),
+                             [b'#!/bin/sh\necho run\n'])
+        self.assertEqual(git.call_args.args[3], 'blob')
+        self.assertEqual(len(next(docs.required({'large': 1 << 20}, {}))), 1 << 20)
+
     def test_partial_clone_reads_do_not_fetch_missing_blobs(self):
         self.git('config', 'uploadpack.allowFilter', 'true')
         clone = self.base / 'partial'

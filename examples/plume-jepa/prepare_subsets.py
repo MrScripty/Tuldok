@@ -14,8 +14,26 @@ from six_subsets import errors
 from tuldok_project import saved_products, v1
 
 
-def paired(directory, cohort, inputs):
+def differences(cohort, load):
     first, seeds, _ = PANELS[cohort]
+    gaps = []
+    for seed in seeds:
+        draws, arms = set(), {}
+        for arm, steps in [('direct', 698), ('jepa', 687)]:
+            name = f'{arm}-s{seed}'
+            fit = load('recipes/'+name, '', 'fit.json')
+            cfg = fit['config']
+            if (cfg['seed'], cfg['objective'], fit['steps']) != (seed, arm, steps):
+                raise ValueError(f'Unexpected fit for {name}')
+            draws.add((fit['initial_sha256'], fit['prefix_sha256']))
+            arms[arm] = errors(load('benchmarks/test', name, 'results.json'), name, first)
+        if len(draws) != 1:
+            raise ValueError(f'Unpaired initial state or sampling prefix at {seed}')
+        gaps.append(100*(arms['jepa']-arms['direct']))
+    return np.stack(gaps)
+
+
+def paired(directory, cohort, inputs):
     manifest = directory/'products.json'
     raw = manifest.read_bytes()
     inventory = saved_products.verify(directory)
@@ -31,25 +49,12 @@ def paired(directory, cohort, inputs):
         selected.add(p['run_id'])
         return json.loads((directory/p['run_id']/name).read_bytes())
 
-    gaps = []
-    for seed in seeds:
-        draws, arms = set(), {}
-        for arm, steps in [('direct', 698), ('jepa', 687)]:
-            name = f'{arm}-s{seed}'
-            fit = load('recipes/'+name, '', 'fit.json')
-            cfg = fit['config']
-            if (cfg['seed'], cfg['objective'], fit['steps']) != (seed, arm, steps):
-                raise ValueError(f'Unexpected fit for {name}')
-            draws.add((fit['initial_sha256'], fit['prefix_sha256']))
-            arms[arm] = errors(load('benchmarks/test', name, 'results.json'), name, first)
-        if len(draws) != 1:
-            raise ValueError(f'Unpaired initial state or sampling prefix at {seed}')
-        gaps.append(100*(arms['jepa']-arms['direct']))
+    values = differences(cohort, load)
     if saved_products.verify(directory) != inventory or manifest.read_bytes() != raw:
         raise ValueError('Export changed during preparation')
     (inputs/(cohort+'-products.json')).write_bytes(raw)
     print(cohort, sha256(raw).hexdigest(), len(selected), 'source runs')
-    return np.stack(gaps)
+    return values
 
 
 def prepare(root, six, twelve):

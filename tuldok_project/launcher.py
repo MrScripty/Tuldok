@@ -19,6 +19,7 @@ stopped and swept. strays() and stop_strays() do the sweep alone for a run
 whose custodian is gone. progress() reads the bounded tail of a run's two logs
 and its latest tuldok_progress_v1 line. Linux only.
 """
+from contextlib import nullcontext
 import ctypes
 from dataclasses import asdict, dataclass, fields
 import errno
@@ -41,6 +42,7 @@ WATCH_INTERVAL = 0.5     # seconds between parent ticks and adopted child scans
 CANCEL_INTERVAL = WATCH_INTERVAL
 FAST_CANCEL_INTERVAL = 0.05  # trials with a possible early stop
 DISK_INTERVAL = 5.0      # seconds between measurements of the run directory
+INTERRUPT_WAIT = 10.0    # maximum cooperative checkpoint wait after a foreground SIGINT
 STOP_GRACE = 10.0        # seconds between SIGTERM and SIGKILL when a run is stopped
 SWEEP_LIMIT = 10.0       # seconds the final sweep may take before the run is unknown
 SWEEP_PAUSE = 0.05       # seconds between rounds of a sweep or a stop
@@ -388,7 +390,8 @@ def _check_arguments(argv, env, run_id, directory, limits):
 
 # --- the caller's side ----------------------------------------------------------
 
-def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_fd=None, fast_cancel=False):
+def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_fd=None, fast_cancel=False,
+        checkpoint_on_interrupt=False):
     """Run argv under a custodian until it and every process it started are gone.
 
     env is the command's whole environment; TULDOK_RUN_ID is added. Standard
@@ -407,15 +410,22 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_
 
     If supplied, the custodian holds a copy of the caller's GPU reservation
     until cleanup ends, even if the caller dies. The command cannot inherit it.
+    checkpoint_on_interrupt lets a registered trainer save on the first
+    forwarded SIGINT. Other cancellation and hard limits still apply.
     fast_cancel shortens the custodian's cancel and wall time checks only.
     """
     _check_arguments(argv, env, run_id, directory, limits)
+    if checkpoint_on_interrupt:
+        from tuldok_log import checkpoint_stop
+        if checkpoint_on_interrupt is not True or env.get(checkpoint_stop.VARIABLE) != os.fspath(directory):
+            raise ValueError('Choose a checkpoint stop directory for checkpoint on interrupt.')
     directory = os.path.abspath(directory)
     description_path = os.path.join(directory, DESCRIPTION_FILE)
     outcome_path = os.path.join(directory, OUTCOME_FILE)
     _unlink(description_path)
     _unlink(outcome_path)
-    _write_description(description_path, argv, cwd, env, run_id, directory, limits, fast_cancel=fast_cancel)
+    _write_description(description_path, argv, cwd, env, run_id, directory, limits, fast_cancel=fast_cancel,
+                       checkpoint_on_interrupt=checkpoint_on_interrupt)
     started = time.monotonic()
     target = {'pid': None, 'pending': []}
     try:
@@ -438,11 +448,14 @@ def run(argv, *, cwd, env, run_id, directory, limits, on_tick=None, reservation_
     return _read_outcome(outcome_path, custodian.returncode, run_id, directory, started)
 
 
-def _write_description(path, argv, cwd, env, run_id, directory, limits, *, fast_cancel=False):
+def _write_description(path, argv, cwd, env, run_id, directory, limits, *, fast_cancel=False,
+                       checkpoint_on_interrupt=False):
     description = {
         'argv': list(argv), 'cwd': os.path.abspath(cwd), 'env': dict(env), 'run_id': run_id,
         'directory': os.path.abspath(directory), 'limits': dict(limits), 'parent': os.getpid(),
         'timing': {name: globals()[name] for name in _TIMING}}
+    if checkpoint_on_interrupt:
+        description['checkpoint_on_interrupt'] = True
     if fast_cancel:
         description['timing']['CANCEL_INTERVAL'] = FAST_CANCEL_INTERVAL
         description['fast_cancel'] = True
@@ -450,6 +463,11 @@ def _write_description(path, argv, cwd, env, run_id, directory, limits, *, fast_
 
 
 def _start_custodian(description_path, reservation_fd):
+    # Pass both locks through shutdown. Direct callers may supply one descriptor.
+    if isinstance(reservation_fd, tuple):
+        pass_fds = reservation_fd
+    else:
+        pass_fds = () if reservation_fd is None else (reservation_fd,)
     package_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = {'PYTHONPATH': package_parent, 'PYTHONDONTWRITEBYTECODE': '1'}
     # Blocked here, SIGINT and SIGTERM stay blocked in the custodian until its
@@ -460,7 +478,7 @@ def _start_custodian(description_path, reservation_fd):
             [sys.executable, '-P', '-s', '-m', 'tuldok_project.launcher', description_path],
             cwd='/', env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             start_new_session=True, close_fds=True,
-            pass_fds=() if reservation_fd is None else (reservation_fd,))
+            pass_fds=pass_fds)
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
@@ -629,7 +647,8 @@ def _custodian_main(arguments):
         env[RUN_ID_VARIABLE] = description['run_id']
         record = asdict(_supervise(description['argv'], description['cwd'], env, description['run_id'],
                                    directory, description['limits'], requests,
-                                   fast_cancel=description.get('fast_cancel') is True))
+                                   fast_cancel=description.get('fast_cancel') is True,
+                                   checkpoint_on_interrupt=description.get('checkpoint_on_interrupt') is True))
     except Exception as error:
         record = {'error': {'type': type(error).__name__, 'message': str(error),
                             'errno': error.errno if isinstance(error, OSError) else None}}
@@ -658,7 +677,8 @@ def _open_log(directory, name):
                    os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
 
 
-def _supervise(argv, cwd, env, run_id, directory, limits, requests, *, fast_cancel=False):
+def _supervise(argv, cwd, env, run_id, directory, limits, requests, *, fast_cancel=False,
+               checkpoint_on_interrupt=False):
     """Start the command, watch it, stop it if asked, sweep, and return its Outcome."""
     # A request can arrive after the builder's final check, including during
     # custodian startup. Do not spawn a process just to signal it.
@@ -683,11 +703,9 @@ def _supervise(argv, cwd, env, run_id, directory, limits, requests, *, fast_canc
     exited.register(pidfd, select.POLLIN)
     try:
         try:
-            if fast_cancel:
-                with _file_events.listen(directory, pidfd=pidfd) as wake:
-                    reason = _watch(exited, sweeper, started, directory, limits, requests, wake=wake)
-            else:
-                reason = _watch(exited, sweeper, started, directory, limits, requests)
+            with _file_events.listen(directory, pidfd=pidfd) if fast_cancel else nullcontext() as wake:
+                reason = _watch(exited, sweeper, started, directory, limits, requests, wake=wake,
+                                checkpoint_on_interrupt=checkpoint_on_interrupt)
         except BaseException:
             _stop(exited, sweeper)
             _finish(child, sweeper)
@@ -715,6 +733,9 @@ def _supervise(argv, cwd, env, run_id, directory, limits, requests, *, fast_canc
             problem = _resource_hint(directory)
     elif size > limits['disk_bytes']:
         state = 'over-disk'  # finished between two measurements but over the limit
+    elif checkpoint_on_interrupt and signal.SIGINT in requests:
+        # An ordinary zero exit must not start the next build step after Ctrl+C.
+        state = 'cancelled'
     else:
         state = 'succeeded'
     return Outcome(state, status, round(time.monotonic() - started, 3), len(killed), size, problem)
@@ -724,26 +745,41 @@ def _leader_exited(exited, timeout=0.0):
     return bool(exited.poll(int(timeout * 1000)))
 
 
-def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
+def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None, checkpoint_on_interrupt=False):
     """Wait for the leader to exit or for a reason to stop it; return that reason or None."""
     cancel_path = os.path.join(directory, CANCEL_FILE)
     deadline = started + limits['wall_seconds']
     next_disk = started + DISK_INTERVAL
     checkpoint_at = None
-    if run_limits.CHECKPOINT_MARGIN in limits:
+    interrupted = False
+    expiry = 'timed-out'
+    if checkpoint_on_interrupt or run_limits.CHECKPOINT_MARGIN in limits:
         from . import checkpoint_stop
+    if run_limits.CHECKPOINT_MARGIN in limits:
         checkpoint_at = started + (limits['wall_seconds'] - limits[run_limits.CHECKPOINT_MARGIN])
     next_scan = started + WATCH_INTERVAL
     while not _leader_exited(exited):
         now = time.monotonic()
-        if requests or os.path.lexists(cancel_path):
+        # Snapshot once per tick. A handler can append between any two checks.
+        signals = requests.copy()
+        save_requested = checkpoint_on_interrupt and signals == [signal.SIGINT]
+        if (signals and not save_requested) or os.path.lexists(cancel_path):
             return 'cancelled'
         if now >= deadline:
-            return 'timed-out'
+            return expiry
         if now >= next_disk:
             next_disk = now + DISK_INTERVAL
             if _directory_size(directory) > limits['disk_bytes']:
                 return 'over-disk'
+        if save_requested and not interrupted:
+            try:
+                checkpoint_stop.request_registered(directory, sweeper.run_id)
+            except checkpoint_stop.ProjectError:
+                return 'cancelled'
+            interrupted = True
+            checkpoint_at = None
+            if now + INTERRUPT_WAIT < deadline:
+                deadline, expiry = now + INTERRUPT_WAIT, 'cancelled'
         interval = min(WATCH_INTERVAL, CANCEL_INTERVAL)
         if checkpoint_at is not None:
             if now < checkpoint_at:
@@ -760,7 +796,7 @@ def _watch(exited, sweeper, started, directory, limits, requests, *, wake=None):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             # As at the top of the loop, only stop a leader that is still running.
-            return None if _leader_exited(exited) else 'timed-out'
+            return None if _leader_exited(exited) else expiry
         interval = min(interval, remaining)
         if wake is not None:
             wake(interval)

@@ -1,4 +1,5 @@
 """Descriptive contrasts with all evaluation inputs taken from saved products and Git."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -397,7 +398,12 @@ class Conditions(unittest.TestCase):
                 '{recipe}': dict(reference='recipes/'+row['subject'], output=None, run_id=str(index+5)*32)}
         inventory.update(format=saved_products.WITH_INPUTS, inputs=edges)
         path.write_text(json.dumps(inventory))
-        self.assertEqual((self.seeds(), self.read()), expected)
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+            self.assertEqual(self.seeds(), expected[0])
+        # The extra pair is the external settings file in this fixture.
+        self.assertEqual([call.args[2] for call in git.call_args_list],
+                         ['rev-parse', 'ls-tree', 'cat-file', 'ls-tree', 'cat-file'])
+        self.assertEqual(self.read(), expected[1])
         x, y = [edges[self.rows[i]['run_id']] for i in (0, 2)]
         x['{recipe}'], y['{recipe}'] = y['{recipe}'], x['{recipe}']
         path.write_text(json.dumps(inventory))
@@ -422,6 +428,185 @@ class Conditions(unittest.TestCase):
     def seeds(self, **options):
         return v1.compare_saved_seeds(self.project, self.outputs, 'score', 'error',
                                       **(dict(arms=['arm', 'x', 'y']) | options))
+
+    def complete_copy(self, fit_commit=None):
+        inventory = json.loads(self.manifest.read_bytes())
+        inputs = {}
+        inventory.update(format=saved_products.WITH_INPUTS, inputs=inputs)
+        data = dict(reference='datasets/numbers', output='data', run_id='a'*32)
+
+        def add(edge, links):
+            key = edge['run_id']
+            path = self.outputs/key
+            path.mkdir()
+            (path/'payload').write_bytes(b'original')
+            inventory['products'].append(dict(self.rows[0], reference=edge['reference'], subject='', run_id=key,
+                                               commit=fit_commit or self.rows[0]['commit'],
+                                               content_sha256=integrity.tree_digest(path)))
+            inputs[key] = links
+
+        add(data, {})
+        for i, row in enumerate(self.rows):
+            fit = dict(reference='recipes/'+row['subject'], output=None, run_id=str(i+5)*32)
+            inputs[row['run_id']] = {'data': data, '{recipe}': fit}
+            add(fit, dict(data=dict(data, output=None)))
+        self.manifest.write_text(json.dumps(inventory))
+        return inventory
+
+    def test_checked_seed_metrics_verify_each_output_once_and_bind_inventory(self):
+        self.with_second_metric()
+        self.complete_copy()
+        ordinary = self.paired_metrics()
+        digest = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        with (patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture,
+              patch.object(saved_products, '_verify_run', wraps=saved_products._verify_run) as verify):
+            answer = self.paired_metrics(expect_inventory=digest)
+        self.assertEqual(capture.call_count, 4)
+        self.assertEqual(verify.call_count, 5)
+        info = answer.pop('fit_inputs')
+        self.assertEqual(info['identical_fit_trees'], [[str(i)*32 for i in range(5, 9)]])
+        audit = answer.pop('verified_inputs')
+        self.assertEqual(audit.pop('inventory_sha256'), digest)
+        self.assertEqual(audit, v1.verify_saved_benchmark_inputs(self.outputs, 'score'))
+        self.assertEqual(answer, ordinary)
+        self.assertFalse(answer['fit_lineage_verified'])
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'seconds',
+                '--arms', 'arm', 'x', 'y', '--verify-inputs')
+        cmd = run(*args, '--json', database=False)
+        self.assertEqual(cmd.returncode, 0, cmd.stderr)
+        self.assertEqual(json.loads(cmd.stdout), self.paired_metrics(verify_inputs=True))
+        self.assertIn('9 output trees', run(*args, database=False).stdout)
+        wrong = run(*args, '--expect-inventory', '0'*64, '--json', database=False)
+        self.assertEqual((wrong.returncode, wrong.stdout), (1, ''))
+        self.assertIn('digest', wrong.stderr)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seed_metrics']
+        self.assertIn('verified_inputs', spec['optional_result_keys'])
+        self.assertIn('verify_inputs', spec['arguments']['properties'])
+
+    def test_checked_seeds_identify_repeated_fits_without_counting_shared_data(self):
+        inventory = self.complete_copy()
+        fit_id = '5'*32
+        (self.outputs/fit_id/'payload').write_bytes(b'other policy')
+        fit = next(item for item in inventory['products'] if item['run_id'] == fit_id)
+        fit['content_sha256'] = integrity.tree_digest(self.outputs/fit_id)
+        self.manifest.write_text(json.dumps(inventory))
+        report = self.seeds(verify_inputs=True)
+        info = report['fit_inputs']
+        self.assertEqual(info['identical_fit_trees'], [['6'*32, '7'*32, '8'*32]])
+        self.assertEqual(info['by_evaluation']['1'*32], fit)
+        self.assertEqual(len(info['by_evaluation']), 4)
+        self.assertFalse(report['fit_lineage_verified'])
+        self.assertNotIn('fit_inputs', self.seeds())
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                '--arms', 'arm', 'x', 'y', '--verify-inputs')
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('3 fits with identical output trees', result.stdout)
+        self.assertIn('independence unproven', result.stdout)
+        self.assertNotIn('fit lineage unverified', result.stdout)
+        fit['subject'] = 'wrong'
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, fit_id):
+            self.seeds(verify_inputs=True)
+
+    def test_older_fits_share_one_settings_budget_across_revisions(self):
+        revisions = []
+        for n in range(2):
+            self.git('commit', '--allow-empty', '-qm', f'Another revision {n}')
+            revisions.append(self.git('rev-parse', 'HEAD'))
+        inventory = self.complete_copy()
+        for i in (0, 1):
+            inventory['products'][5+i]['commit'] = revisions[i]
+        self.manifest.write_text(json.dumps(inventory))
+        self.seeds(verify_inputs=True)
+        costs = [(self.project/'tuldok.json').stat().st_size +
+                 (self.project/f'recipes/arm-{i}.json').stat().st_size for i in range(2)]
+        costs[0] += self.settings.stat().st_size
+        with patch.object(saved_conditions, '_HISTORICAL_LIMIT', sum(costs)):
+            self.seeds(verify_inputs=True)
+        with patch.object(saved_conditions, '_HISTORICAL_LIMIT', sum(costs)-1):
+            with self.assertRaisesRegex(v1.Error, 'recipe definitions'):
+                self.seeds(verify_inputs=True)
+
+    def test_checked_seeds_skip_unrelated_trees_and_refuse_duplicate_inventory_pins(self):
+        inventory = self.complete_copy()
+        key = 'c'*32
+        inventory['products'].append(dict(self.rows[0], run_id=key, subject='', reference='steps/other'))
+        inventory['inputs'][key] = {}
+        (self.outputs/key).mkdir()
+        (self.outputs/key/'unrelated').write_bytes(b'not the expected digest')
+        self.manifest.write_text(json.dumps(inventory))
+        digest = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        answer = self.seeds(expect_inventory=digest)
+        catalog = v1.capabilities()['offline_evidence']
+        spec = catalog['compare_saved_seeds']
+        for field in ('expect_inventory', 'verify_inputs'):
+            self.assertEqual(spec['arguments']['properties'][field],
+                             catalog['compare_saved_seed_metrics']['arguments']['properties'][field])
+        self.assertEqual(set(answer) - set(spec['result_keys']), {'verified_inputs', 'fit_inputs'})
+        self.assertTrue(set(answer) <= set(spec['result_keys'] + spec['optional_result_keys']))
+        self.assertNotIn(key, {r['run_id'] for r in answer['verified_inputs']['products']})
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', 'error', '--arms', 'arm', 'x', 'y',
+                '--json', '--expect-inventory')
+        self.assertEqual(json.loads(run(*args, digest, database=False).stdout), answer)
+        repeated = run(*args, 'a'*64, '--expect-inventory', digest, database=False)
+        self.assertEqual((repeated.returncode, repeated.stdout), (1, ''))
+        self.assertIn('once', repeated.stderr)
+
+    def test_checked_seeds_refuse_missing_or_damaged_inputs(self):
+        original = self.seeds()
+        with self.assertRaisesRegex(v1.Error, 'with-lineage'):
+            self.seeds(verify_inputs=True)
+        with self.assertRaises(v1.Error):
+            self.seeds(verify_inputs='no')
+        inventory = self.complete_copy()
+        for key in ('5'*32, 'a'*32):
+            path = self.outputs/key/'payload'
+            path.write_bytes(b'modified')
+            self.assertEqual(original, self.seeds())
+            with self.assertRaisesRegex(v1.Error, key):
+                self.seeds(verify_inputs=True)
+            path.write_bytes(b'original')
+        inventory['products'].pop()
+        del inventory['inputs']['8'*32]
+        shutil.rmtree(self.outputs/('8'*32))
+        self.manifest.write_text(json.dumps(inventory))
+        self.assertEqual(self.seeds(), original)
+        with self.assertRaisesRegex(v1.Error, 'outside this copy'):
+            self.seeds(verify_inputs=True)
+
+    def test_checked_seeds_detect_changes_to_upstream_only(self):
+        inventory = self.complete_copy()
+        checked = self.seeds(verify_inputs=True)
+        self.assertEqual(len(checked['verified_inputs']['products']), 9)
+        original = saved_products._verify_run
+
+        def replace(*args, **kwargs):
+            original(*args, **kwargs)
+            inventory['products'][4]['content_sha256'] = '0'*64
+            self.manifest.write_text(json.dumps(inventory))
+
+        with patch.object(saved_products, '_verify_run', side_effect=replace), self.assertRaisesRegex(v1.Error, 'digest'):
+            self.seeds(verify_inputs=True)
+
+    def test_checked_seeds_compare_fit_settings_and_declared_links_across_commits(self):
+        commit = self.rows[0]['commit']
+        self.git('commit', '--allow-empty', '-qm', 'An unrelated change')
+        self.complete_copy(fit_commit=self.git('rev-parse', 'HEAD'))
+        self.seeds(verify_inputs=True)
+        self.settings.write_text(json.dumps(dict(arm='x', seed=9)))
+        self.git('commit', '-qam', 'Change an external arm label')
+        inventory = json.loads(self.manifest.read_bytes())
+        fit = next(r for r in inventory['products'] if r['run_id'] == '5'*32)
+        fit['commit'] = self.git('rev-parse', 'HEAD')
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, '5'*32):
+            self.seeds(verify_inputs=True)
+        fit['commit'] = commit
+        del inventory['inputs'][fit['run_id']]['data']
+        self.manifest.write_text(json.dumps(inventory))
+        with self.assertRaisesRegex(v1.Error, '5'*32):
+            self.seeds(verify_inputs=True)
 
     def set_arms(self, left, right):
         for i, value in enumerate((right, left, left, right)):
@@ -478,6 +663,9 @@ class Conditions(unittest.TestCase):
         self.settings.unlink()
         with patch('psycopg.connect', side_effect=AssertionError):
             report = self.seeds(limit=1)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_seeds']
+        self.assertEqual(report['format'], spec['result_format'])
+        self.assertEqual(set(report), set(spec['result_keys']))
         self.assertFalse(report['fit_lineage_verified'])
         self.assertEqual([r['seed'] for r in report['runs']], [2, 9])
         self.assertEqual(report['runs'][0]['arms']['y']['run_id'], self.rows[3]['run_id'])
@@ -513,6 +701,12 @@ class Conditions(unittest.TestCase):
         self.assertEqual(json.loads(cli.stdout), report)
         self.assertEqual([r['candidate'] for r in report['comparisons']], ['y', 'z'])
         self.assertEqual(report['comparisons'][1]['seed']['tied'], 2)
+        text = run(*args, database=False).stdout
+        self.assertIn('Matched seeds · 0 better · 2 worse · 0 tied', text)
+        self.assertIn('Largest loss · seed 9 · +2.125', text)
+        self.assertIn('Matched seeds · 0 better · 0 worse · 2 tied', text)
+        self.assertEqual(text.count('Largest loss'), 1)
+        self.assertNotIn('Largest gain', text)
         agreement = v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', ['error'],
                                                   arms=['arm', 'x', 'y', 'z'])
         self.assertEqual([r['unanimous_regressions'] for r in agreement['metrics'][0]['comparisons']], [2, 0])
@@ -546,11 +740,26 @@ class Conditions(unittest.TestCase):
         self.definition.write_text(json.dumps(doc))
         self.commit()
         self.save()
+        text = run('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                   '--arms', 'arm', 'x', 'y', database=False).stdout
+        self.assertIn('Matched seeds · 2 better · 0 worse · 0 tied', text)
+        self.assertIn('Largest gain · seed 9 · +2.125', text)
+        self.assertNotIn('Largest loss', text)
         report = self.seeds(arms=['arm', 'y', 'x'])
         self.assertEqual(report['levels']['x'], dict(mean=150., by_seed=[150., 150.]))
         self.assertEqual(report['levels']['y']['by_seed'], [150.375, 152.125])
         self.assertEqual(report['comparisons'][0]['regressions'][0]['case'], '2')
         self.assertEqual(report['comparisons'][0]['regressions'][0]['worse'], 2)
+
+    def test_terminal_seed_examples_preserve_signed_losses_and_gains(self):
+        for value in self.files[3]['values']:
+            value['value'] -= 1
+        self.save()
+        text = run('compare-saved-seeds', self.project, self.outputs, 'score', 'error',
+                   '--arms', 'arm', 'x', 'y', database=False).stdout
+        self.assertIn('Matched seeds · 1 better · 1 worse · 0 tied', text)
+        self.assertIn('Largest gain · seed 2 · -0.625', text)
+        self.assertIn('Largest loss · seed 9 · +2.125', text)
 
     def test_small_paired_change_survives_large_case_scores(self):
         for doc in self.files:
@@ -605,7 +814,11 @@ class Conditions(unittest.TestCase):
         result = run(*args, '--json', database=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), report)
-        self.assertIn('every seed', run(*args, database=False).stdout)
+        text = run(*args, database=False).stdout
+        self.assertIn('every seed', text)
+        self.assertEqual(text.count('Matched seeds ·'), 2)
+        self.assertIn('Largest loss · seed 2 · -0.5', text)
+        self.assertIn('Largest loss · seed 9 · +2.125', text)
         for invalid in [(*args, '--metrics', 'seconds'), (*args[:4], 'error', *args[4:])]:
             bad = run(*invalid, '--json', database=False)
             self.assertNotEqual(bad.returncode, 0)

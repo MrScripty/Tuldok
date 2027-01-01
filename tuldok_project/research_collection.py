@@ -9,7 +9,7 @@ import re
 from pathlib import Path, PurePosixPath
 import tempfile
 
-from . import documents, folder, graph, research_results, saved_products, snapshot
+from . import documents, folder, graph, research_preparation, research_results, saved_products, snapshot
 
 FORMAT = 'tuldok_research_map_v1'
 MAP_LIMIT = 8 << 20  # The workspace file picker accepts up to 8 MiB.
@@ -348,6 +348,7 @@ def _load(raw):
     _check(data['studies'])
     for entry in data['studies']:
         research_results.validate(entry)
+        research_preparation.validate(entry)
         if (not isinstance(entry.get('models'), list) or not isinstance(entry.get('project', ''), str)
                 or any(not isinstance(m, dict) or not isinstance(m.get('sha256', ''), str)
                        or not isinstance(m.get('settingsSha256', ''), str)
@@ -355,6 +356,7 @@ def _load(raw):
             raise ValueError('Invalid study in the saved collection.')
         _check(entry['models'])
         _check_backups(entry)
+    research_results.check_graphs(data['studies'])
     study_review.exclusions(data['studies'])
     suppliers = {s['id']: (s.get('project'), {m['id'] for m in s['models']}) for s in data['studies']}
     for entry in data['studies']:

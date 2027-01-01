@@ -118,6 +118,54 @@ def describe_history(project, producers):
                 pending.append((row, choice['run']))
 
 
+def restore_sources(project, lineage):
+    """Resolve the recorded parent paths in one read while the project is open."""
+    parents = {item['run'] for fit in lineage['runs']
+               for item in fit.get('checkpoint_history', {}).get('selections', [])}
+    if not parents:
+        return {}
+    return dict(project._execute('SELECT id, directory FROM {schema}.runs WHERE id = ANY(%s)', (sorted(parents),)))
+
+
+def verify_restores(run, lineage, directories):
+    """Verify selected saves only after the recorded input and restoration graph is complete."""
+    from . import builds
+
+    issues, checks, jobs = [], [], []
+    for fit in lineage['runs']:
+        history = fit.get('checkpoint_history')
+        if not history:
+            continue
+        if history['state'] != 'complete':
+            issues.append(dict(fit=fit['run'], state=history['state']))
+            continue
+        child = fit['run']
+        for item in history['selections']:
+            checks.append(dict(fit=fit['run'], reference=fit['reference'], child=child,
+                               **{k: item[k] for k in ('run', 'step', 'commit', 'identity', 'restoration')}))
+            child = item['run']
+    if issues or lineage['state'] != 'complete':
+        checks = []
+    for check in checks:
+        directory = directories.get(check['run'])
+        output = None
+        if directory and not launcher.strays(check['run']):
+            output = os.path.join(directory, builds.OUTPUT)
+        jobs.append(dict(output=output, run=check['run'], step=check['step'], identity=check['identity']))
+    from . import checkpoint_selections
+    audit = checkpoint_selections.verify_selections(jobs)
+    for row, result in zip(checks, audit['checks'], strict=True):
+        row.update(result)
+    status = 'incomplete'
+    if lineage['state'] == 'complete' and not issues:
+        if not checks:
+            status = 'empty'
+        elif all(r['status'] == 'verified' and r['restoration'] == 'confirmed' for r in checks):
+            status = 'verified'
+    return dict(format='tuldok_restore_check_v1', run=run, status=status, lineage_state=lineage['state'],
+                issues=issues, byte_limit=audit['byte_limit'], checks=checks)
+
+
 def _inspect(output, step):
     try:
         return checkpoints.inspect_checkpoint(output, step)
@@ -356,8 +404,8 @@ def _duration(elapsed):
     return None
 
 
-def _metric_tail(output):
-    """Return complete metric lines in one bounded read, dropping either partial edge."""
+def _metric_block(output, *, prefix=False):
+    """Use one bounded read of the regular log file. Never join across a missing prefix."""
     from .training import DIRECTORY, LINE_BYTES, METRICS
 
     with ExitStack() as stack:
@@ -371,10 +419,13 @@ def _metric_tail(output):
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 return None
-            offset = max(0, info.st_size - 2 * LINE_BYTES - 2)
-            raw = os.pread(fd, info.st_size - offset, offset)
-            if len(raw) != info.st_size - offset:
+            size = min(info.st_size, 2 * LINE_BYTES if prefix else 2 * LINE_BYTES + 2)
+            offset = 0 if prefix else info.st_size - size
+            raw = os.pread(fd, size, offset)
+            if len(raw) != size:
                 return None
+            if prefix:
+                return raw
             if offset:
                 raw = raw.partition(b'\n')[2]
             return raw.rpartition(b'\n')[0]
@@ -400,14 +451,14 @@ def _observation(line):
 
 def _last_logged_step(output):
     # Live observation polls frequently. Decode only the final complete record.
-    raw = _metric_tail(output)
+    raw = _metric_block(output)
     latest = raw and _observation(raw.rpartition(b'\n')[2])
     return latest[0] if latest else None
 
 
 def _logged_intervals(output, steps):
     """Measure only between exact records on a monotone suffix of this attempt."""
-    raw = _metric_tail(output)
+    raw = _metric_block(output)
     if not raw:
         return None, {}
     lines = raw.split(b'\n')
@@ -460,6 +511,32 @@ class Progress:
         self.parent = parent
         self.first_after_checkpoint = None
         self.first_after_parent = None
+
+    def first_logged(self):
+        """Read the first metric past each threshold on the trainer clock, after the command exits."""
+        raw = _metric_block(self.output, prefix=True)
+        if not raw:
+            return None, None
+        first = None
+        previous, clock = -1, 0
+        # The final piece is either an incomplete line or beyond the record budget.
+        for line in raw.split(b'\n', 1024)[:-1]:
+            point = _observation(line)
+            if point is None:
+                break
+            step, elapsed = point
+            if step <= previous or elapsed < clock:
+                break
+            previous, clock = point
+            if step <= self.checkpoint:
+                continue
+            if first is None:
+                first = dict(step=step, log_seconds=elapsed)
+                if self.parent is None:
+                    break
+            if step > self.parent:
+                return first, dict(step=step, log_seconds=elapsed)
+        return first, None
 
     def observe(self, _elapsed=None):
         if self.first_after_checkpoint and (self.parent is None or self.first_after_parent):
@@ -534,7 +611,9 @@ def record_confirmation(prepared, output):
     report.update(confirm(output, prepared['continuation']))
     report['status'] = 'confirmed'
     progress = prepared['progress']
-    report.update(first_after_checkpoint=progress.first_after_checkpoint,
+    checkpoint, parent = progress.first_logged()
+    report.update(first_logged_after_checkpoint=checkpoint, first_logged_after_parent=parent,
+                  first_after_checkpoint=progress.first_after_checkpoint,
                   first_after_parent=progress.first_after_parent)
     _, _, item = prepared['checkpoint']
     if (window := item.window) is not None:

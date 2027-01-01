@@ -38,7 +38,8 @@ if (labAt >= 0) assert.ok(argv[labAt + 1] && fs.existsSync(path.join(labRoot, 't
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
-const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python') : 'python3';
+const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python')
+  : execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], {encoding:'utf8'}).trim();
 const WIDTH = 1280, HEIGHT = 680;   // short enough that Train, the drawers and the list scroll on the fixture
 const IDLE_MS = 15000;              // the page's reading while nothing builds (app.js)
 const WATCHED = ['summary', 'status', 'build_requests', 'environments', 'runs'];
@@ -96,13 +97,8 @@ async function credential(label, scopes) {
 
 // ---- The page's readings, from the browser's network -----------------------------
 // Each call of an operation the page makes, by name, with when it was sent and when it finished.
-const calls = new Map(), finished = [];
-const { projectCall, answered } = require('./workspace_reads.cjs');
-function network(event) {
-  const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request));
-  if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
-}
+const { projectNetwork, answered } = require('./workspace_reads.cjs');
+const { calls, finished, network } = projectNetwork();
 /** Waits for a reading begun after since: each of names asked for and answered, then nothing asked for 700 ms, then the page settled. */
 async function reading(since, names, label, tries = 300) {
   await until(() => answered(finished, since, names), 'a reading: ' + label, tries);

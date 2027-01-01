@@ -479,9 +479,15 @@ window.LabScreens = (() => {
       lines.push('Parent logged interval ' + duration(report.logged_interval_seconds) + ' from the checkpoint step to the last metric.');
     }
     for (const [field, label] of [['first_after_checkpoint', 'checkpoint'], ['first_after_parent', 'parent']]) {
+      const logged = 'first_logged_after_' + label;
+      if (logged in report) {
+        const metric = report[logged];
+        const when = metric ? 'step ' + metric.step + ' at ' + duration(metric.log_seconds) + ' on trainer log clock' : 'unknown';
+        lines.push('First metric past ' + label + ' · ' + when);
+      }
       if (!(field in report)) continue;
       const point = report[field];
-      const when = point ? 'step ' + point.step + ' at ' + duration(point.seconds) + ' from staging' : 'unknown';
+      const when = point ? 'step ' + point.step + ' at ' + duration(point.seconds) + ' from staging (launcher sample)' : 'unknown';
       lines.push('First log seen past ' + label + ' · ' + when);
     }
     return lines.join('\n');

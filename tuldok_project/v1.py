@@ -634,6 +634,17 @@ def request_checkpoint_stop(directory, run, *, dsn=None, rebind=False, on_confli
         return builds.cancel(project, run, checkpoint=True)
 
 
+def verify_restores(directory, run, *, dsn=None, rebind=False, on_conflict=None):
+    """Check the retained checkpoint bytes behind a successful run, including upstream fits."""
+    from . import builds, continuation, run_lineage
+
+    with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+        row = builds.run_details(project, run)
+        lineage = run_lineage.recorded_lineage(project, row, checkpoints=True)
+        sources = continuation.restore_sources(project, lineage)
+    return continuation.verify_restores(row['id'], lineage, sources)
+
+
 def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=None):
     """Hash recent state files of an interrupted committed recipe without restoring or selecting any."""
     from . import builds, continuation
@@ -641,6 +652,20 @@ def verify_checkpoints(directory, run, *, dsn=None, rebind=False, on_conflict=No
     with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
         row = builds.run_details(project, run)
     return continuation.verify_checkpoints(row)
+
+
+def check_restart_trace(directory, run, control, *, through, tolerances=None, dsn=None, rebind=False, on_conflict=None):
+    """Compare logged updates in a confirmed continuation chain with an uninterrupted JSONL control."""
+    from . import builds, restart_trace
+
+    try:
+        with builds.opened(directory, dsn, rebind=rebind, on_conflict=on_conflict) as project:
+            reference, chain = restart_trace.attempts(project, run)
+            project_id = project.project_id
+        return dict(restart_trace.compare(control, chain, through, tolerances),
+                    project_id=project_id, reference=reference)
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot compare restart traces. {exc}', 'invalid') from exc
 
 
 def latest_checkpoint(directory, run, *, dsn=None, rebind=False, on_conflict=None):
@@ -816,6 +841,15 @@ def restore_study(collection, study, bundle, destination, *, keep_branches=False
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
 
+def replay_preparation(collection, project, revision, step, products, outputs, *, check=False):
+    """Run trusted local preparation functions, including in preview, and compare with committed inputs."""
+    from . import research_preparation, snapshot
+    try:
+        return research_preparation.replay(collection, project, revision, step, products, outputs, check)
+    except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
+        raise Error(f'Cannot verify preparation. {exc}', 'invalid') from exc
+
+
 def backup_project(directory, destination, *, library=None, dsn=None):
     """Save an idle local project, optionally including an entire private research map JSON."""
     from . import project_backup
@@ -885,16 +919,19 @@ def verify_saved_files(directory, files):
         raise Error(f'Cannot verify saved files: {exc}', 'invalid') from exc
 
 
-def map_results(collection, products, *, check=False, match_inputs=None):
+def map_results(collection, products, *, check=False, match_inputs=None, include_runs=False):
     """Index verified exports and optionally match files for a (project, full revision) analysis."""
     from . import research_results, snapshot
+    if type(include_runs) is not bool:
+        raise Error('Choose true or false for include_runs.', 'invalid')
     if type(check) is not bool:
         raise Error('Choose true or false for check.', 'invalid')
     if not isinstance(products, (list, tuple)) or not all(
             isinstance(pair, (list, tuple)) and len(pair) == 2 for pair in products):
         raise Error('Supply a list of directory and products.json digest pairs.', 'invalid')
     try:
-        return research_results.record(collection, products, check=check, match_inputs=match_inputs)
+        return research_results.record(collection, products, check=check, match_inputs=match_inputs,
+                                       include_runs=include_runs)
     except (snapshot.SnapshotError, OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot record saved results. {exc}', 'invalid') from exc
 
@@ -932,6 +969,15 @@ def restore_products(directory, destination):
         raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
 
 
+def link_saved_runs(project, directory, history, destination):
+    """Check Git definitions and a private runs list, then publish a new linked export offline."""
+    from . import saved_history, snapshot
+    try:
+        return saved_history.link(project, directory, history, destination)
+    except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot link saved runs: {exc}', 'invalid') from exc
+
+
 def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
@@ -961,25 +1007,38 @@ def compare_saved_cases(project, directory, benchmark, subject, baseline, metric
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
 
-def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string'):
+def compare_saved_seeds(project, directory, benchmark, metric, *, arms, seed_key='seed', limit=20, arm_type='string',
+                        verify_inputs=False, expect_inventory=None):
     """Compare complete saved arms by committed seed and rank mean case losses, without a database."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seeds(project, Path(directory), benchmark, metric, arms=arms,
-                                              seed_key=seed_key, limit=limit, arm_type=arm_type)
+                                              seed_key=seed_key, limit=limit, arm_type=arm_type,
+                                              verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seeds: {exc}', 'invalid') from exc
 
 
 def compare_saved_seed_metrics(project, directory, benchmark, metrics, *, arms, seed_key='seed', limit=20,
-                               arm_type='string'):
+                               arm_type='string', verify_inputs=False, expect_inventory=None):
     """Compare one to eight saved outcomes on matched seeds and count joint losses before truncation."""
     from . import saved_conditions, snapshot
     try:
         return saved_conditions.compare_seed_metrics(project, Path(directory), benchmark, metrics, arms=arms,
-                                                     seed_key=seed_key, limit=limit, arm_type=arm_type)
+                                                     seed_key=seed_key, limit=limit, arm_type=arm_type,
+                                                     verify_inputs=verify_inputs, expect_inventory=expect_inventory)
     except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved seed metrics: {exc}', 'invalid') from exc
+
+
+def compare_saved_grid(project, directory, benchmark, metric, *, arms, factors, average_over=None, arm_type='string'):
+    """Partition variation in paired gaps over a complete grid of two to four integer factors."""
+    from . import saved_grid, snapshot
+    try:
+        return saved_grid.compare(project, Path(directory), benchmark, metric, arms=arms, factors=factors,
+                                  average_over=average_over, arm_type=arm_type)
+    except (OSError, ValueError, OverflowError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
+        raise Error(f'Cannot compare saved grid: {exc}', 'invalid') from exc
 
 
 def compare_saved_switches(project, directory, benchmark, metric, *, arms, factors, anchor,
@@ -1056,6 +1115,67 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
                                   repeats=repeats, checkpoint_every=checkpoint_every)
 
 
+def _seed_verification_options(seeds):
+    seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
+                                           expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
+    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs', 'fit_inputs']
+    seeds['atomic'] = True
+
+
+def _saved_comparison_capabilities(operation):
+    def names(low, high):
+        return dict(type='array', minItems=low, maxItems=high, items=dict(type='string', minLength=1))
+
+    selection = ['project', 'directory', 'benchmark']
+    header = ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path']
+    pair = header + ['candidate', 'baseline', 'fit_lineage_verified']
+    cases = operation('compare_saved_cases', 'tu compare-saved-cases',
+                      selection + ['subject', 'baseline', 'metric'], 'tuldok_saved_cases_v1',
+                      pair + ['metric', 'better', 'counts', 'cases', 'rows', 'omitted', 'complete', 'missing_examples'])
+    cases['arguments']['properties'].update(
+        limit=dict(type='integer', minimum=1, maximum=200), also=dict(names(0, 15), uniqueItems=True),
+        average_over=names(3, 65), trace_over=names(3, 65))
+    cases['result_variants'] = {
+        'tuldok_saved_case_metrics_v1': pair + ['metrics'],
+        'tuldok_saved_case_means_v1': pair + ['metrics', 'average_over'],
+        'tuldok_saved_case_traces_v1': pair + ['metrics', 'average_over', 'trace_over']}
+
+    matched = header + ['arms', 'cases', 'status', 'fit_lineage_verified', 'metric', 'better']
+    seeds = operation('compare_saved_seeds', 'tu compare-saved-seeds', selection + ['metric', 'arms'],
+                      'tuldok_saved_seeds_v1',
+                      matched + ['seed_key', 'runs', 'readings_per_run', 'levels', 'comparisons'])
+    seeds['arguments']['properties'].update(
+        arms=names(3, 129), seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200))
+    switches = operation('compare_saved_switches', 'tu compare-saved-switches',
+                         selection + ['metric', 'arms', 'factors', 'anchor'], 'tuldok_saved_switches_v1',
+                         matched + ['factors', 'anchor', 'anchor_gap', 'average_over', 'cells', 'changes',
+                                    'mean', 'omissions', 'majority'])
+    switches['arguments']['properties'].update(
+        arms=names(3, 3), factors=dict(names(2, 2), uniqueItems=True), anchor=dict(type='integer'),
+        average_over=names(3, 65), majority=dict(type='string', enum=['increase', 'decrease']))
+    for spec in (seeds, switches):
+        spec['arguments']['properties']['arm_type'] = dict(type='string', enum=['string', 'integer', 'boolean'])
+    switches['optional_result_keys'] = ['arm_type']
+    _seed_verification_options(seeds)
+
+    products = operation('compare_saved_products', 'tu compare-products', ['directory', 'other_directory'],
+                         'tuldok_product_diff_v1',
+                         ['format', 'project_id', 'products', 'identical', 'changed_products', 'shared_runs',
+                          'paths', 'differences', 'truncated', 'weight_engine', 'weight_scans'])
+    products['arguments']['properties'].update(
+        limit=dict(type='integer', minimum=1, maximum=10000), check_weights=dict(type='string', enum=['python', 'numpy']))
+    weights = operation('compare_saved_weights', 'tu compare-saved-weights',
+                        ['directory', 'run', 'path', 'other_run', 'other_path'], 'tuldok_weight_scan_v1',
+                        ['format', 'engine', 'tensors', 'total', 'coverage', 'source', 'only_here', 'only_there',
+                         'reshaped', 'unread', 'saved_products'])
+    weights['arguments']['properties'].update(
+        other_directory=dict(type='string'), engine=dict(type='string', enum=['python', 'numpy', 'exact']),
+        select_layers=dict(type='array', minItems=1, maxItems=1024, uniqueItems=True,
+                           items=dict(type='string', minLength=1, maxLength=1024)))
+    weights['result_variants'] = {'tuldok_weight_identity_v1': list(weights['result_keys'])}
+    return {spec['python'].removeprefix('v1.'): spec for spec in (cases, seeds, switches, products, weights)}
+
+
 def _offline_evidence_capabilities(actions):
     def operation(name, cli, fields, result_format, result_keys):
         return {'python': 'v1.' + name, 'cli': cli,
@@ -1092,8 +1212,7 @@ def _offline_evidence_capabilities(actions):
         arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
         seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
-    seeds['optional_result_keys'] = ['arm_type']
-    seeds['atomic'] = True
+    _seed_verification_options(seeds)
     conditions = operation('compare_saved_conditions', 'tu compare-saved-conditions',
                            ['project', 'directory', 'benchmark', 'metric', 'arms', 'change', 'split'],
                            'tuldok_saved_conditions_v1',
@@ -1109,6 +1228,19 @@ def _offline_evidence_capabilities(actions):
     conditions['arguments']['not'] = dict(required=['case_ids', 'all_cases'], properties={'all_cases': {'const': True}})
     conditions['optional_result_keys'] = ['arm_type', 'case_details']
     conditions['atomic'] = True
+    grid = operation('compare_saved_grid', 'tu compare-saved-switches --grid',
+                     ['project', 'directory', 'benchmark', 'metric', 'arms', 'factors'],
+                     'tuldok_saved_grid_v1',
+                     ['format', 'project_id', 'benchmark', 'definition_sha256', 'results_path', 'arms', 'cases',
+                      'status', 'fit_lineage_verified', 'metric', 'better', 'factors', 'levels', 'average_over',
+                      'cells', 'summary', 'omissions'])
+    grid['arguments']['properties'].update(
+        arms=dict(type='array', minItems=3, maxItems=3, items=dict(type='string')),
+        factors=dict(type='array', minItems=2, maxItems=4, uniqueItems=True, items=dict(type='string')),
+        average_over=dict(type='array', minItems=3, maxItems=65, items=dict(type='string')),
+        arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
+    grid['optional_result_keys'] = ['arm_type']
+    grid['atomic'] = True
     files = operation('verify_saved_files', 'tu verify-products --file', ['directory', 'files'],
                       'tuldok_saved_files_v1', ['format', 'project_id', 'scope', 'products'])
     files['arguments']['properties']['files'] = {
@@ -1137,6 +1269,7 @@ def _offline_evidence_capabilities(actions):
     origins['atomic'] = True
     return {'requires_database': False, 'mutation': False, 'executes_project_code': False,
             'audit_saved_benchmark': origins,
+            **_saved_comparison_capabilities(operation),
             'verify_saved_files': files,
             'verify_saved_inputs_many': traces,
             'verify_saved_benchmark_inputs': benchmark,
@@ -1148,6 +1281,7 @@ def _offline_evidence_capabilities(actions):
                 ['format', 'project_id', 'scope', 'complete', 'unexpected_entries', 'products']),
             'compare_saved_seed_metrics': seeds,
             'compare_saved_conditions': conditions,
+            'compare_saved_grid': grid,
             'compare_saved_evidence_many': batch,
             'compare_saved_evidence': operation('compare_saved_evidence', 'tu compare-saved-evidence',
                 selectors, 'tuldok_saved_comparison_v1', comparison_keys),
@@ -1179,14 +1313,24 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'link_saved_runs': {'format': 'tuldok_linked_runs_v1', 'python': 'link_saved_runs',
+                                'cli': 'tu select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW',
+                                'requires_database': False, 'executes_project_code': False,
+                                'writes_private_copy': True},
             'relocate_runs': {'format': 'tuldok_relocate_runs_v1', 'python': 'relocate_runs',
                               'cli': 'tu relocate-runs PROJECT', 'requires_database': True,
                               'executes_project_code': False, 'apply_requires_review': True},
             'latest_checkpoint': {'python': 'latest_checkpoint', 'cli': 'tu plan PROJECT --check-latest RUN',
                                   'requires_database': True, 'executes_project_code': False},
+            'check_restart_trace': {'format': 'tuldok_restart_trace_v1', 'python': 'check_restart_trace',
+                                    'cli': 'tu run PROJECT RUN --check-trace CONTROL THROUGH',
+                                    'requires_database': True, 'executes_project_code': False},
             'verify_checkpoints': {'format': 'tuldok_checkpoint_check_v1', 'python': 'verify_checkpoints',
                                    'cli': 'tu run PROJECT RUN --verify-checkpoints', 'requires_database': True,
                                    'executes_project_code': False},
+            'verify_restores': {'format': 'tuldok_restore_check_v1', 'python': 'verify_restores',
+                                'cli': 'tu run PROJECT RUN --verify-restores', 'requires_database': True,
+                                'executes_project_code': False},
             'decision_proposal': {'read_only': True, 'database': False,
                                   'scientific_verification': False,
                                   'cli': ['tu decision-proposal preview', 'tu decision-proposal open',
@@ -1219,11 +1363,13 @@ def capabilities():
                                 'source_only': {'requires_database': False, 'executes_project_code': False},
                                 'requires_database': True, 'requires_new_directory': True,
                                 'requires_trusted_backup': True, 'requires_expected_sha256': True},
+            'replay_preparation': {'python': 'v1.replay_preparation', 'requires_database': False,
+                                   'trusted_python': True, 'check': True},
             'offline_evidence': _offline_evidence_capabilities(saved_comparison_refusal.actions()),
             'script_capture': {'python': 'capture_script', 'cli': 'tu capture', 'requires_database': False,
                                'executes_trusted_interpreter': True, 'result': 'SaveableScriptPreview'},
             'map_results': {'python': 'v1.map_results', 'cli': 'tu map-results', 'requires_database': False,
-                            'check': True, 'match_inputs': True, 'requires_expected_sha256': True,
+                            'check': True, 'match_inputs': True, 'include_runs': True, 'requires_expected_sha256': True,
                             'executes_project_code': False},
             'script_preview': {'python': 'preview_script', 'cli': 'tu script --preview',
                                'requires_database': False, 'mutation': False, 'executes_project_code': False,

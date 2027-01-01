@@ -244,8 +244,7 @@ def _all_tensors(product, place, path, inputs):
 
 
 def _reader(tensor, label, logical, stream, np=None):
-    """A function (first, count) -> doubles of the tensor's values from first, in storage order, or in C order
-    when logical (a Fortran-ordered array is then read whole once)."""
+    """Read doubles in comparison order, or the original bytes for direct NumPy scans."""
     header = tensor.header
     if stream is None:
         blob = tensor.place.blob()
@@ -261,19 +260,49 @@ def _reader(tensor, label, logical, stream, np=None):
             raw = stream.read(count * size)
             if len(raw) != count * size:
                 raise ProjectError(f'{label} is shorter than its shape says.', 'unsupported')
-        if np is not None:
-            # Direct files only. The header reader has mapped each supported
-            # SafeTensors type to a fixed scalar descriptor.
-            if header.descr == 'BF16':
-                words = np.frombuffer(raw, dtype='<u2').astype(np.uint32)
-                words <<= 16
-                return words.view(np.float32).astype(np.float64)
-            return np.frombuffer(raw, dtype=header.descr).astype(np.float64)
-        return array('d', inside_arrays.decode(raw, header))
+        return raw if np is not None else array('d', inside_arrays.decode(raw, header))
     if not logical or not header.fortran or len(header.shape) < 2:
         return piece
     reordered = inside_arrays.to_c_order(piece(0, header.count), header.shape)
     return lambda first, count: reordered[first:first + count]
+
+
+class _NumpyPieces:
+    """Scratch space for one scan, bounded by the largest piece across all tensors."""
+
+    def __init__(self, np, size):
+        self.np = np
+        self.work = np.empty(size, dtype=np.float64)
+        self.buffers = np.empty((3, size), dtype=np.float64)
+
+    def _values(self, raw, descr, scratch):
+        np = self.np
+        if descr != 'BF16':
+            return np.frombuffer(raw, dtype=descr)
+        words = scratch.view(np.uint32)[:len(scratch)]
+        np.left_shift(np.frombuffer(raw, dtype='<u2'), 16, out=words, dtype=np.uint32)
+        return words.view(np.float32)
+
+    def add(self, sums, left, right, descr, other_descr, count):
+        np = self.np
+        here, there, difference = self.buffers[:, :count]
+        work = self.work[:count]
+        # Both files have been read. Identical encodings can share a finite
+        # reduction. Nonfinite inputs still need two-sided accounting.
+        if descr == other_descr and left == right:
+            values = self._values(left, descr, here)
+            square = float(np.sum(np.square(values, out=work, dtype=np.float64)))
+            if math.isfinite(square):
+                sums.record(count, (square, square, 0.0), square, 0, 0.0)
+                return
+        here[:] = self._values(left, descr, work)
+        there[:] = self._values(right, other_descr, work)
+        np.subtract(here, there, out=difference)
+        squares = tuple(float(np.sum(np.square(x, out=work))) for x in (here, there, difference))
+        bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)
+                  if not math.isfinite(square))
+        peak = float(np.max(np.abs(difference, out=work))) if not bad else 0.0
+        sums.record(count, squares, float(np.sum(np.multiply(here, there, out=work))), bad, peak)
 
 
 def _total(parts):
@@ -305,19 +334,9 @@ class _Sums:
         squares = math.sumprod(here, here), math.sumprod(there, there), math.sumprod(difference, difference)
         bad = _nonfinite(here, squares[0]) + _nonfinite(there, squares[1])
         peak = max(max(difference), -min(difference)) if difference and not bad else 0.0
-        self._record(len(here), squares, math.sumprod(here, there), bad, peak)
+        self.record(len(here), squares, math.sumprod(here, there), bad, peak)
 
-    def add_numpy(self, here, there, np):
-        # No BLAS thread pool. Keep all accumulation and the subtraction
-        # in float64, including when both files use half precision.
-        difference = here - there
-        squares = tuple(float(np.sum(x * x)) for x in (here, there, difference))
-        bad = sum(int(np.count_nonzero(~np.isfinite(x))) for x, square in zip((here, there), squares)
-                  if not math.isfinite(square))
-        peak = float(np.max(np.abs(difference))) if not bad else 0.0
-        self._record(len(here), squares, float(np.sum(here * there)), bad, peak)
-
-    def _record(self, count, squares, dot, bad, peak):
+    def record(self, count, squares, dot, bad, peak):
         self.here.append(squares[0])
         self.there.append(squares[1])
         self.difference.append(squares[2])
@@ -511,6 +530,9 @@ def _exact_tensors(compared, inputs):
 
 def _compare_tensors(compared, path, other_path, inputs, cap, np):
     rows, everything = [], _Sums()
+    if np is not None:
+        largest = max((t.header.count for t, _ in compared), default=0)
+        pieces = _NumpyPieces(np, min(_PIECE, largest))
     for tensor, match in compared:
         logical = tensor.header.fortran != match.header.fortran
         sums = _Sums()
@@ -527,7 +549,7 @@ def _compare_tensors(compared, path, other_path, inputs, cap, np):
                     if np is None:
                         sums.add(left, right)
                     else:
-                        sums.add_numpy(left, right, np)
+                        pieces.add(sums, left, right, tensor.header.descr, match.header.descr, taken)
         row = {'array': tensor.name, **sums.result()}
         if sums.parameters < count:
             row.update(ranges=ranges, full_parameters=count)

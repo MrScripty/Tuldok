@@ -217,6 +217,19 @@ class SaveFromProject(AdoptionCase):
         other = by_ref['benchmarks/score', 'zero']
         return target, inventory, score, fit, data, other
 
+    def test_recovered_links_match_live_export_after_store_becomes_unavailable(self):
+        target, expected, *_ = self.trace_export()
+        old, history, linked = (self.temporary / name for name in ('v1-copy', 'runs.json', 'v2-linked'))
+        export = run('products', self.folder, '--save-to', old)
+        self.assertEqual(export.returncode, 0, export.stderr)
+        records = run('runs', self.folder, '--json')
+        self.assertEqual(records.returncode, 0, records.stderr)
+        history.write_text(records.stdout)
+        with patch('psycopg.connect', side_effect=AssertionError):
+            report = v1.link_saved_runs(self.folder, old, history, linked)
+        self.assertEqual(report['inventory'], expected)
+        self.assertEqual((target/'products.json').read_bytes(), (linked/'products.json').read_bytes())
+
     def test_trace_checks_each_reachable_tree_once(self):
         target, inventory, score, fit, data, other = self.trace_export()
         (target/other['run_id']/'extra').touch()
@@ -462,6 +475,11 @@ class OfflineCopy(unittest.TestCase):
         result = run(*args, '--json', database=False)
         self.assertEqual(result.returncode, 3, result.stderr)
         scan = json.loads(result.stdout)
+        spec = v1.capabilities()['offline_evidence']['compare_saved_weights']
+        self.assertEqual(scan['format'], spec['result_format'])
+        self.assertEqual(set(scan), set(spec['result_keys']))
+        exact = v1.compare_saved_weights(moved, *selection, other_directory=other, engine='exact')
+        self.assertEqual(set(exact), set(spec['result_variants'][exact['format']]))
         self.assertFalse(scan['coverage']['selection_complete'])
         self.assertEqual(scan['total']['difference_norm'], 5)
         self.assertNotIn(str(moved.parent), result.stdout)

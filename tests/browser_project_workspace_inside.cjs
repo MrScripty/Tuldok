@@ -37,7 +37,8 @@ if (argv.includes('--lab-root')) { console.log('Nothing is asserted with --lab-r
 assert.ok(process.env.TULDOK_DATABASE_URL, 'TULDOK_DATABASE_URL must name a disposable PostgreSQL cluster');
 const venv = path.join(root, '.venv', 'bin');
 if (fs.existsSync(path.join(venv, 'python'))) process.env.PATH = venv + path.delimiter + process.env.PATH;   // auth_helpers runs python3
-const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python') : 'python3';
+const python = fs.existsSync(path.join(venv, 'python')) ? path.join(venv, 'python')
+  : execFileSync('python3', ['-c', 'import sys; print(sys.executable)'], {encoding:'utf8'}).trim();
 const IDLE_MS = 15000;   // the page's reading while nothing builds (app.js)
 const WATCHED = ['summary', 'status', 'build_requests', 'environments', 'runs'];
 const REF = 'datasets/specimens', OPENED = 'data/' + encodeURIComponent('inside:' + REF);
@@ -96,13 +97,8 @@ async function credential(label, scopes) {
 }
 
 // ---- The page's readings, from the browser's network (as browser_project_workspace_still.cjs) ----------------
-const calls = new Map(), finished = [];
-const { projectCall, answered } = require('./workspace_reads.cjs');
-function network(event) {
-  const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request));
-  if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
-}
+const { projectNetwork, answered } = require('./workspace_reads.cjs');
+const { calls, finished, network } = projectNetwork();
 async function reading(since, names, label, tries = 300) {
   await until(() => answered(finished, since, names), 'a reading: ' + label, tries);
   await until(() => !calls.size && Date.now() - Math.max(0, ...finished.map(f => f.done)) > 700, 'the reading done: ' + label, 300);

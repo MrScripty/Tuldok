@@ -322,13 +322,31 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   control.comparedWith = [recipe.id];
   const snapshot = [{id:'source',title:'First',project:project.id,models:[recipe,control],links:{}},
     {id:'other',title:'Second',project:'e'.repeat(32),models:[child],links:{},comparedWith:['source']}];
-  await load('<script id="data" type="application/json">'+JSON.stringify(snapshot)+'</script><script>window.injected=true</script>');
+  const withRuns = snapshot.map(s=>({...s}));
+  {
+    const commit='7'.repeat(40), digest='9'.repeat(64);
+    const producer = {commit,reference:recipe.id,subject:'',run_id:'5'.repeat(32),content_sha256:digest,scratch:false,adopted:false};
+    const score = {...producer,reference:'benchmarks/test',subject:'left',run_id:'6'.repeat(32)};
+    const inputs = {[score.run_id]:{'{recipe}':{reference:recipe.id,run_id:producer.run_id,output:null}},[producer.run_id]:{}};
+    withRuns[0].revision = commit;
+    withRuns[0].savedResults = [{project:project.id,revision:commit,sha256:digest,recipes:1,benchmarks:1,other:0}];
+    withRuns[0].runGraphs = {[digest]:{format:'tuldok_saved_products_v2',project_id:project.id,products:[producer,score],inputs}};
+  }
+  await load('<script id="data" type="application/json">'+JSON.stringify(withRuns)+'</script><script>window.injected=true</script>');
   await until(() => evaluate("document.querySelectorAll('.library-studies button').length===3"), 'loaded both studies');
   await press('.library-studies button:last-child');
   assert.equal(await evaluate("!!document.querySelector('.library-current')"), false);
   const comparedStudy = '.library-detail .library-study-comparisons button';
   assert.ok(await press(comparedStudy));
   assert.equal(await evaluate("document.querySelector('.library-detail h3').textContent"), recipe.title);
+  const pickedRun = () => evaluate("document.querySelector('.library-run-id').textContent");
+  assert.equal(await pickedRun(),'5'.repeat(32));
+  assert.ok(await press('.library-run-consumer'));
+  assert.equal(await pickedRun(),'6'.repeat(32));
+  assert.ok(await press('.library-run-input'));
+  assert.equal(await pickedRun(),'5'.repeat(32));
+  assert.equal(await evaluate("document.activeElement.matches('.library-runs select')"),true);
+  check('A saved recipe follows the recorded evaluation and returns by exact run ID');
   assert.ok(await press('.library-comparisons button'));
   assert.equal(await selected(), control.id);
   assert.ok(await press(comparedStudy));

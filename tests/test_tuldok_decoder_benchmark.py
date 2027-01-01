@@ -182,7 +182,17 @@ class Evidence(unittest.TestCase):
         self.assertEqual([k for k in prior if prior[k] != inventory[k]], ['code/tuldok_log/memory.py'])
         for field in ('standard', 'recompute', 'settings', 'packages', 'storage', 'profile', 'runner', 'harness'):
             self.assertEqual(report[field], qualified[field], field)
-        bundled = {k: v for k, v in inventory.items() if k.startswith('code/tuldok_log/')}
+
+        updated = study.b1.read(study.REFERENCE.with_name('r43-sources.json'))
+        audit = study.b1.read(study.REFERENCE.with_name('r43-decoder.json'))
+        previous = study.b1.read(study.REFERENCE.with_name('r39-sources.json'))
+        training = study.b1.read(study.REFERENCE.with_name('r39-decoder.json'))
+        self.assertEqual(study.b1.digest(updated), audit['sources'])
+        self.assertEqual(updated.keys(), previous.keys())
+        self.assertEqual([k for k in previous if previous[k] != updated[k]], ['code/tuldok_log/checkpoints.py'])
+        for field in ('standard', 'recompute', 'settings', 'packages', 'storage', 'profile', 'runner', 'harness'):
+            self.assertEqual(audit[field], training[field], field)
+        bundled = {k: v for k, v in updated.items() if k.startswith('code/tuldok_log/')}
         root = study.b1.ROOT / 'tuldok_log'
         current = {f'code/tuldok_log/{p.name}': study.b1.file_digest(p)
                    for p in root.glob('*.py') if p.name != 'probes.py'}
@@ -224,7 +234,10 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('r39-sources.json')))
+            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('r43-sources.json')))
+            previous = study.b1.read(study.REFERENCE.with_name('r39-sources.json'))
+            sources['code/tuldok_log/checkpoints.py'] = previous['code/tuldok_log/checkpoints.py']
+            self.assertEqual(sources, previous)
             sources['code/train.py'] = study.b1.read(study.REFERENCE.with_name('g39-sources.json'))['code/train.py']
             self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('g39-sources.json')))
             prior = study.b1.read(study.REFERENCE.with_name('b48-joint-sources.json'))
@@ -356,7 +369,7 @@ class Evidence(unittest.TestCase):
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
         verification = ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json',
                         'r28-decoder.json', 'r28-memory-decoder.json', 'b48-decoder.json', 'b48-joint-decoder.json',
-                        'g39-decoder.json', 'r39-decoder.json')
+                        'g39-decoder.json', 'r39-decoder.json', 'r43-decoder.json')
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', *verification)
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):
