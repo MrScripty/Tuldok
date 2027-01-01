@@ -4924,7 +4924,7 @@ run's build is alive; use `cancel` for that.
 | `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY [--with-lineage]]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
-| `select-products DIRECTORY (--recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
+| `select-products DIRECTORY (--benchmark NAME or --recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW [--json]` | Recover recorded inputs in a private copy of a complete v1 export. |
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
@@ -5271,6 +5271,7 @@ outputs or name specific runs. No live project or database is needed.
 
 ```bash
 tu select-products saved --recipes --save-to frozen
+tu select-products saved --benchmark coasting --with-inputs --save-to steering
 tu select-products saved --run recipes/direct-s203 --run recipes/jepa-s203 --save-to pair
 tu verify-products pair --index
 ```
@@ -5283,9 +5284,14 @@ pair = v1.select_saved_products("saved", "pair", runs=["recipes/direct-s203", "r
 
 Use one interface per new directory. Each selector is a full reference
 matching one product or a unique run ID prefix of at least six hexadecimal
-characters. Repeat `--run` for more runs. A benchmark with multiple
-subjects needs individual run IDs. Empty, duplicate and ambiguous
-selections fail. The recipe shortcut includes scratch and adopted
+characters. Repeat `--run` for more runs. Empty, duplicate and
+ambiguous selections fail. To take all saved subjects of one benchmark,
+use `--benchmark coasting` or `--benchmark benchmarks/coasting`.
+This selects exact matches in inventory order. The copy may contain
+only part of the original study if the export was incomplete. To take
+individual subjects, use their run IDs.
+
+The recipe shortcut includes scratch and adopted
 outputs and preserves their flags. It includes all files in those
 runs, even hidden or private ones. By default, only selected runs
 are copied. The links in a lineage export can point outside that copy.
