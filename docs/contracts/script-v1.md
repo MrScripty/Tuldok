@@ -441,6 +441,49 @@ and references outside the copy fail the update. Keep the Map private.
 The graph cannot authenticate the records, supply missing checkpoints
 or identify which inputs the program actually used.
 
+### Trace a benchmark file to prior evaluations
+
+Pass `include_runs=True, source_links=(project_directory, links_file)`
+to `v1.map_results`. Check support in `v1.capabilities()["map_results"]`
+under `source_links`. The [CLI walkthrough](../research-projects.md#follow-a-file-derived-from-evaluations)
+shows how to select the two exports. For example, a declaration can
+link one evaluation to two earlier runs.
+
+```json
+{
+  "format": "tuldok_source_links_v1",
+  "project": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "file": "scenarios.json",
+  "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "runs": {
+    "11111111111111111111111111111111": [
+      "22222222222222222222222222222222",
+      "33333333333333333333333333333333"
+    ]
+  }
+}
+```
+
+Use the actual project ID, code-root-relative file, SHA-256 of its
+committed bytes and full run IDs. Each key is a consumer. Its value
+lists distinct source evaluation IDs. Use one benchmark at one
+consumer revision per declaration. Every linked run must occur in
+the supplied complete v2 exports and have a unique producing entry
+in the Map for the same project. The reader checks the historical
+benchmark definitions, named subjects, recorded input roles and
+the file under the consumer's explicit `run.sources`. It reads the
+committed file even if the working copy differs.
+
+The result adds `source_links`, the count of declared edges checked.
+The consumer study gains `sourceLinks` entries with `run`, `sha256`
+and sorted `sources`. No path is retained. Repeating the same
+declaration makes no change. Conflicting sources for the same file
+digest and consumer, cycles and ambiguous producers fail the update.
+Limits are 1 MiB for the declaration, 256 MiB for the file, 32
+benchmark and commit combinations per declaration and 4,096 links
+per Map. These links leave recorded inputs, build decisions and
+inference unchanged. Authors must check the actual transformation.
+
 ### Match committed analysis files to saved outputs
 
 Pass `match_inputs=(project_directory, full_commit_id)` to
