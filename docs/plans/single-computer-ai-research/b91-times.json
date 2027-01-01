@@ -1,0 +1,153 @@
+{
+  "byte-decoder": "56e7569eaa37b197f79b1cb7186da61f13260a1c0b336b3610a5d953ec43ff05",
+  "character-flow": "f1e331e6a3749c9a2385c1349589584bdbbbbda012f35f632fb6bbfb4a29a3cf",
+  "plume-world": "6a3b78f80f94ec2746ad619f877b0c1ab97a4fc70861b366e2f6dccdfc7d0126",
+  "study": {
+    "elapsed_ns": {
+      "split": [
+        1644546014,
+        2876376816,
+        1521301374,
+        1509064341,
+        1598547230,
+        2489034416,
+        1482532289
+      ],
+      "joint": [
+        1134642416,
+        1430507629,
+        1060413695,
+        895824128,
+        931775634,
+        1547040351,
+        893971698
+      ]
+    },
+    "medians_ns": {
+      "split": 1559924302.0,
+      "joint": 996094664.5
+    },
+    "overlap": {
+      "cc_omit": {
+        "worse": 317,
+        "tied": 3,
+        "better": 24,
+        "unanimous_both": 0
+      },
+      "ck_deliver": {
+        "worse": 3,
+        "tied": 0,
+        "better": 341,
+        "unanimous_both": 0
+      },
+      "ck_omit": {
+        "worse": 3,
+        "tied": 0,
+        "better": 341,
+        "unanimous_both": 0
+      },
+      "kc_deliver": {
+        "worse": 344,
+        "tied": 0,
+        "better": 0,
+        "unanimous_both": 0
+      },
+      "kc_omit": {
+        "worse": 342,
+        "tied": 0,
+        "better": 2,
+        "unanimous_both": 0
+      },
+      "kk_deliver": {
+        "worse": 333,
+        "tied": 0,
+        "better": 11,
+        "unanimous_both": 0
+      },
+      "kk_omit": {
+        "worse": 316,
+        "tied": 0,
+        "better": 28,
+        "unanimous_both": 0
+      }
+    },
+    "report_sha256": "ba9280bd347520261154294cfd0addf6257a65a3ea8623539fe988057d27b6a8"
+  },
+  "replay": {
+    "elapsed_ns": {
+      "split": [
+        1512210706,
+        1466269807,
+        1543341506,
+        1483622143,
+        1653558821,
+        1658450692,
+        6130233710
+      ],
+      "joint": [
+        902053111,
+        912957167,
+        911600996,
+        1418408817,
+        1011250142,
+        1481768820,
+        2610862303
+      ]
+    },
+    "medians_ns": {
+      "split": 1598450163.5,
+      "joint": 1214829479.5
+    },
+    "overlap": {
+      "cc_omit": {
+        "worse": 317,
+        "tied": 3,
+        "better": 24,
+        "unanimous_both": 0
+      },
+      "ck_deliver": {
+        "worse": 3,
+        "tied": 0,
+        "better": 341,
+        "unanimous_both": 0
+      },
+      "ck_omit": {
+        "worse": 3,
+        "tied": 0,
+        "better": 341,
+        "unanimous_both": 0
+      },
+      "kc_deliver": {
+        "worse": 344,
+        "tied": 0,
+        "better": 0,
+        "unanimous_both": 0
+      },
+      "kc_omit": {
+        "worse": 342,
+        "tied": 0,
+        "better": 2,
+        "unanimous_both": 0
+      },
+      "kk_deliver": {
+        "worse": 333,
+        "tied": 0,
+        "better": 11,
+        "unanimous_both": 0
+      },
+      "kk_omit": {
+        "worse": 316,
+        "tied": 0,
+        "better": 28,
+        "unanimous_both": 0
+      }
+    },
+    "report_sha256": "78aafe9b817165d513b0a3daae90a6df78769b63c390162fb9c8aaacf06bd1f7"
+  },
+  "million": {
+    "bytes": 46062325,
+    "rows": 1000000,
+    "elapsed_ns": 4872969112,
+    "peak_kib": 74844
+  }
+}
