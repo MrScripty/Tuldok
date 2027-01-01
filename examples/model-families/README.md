@@ -238,3 +238,5 @@ The [steering follow-up](steering/) compares the same policies with
 feedback and optimal actions on the original and fresh starts.
 The [veto experiment](veto/) tests which controller can choose
 useful occasions to skip thrust given the same vehicle history.
+The [scale experiment](scale/) holds the size of the input change
+fixed to test why disturbing position costs more than disturbing velocity.
