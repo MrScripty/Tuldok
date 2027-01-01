@@ -152,8 +152,10 @@ class Contracts(unittest.TestCase):
         self.assertEqual(operations.by_name('training_budget').who, 'inspect')
         runs = [f'{index:032x}' for index in range(17)]
         agent_api.validate_arguments(key, dict(runs=runs[:16], flops='9' * 40), version=1)
+        agent_api.validate_arguments(key, dict(runs=runs[:3], repeats=True, step_setting='updates', units=50), version=1)
         for invalid in ({'runs': []}, {'runs': runs}, {'runs': runs[:1] * 2}, {'runs': ['prefix']},
                         {'verify': []}, {'hours': 8761}, {'units': 2 ** 53}, {'flops': 2 ** 53 + 1},
+                        {'step_setting': ''}, {'step_setting': 'updates\n'}, {'step_setting': 'a' * 121},
                         {'flops': '1\n'}, {'flops': '0'}, {'flops': '9' * 41}, {'env': {}}):
             with self.subTest(invalid=invalid), self.assertRaises(agent_api.AgentAPIError):
                 agent_api.validate_arguments(key, {'runs': runs[:1], **invalid}, version=1)

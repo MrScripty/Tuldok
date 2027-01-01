@@ -1152,12 +1152,12 @@ def contamination(directory, training, benchmark, *, train_split=None, benchmark
 
 
 def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, verify=None, repeats=False,
-           checkpoint_every=None, evaluation_jobs=None, dsn=None):
+           step_setting=None, checkpoint_every=None, evaluation_jobs=None, dsn=None):
     """Forecast training or a complete evaluation repeat and check observed results."""
     from . import builds, work_budget
     with builds.opened(directory, dsn) as project:
         return work_budget.budget(project, runs, hours=hours, units=units, actual=actual, flops=flops, verify=verify,
-                                  repeats=repeats, checkpoint_every=checkpoint_every,
+                                  repeats=repeats, step_setting=step_setting, checkpoint_every=checkpoint_every,
                                   evaluation_jobs=evaluation_jobs)
 
 

@@ -1062,6 +1062,8 @@ def _parser(only=None):
     budget.add_argument('--actual', metavar='RUN', help='check the forecast against another compatible measured run')
     budget.add_argument('--repeats', action='store_true',
                         help='summarize 3 to 16 matching pilots with --units or --actual')
+    budget.add_argument('--step-setting', action='append', metavar='NAME',
+                        help='with --repeats, allow only this inline measured step count to change in the observation')
     budget.add_argument('--flops', type=int, metavar='N',
                         help='match declared training FLOPs per run up to this ceiling, including warmup')
     budget.add_argument('--verify', nargs='+', metavar='RUN',
@@ -4277,12 +4279,15 @@ def _contamination(arguments, dsn):
 def _budget(arguments, dsn):
     from . import builds, work_budget
 
+    if arguments.step_setting and len(arguments.step_setting) != 1:
+        raise UsageError('Supply --step-setting once.')
     if arguments.evaluation_jobs and len(arguments.evaluation_jobs) != 1:
         raise UsageError('Supply --evaluation-jobs once.')
     with builds.opened(arguments.folder, dsn, rebind=arguments.rebind, on_conflict=arguments.on_conflict) as project:
         result = work_budget.budget(project, arguments.runs, hours=arguments.hours,
                                     units=arguments.units, actual=arguments.actual,
                                     flops=arguments.flops, verify=arguments.verify, repeats=arguments.repeats,
+                                    step_setting=arguments.step_setting[0] if arguments.step_setting else None,
                                     checkpoint_every=arguments.checkpoint_every,
                                     evaluation_jobs=arguments.evaluation_jobs[0] if arguments.evaluation_jobs else None)
     if arguments.json:
@@ -4374,6 +4379,8 @@ def _budget(arguments, dsn):
     if repeat := result.get('repeats'):
         print(f"Median {repeat['median_seconds']:.5g} s · range {repeat['min_seconds']:.5g} to "
               f"{repeat['max_seconds']:.5g} s · {repeat['within_time']} of {len(result['runs'])} estimates within requested hours.")
+        if 'step_setting' in repeat:
+            print('Verified measured step setting', repeat['step_setting'], '· excludes warmup')
         print('The range describes these pilots only. Forecast errors use the median estimate.')
     if actual := result.get('actual'):
         print(f"Observed {actual['run'][:12]} · {actual['seconds']:.5g} s · {_size(actual['output_bytes'])}")

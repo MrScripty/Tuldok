@@ -455,7 +455,23 @@ def repeat_summary(predictions):
                 within_time=sum(p['target_fits'] is True for p in predictions))
 
 
-def _repeat_controls(project, rows, observed):
+def _step_controls(text, settings, name, steps):
+    """Keep the actual settings file and recipe comparable except for a verified length."""
+    run = documents.decode(text, preserve_numbers=True).get('run', {})
+    inline = run.get('settings')
+    if (not isinstance(inline, dict) or settings is None or '{settings}' not in run.get('command', [])):
+        raise ProjectError('Use inline recipe settings and pass {settings} to the same command.', 'invalid')
+    recorded = documents.decode(settings, preserve_numbers=True)
+    for values in (inline, recorded):
+        count = values.pop(name, None)
+        if type(count) is not int or count != steps:
+            raise ProjectError('The step setting must match the measured steps in every run, excluding warmup.',
+                               'invalid')
+    # Ordinary equality would allow True to match 1, or 1.0 to match 1.
+    return documents.render_copy(run), documents.render_copy(recorded)
+
+
+def _repeat_controls(project, rows, observed, step_setting):
     """Check recorded scripts and bindings under the lock. Keep private values in the database."""
     pilots = [row['id'] for row in rows]
     actual = observed['id'] if observed else None
@@ -472,15 +488,21 @@ def _repeat_controls(project, rows, observed):
             raise ProjectError('Repeat the same measurement length, batch, context, precision and training cost.', 'invalid')
     ids = pilots + ([actual] if actual else [])
     records = project._execute("""
-        SELECT r.id, r.definition,
+        SELECT r.id, r.definition, r.settings,
                r.env = p.env AND r.dependencies = p.dependencies AND r.scratch = p.scratch
-               AND r.settings IS NOT DISTINCT FROM p.settings
+               AND (r.settings IS NOT DISTINCT FROM p.settings OR (r.id = %s AND %s))
         FROM {schema}.runs r CROSS JOIN {schema}.runs p
         WHERE p.id = %s AND r.id = ANY(%s) AND r.subject = ''
-        """, (pilots[0], ids)).fetchall()
-    if len(records) != len(ids) or not all(match for _, _, match in records):
+        """, (actual, step_setting is not None, pilots[0], ids)).fetchall()
+    if len(records) != len(ids) or not all(match for _, _, _, match in records):
         raise ProjectError('Use matching recorded sources, settings and runtime variables for all runs.', 'invalid')
-    commands = [documents.decode(text).get('run', {}) for run, text, _ in records if run != actual]
+    if step_setting is not None:
+        steps = {r['id']: r['work_report']['window']['steps'] for r in rows + ([observed] if observed else [])}
+        controls = [_step_controls(text, settings, step_setting, steps[run]) for run, text, settings, _ in records]
+        if any(control != controls[0] for control in controls):
+            raise ProjectError('Only the named step setting may change. Check the command and other settings.', 'invalid')
+        return
+    commands = [documents.decode(text).get('run', {}) for run, text, _, _ in records if run != actual]
     if not commands[0].get('command') or any(command != commands[0] for command in commands):
         raise ProjectError('Use the same recorded command and run definition for all repeat pilots.', 'invalid')
 
@@ -554,13 +576,15 @@ def _checkpoint_intervals(row, hours, target, choices):
 
 
 def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops=None, verify=None,
-           repeats=False, checkpoint_every=None, evaluation_jobs=None):
+           repeats=False, step_setting=None, checkpoint_every=None, evaluation_jobs=None):
     """Read only saved observations. Never launch a new job or infer work from log text."""
     if (type(runs) not in (list, tuple) or not 1 <= len(runs) <= MAX_RUNS
             or not all(type(run) is str and run for run in runs)):
         raise ProjectError(f'Choose 1 to {MAX_RUNS} measured runs.', 'invalid')
     if type(hours) not in (float, int) or not 1 / 3600 <= hours <= 8760:
         raise ProjectError('Choose a time budget between one second and 8760 hours.', 'invalid')
+    if step_setting is not None and (repeats is not True or not documents.is_name(step_setting)):
+        raise ProjectError('Name one measured step setting for repeated pilots.', 'invalid')
     if evaluation_jobs is not None:
         from . import evaluation_budget
         if (len(runs) != 1 or repeats is not False
@@ -608,7 +632,9 @@ def budget(project, runs, *, hours=DEFAULT_HOURS, units=None, actual=None, flops
     checked = None
     if repeats:
         summary = repeat_summary(predictions)
-        _repeat_controls(project, rows, observed)
+        _repeat_controls(project, rows, observed, step_setting)
+        if step_setting is not None:
+            summary['step_setting'] = step_setting
         extra['repeats'] = summary
         if observed:
             checked = _median_actual(rows, predictions, observed)
