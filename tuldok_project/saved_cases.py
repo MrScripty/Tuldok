@@ -227,19 +227,35 @@ def _trace(candidate, baseline, better, limit, declared, spec):
                 rows=rows, omitted=len(final) - len(rows))
 
 
-def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=(), average_over=None, trace_over=None):
+def same_scale(doc, metrics, directions):
+    if directions[metrics[0]] != directions[metrics[1]]:
+        raise ValueError('Use the same better direction for both readings of the outcome.')
+    units = {item.get('units') for item in doc['metrics'] if item['id'] in metrics}
+    if len(units) != 1:
+        raise ValueError('Use the same units for both readings of the outcome.')
+    return units.pop()
+
+
+def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=(), average_over=None,
+            trace_over=None, baseline_metric=None):
     name = documents.bare_name(benchmark, 'benchmarks')
-    if not all(documents.is_name(x) for x in (name, subject, baseline)) or subject == baseline:
+    within = baseline_metric is not None
+    if within and (baseline is not None or also):
+        raise ValueError('Use a baseline metric in place of a baseline subject and omit --also.')
+    subjects = (subject,) if within else (subject, baseline)
+    if not all(documents.is_name(x) for x in (name, *subjects)) or subject == baseline:
+        if within:
+            raise ValueError('Choose a benchmark and one subject for the metric pair.')
         raise ValueError('Choose a benchmark and two distinct subject names.')
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError('Choose a limit from 1 to 200.')
     if not isinstance(also, (list, tuple)) or len(also) >= 16:
         raise ValueError('Choose up to 16 metrics, giving additional metrics as a list or tuple.')
-    metrics = (metric, *also)
+    metrics = (metric, baseline_metric) if within else (metric, *also)
     if any(not isinstance(m, str) for m in metrics) or len(set(metrics)) != len(metrics):
         raise ValueError('Choose distinct metric names.')
     reference = 'benchmarks/' + name
-    selection = root, reference, (subject, baseline)
+    selection = root, reference, subjects
     project_id, rows = saved_products.evaluation_metadata(*selection)
     doc, path, digest, _ = benchmark_definition(project, project_id, reference, rows)
     directions = {}
@@ -249,6 +265,8 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
             raise ValueError(f'Choose a declared metric with higher or lower as its better direction. Check {key!r}.')
         directions[key] = specs[0]['better']
 
+    if within:
+        units = same_scale(doc, metrics, directions)
     average = average_spec(average_over, doc) if average_over is not None else None
     trace = _axis(trace_over, doc, 'trace') if trace_over is not None else None
     if average and trace and average['field'] == trace['field']:
@@ -269,9 +287,15 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
                 raise ValueError(f"No {key} measurements for {item['subject']}.")
         return groups
 
-    left, right = map(scores, rows)
-    if average and any(left[m].keys() != right[m].keys() for m in metrics):
-        raise ValueError('The two evaluations must match on case IDs and remaining group labels.')
+    left = scores(rows[0])
+    if within:
+        right = {metric: left[baseline_metric]}
+        left = {metric: left[metric]}
+        directions = {metric: directions[metric]}
+    else:
+        right = scores(rows[1])
+    if average and any(left[m].keys() != right[m].keys() for m in directions):
+        raise ValueError('Both sides must match on case IDs and remaining group labels.')
     if trace:
         if any(panel.keys() != left[metric].keys() for panels in (left, right) for panel in panels.values()):
             raise ValueError('Use matching case and group labels for all traced subjects and metrics.')
@@ -282,6 +306,10 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
     if saved_products.evaluation_metadata(*selection) != (project_id, rows):
         raise ValueError('The saved evaluation metadata changed during the comparison.')
     header = dict(project_id=project_id, benchmark=reference, definition_sha256=digest, results_path=path)
+    if within:
+        return dict(format='tuldok_saved_case_pair_v1', **header, evaluation=saved_products.product_identity(rows[0]),
+                    fit_lineage_verified=False, metric=metric, baseline_metric=baseline_metric, units=units,
+                    better=directions[metric], trace_over=trace, average_over=average, ranking=rankings[metric])
     candidate, control = map(saved_products.product_identity, rows)
     evidence = dict(candidate=candidate, baseline=control, fit_lineage_verified=False)
     if not also and not spec:

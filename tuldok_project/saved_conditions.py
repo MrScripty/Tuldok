@@ -458,11 +458,7 @@ def _sign_test(values):
 
 
 def _change_direction(doc, metrics, directions):
-    if directions[metrics[0]] != directions[metrics[1]]:
-        raise ValueError('Use the same better direction for both readings of the outcome.')
-    units = {item.get('units') for item in doc['metrics'] if item['id'] in metrics}
-    if len(units) != 1:
-        raise ValueError('Use the same units for both readings of the outcome.')
+    saved_cases.same_scale(doc, metrics, directions)
     return 1 if directions[metrics[0]] == 'higher' else -1
 
 

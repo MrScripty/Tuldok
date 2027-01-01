@@ -1015,12 +1015,13 @@ def compare_saved_products(directory, other_directory, *, limit=50, check_weight
 
 
 def compare_saved_cases(project, directory, benchmark, subject, baseline, metric, *, limit=20, also=(),
-                        average_over=None, trace_over=None):
-    """Rank saved evaluations offline. Use trace_over for ordered groups and average_over for equal means."""
+                        average_over=None, trace_over=None, baseline_metric=None):
+    """Rank cases offline. For one evaluation use baseline=None and a comparable baseline_metric."""
     from . import saved_cases, snapshot
     try:
         return saved_cases.compare(project, Path(directory), benchmark, subject, baseline, metric, limit,
-                                   also=also, average_over=average_over, trace_over=trace_over)
+                                   also=also, average_over=average_over, trace_over=trace_over,
+                                   baseline_metric=baseline_metric)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot compare saved cases: {exc}', 'invalid') from exc
 
@@ -1166,7 +1167,15 @@ def _saved_comparison_capabilities(operation):
     cases['arguments']['properties'].update(
         limit=dict(type='integer', minimum=1, maximum=200), also=dict(names(0, 15), uniqueItems=True),
         average_over=names(3, 65), trace_over=names(3, 65))
+    cases['arguments']['properties'].update(
+        baseline=dict(type=['string', 'null'], description='Use null only for a pair within one evaluation.'),
+        baseline_metric=dict(type='string', minLength=1, description='Same outcome and units, before the change.'))
+    cases['arguments']['if'] = dict(required=['baseline_metric'])
+    cases['arguments']['then'] = dict(properties=dict(baseline=dict(type='null'), also=dict(maxItems=0)))
+    cases['arguments']['else'] = dict(properties=dict(baseline=dict(type='string')))
     cases['result_variants'] = {
+        'tuldok_saved_case_pair_v1': header + ['evaluation', 'fit_lineage_verified', 'metric', 'baseline_metric',
+                                               'units', 'better', 'trace_over', 'average_over', 'ranking'],
         'tuldok_saved_case_metrics_v1': pair + ['metrics'],
         'tuldok_saved_case_means_v1': pair + ['metrics', 'average_over'],
         'tuldok_saved_case_traces_v1': pair + ['metrics', 'average_over', 'trace_over']}

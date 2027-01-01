@@ -922,7 +922,9 @@ def _parser(only=None):
     cases.add_argument('directory', help='directory from products --save-to')
     cases.add_argument('benchmark', help='benchmark name or reference')
     cases.add_argument('candidate', help='candidate subject name')
-    cases.add_argument('baseline', help='baseline subject name')
+    cases.add_argument('baseline', nargs='?', help='baseline subject name, omit with --baseline-metric')
+    cases.add_argument('--baseline-metric', action='append', metavar='METRIC',
+                       help='rank two metrics in one evaluation with matching units and direction')
     cases.add_argument('metric', help='metric declaring which direction is better')
     cases.add_argument('--also', action='append', metavar='METRIC', default=[],
                        help='rank another metric on this pair (repeat for up to 16 total)')
@@ -931,7 +933,7 @@ def _parser(only=None):
     cases.add_argument('--average-over', action='append', nargs='+', metavar='LABEL',
                        help='name a group field and all its levels to average within each case before ranking')
     cases.add_argument('--limit', type=int, default=20, help='show 1 to 200 pairs per metric, default 20')
-    cases.add_argument('--json', action='store_true', help='include both run identities and output digests')
+    cases.add_argument('--json', action='store_true', help='include evaluation identities and output digests')
     seeds = commands.add_parser('compare-saved-seeds', help='compare matched seeds and case regressions offline')
     seeds.add_argument('project', help='project folder with the evaluation commit in Git')
     seeds.add_argument('directory', help='directory from products --save-to')
@@ -3589,6 +3591,12 @@ def _compare_products(arguments):
 def _compare_saved_cases(arguments):
     from . import v1
 
+    if arguments.baseline_metric and len(arguments.baseline_metric) > 1:
+        print('Give --baseline-metric once.', file=sys.stderr)
+        return 2
+    if (arguments.baseline is None) == (arguments.baseline_metric is None):
+        print('Give a baseline subject or use --baseline-metric for one evaluation.', file=sys.stderr)
+        return 2
     if arguments.trace_over and len(arguments.trace_over) > 1:
         print('Use --trace-over once with a group field and all its levels in order.', file=sys.stderr)
         return 2
@@ -3599,28 +3607,37 @@ def _compare_saved_cases(arguments):
         report = v1.compare_saved_cases(arguments.project, arguments.directory, arguments.benchmark,
                                         arguments.candidate, arguments.baseline, arguments.metric,
                                         limit=arguments.limit, also=arguments.also,
+                                        baseline_metric=arguments.baseline_metric[0] if arguments.baseline_metric else None,
                                         trace_over=arguments.trace_over[0] if arguments.trace_over else None,
                                         average_over=arguments.average_over[0] if arguments.average_over else None)
     except v1.Error as exc:
         print(exc, file=sys.stderr)
         return 1
-    metrics = report.get('metrics', [report])
+    within = 'baseline_metric' in report
+    metrics = [report['ranking']] if within else report.get('metrics', [report])
     if arguments.json:
         _json(report)
     else:
-        print(report['benchmark'] if 'metrics' in report else
-              f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
-        for role in ('candidate', 'baseline'):
-            row = report[role]
-            print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
-        print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
+        if within:
+            row = report['evaluation']
+            print(f"{report['benchmark']} · {report['metric']} minus {report['baseline_metric']} · "
+                  f"{report['better']} is better · {report['units'] or 'units undeclared'}")
+            print(f"{row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
+            print('Checked one saved evaluation. Training inputs and fit lineage remain unverified.')
+        else:
+            print(report['benchmark'] if 'metrics' in report else
+                  f"{report['benchmark']} · {report['metric']} · {report['better']} is better")
+            for role in ('candidate', 'baseline'):
+                row = report[role]
+                print(f"{role.capitalize()} {row['subject']} · evaluation {row['run_id']} · commit {row['commit']}")
+            print('Checked the two saved evaluations. Training inputs and fit lineage remain unverified.')
         if report.get('average_over'):
             spec = report['average_over']
             print(f"Equal-weight means over {spec['field']} · {spec['levels']!r} within each case and remaining group")
         for result in metrics:
             if 'metrics' in report:
                 print(f"{result['metric']} · {result['better']} is better")
-            if 'trace_over' in report:
+            if report.get('trace_over'):
                 _print_saved_traces(result, report['trace_over'])
             else:
                 _print_saved_case_ranking(result)
