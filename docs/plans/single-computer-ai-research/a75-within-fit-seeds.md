@@ -85,3 +85,17 @@ The two pins for this check were
 
 * `716b48a62eed80d7996fdd6af7e8db65be8cd091f41e245f2f8a4a0c1511d39e`
 * `1a7b59149bdc80a6d18c95ca9d25d65055da3aa5f8143161f05c2dc65881248b`
+
+### Check with the saved design reader
+
+After merging main at 46c5e9a6, the explicit one-arm command still
+requires its setting and value. The saved design route can omit both.
+All 171 tests across conditions, switches, cases, condition changes,
+matrix studies and the offline v1 contract passed at 473fb08c.
+
+With the proposed inventory diagnosis from PR 721 also present, the
+two original steering exports reproduced all seven paired comparisons
+and the independent case and trajectory checks. The matrix command
+without manual arm settings reproduced the direct calculation in
+[B93](b93-comparison-guide.md) on all three reference studies.
+The private comparison-integration-2027-01-01 archive holds the checks.
