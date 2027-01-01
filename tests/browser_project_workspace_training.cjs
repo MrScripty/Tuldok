@@ -116,11 +116,12 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
   recipe('trainer-a', 'Stand-in trainer, rate 0.05', 'TRA', ['--steps', String(STEPS), '--lr', '0.05', '--seed', '1']);
   recipe('trainer-b', 'Stand-in trainer, rate 0.02', 'TRB', ['--steps', String(STEPS), '--lr', '0.02', '--seed', '1']);
   recipe('trainer-live', 'Stand-in trainer, slowed', 'TRL', ['--steps', String(LIVE_STEPS), '--lr', '0.05', '--seed', '2', '--sleep', String(LIVE_SLEEP)]);
-  fs.writeFileSync(path.join(code, 'pilot.py'), `import sys, time
+  fs.writeFileSync(path.join(code, 'pilot.py'), `import json, sys, time
 from pathlib import Path
 from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter
 out = Path(sys.argv[1])
-batch, steps = map(int, sys.argv[2:])
+batch = int(sys.argv[2])
+steps = json.loads(Path(sys.argv[3]).read_bytes())['updates']
 meter = WorkMeter('training-browser', 'tokens', batch_size=batch, context_length=4, precision='fp32',
                   schedule={'checkpoint': PhaseSchedule(2, offset=1, skip_last=True, keep_last=1)},
                   measured_steps=steps, training=TrainingCost('test-v1', 'tiny', batch * 9007199254740993, 1))
@@ -142,7 +143,8 @@ meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
   for (const [name, batch, steps] of pilots) {
     fs.writeFileSync(path.join(folder, 'recipes', name + '.json'), JSON.stringify({
       format:'tuldok_definition_v1', kind:'recipe', title:'Measured ' + name,
-      run:{command:['python', 'pilot.py', '{output}', String(batch), String(steps)], environment:'environments/test-python',
+      run:{command:['python', 'pilot.py', '{output}', String(batch), '{settings}'], settings:{updates:steps},
+        environment:'environments/test-python',
         resources:{wall_hours:1/60, disk_gb:0.001, checkpoint_before_timeout_seconds:10},
         env:{PYTHONPATH:root}, outputs:{weights:{path:'weights.json', role:'weights'}}, sources:['pilot.py']}
     }));
@@ -518,6 +520,7 @@ with open("gpu.lock", "a") as slot:
   await click(byKey('budget-open')); await showForecast(1);
   await choose(byKey('budget-mode'), 'units');
   await click(byKey('budget-repeats'));
+  await slide(byKey('budget-step-setting'), 'updates');
   await slide(byKey('budget-units'), 40);
   await click(byKey('budget-calculate'));
   assert.match(await readAside(), /at least two matching pilots/);
@@ -528,10 +531,14 @@ with open("gpu.lock", "a") as slot:
   await update(3);
   assert.match(await readAside(), /Median .* · Range .* to /);
   assert.match(await readAside(), /3 of 3 estimates within requested hours/);
+  assert.match(await readAside(), /Verified measured step setting updates/);
   await choose(byKey('budget-mode'), 'actual');
   await choose(byKey('budget-candidate'), observed);
   await update(3);
   assert.match(await readAside(), /Predicted minus observed output/);
+  assert.match(await readAside(), /Verified measured step setting updates/);
+  await intoView('.budget-results');
+  await shot('budget-recipe-length');
   assert.match(await readAside(), /Measured window .*Outside window /);
   await load('light', incomplete);
   await click(byKey('budget-open')); await showForecast(1);
