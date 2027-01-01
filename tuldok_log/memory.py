@@ -170,7 +170,7 @@ class _Census:
 
     def add(self, name, values):
         self.present.add(name)
-        self._visit(GROUPS.index(name), values, set(), 0)
+        self._visit(GROUPS.index(name), values, {}, 0)
 
     def _visit(self, group, values, seen, depth):
         # A recursive closure would retain the census until cyclic collection.
@@ -180,10 +180,17 @@ class _Census:
                 raise ValueError('Memory sample exceeds the traversal limit.')
             if isinstance(value, self.torch.Tensor):
                 self._tensor(group, value)
-            elif isinstance(value, (Mapping, list, tuple)) and id(value) not in seen:
-                seen.add(id(value))
-                children = value.values() if isinstance(value, Mapping) else value
-                self._visit(group, children, seen, depth + 1)
+                continue
+            mapping = isinstance(value, dict) or isinstance(value, Mapping)
+            if not mapping and not isinstance(value, (list, tuple)):
+                continue
+            key = id(value)
+            if key in seen:
+                continue
+            # A lazy mapping can yield short-lived containers. Keep them alive
+            # for this walk so another entry cannot reuse an already seen ID.
+            seen[key] = value
+            self._visit(group, value.values() if mapping else value, seen, depth + 1)
 
     def finish(self, phase):
         devices = {}

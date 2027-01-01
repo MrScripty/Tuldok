@@ -5709,9 +5709,14 @@ Only dense strided CPU and CUDA tensors with accessible
 storage are supported. Unsupported tensors such as sparse, nested,
 uninitialized or meta tensors increment `skipped_tensors` for the phase.
 The counts then describe only the measurable subset. The traversal
-visits dictionary values and list or tuple items, ignoring scalar
-metadata. Pass tensors from custom objects explicitly. It stops with
-an error above 200,000 visited nodes or depth 64.
+visits mapping values and list or tuple items, ignoring scalar
+metadata. It keeps visited containers alive until it finishes the
+current category. This prevents [temporary wrappers around different
+tensors](../plans/single-computer-ai-research/g44-phase-inspection.md)
+from being mistaken for a cycle. Keep the tensors themselves live
+throughout the snapshot. Pass tensors from other custom objects
+explicitly. The walk stops with an error above 200,000 visited nodes
+or depth 64.
 
 For CUDA tensors the helper can read the existing
 [PyTorch allocator counters](https://docs.pytorch.org/docs/2.12/generated/torch.cuda.memory.memory_stats.html).
