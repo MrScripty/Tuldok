@@ -44,6 +44,8 @@ DISCOVERY = '9c02284ed750bce31c53100d4657deaf40b519c9d17d5e3165b6b6342930b660'
 PROJECT_NAMES = {'project.' + operation.name for operation in operations.OPERATIONS}
 # Exported separately from the project registry at da1b94b2.
 RESEARCH_V1 = {
+    # Captured at ce53caa1 before opt-in checkpoint checks.
+    'run': 'b696d027ab69c88da95fb3c3d3749ce03432e490857d0e2d4870303b9ed8701e',
     # Original per-case intervals before the fit comparison at 1375e0eb.
     'intervals': 'da19a4565c764881644a285df1984825fb50116147ada945f2b4e27422e8dc16',
     # Exported at 6b25742b before workspace capture.
@@ -278,6 +280,10 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
                                  {'receipt_only', 'expected_report_sha256'})
                 self.assertEqual(new['output_schema'], old['output_schema'])
+            elif name == 'run':
+                self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
+                                 {'verify_checkpoints'})
+                self.assertEqual(updated.result, (*operations.by_name(name).result, 'checkpoint_check'))
             elif name in ('plan', 'request_build'):
                 self.assertEqual(set(new['input_schema']['properties']) - set(old['input_schema']['properties']),
                                  {'continuation'})

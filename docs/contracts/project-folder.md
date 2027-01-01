@@ -8378,6 +8378,19 @@ save and lose progress since the last checkpoint. When the run ends,
 check **Stop details** for the verified step. Select the saved state
 and **Review continuation** before requesting approval.
 
+To catch a damaged file earlier, open the interrupted recipe and
+choose **Check checkpoint files**. The initial list reads manifests.
+The optional check reads up to eight recent saves and 8 GiB of state.
+If a broken receipt prevented listing, the check can still find intact
+saves. Read the status of each step, choose a verified one and check
+its distance from the last logged update. An omitted or oversized
+save remains unchecked. A retry clears the previous choice.
+
+The check applies to this open drawer. Opening the run again starts
+with the manifest list. Approval, input compatibility and staged file
+verification still apply. For the same audit from a terminal use
+`tu run FOLDER RUN --verify-checkpoints`.
+
 Agents with the `cancel` scope can call `project.request_checkpoint_stop`
 with `run` set to the full 32-character run ID. The result has the same
 fields as the CLI JSON below. While the trainer is registered,

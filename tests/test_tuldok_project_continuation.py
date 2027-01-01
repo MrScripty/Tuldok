@@ -1311,6 +1311,54 @@ Path(__file__).write_text('changed')
         child = self.runs(FIT)[0]
         self.assertEqual(Path(child['directory'], 'output', 'weights.json').read_text(), '2')
 
+    def test_requested_run_audit_is_inspect_only_and_releases_both_locks(self):
+        self.interrupt(step=4)
+        self.payload.write_bytes(b'X')
+        service = self.service(start=False)
+        run = self.selection['run']
+        args = dict(run=run, verify_checkpoints=True)
+        reader = dict(AGENT, scopes=['inspect'])
+        before = self.runs(FIT)
+        with mock.patch.object(checkpoints, 'verify_recent', side_effect=AssertionError):
+            old = service.call('run', dict(run=run), reader)
+            self.assertNotIn('checkpoint_check', old)
+            with self.assertRaises(ProjectError) as caught:
+                service.call('run', args, reader)
+            self.assertEqual(caught.exception.code, 'invalid')
+            with self.assertRaises(ProjectError) as caught:
+                service.call('run', args, dict(reader, scopes=[]), contract_version=2)
+            self.assertEqual(caught.exception.code, 'forbidden')
+            for request in (dict(run=run), dict(run=run, verify_checkpoints=False)):
+                self.assertEqual(service.call('run', request, reader, contract_version=2),
+                                 dict(old, checkpoint_check=None))
+            with self.assertRaises(ProjectError) as caught:
+                service.call('run', dict(args, verify_checkpoints=1), reader, contract_version=2)
+            self.assertEqual(caught.exception.code, 'invalid')
+
+        audit = checkpoints.verify_recent
+
+        def check(output, run_id):
+            self.assertFalse(service._lock.locked())
+            with self.opened():
+                pass
+            return audit(output, run_id)
+
+        with mock.patch.object(checkpoints, 'verify_recent', side_effect=check) as invoked:
+            result = service.call('run', args, reader, contract_version=2)
+            invoked.assert_called_once()
+        self.assertNotIn('env', result)
+        verified = result['checkpoint_check']
+        self.assertEqual(verified, v1.verify_checkpoints(self.folder, run))
+        self.assertEqual(verified['status'], 'incomplete')
+        latest, older = verified['checkpoints']
+        self.assertEqual(latest, dict(step=4, status='invalid'))
+        self.assertEqual(older['identity'], checkpoints.inspect_checkpoint(self.source, 2).identity)
+        self.assertEqual(self.runs(FIT), before)
+        (self.source/'checkpoints-v1'/'unrecognized').mkdir()
+        with self.assertRaises(ProjectError) as caught:
+            service.call('run', args, reader, contract_version=2)
+        self.assertEqual(caught.exception.code, 'stale')
+
     def test_latest_checked_review_hashes_only_the_highest_step_and_pins_it(self):
         self.interrupt(step=4)
         run = self.selection['run']

@@ -3771,9 +3771,59 @@
     if (!recovery || recovery.status === 'none' || !run.reference.startsWith('recipes/') || run.subject ||
         run.scratch || !run.commit || !['failed', 'cancelled', 'timed-out', 'over-disk', 'unknown'].includes(run.state) ||
         (run.restoration && run.restoration.status !== 'confirmed')) return null;
-    if (recovery.status !== 'listed') {
-      return h('p', 'reason', 'Checkpoint list ' + recovery.status + '. Check the run output before continuing.');
+    const box = h('div'), actor = window.TuldokAuth?.identity();
+    const status = h('p', 'small'), choices = h('div');
+    status.setAttribute('role', 'status');
+    const current = () => box.isConnected && A.may('inspect') && actor === window.TuldokAuth?.identity();
+    const check = button('btn sm', 'Check checkpoint files', async () => {
+      if (check.disabled || !current()) return;
+      check.disabled = true;
+      choices.replaceChildren();
+      status.textContent = 'Checking checkpoint files…';
+      try {
+        // Do not cache an audit. File changes need not change the run record.
+        const answer = await P.call('run', {run:run.id, verify_checkpoints:true});
+        if (!current()) return;
+        const audit = answer.checkpoint_check;
+        if (answer.id !== run.id || audit?.run !== run.id || audit.format !== 'tuldok_checkpoint_check_v1') {
+          throw Error('The server did not return a check for this run.');
+        }
+        const rows = h('div');
+        for (const item of audit.checkpoints) {
+          const reason = {'wrong-run':'belongs to another run', 'over-budget':'outside the 8 GiB limit',
+            invalid:'invalid', unsupported:'unsupported format', unavailable:'unavailable', verified:'verified'};
+          rows.appendChild(h('p', 'small', 'Step ' + item.step + ' · ' + (reason[item.status] || 'unchecked')));
+        }
+        const verified = audit.checkpoints.filter(item => item.status === 'verified').reverse();
+        let message = verified.length + ' of ' + audit.count + ' published checkpoints verified.';
+        if (audit.omitted) message += ' Omitted ' + audit.omitted + ' older steps.';
+        if (audit.unpublished_writes) message += ' Ignored ' + audit.unpublished_writes + ' unfinished writes.';
+        status.textContent = message + ' Files are checked again after approval.';
+        choices.appendChild(rows);
+        if (verified.length) {
+          choices.appendChild(checkpointChoices(run, {...audit, checkpoints:verified}, act));
+        }
+      } catch (error) {
+        if (current()) status.textContent = 'Could not check checkpoint files. ' + error.message;
+      } finally {
+        if (current()) check.disabled = false;
+      }
+    });
+    check.dataset.key = 'check-checkpoints';
+    box.append(h('p', 'note', 'Check up to eight recent saves and 8 GiB of state without loading the trainer.'),
+      check, status, choices);
+    if (recovery.status === 'listed') {
+      status.textContent = 'Only manifests checked. State files are verified after approval.';
+      if (recovery.count > recovery.checkpoints.length) status.textContent +=
+        ' Showing the most recent ' + recovery.checkpoints.length + ' of ' + recovery.count + ' checkpoints.';
+      choices.appendChild(checkpointChoices(run, recovery, act));
+    } else {
+      status.textContent = 'Checkpoint list ' + recovery.status + '. Check files to look for usable saves.';
     }
+    return box;
+  }
+
+  function checkpointChoices(run, recovery, act) {
     const box = h('div'), actor = window.TuldokAuth?.identity();
     const choices = recovery.checkpoints.filter(item => !run.continuation || item.step > run.continuation.step);
     const listed = choices.filter(item => A.continuationPlan(run.reference, {...item, run:run.id}));
@@ -3782,9 +3832,6 @@
       if (!choices.length) box.appendChild(h('p', 'note', 'No listed checkpoint is later than the restored step.'));
       return box;
     }
-    box.appendChild(h('p', 'note', 'Checkpoints are listed by their manifests. Contents are verified after approval.'));
-    if (recovery.count > recovery.checkpoints.length) box.appendChild(h('p', 'note',
-      'Showing the most recent ' + recovery.checkpoints.length + ' of ' + recovery.count + ' checkpoints.'));
     const hasGap = item => Number.isSafeInteger(item.logged_step_gap) && item.logged_step_gap >= 0;
     const options = [['', 'Choose a checkpoint'], ...listed.map(c => [c.identity,
       'Step ' + c.step + ' · ' + bytes(c.bytes) + ' · Gap ' + (hasGap(c) ? c.logged_step_gap : 'unknown')])];
