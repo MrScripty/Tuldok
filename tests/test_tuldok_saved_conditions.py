@@ -655,6 +655,41 @@ class Conditions(unittest.TestCase):
         with self.assertRaises(v1.Error):
             self.seeds(arm_type='float')
 
+    def test_seed_sensitivity_matches_every_pair_without_dropping_cases(self):
+        from itertools import combinations, product
+        from statistics import median
+        for n in (1, 2):
+            values = [1.] * n
+            self.assertEqual(saved_conditions._seed_change(values)['seed'], saved_conditions._direction(values))
+        for n in range(3, 7):
+            for values in product((-2., 0., 3.), repeat=n):
+                def remaining(pair):
+                    return saved_conditions._mean([v for i, v in enumerate(values) if i not in pair])
+
+                choices = [remaining(pair) for pair in combinations(range(n), 2)]
+                result = saved_conditions._seed_change(list(values))['seed']
+                self.assertEqual(result['median'], median(values))
+                self.assertEqual(result['omit_two_range'], [min(choices), max(choices)])
+                for pair, bound in zip(result['omit_two_indices'], result['omit_two_range'], strict=True):
+                    self.assertEqual(len(set(pair)), 2)
+                    self.assertEqual(remaining(pair), bound)
+        summary = saved_conditions._summary([[v]*3 for v in (1e22, 1., -3., 2.)])
+        self.assertEqual(summary['seed']['omit_two_range'][0], -1.)
+        self.assertEqual(summary['seed']['omit_two_indices'][0], [0, 3])
+        self.assertNotIn('median', summary['case'])
+
+    def test_seed_sensitivity_labels_follow_the_supplied_seed_order(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from tuldok_project import __main__ as cli
+        runs = [dict(seed=s) for s in (99, 27, 34, 12, 42)]
+        change = saved_conditions._seed_change([9., -2., -2., 8., -2.])
+        with redirect_stdout(StringIO()) as text:
+            cli._print_seed_sensitivity(runs, change['seed'])
+        self.assertIn('median -2', text.getvalue())
+        self.assertIn('omit 99, 12', text.getvalue())
+        self.assertIn('omit 27, 34', text.getvalue())
+
     def test_saved_seed_means_weight_each_family_once_and_keep_all_runs(self):
         # Give the first case an extra measurement with a tie.
         for doc in self.files:

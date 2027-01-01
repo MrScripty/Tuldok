@@ -7568,6 +7568,14 @@ ranges show the smallest and largest means after dropping one seed or
 case. They are unavailable for a single member. They are sensitivity
 checks. They do not give confidence intervals.
 
+With at least three seeds, also check the seed median and the
+range of means left after omitting any two seeds. The terminal
+names a pair attaining each end of the range. If the mean stays
+positive after any single omission but the lower end here is
+negative, two large improvements together can explain the sign.
+Review those fits. Keep the full comparison as the primary result.
+With three seeds an omission leaves just one observation.
+
 For each candidate the terminal shows how many matched seeds were
 better, worse or tied on that metric. The largest gain and loss
 name the lowest seed attaining each extreme, when present. The sign
