@@ -375,10 +375,18 @@ window.LabLibrary = (() => {
           && r.products <= r.runs);
         digests.add(r.sha256);
       }
+      const totals = s.publishedCheckpoints === undefined ? {} : s.publishedCheckpoints;
+      require(totals && typeof totals === 'object' && !Array.isArray(totals)
+        && Object.keys(totals).every(key=>digests.has(key)));
+      for (const r of records) {
+        if (Object.hasOwn(totals,r.sha256)) {
+          require(Number.isSafeInteger(totals[r.sha256]) && totals[r.sha256] >= r.checkpoints);
+        }
+      }
       indexPreparations(s, require);
       s.projectBackups = records;
       s.backupDigests = [...digests].join(' ');
-      s.hasCheckpoint = records.some(r=>r.checkpoints > 0);
+      s.hasCheckpoint = records.some(r=>(totals[r.sha256] ?? r.checkpoints) > 0);
       s.branchLabel = s.gitBranches?.join(', ');
       // A single repository revision can contain multiple studies.
       if (text(s.revision)) revisions.set(s.revision,revisions.has(s.revision) ? null : s);
@@ -1126,7 +1134,11 @@ window.LabLibrary = (() => {
         for (const r of study.projectBackups) {
           const block = add(detail,'div','library-backup');
           const count = (n,word) => n+' '+word+(n===1 ? '' : 's');
-          add(block,'p',null,[count(r.runs,'run'),count(r.products,'product'),count(r.checkpoints,'checkpoint')].join(' · '));
+          add(block,'p',null,[count(r.runs,'run'),count(r.products,'product')].join(' · '));
+          const total = study.publishedCheckpoints?.[r.sha256];
+          const interrupted = count(r.checkpoints,'checkpoint')+' from interrupted runs';
+          add(block,'p',null,total === undefined ? interrupted+'. Total across all outputs unchecked.'
+            : count(total,'published checkpoint')+' in all outputs, including '+r.checkpoints+' from interrupted runs.');
           add(block,'code',null,r.sha256);
         }
       } else if (!coverage.hidden && study !== here) {

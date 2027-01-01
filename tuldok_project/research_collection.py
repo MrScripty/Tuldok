@@ -335,6 +335,13 @@ def _check_backups(study):
                 or record['products'] > record['runs']):
             raise ValueError(f"Invalid project backup record for {study['id']}.")
         seen.add(record['sha256'])
+    totals = study.get('publishedCheckpoints', {})
+    if not isinstance(totals, dict) or not totals.keys() <= seen:
+        raise ValueError(f"Expected published checkpoint counts by backup digest for {study['id']}.")
+    for record in records:
+        count = totals.get(record['sha256'], record['checkpoints'])
+        if type(count) is not int or not record['checkpoints'] <= count < 2**53:
+            raise ValueError(f"Invalid published checkpoint count for {study['id']}.")
 
 
 def _load(raw):
@@ -451,7 +458,7 @@ def _record_tip(study, tip):
     return True
 
 
-def map_backups(destination, backups, *, check=False):
+def map_backups(destination, backups, *, check=False, checkpoints=False):
     """Record verified receipts for exact project revisions, without persisting local paths."""
     from . import project_backup
     from .errors import ProjectError
@@ -470,7 +477,12 @@ def map_backups(destination, backups, *, check=False):
         if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
             raise ValueError(f'Backup {number} requires a separately recorded SHA-256.')
         try:
-            report = project_backup.verify(directory, digest)
+            if checkpoints:
+                inventory = project_backup.verify(directory, digest, include_checkpoints=True)
+                report = inventory['backup']
+                total = len(inventory['output_checkpoints'])
+            else:
+                report = project_backup.verify(directory, digest)
         except ProjectError as exc:
             raise ValueError(f'Cannot verify backup {number}. {exc}') from exc
         targets = by_identity.get((report['project'], report['revision']))
@@ -487,6 +499,13 @@ def map_backups(destination, backups, *, check=False):
                 changed.add(study['id'])
             elif previous != record:
                 raise ValueError(f"Saved backup counts conflict with the receipt for {study['id']}.")
+            if checkpoints:
+                counts = study.setdefault('publishedCheckpoints', {})
+                if digest not in counts:
+                    counts[digest] = total
+                    changed.add(study['id'])
+                elif counts[digest] != total:
+                    raise ValueError(f"Published checkpoint counts conflict for {study['id']}.")
     updated = []
     for study in data['studies']:
         if study['id'] in changed:

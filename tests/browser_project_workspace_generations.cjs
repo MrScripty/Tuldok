@@ -418,7 +418,7 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   assert.equal(await evaluate("document.querySelector('.library-backups').value"), 'checkpoint');
   const records = await evaluate("Array.from(document.querySelectorAll('.library-backup'),b=>b.textContent)");
   assert.equal(records.length,2);
-  assert.ok(records[0].includes('0 checkpoints') && records[0].includes(earlier.sha256));
+  assert.ok(records[0].includes('0 checkpoints from interrupted runs. Total across all outputs unchecked.') && records[0].includes(earlier.sha256));
   assert.ok(records[1].includes('2 checkpoints') && records[1].includes(receipt.sha256));
   assert.ok((await filterBackups('missing')).includes('Other'));
   assert.deepEqual(await filterBackups('backup'), ['Grid']);
@@ -426,6 +426,20 @@ print(results.encode_producer('recipes/stepper-k2', documents.execution_digest(d
   await until(() => evaluate("document.querySelector('#research-library [role=alert]').textContent"), 'wrong backup revision refused');
   assert.equal(await evaluate("document.querySelectorAll('.library-backup').length"), 2);
   check('Backup filter keeps separate receipts, rejects changed revision and preserves the previous selection');
+  const completed = {...grid,title:'Completed fit',projectBackups:[earlier],
+    publishedCheckpoints:{[earlier.sha256]:3}};
+  const zero = {...completed,id:'zero',title:'No saves',publishedCheckpoints:{[earlier.sha256]:0}};
+  await loadStudies([completed,zero]);
+  await until(()=>evaluate("document.querySelector('.library-studies').textContent.includes('Completed fit')"),'completed saves');
+  assert.deepEqual(await filterBackups('checkpoint'), ['Completed fit']);
+  await evaluate("document.querySelector('.library-studies button').focus()");
+  await send('Input.dispatchKeyEvent', { type:'keyDown', text:'\r', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
+  await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
+  await until(()=>evaluate("document.querySelector('.library-backup')?.textContent.includes('3 published checkpoints in all outputs, including 0 from interrupted runs')"),'published count');
+  await loadStudies([{...grid,publishedCheckpoints:{[receipt.sha256]:1}}]);
+  await until(()=>evaluate("document.querySelector('#research-library [role=alert]').textContent"),'impossible checkpoint total');
+  assert.ok(await evaluate("document.querySelector('.library-backup').textContent.includes('3 published checkpoints')"));
+  check('Completed saves remain discoverable with no interrupted runs and inconsistent totals are refused');
   await loadStudies(studyMap);
   await until(() => evaluate("document.querySelector('.library-studies').textContent.includes('Readout exchange')"), 'study family');
   const branchView = '.library-show-branches';

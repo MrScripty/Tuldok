@@ -38,8 +38,10 @@ class MapBackups(unittest.TestCase):
         (path / 'backup.json').write_text(json.dumps(receipt))
         return path, receipt['sha256']
 
-    def invoke(self, *pairs, check=False, code=0):
+    def invoke(self, *pairs, check=False, code=0, checkpoints=False):
         args = [item for pair in pairs for item in ('--backup', *pair)]
+        if checkpoints:
+            args.append('--checkpoints')
         result = run('map-backups', self.path, *args, '--json', *(['--check'] if check else []), database=False)
         self.assertEqual(result.returncode, code, result.stderr)
         if code == 1:
@@ -73,6 +75,37 @@ class MapBackups(unittest.TestCase):
         plain = run('map-backups', self.path, '--backup', *a, database=False)
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertIn('Matched 1 distinct backup.', plain.stdout)
+
+    def test_checkpoint_preview_repeat_and_conflicts(self):
+        pair = self.archive('no-states')
+        self.invoke(pair)
+        before = self.path.read_bytes()
+        preview = self.invoke(pair, checkpoints=True, check=True, code=3)
+        self.assertEqual(preview['updated'], ['one', 'four'])
+        self.assertEqual(self.path.read_bytes(), before)
+        self.invoke(pair, pair, checkpoints=True)
+        saved = self.path.read_bytes()
+        data = json.loads(saved)
+        for index in (0, 3):
+            self.assertEqual(data['studies'][index].pop('publishedCheckpoints'), {pair[1]: 0})
+        self.assertEqual(data, json.loads(before))
+        self.assertFalse(self.invoke(pair, checkpoints=True)['updated'])
+        self.assertFalse(self.invoke(pair)['updated'])
+        self.assertEqual(self.path.read_bytes(), saved)
+        data['studies'][0]['publishedCheckpoints'] = {pair[1]: 3}
+        self.path.write_text(json.dumps(data))
+        edited = self.path.read_bytes()
+        self.assertIn('conflict', self.invoke(pair, checkpoints=True, code=1))
+        self.assertEqual(self.path.read_bytes(), edited)
+
+    def test_totals_must_cover_interrupted_saves_and_match_receipts(self):
+        pair = self.archive('two', checkpoints=2)
+        self.invoke(pair)
+        data = json.loads(self.path.read_bytes())
+        for invalid in (False, None, [], {'x'*64: 4}, *({pair[1]: n} for n in (False, 1, '2', 2**53, 3.5))):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'checkpoint'):
+                data['studies'][0]['publishedCheckpoints'] = invalid
+                maps._load(json.dumps(data).encode())
 
     def test_every_copy_checked_even_when_duplicated_or_unmatched(self):
         first = self.archive('good')
