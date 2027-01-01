@@ -502,9 +502,10 @@ def make_handler(dataset, observer=None, *, desktop_library=None):
                         dataset.access.require('inspect', 'desktop.library', owner_only=True)
                         if _bearer:
                             raise access.AccessError('Open the library from the signed-in desktop.')
-                        if not desktop_library:
+                        library = desktop_library() if callable(desktop_library) else desktop_library
+                        if not library:
                             return self.reply({'error': 'Cannot read the configured research library.'}, 409)
-                        return self.reply(desktop_library)
+                        return self.reply(library)
                     if urlsplit(self.path).path == '/api/access/session':
                         return self.reply(dataset.access.identity())
                     return self._get()

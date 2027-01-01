@@ -17,7 +17,11 @@ def control(directory, args):
                         help='desktop only, show a shortcut to a trusted local HTML research map')
     parser.add_argument('--research-library', type=Path, metavar='JSON',
                         help='show a trusted saved collection on Map in the signed-in desktop')
+    parser.add_argument('--refresh-from', type=Path, metavar='ROOT',
+                        help='refresh the selected research library from local branches under this trusted root')
     options = parser.parse_args(args)
+    if options.refresh_from is not None and (options.action != 'desktop' or options.research_library is None):
+        parser.error('--refresh-from requires desktop and --research-library')
     if options.action != 'desktop':
         if options.research_map is not None or options.research_library is not None:
             parser.error('Saved maps require desktop')
@@ -29,7 +33,8 @@ def control(directory, args):
         return 1
     from tuldok_project import desktop
     try:
-        desktop.main(research_map=options.research_map, research_library=options.research_library)
+        discovery = {} if options.refresh_from is None else dict(refresh_from=options.refresh_from)
+        desktop.main(research_map=options.research_map, research_library=options.research_library, **discovery)
     except tkinter.TclError:
         print('Cannot open Tk. Check your graphical session and display settings.', file=sys.stderr)
         return 1
