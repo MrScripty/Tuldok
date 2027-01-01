@@ -1,0 +1,41 @@
+"""Verify each speed separately against the within-arm paired reader."""
+import json
+from pathlib import Path
+import sys
+
+from tuldok_project import v1
+
+
+def compare(project, scores, pin, result, speed):
+    metrics = ['near', 'reverse', 'chosen', 'equal_near', 'equal_reverse', 'equal_chosen', 'short', 'deep']
+    pairs = [(p+a, p+b) for p in ('', 'equal_')
+             for a, b in [('near', 'reverse'), ('near', 'chosen'), ('reverse', 'chosen')]]
+    pairs.extend([('short', 'deep'), ('short', 'equal_chosen')])
+    report = v1.compare_saved_seed_metrics(project, scores, 'shift', metrics, arms=['signal', 'clock'],
+                                           case_subset=dict(prefix=speed+'-', count=2048),
+                                           paired_change='within-arm', metric_pairs=pairs,
+                                           expect_inventory=pin, reading_limit=786432)
+    records = result['records']
+    assert len(report['runs']) == len(records) == 24 and report['cases'] == 2048
+    assert len(report['verified_inputs']['products']) == 48
+    for row in report['runs']:
+        m = records[str(row['seed'])]
+        run = row['arms']['clock']['run_id']
+        assert m['evaluation'] == run and m['fit'] == report['fit_inputs']['by_evaluation'][run]['run_id']
+    for c, (before, after) in zip(report['paired_changes'], pairs, strict=True):
+        assert (c['before'], c['after']) == (before, after)
+        assert c['better'] == 'lower' and c['positive_means'] == 'improvement'
+        gaps = [sum(p['costs'][before]-p['costs'][after] for p in records[str(s)]['panels'][speed])/2048
+                for s in range(301, 325)]
+        assert all(abs(a-b) < 1e-12 for a, b in zip(gaps, c['by_seed'], strict=True))
+        assert abs(c['mean']-sum(gaps)/24) < 1e-12
+    return report
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise SystemExit('Enable assertions.')
+    project, scores, pin, report = sys.argv[1:]
+    result = json.loads(Path(report).read_bytes())
+    checked = {s: compare(Path(project), Path(scores), pin, result, s) for s in ('base', 'fast')}
+    print(json.dumps(checked, allow_nan=False))
