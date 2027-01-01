@@ -3822,15 +3822,6 @@ def _print_within_arm(report, change):
             print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
 
 
-def _print_paired_subset(report, paired):
-    prefix = report['case_subset']['paired_prefix']
-    print(f"  Matched {prefix!r} · mean improvement {paired['mean']:+.6g} · "
-          f"difference in improvement {paired['difference']['mean']:+.6g}")
-    if paired['opposite_indices']:
-        names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
-        print(f"  Winner changed on seeds {names}")
-
-
 def _print_seed_outcomes(report, row):
     higher = report['better'] == 'higher'
     counts = row['seed']
@@ -3879,6 +3870,15 @@ def _print_seed_comparison(report):
                                                   case['by_seed'], strict=True):
                 print(f"    seed {run['seed']} · {report['arms'][0]}={report['arms'][1]} {base:.6g} · "
                       f"{report['arms'][0]}={row['candidate']} {candidate:.6g} · difference {gap:+.6g}")
+
+
+def _print_paired_subset(report, paired):
+    prefix = report['case_subset']['paired_prefix']
+    print(f"  Matched {prefix!r} · mean improvement {paired['mean']:+.6g} · "
+          f"difference in improvement {paired['difference']['mean']:+.6g}")
+    if paired['opposite_indices']:
+        names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
+        print(f"  Winner changed on seeds {names}")
 
 
 def _switch_scores(report):
