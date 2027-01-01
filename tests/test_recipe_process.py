@@ -184,6 +184,28 @@ class CustodyTests(unittest.TestCase):
             with self.assertRaises((custody.ProcessError,ValueError)):
                 custody.validate_receipt(malformed,handle.expected_identity)
 
+    def test_cancelled_helper_can_exit_between_empty_read_and_process_poll(self):
+        handle = custody.launch(self.spec(), self.root / 'custody')
+        self.handles.append(handle)
+        handle.cancel()
+
+        # An empty nonblocking read can be followed by preemption. Resume
+        # after READY and terminal were queued, leaving the child waitable.
+        deadline = time.monotonic() + 12
+        while not os.waitid(os.P_PID, handle.process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        with patch.object(custody, '_receive', side_effect=BlockingIOError):
+            self.assertEqual(handle.poll(), [])
+
+        events = self.until(handle, lambda: handle.terminal)
+        self.assertEqual([event['type'] for event in events], ['ready', 'terminal'])
+        receipt = handle.close_control()
+        self.assertEqual(receipt['outcome'], 'cancelled')
+        self.assertTrue(receipt['drained'])
+        self.assertFalse(receipt['go_received'])
+        self.assertEqual(list(self.output.iterdir()), [])
+
     def test_cancel_before_go_and_controller_loss(self):
         for reason in ('cancel','loss'):
             with self.subTest(reason=reason):
