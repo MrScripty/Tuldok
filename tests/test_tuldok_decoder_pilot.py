@@ -1,8 +1,11 @@
 """Exercise the decoder feasibility trial with a small CPU configuration."""
+from contextlib import redirect_stdout
 from importlib import metadata
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -10,6 +13,57 @@ import unittest
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / 'examples/byte-decoder'
+SUMMARY = EXAMPLE.parents[1] / 'docs/plans/single-computer-ai-research/g38_summary.py'
+
+
+def summary_text(report):
+    summarize = runpy.run_path(str(SUMMARY))['summarize']
+    with redirect_stdout(StringIO()) as output:
+        summarize(report)
+    return output.getvalue()
+
+
+class PairedTiming(unittest.TestCase):
+    def setUp(self):
+        # Two signed differences split by order on the cadence, and one off it.
+        pairs = [[50_000_000, 50_000_000] for _ in range(50)]
+        pairs[4][1] += 3_000_000
+        pairs[9][1] -= 1_000_000
+        pairs[10][1] -= 6_000_000
+        self.control = dict(bare_pair=True, every=5, paired_ns=pairs, sampled_steps=[], snapshot_times=[])
+
+    def test_signed_totals_and_absent_groups(self):
+        text = summary_text(self.control)
+        self.assertIn('scheduled positions (10) +2.000 ms', text)
+        self.assertIn('other positions (40) -6.000 ms', text)
+        self.assertIn('scheduled positions (50) -4.000 ms', summary_text(dict(self.control, every=1)))
+        self.assertNotIn('other positions', summary_text(dict(self.control, every=1)))
+
+    def test_prior_monitored_format(self):
+        phases = {name: dict(wall_ns=1, thread_ns=0)
+                  for name in ('mlp', 'logits', 'backward', 'update', 'summary')}
+        report = self.control.copy()
+        del report['bare_pair']
+        report['sampled_steps'] = list(range(5, 51, 5))
+        report['snapshot_times'] = [dict(step=i, phases=phases) for i in report['sampled_steps']]
+        text = summary_text(report)
+        self.assertIn('sampled (10) +2.000 ms', text)
+        self.assertIn('unsampled (40) -6.000 ms', text)
+        self.assertIn('monitored first', text)
+        phases['mlp']['thread_ns'] = False
+        with self.assertRaises(ValueError):
+            summary_text(report)
+        phases['mlp']['thread_ns'] = 0
+        with self.assertRaises(ValueError):
+            summary_text(dict(report, bare_pair=True))
+
+    def test_control_requires_explicit_marker_and_complete_pairs(self):
+        for field in [dict(bare_pair='false'), dict(bare_pair=False), dict(sampled_steps=[5]),
+                      dict(every=True), dict(snapshot_times=[dict(step=1)]),
+                      dict(paired_ns=self.control['paired_ns'][:-1]),
+                      dict(paired_ns=[[1, True]] * 50), dict(paired_ns=[[1, 0]] * 50)]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summary_text(dict(self.control, **field))
 
 
 class Pilot(unittest.TestCase):
@@ -77,9 +131,12 @@ class Pilot(unittest.TestCase):
         self.assertIn('device', run.stderr)
         self.assertFalse((self.root / 'study/pilot.json').exists())
 
-    def test_paired_probe_cost(self):
-        env = dict(os.environ, CUDA_VISIBLE_DEVICES='', PYTHONPATH=os.pathsep.join(
+    def probe_environment(self):
+        return dict(os.environ, CUDA_VISIBLE_DEVICES='', PYTHONPATH=os.pathsep.join(
             map(str, (EXAMPLE / 'code', EXAMPLE.parents[1]))), TULDOK_MEMORY_REPORT=str(self.root / 'memory'))
+
+    def test_paired_probe_cost(self):
+        env = self.probe_environment()
         command = [sys.executable, EXAMPLE / 'probe_cost.py', self.root, '--device']
         wrong = subprocess.run([*command, 'cuda'], cwd=self.root, env=env, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(wrong.returncode, 0)
@@ -102,6 +159,24 @@ class Pilot(unittest.TestCase):
         continuous = json.loads((self.root / 'cost.json').read_bytes())
         self.assertEqual(continuous['sampled_steps'], list(range(1, 51)))
         self.check_phases(continuous)
+
+    def test_bare_pair_has_no_memory_report_or_samples(self):
+        env = self.probe_environment()
+        for every in (1, 5):
+            output = self.root / f'bare{every}'
+            output.mkdir()
+            subprocess.run([sys.executable, EXAMPLE / 'probe_cost.py', output, '--device', 'cpu',
+                            '--bare-pair', '--every', str(every)], cwd=self.root, env=env, check=True, timeout=60)
+            report = json.loads((output / 'cost.json').read_bytes())
+            self.assertIs(report['bare_pair'], True)
+            self.assertEqual((report['every'], report['updates']), (every, 56))
+            self.assertEqual(len(report['paired_ns']), 50)
+            self.assertEqual((report['sampled_steps'], report['snapshot_times']), ([], []))
+            self.assertFalse((self.root / 'memory').exists())
+            text = summary_text(report)
+            self.assertIn('Two bare fits', text)
+            self.assertNotIn('monitored', text)
+            self.assertNotIn('median shares', text)
 
     def check_phases(self, report):
         self.assertEqual([r['step'] for r in report['snapshot_times']], report['sampled_steps'])
