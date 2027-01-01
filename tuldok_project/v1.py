@@ -995,13 +995,15 @@ def link_saved_runs(project, directory, history, destination):
         raise Error(f'Cannot link saved runs: {exc}', 'invalid') from exc
 
 
-def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None):
+def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None,
+                          recover_from=None, expect_inventory=None):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
     try:
         return saved_products.select(directory, destination, runs=runs, recipes=recipes,
-                                     with_inputs=with_inputs, benchmark=benchmark)
-    except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
+                                     with_inputs=with_inputs, benchmark=benchmark, recover_from=recover_from,
+                                     expect_inventory=expect_inventory)
+    except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot select saved products: {exc}', 'invalid') from exc
 
 
@@ -1423,6 +1425,7 @@ def capabilities():
             'followup_from_study': True,
             'select_saved_products': {'python': 'select_saved_products',
                                       'cli': 'tu select-products DIRECTORY --benchmark NAME --save-to NEW',
+                                      'recovery_arguments': ['recover_from', 'expect_inventory'],
                                       'selectors': ['benchmark', 'recipes', 'runs'], 'with_inputs_default': False,
                                       'requires_database': False, 'executes_project_code': False,
                                       'writes_private_copy': True},

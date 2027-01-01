@@ -20,8 +20,8 @@ def _source(directory):
     return root, root.with_name(root.name + '.layout.json')
 
 
-def _manifest(root):
-    raw = folder.read_relative(root, saved_products.MANIFEST, saved_products.LIMIT)
+def _manifest(root, expect=None):
+    raw = saved_products._manifest_bytes(root, expect)
     inventory = documents.decode(raw)
     runs = saved_products._check(inventory)
     return raw, inventory, runs
@@ -95,36 +95,40 @@ def _read_layout(side, raw, runs):
     return data
 
 
-def _transfer(directory):
+def _transfer(directory, expect=None):
     """Read a partial copy whose inventory still describes the intended runs."""
     root, _ = _source(directory)
-    raw, inventory, declared = _manifest(root)
+    raw, inventory, declared = _manifest(root, expect)
     present = set(os.listdir(root)) - {saved_products.MANIFEST}
     if not present <= declared:
         raise ValueError('Unexpected entries in the transfer. Inspect the copy with verify-products --diagnose.')
     return root, raw, inventory, present
 
 
-def _recover(directory, destination, recover_from, expect_inventory):
+def _recover(directory, destination, recover_from, expect_inventory, *, selection=None):
     """Assemble whole runs under the first transfer's pinned inventory."""
     if not saved_products._hex(expect_inventory, 64):
         raise ValueError('Supply the trusted SHA-256 of the original products.json with --expect-inventory.')
-    root, raw, inventory, present = _transfer(directory)
-    if hashlib.sha256(raw).hexdigest() != expect_inventory:
-        raise ValueError('Saved inventory differs from the expected SHA-256 of products.json.')
+    root, raw, inventory, present = _transfer(directory, expect_inventory)
     peer, other_raw, other, available = _transfer(recover_from)
     if peer.is_relative_to(root) or root.is_relative_to(peer):
         raise ValueError('Choose two separate saved directories.')
     if inventory['project_id'] != other['project_id'] or inventory['format'] != other['format']:
         raise ValueError('Both transfers must use the same project and saved product format.')
 
-    rows = inventory['products']
     replacements = {row['run_id']: row for row in other['products']}
-    for row in rows:
+    for row in inventory['products']:
         run = row['run_id']
         if run in replacements and (row != replacements[run] or
                 inventory.get('inputs', {}).get(run) != other.get('inputs', {}).get(run)):
             raise ValueError(f'Conflicting records for run {run}.')
+    output, content = inventory, raw
+    if selection is not None:
+        selected, inputs = saved_products._selected_rows(inventory, **selection)
+        output, content = saved_products._export_inventory(inventory['project_id'], selected, inputs)
+    rows = output['products']
+    for row in rows:
+        run = row['run_id']
         if run not in present and run not in available:
             raise ValueError(f'Neither transfer contains run {run}.')
 
@@ -141,13 +145,13 @@ def _recover(directory, destination, recover_from, expect_inventory):
                 return peer / run
         return root / run
 
-    with saved_products._destination(destination, [root, peer], raw) as target:
+    with saved_products._destination(destination, [root, peer], content) as target:
         saved_products._copy_verified(target, rows, source)
         for path, expected, names in ((root, raw, present), (peer, other_raw, available)):
             if (folder.read_relative(path, saved_products.MANIFEST, saved_products.LIMIT) != expected
                     or set(os.listdir(path)) != names | {saved_products.MANIFEST}):
                 raise ValueError('A transfer inventory or directory membership changed during recovery.')
-    return inventory
+    return output
 
 
 def restore(directory, destination, *, recover_from=None, expect_inventory=None):
