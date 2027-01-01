@@ -4989,7 +4989,7 @@ run's build is alive; use `cancel` for that.
 | `compare-saved-conditions PROJECT DIRECTORY BENCHMARK METRIC --arms KEY BASELINE CANDIDATE --change FIELD BEFORE AFTER --split FIELD FIRST SECOND` | [Compare paired changes by group offline](#compare-saved-conditions-offline). |
 | `compare-saved-weights DIRECTORY RUN PATH OTHER_RUN OTHER_PATH` | [Compare SafeTensors in saved copies](#compare-saved-weights-offline) without a database. |
 | `estimate TARGET... [--all] [--scratch] [--env NAME=VALUE]...` | Runs the estimate commands of the steps the plan would build and stores what they print (see [Estimates](#estimates)). |
-| `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
+| `budget RUN... [--hours H] [--units N] [--actual RUN] [--repeats [--step-setting NAME]]` | Project training time, work and output size from [saved measurements](#measured-training-budgets). |
 
 `RUN` is a run id or a prefix of at least six of its characters that no other
 run's id starts with. A prefix that matches several runs is refused, and the
@@ -5882,7 +5882,7 @@ Changing a control clears the previous estimate and download.
 
 The read-only `project.training_budget` operation requires `inspect`.
 Supply `runs` as 1 to 16 distinct full run IDs. Optional `hours`,
-`units`, `checkpoint_every`, `actual`, `repeats`, `flops` and `verify` follow
+`units`, `checkpoint_every`, `actual`, `repeats`, `step_setting`, `flops` and `verify` follow
 the CLI rules. Supply full IDs for `actual` and `verify`. For the wire
 operation only, supply `flops` as a positive decimal string of up to
 40 digits with no leading zeros. The response contains `forecast`,
@@ -6028,6 +6028,20 @@ queueing, environment checks and any time beyond the managed command.
   averaging across pilots tied there. For an even number of pilots,
   it averages those costs at the two middle times. This preserves the
   median total even when the fastest trainer has the slowest startup.
+- If a recipe changes duration through an inline setting, supply
+  `--repeats --step-setting steps` or `repeats=True, step_setting="steps"`
+  in Python. In the workspace enter the key under **Recipe setting for
+  measured steps**. Use the exact top-level name of the setting that counts
+  measured steps, excluding warmup. Supply it for both the forecast and
+  the check. The accepted name appears in `repeats.step_setting`.
+  The command must pass `{settings}` as its own argument. The recorded
+  definition and the actual settings file must both contain that integer
+  and it must agree with the training window for every run. The observation
+  can change just this value. Command arguments, other settings, dependencies
+  and runtime controls must still match. Changes to an external settings
+  file or a separate exact-settings dependency digest are refused. The
+  key declares intent. Tuldok cannot establish how the trainer uses it.
+  See the [decoder comparison](../../examples/byte-decoder/README.md#budget-checkpoint-saves).
 
 Rates can change with thermal state, sequence length, data availability,
 validation frequency or checkpoint saves. Repeat short pilots and review
