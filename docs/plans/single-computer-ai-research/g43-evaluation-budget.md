@@ -49,3 +49,59 @@ remains uncontrolled. Recheck every score and both backups. Report
 separately as a follow-up chosen after seeing the first two errors.
 Do not replace the first results or treat this as a controlled
 comparison of recent versus older pilots.
+
+## Measurements on 1 January 2027
+
+| Pilot and copy | Forecast (s) | Actual (s) | Error vs actual | Repeats per hour forecast | Time check |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Original study | 153.537 | 110.584 | +38.84% | 23 | Miss |
+| Original replay | 136.893 | 111.083 | +23.24% | 26 | Pass |
+| Newest study | 108.551 | 95.056 | +14.20% | 33 | Pass |
+| Newest replay | 108.994 | 98.846 | +10.27% | 33 | Pass |
+
+Every forecast was high. The newest pilots produced smaller errors
+on this machine. They were also closer in time to the measurements
+and we changed the timing of other work. The experiment cannot
+separate those effects. **The initial timing criterion failed.**
+All four output predictions matched exactly at 14,652,028 bytes.
+The size of a different workload's results can vary across repeats.
+
+The [measurements](g43-results.json) include plan and example run
+IDs, revisions, start-to-finish spans and each pair's longer duration
+in microseconds. Sum those pilot durations and divide by one million
+to reproduce the forecast. For the signed relative error divide
+forecast minus actual by the actual span.
+
+## Reproduction and checks
+
+Use a private restoration of each complete
+[Steering cues](https://github.com/MrScripty/Tuldok/pull/697)
+study. The first two forecasts were frozen by an independent SQL
+query before launching the jobs. The command reproduced them after
+the builds. For the follow-up at ec259cd0, both CLI forecasts
+matched SQL before launching either job. Rereading each pilot
+after the build produced a byte-identical forecast.
+
+```sh
+tu budget PROJECT PILOT_RUN --evaluation-jobs 2 --hours 1 --json
+# Commit only a comment in code/cues_eval.py and check the proposed work.
+tu plan PROJECT benchmarks/cues --save-review REVIEW --json
+tu build PROJECT --review REVIEW --evaluation-jobs 2 --yes --json
+tu budget PROJECT PILOT_RUN --evaluation-jobs 2 --hours 1 --actual NEW_RUN --json
+```
+
+Use a run from the new evaluation for NEW_RUN. Review must show only
+one benchmark to build, 64 reused fits, 64 subjects and zero GPU
+steps. The two copies used PostgreSQL 16, Python 3.12, CPU PyTorch
+2.14.0, logical CPUs 4, 6, 8 and 10, a 4 GiB scope and no swap in
+that scope. Each build reused all fits and left zero pending builds.
+All 256 evaluations matched the original verifier records after
+excluding the new evaluation IDs. Both cross-copy summaries matched
+the original byte for byte. Each verified backup contained 768
+products after the initial repeat and 832 after the follow-up.
+The private archive is evaluation-pace-2027-01-01.
+
+The evaluation budget, existing work budget, calibration, entry guide
+and database-free CLI checks passed 56 tests. The four evaluation
+tests passed again after tightening saved definition checks.
+Keep GPU accuracy, longer workloads and changing worker counts open.
