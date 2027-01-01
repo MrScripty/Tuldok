@@ -37,3 +37,30 @@ class Schedule(unittest.TestCase):
         for gaps, key in [([0.], 'deep'), ([float('nan')], 'close_near'), ([float('inf')], 'far_reverse')]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 rules.schedule(gaps, key)
+
+
+class Decisions(unittest.TestCase):
+    stats = load('priority_stats')
+
+    def test_bound_allows_harmful_forced_predictions(self):
+        import itertools
+        from statistics import mean
+        values = [-7., 0., -1., 4.]
+        for k in range(5):
+            possible = [sum(c) for c in itertools.combinations(values, k)]
+            self.assertEqual(self.stats.bounds(values, k), (mean(possible), max(possible)))
+        self.assertEqual(self.stats.bounds([], 0), (0., 0.))
+        with self.assertRaises(ValueError):
+            self.stats.bounds(values, 5)
+
+    def test_population_cannot_hide_a_single_decisive_controller_or_panel(self):
+        labels = ['reverse']*8+['near']*16
+        gaps = [[1.]*4]*8 + [[-1.]*4]*16
+        self.assertTrue(self.stats.verdict(gaps, labels)['passed'])
+        gaps[:8] = [[4.]*4]+[[0.]*4]*7
+        self.assertFalse(self.stats.verdict(gaps, labels)['over_near']['passed'])
+        gaps[:8] = [[4., -1., -1., -1.]]*8
+        self.assertEqual(self.stats.verdict(gaps, labels)['correct'], 24)
+        self.assertFalse(self.stats.verdict(gaps, labels)['passed'])
+        with self.assertRaises(ValueError):
+            self.stats.margins(gaps[:-1])
