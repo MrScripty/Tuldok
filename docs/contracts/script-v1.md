@@ -471,7 +471,19 @@ v1.select_saved_products("study", "comparison", runs=ids, with_inputs=True)
 assert v1.verify_saved_inputs_many("comparison", ids) == report
 ```
 
-Pass 1–256 selectors in a list or tuple. Each must resolve to a
+For a benchmark with many subjects, supply its name instead of
+listing each saved evaluation ID. The copy follows inventory order
+and includes each shared dependency once when requested. Verify
+that the source covers your intended subjects separately.
+
+```python
+v1.select_saved_products("study", "steering", benchmark="coasting", with_inputs=True)
+```
+
+Choose exactly one of `benchmark`, `runs` or `recipes=True`. By default
+`with_inputs` is false. Private data may be included when it is true.
+
+For `verify_saved_inputs_many`, pass 1–256 selectors in a list or tuple. Each must resolve to a
 distinct run. The `tuldok_saved_input_set_v1` report replaces `root`
 with `roots` in request order, even for one selector. The selected
 runs come first. Shared dependencies appear once. Any failed check

@@ -749,6 +749,16 @@ across revisions. Exports must contain every recorded input and only
 committed runs. The library still has an 8 MiB limit. These records
 describe saved products. Confirm checkpoint ancestry separately.
 
+To keep a growing Map smaller, select the benchmark and its recorded
+inputs from a trusted lineage export. This includes the full private
+outputs of those dependencies. Pin the new inventory when adding it
+to the Map. Keep the full project backup for recovery.
+
+```sh
+tu select-products "$copy" --benchmark coasting --with-inputs --save-to "$subset"
+tu verify-products "$subset" --trace-benchmark coasting
+```
+
 To find a model or evaluation by name, run `tu verify-products "$copy" --index`
 and open `first-fit.html` beside the copy. Expand a run for filenames and
 sizes or choose **Open folder**. Keep the page private. Move it with the

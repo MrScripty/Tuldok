@@ -154,6 +154,52 @@ class SelectProducts(unittest.TestCase):
             with self.subTest(invalid), self.assertRaises(ValueError):
                 list(saved_products._matches(inventory, [selections[-1], invalid]))
 
+    def test_select_benchmark_copies_all_subjects_and_deduplicates_inputs(self):
+        shared, fit, score, other = self.linked()
+        self.rows[2], self.rows[3] = self.rows[3], self.rows[2]
+        self.manifest.write_text(json.dumps(self.inventory))
+        expected = v1.verify_saved_benchmark_inputs(self.root, 'test')
+        result = run('select-products', self.root, '--benchmark', 'test', '--with-inputs', '--save-to',
+                     self.out, '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inventory = json.loads(result.stdout)
+        self.assertEqual([r['run_id'] for r in inventory['products']], [other, score, shared, fit])
+        self.assertEqual(inventory, saved_products.verify(self.out))
+        self.assertEqual(expected, v1.verify_saved_benchmark_inputs(self.out, 'test'))
+        explicit = self.out.with_name('explicit')
+        v1.select_saved_products(self.root, explicit, runs=[other, score], with_inputs=True)
+        self.assertEqual((explicit/'products.json').read_bytes(), (self.out/'products.json').read_bytes())
+        self.assertIn('--benchmark', v1.capabilities()['select_saved_products']['cli'])
+
+    def test_select_benchmark_only_copies_matching_saved_outputs(self):
+        _, _, score, other = self.linked()
+        self.rows[-1]['reference'] = 'benchmarks/test-longer'
+        self.manifest.write_text(json.dumps(self.inventory))
+        (self.root/other/'.hidden').write_bytes(b'changed')
+        result = v1.select_saved_products(self.root, self.out, benchmark='benchmarks/test')
+        self.assertEqual([r['run_id'] for r in result['products']], [score])
+        self.assertEqual(set(result['inputs']), {score})
+        self.assertEqual({p.name for p in self.out.iterdir()}, {score, 'products.json'})
+        with self.assertRaises(v1.Error):
+            v1.verify_saved_benchmark_inputs(self.out, 'test')
+
+    def test_select_benchmark_refuses_bad_requests_and_damaged_selections(self):
+        for name in ('', 'missing', 'test/other', 'recipes/test', True, ['test']):
+            with self.subTest(name=name), self.assertRaises(v1.Error):
+                v1.select_saved_products(self.root, self.out, benchmark=name)
+        for extra in (dict(recipes=True), dict(runs=[]), dict(with_inputs=True)):
+            with self.assertRaises(v1.Error):
+                v1.select_saved_products(self.root, self.out, benchmark='test', **extra)
+        for options in (('--run', 'benchmarks/test'), ('--benchmark', 'test', '--benchmark', 'test'),
+                        ('--benchmark', 'test', '--recipes')):
+            failed = run('select-products', self.root, *options, '--save-to', self.out, database=False)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse(self.out.exists())
+        (self.root/self.rows[-1]['run_id']/'.hidden').write_bytes(b'changed')
+        with self.assertRaisesRegex(v1.Error, "Incomplete copy"):
+            v1.select_saved_products(self.root, self.out, benchmark='test')
+        self.assertFalse((self.out/"products.json").exists())
+
     def test_trace_benchmark_offline_in_inventory_order(self):
         _, _, score, other = self.linked()
         expected = v1.verify_saved_inputs_many(self.root, [score, other])

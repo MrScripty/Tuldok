@@ -303,16 +303,24 @@ def _matches(inventory, selectors):
         yield dict(row, project_id=inventory['project_id'])
 
 
-def select(directory, destination, *, runs=None, recipes=False, with_inputs=False):
+def select(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None):
     """Copy whole runs from a stable offline export. Only selected output trees are read."""
     if type(with_inputs) is not bool:
         raise ValueError('with_inputs must be a boolean.')
-    if type(recipes) is not bool or recipes == (runs is not None):
-        raise ValueError('Choose either all recipes or explicit saved runs.')
+    if type(recipes) is not bool or sum((recipes, runs is not None, benchmark is not None)) != 1:
+        raise ValueError('Choose one benchmark, all recipes or explicit saved runs.')
+    if benchmark is not None:
+        benchmark = documents.bare_name(benchmark, 'benchmarks')
+        if not documents.is_name(benchmark):
+            raise ValueError('Choose one benchmark name or reference.')
     root = Path(directory)
     inventory = _inventory(root)
     if recipes:
         selected_rows = [row for row in inventory['products'] if row['reference'].startswith('recipes/')]
+    elif benchmark is not None:
+        selected_rows = [row for row in inventory['products'] if row['reference'] == f'benchmarks/{benchmark}']
+        if not selected_rows:
+            raise ValueError(f'No saved evaluations for benchmarks/{benchmark}.')
     else:
         if not isinstance(runs, (list, tuple)):
             raise ValueError('Choose a list of saved references or run IDs.')

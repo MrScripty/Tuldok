@@ -790,6 +790,8 @@ def _parser(only=None):
     selection = subset.add_mutually_exclusive_group(required=True)
     selection.add_argument('--link-runs', nargs=2, action='append', metavar=('PROJECT', 'HISTORY'),
                            help='recover all v1 input links using Git and a trusted runs --json file')
+    selection.add_argument('--benchmark', action='append', metavar='NAME',
+                           help='copy every saved subject of one benchmark in inventory order')
     selection.add_argument('--recipes', action='store_true', help='copy all recipe outputs, including scratch and adopted')
     selection.add_argument('--run', action='append', help='full reference or unique run ID prefix (6+ characters), repeatable')
     diff = commands.add_parser('compare-products', help='verify and compare saved outputs')
@@ -2337,8 +2339,11 @@ def _saved_products(arguments, selection=None):
             if arguments.link_runs:
                 return _link_saved_runs(arguments)
             path = arguments.save_to
+            if arguments.benchmark and len(arguments.benchmark) != 1:
+                raise ValueError('Choose one --benchmark per copy.')
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes,
-                                              with_inputs=arguments.with_inputs)
+                                              with_inputs=arguments.with_inputs,
+                                              benchmark=arguments.benchmark[0] if arguments.benchmark else None)
         elif selection is None:
             path = arguments.directory
             if arguments.expect_inventory is not None and arguments.trace_benchmark is None:

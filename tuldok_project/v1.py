@@ -968,11 +968,12 @@ def link_saved_runs(project, directory, history, destination):
         raise Error(f'Cannot link saved runs: {exc}', 'invalid') from exc
 
 
-def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False):
+def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
     try:
-        return saved_products.select(directory, destination, runs=runs, recipes=recipes, with_inputs=with_inputs)
+        return saved_products.select(directory, destination, runs=runs, recipes=recipes,
+                                     with_inputs=with_inputs, benchmark=benchmark)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot select saved products: {exc}', 'invalid') from exc
 
@@ -1105,6 +1106,13 @@ def budget(directory, runs, *, hours=8, units=None, actual=None, flops=None, ver
                                   repeats=repeats, checkpoint_every=checkpoint_every)
 
 
+def _seed_verification_options(seeds):
+    seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
+                                           expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
+    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs', 'fit_inputs']
+    seeds['atomic'] = True
+
+
 def _saved_comparison_capabilities(operation):
     def names(low, high):
         return dict(type='array', minItems=low, maxItems=high, items=dict(type='string', minLength=1))
@@ -1138,7 +1146,8 @@ def _saved_comparison_capabilities(operation):
         average_over=names(3, 65), majority=dict(type='string', enum=['increase', 'decrease']))
     for spec in (seeds, switches):
         spec['arguments']['properties']['arm_type'] = dict(type='string', enum=['string', 'integer', 'boolean'])
-        spec['optional_result_keys'] = ['arm_type']
+    switches['optional_result_keys'] = ['arm_type']
+    _seed_verification_options(seeds)
 
     products = operation('compare_saved_products', 'tu compare-products', ['directory', 'other_directory'],
                          'tuldok_product_diff_v1',
@@ -1194,10 +1203,7 @@ def _offline_evidence_capabilities(actions):
         arms=dict(type='array', minItems=3, maxItems=129, items=dict(type='string')),
         seed_key=dict(type='string'), limit=dict(type='integer', minimum=1, maximum=200),
         arm_type=dict(type='string', enum=['string', 'integer', 'boolean']))
-    seeds['arguments']['properties'].update(verify_inputs=dict(type='boolean'),
-                                           expect_inventory=dict(type='string', pattern='^[0-9a-f]{64}$'))
-    seeds['optional_result_keys'] = ['arm_type', 'verified_inputs', 'fit_inputs']
-    seeds['atomic'] = True
+    _seed_verification_options(seeds)
     conditions = operation('compare_saved_conditions', 'tu compare-saved-conditions',
                            ['project', 'directory', 'benchmark', 'metric', 'arms', 'change', 'split'],
                            'tuldok_saved_conditions_v1',
@@ -1286,6 +1292,11 @@ def capabilities():
     return {'version': VERSION, 'request_states': list(operations.REQUEST_STATES),
             'experiment_keys': list(Experiment.__annotations__), 'read_experiment_notes': True, 'review_request': True,
             'followup_from_study': True,
+            'select_saved_products': {'python': 'select_saved_products',
+                                      'cli': 'tu select-products DIRECTORY --benchmark NAME --save-to NEW',
+                                      'selectors': ['benchmark', 'recipes', 'runs'], 'with_inputs_default': False,
+                                      'requires_database': False, 'executes_project_code': False,
+                                      'writes_private_copy': True},
             'link_saved_runs': {'format': 'tuldok_linked_runs_v1', 'python': 'link_saved_runs',
                                 'cli': 'tu select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW',
                                 'requires_database': False, 'executes_project_code': False,
