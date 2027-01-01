@@ -250,3 +250,5 @@ The [scale experiment](scale/) holds the size of the input change
 fixed to test why disturbing position costs more than disturbing velocity.
 The [steering endings analysis](tail/) measures how much of an early
 mistake the learned controller could still correct.
+The [forecast depth study](depth/) tests learned feedback against
+passive drift on 24 newly trained countdown controllers.
