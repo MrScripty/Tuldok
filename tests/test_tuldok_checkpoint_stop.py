@@ -158,17 +158,23 @@ class CheckpointStop(RequestCase):
         with subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
             try:
+                # Opening the project to poll runs can take the CLI's startup lock.
+                # Only this trainer registers for checkpoint stops in the fresh project.
+                runs = self.home / self.project_id / builds.RUNS
                 deadline = time.monotonic() + 12
-                while child.poll() is None and time.monotonic() < deadline:
-                    rows = self.runs(FIT)
-                    if rows and (Path(rows[0]['directory']) / 'checkpoint-ready').exists():
+                while time.monotonic() < deadline:
+                    if child.poll() is not None:
+                        output, error = child.communicate(timeout=4)
+                        self.fail(f'Build exited before registration ({child.returncode}). {error or output}')
+                    ready = next(runs.glob('*/checkpoint-ready'), None)
+                    if ready and ready.read_bytes() == ready.parent.name.encode('ascii'):
                         child.send_signal(signal.SIGINT)
                         break
                     time.sleep(.05)
                 else:
-                    self.fail('The foreground trainer did not register.')
+                    self.fail('Timed out waiting for foreground trainer registration.')
                 if interrupt_twice:
-                    pending = Path(rows[0]['directory']) / 'checkpoint-request'
+                    pending = ready.parent / 'checkpoint-request'
                     deadline = time.monotonic() + 5
                     while not pending.exists() and time.monotonic() < deadline:
                         time.sleep(.02)
@@ -181,7 +187,9 @@ class CheckpointStop(RequestCase):
         self.assertEqual(child.returncode, 1, error)
         self.assertEqual(json.loads(output)['steps'][-1]['state'], 'cancelled')
         self.assertFalse(self.products(FIT))
-        return self.runs(FIT)[0]
+        row = self.runs(FIT)[0]
+        self.assertEqual(row['id'], ready.parent.name)
+        return row
 
     def test_foreground_interrupt_confirms_a_safe_save(self):
         row = self.foreground('stop.finish(item)')
