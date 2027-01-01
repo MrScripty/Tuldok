@@ -44,3 +44,33 @@ class Scale(unittest.TestCase):
         np.testing.assert_array_equal(times, [[0, 1, 4], [1, 1, 0]])
         gains = np.array([[4, -2, 0, 1], [2, 3, 0, 3], [-4, -1, -4, -1]])
         np.testing.assert_array_equal(self.policy.savings(times, gains), [1, 3, -2])
+
+
+class Interpretation(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            if not metadata.version('torch').endswith('+cpu'):
+                raise unittest.SkipTest('Use CPU PyTorch.')
+            metadata.version('numpy')
+            metadata.version('safetensors')
+        except metadata.PackageNotFoundError as exc:
+            raise unittest.SkipTest('Needs model family CPU environment.') from exc
+        cls.analysis = load('verify')
+
+    def test_event_contributions_include_unchanged_cases_and_signed_losses(self):
+        import numpy as np
+        events = self.analysis.explain(np.array([10, 2, 2, 0]), np.array([[2, 10, 3, 0], [10, 2, 2, 0]]),
+                                       np.array([[4., -2., 8., 0.], [0., 0., 0., 0.]]))
+        self.assertEqual(events, dict(added=dict(count=1, loss=.5), removed=dict(count=1, loss=-.25),
+                                      retimed=dict(count=1, loss=1.)))
+
+    def test_gap_needs_majority_stability_and_real_harm(self):
+        effects = dict(equal_x=dict(mean=.1), equal_v=dict(mean=.3))
+        for values, expected in [([1, 2, 3], 'position'), ([-1, -2, -3], 'velocity'),
+                                 ([1, 1, -1], 'unresolved'), ([10, 10, -1, -1], 'unresolved')]:
+            effects['equal_gap'] = self.analysis.lottery.describe(values)
+            self.assertEqual(self.analysis.decide(effects, 'equal'), expected)
+        effects['equal_gap'] = self.analysis.lottery.describe([1, 1, 1])
+        effects['equal_x']['mean'] = -.01
+        self.assertEqual(self.analysis.decide(effects, 'equal'), 'unresolved')
