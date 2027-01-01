@@ -82,13 +82,8 @@ async function api(name, body = {}) {
 }
 
 // ---- The page's requests, from the browser's network ---------------------------------------------------------------------
-const { projectCall, answered } = require('./workspace_reads.cjs');
-const calls = new Map(), finished = [];
-function network(event) {
-  const p = event.params;
-  if (event.method === 'Network.requestWillBeSent' && /\/api\/project\/[a-z_]+$/.test(p.request.url)) calls.set(p.requestId, projectCall(p.request, true));
-  if ((event.method === 'Network.loadingFinished' || event.method === 'Network.loadingFailed') && calls.has(p.requestId)) { finished.push(Object.assign(calls.get(p.requestId), { done: Date.now() })); calls.delete(p.requestId); }
-}
+const { projectNetwork, answered } = require('./workspace_reads.cjs');
+const { calls, finished, network } = projectNetwork(true);
 const asked = (name, since = 0) => finished.concat([...calls.values()]).filter(f => f.name === name && f.sent >= since);
 async function settled(label) {
   await until(() => evaluate(`(() => { const a = document.getElementById('aside'), m = document.getElementById('main'); return ![...a.querySelectorAll('.note'), ...m.querySelectorAll('.note')].some(n => n.textContent === 'Reading…') && !a.querySelector('[aria-busy]') && !m.hasAttribute('aria-busy'); })()`).then(ok => ok && !calls.size), 'settled: ' + label);
