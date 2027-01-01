@@ -1,0 +1,141 @@
+{
+  "chain": [
+    {
+      "name": "regret",
+      "revision": "487aeef56399e67b8603053ed8f370c34a4cdaaf",
+      "inventory": "b2dda80b4f234d48a3004361ddd3aaba0ba8f0e43511318aa40093c64d18dcdf",
+      "evaluations": 4,
+      "used_fits": 2,
+      "cohort": 3
+    },
+    {
+      "name": "time",
+      "revision": "f7b8552d0b153884ea307dcad6eec4df8f9f92a7",
+      "inventory": "441969b13b4e4905c9167a4b6bd9db6f7595362bd0d66ec38f2fd201f5532164",
+      "evaluations": 32,
+      "used_fits": 32,
+      "cohort": 4
+    },
+    {
+      "name": "sources",
+      "revision": "afb5edc3cee535d3b3a1ff80f5ca289e9f94e84b",
+      "inventory": "7999b47d20b1d3f2b87b6b08835d0753dfea1726090c3e3912e12395013d3213",
+      "evaluations": 128,
+      "used_fits": 128,
+      "cohort": 5
+    },
+    {
+      "name": "horizons",
+      "revision": "fcd3503097f566953125735f64c556a742d635d7",
+      "inventory": "8358b0d92cbd839a284b721be7b96d1f1c3815a1c141b26857cf6760dbcb4079",
+      "evaluations": 128,
+      "used_fits": 128,
+      "cohort": 5
+    },
+    {
+      "name": "timing",
+      "revision": "4d3e36711db4fc7abfa81647bd3c90287cb793e7",
+      "inventory": "bdb3908deaa3fd0d28a4098e70fd0bcdbe4724fca6ece082e24ea55b7752cdd3",
+      "evaluations": 96,
+      "used_fits": 96,
+      "cohort": 7
+    },
+    {
+      "name": "reflection",
+      "revision": "23b2648807cce431d7c31e66faf9bea5d65052ee",
+      "inventory": "cf359ab4873db6c5b409134a56d2615e1ed67f302f61b9aa23bbb54489543106",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "coasting",
+      "revision": "80617f158495ca8a5d530d23e82baca9983f3f4b",
+      "inventory": "8f8e720f8478d7a3d6fb726bae7fdb6583b001591258fb8125c7885ca309b673",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "feedback",
+      "revision": "b6bafba40f3ec3ea8e46f8b3f5533b5be97c6d3a",
+      "inventory": "3b0e4c63ff52181e8292a90b89f5e718766131cffabdb91b5b418714e2aa9bb5",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "swap",
+      "revision": "2b35b2ba9182e7a1c0202f0cd3e1e79fa2d010c0",
+      "inventory": "5ad5a6e3468b2ebdea9823043eff13c8bae71635b0cb6a9fdc371d983c0a6c23",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "veto",
+      "revision": "f04c21d4bfdec819c3d55118766b903dd12d32e6",
+      "inventory": "cb984cc20cef2222fea0cf0d84ea325757d93ae0c446b56c9eac13e059954488",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "lottery",
+      "revision": "003ccdf9613b35c5c93e054414dcc1715ce37a42",
+      "inventory": "6e097a618b866ab07a35f6a292ab25dcf9a6a5b0bb36f9b360774917517f2bd5",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "schedule",
+      "revision": "a344a8ef86e9c7ff3271f175d4214398a0b5ab82",
+      "inventory": "02867dcf29a6a9eb371ef378b70a3b258386881d490de9badcd1fa8b2c468fef",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "cues",
+      "revision": "26d73476674fd6f92fad681377cc8be7d8c66782",
+      "inventory": "33a26387fda866658dfa624c4400d6e5b0790a70e5116989c144cacaff5c293e",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "scale",
+      "revision": "50ff5ee3d7b15e078af5d88f552d6623f7dac319",
+      "inventory": "6a9841b10caee3329bc7b603b2d793960743db7ec058094d5f7ec16a79172d89",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "online",
+      "revision": "7d9d9d05bb226fbc3c655d0113a7fb2c9d9b2d51",
+      "inventory": "f83d4bff475acc3469735ddca85f880969cded69f7e5164007eaeb678d6279af",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "lookahead",
+      "revision": "db771a97ca77776d5f34041995183add02dc28c1",
+      "inventory": "a422ad9c7dc5e6f012eb0b328ea361f37207a2c7b7e362ffe1c470fffa1f6bb4",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    },
+    {
+      "name": "tail",
+      "revision": "f5b50ce005f60df84495d4121a9437bd9ad76a97",
+      "inventory": "304990e17f333fb098aa630267d89d12bf609f55e439e094876904a561a023b7",
+      "evaluations": 64,
+      "used_fits": 64,
+      "cohort": 7
+    }
+  ],
+  "replay_inventory": "4e27ce3ec342253bda57d0a428aa20354fb0cccbc07828352abaf310dbaf77f1"
+}
