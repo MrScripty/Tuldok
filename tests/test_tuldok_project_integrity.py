@@ -210,3 +210,67 @@ class LocalProducts(unittest.TestCase):
             os.mkfifo(nested / 'pipe')
             with self.assertRaisesRegex(OSError, 'regular file'):
                 integrity.tree_digest(root)
+
+
+class FailedPrefetch(unittest.TestCase):
+    def test_changed_file_is_not_reopened_after_a_failed_parallel_read(self):
+        for capacity in (0, 16):
+            for edit in (b'new', b'larger'):
+                cache = integrity._FileDigests()
+                self.addCleanup(cache.close)
+                with self.subTest(capacity=capacity, edit=edit), tempfile.TemporaryDirectory() as temp, \
+                        mock.patch.object(integrity, '_files', cache), mock.patch.object(integrity, 'RECENT', capacity), \
+                        mock.patch.object(integrity, 'PARALLEL_BYTES', 1):
+                    root = Path(temp)
+                    (root/'first').write_bytes(b'start')
+                    target = root/'later'
+                    target.write_bytes(b'old')
+                    digest = integrity._digest
+                    attempts = []
+
+                    def change(path, identity):
+                        if Path(path) == target:
+                            attempts.append(identity)
+                            if len(attempts) == 1:
+                                target.write_bytes(edit)
+                                os.utime(target, ns=(identity[3], identity[3]+1_000_000_000))
+                                raise OSError('changed while reading')
+                        return digest(path, identity)
+
+                    with mock.patch.object(integrity, '_digest', change):
+                        with self.assertRaisesRegex(OSError, 'changed'):
+                            integrity.tree_digest(root)
+                    self.assertEqual(len(attempts), 1)
+                    self.assertIsNone(cache.known(target, integrity._identity(target.stat())))
+                    target.write_bytes(b'old')
+                    self.assertEqual(integrity.file_digest(target), hashlib.sha256(b'old').digest())
+
+    def test_unchanged_failure_retries_and_an_unrequested_change_does_not_block(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(integrity, 'PARALLEL_BYTES', 1):
+            here, there = Path(temp)/'here', Path(temp)/'elsewhere'
+            here.mkdir()
+            there.mkdir()
+            retry, unrelated = here/'retry', there/'unrelated'
+            (here/'first').write_bytes(b'first')
+            retry.write_bytes(b'valid')
+            unrelated.write_bytes(b'old')
+            expected = integrity.tree_digest(here)
+            integrity._files.close()
+            digest = integrity._digest
+            attempts = []
+
+            def fail(path, identity):
+                if Path(path) == unrelated:
+                    unrelated.write_bytes(b'changed')
+                    raise OSError('outside the selected tree')
+                if Path(path) == retry:
+                    attempts.append(identity)
+                    if len(attempts) == 1:
+                        raise OSError('transient')
+                return digest(path, identity)
+
+            ahead = integrity.ReadAhead([here, there])
+            with mock.patch.object(integrity, '_digest', fail):
+                self.assertEqual(integrity.tree_digest(here, ahead=ahead), expected)
+            self.assertEqual(attempts, [integrity._identity(retry.stat())] * 2)
+            self.assertEqual(unrelated.read_bytes(), b'changed')
