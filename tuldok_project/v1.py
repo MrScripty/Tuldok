@@ -727,7 +727,7 @@ def matrix(directory, design, *, save=None, report=False, plan=False, finalist=N
 def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, group_by=None, limit=20,
                 interval_method='bootstrap', change=None, components=None, omit_one_fit=False,
                 matrix_design=None, arm=None, final=False, secondary_metric=None, tradeoff=None,
-                rate_floor=None, cost_ceiling=None,
+                rate_floor=None, cost_ceiling=None, thread_time=None,
                 margins=None, dsn=None, rebind=False, on_conflict=None):
     """Compare paired runs, a set of current seed contrasts or one verified matrix arm."""
     from . import builds, matrix as studies, study_runs, uncertainty as analysis
@@ -737,6 +737,9 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
             x is not None for x in (components, matrix_design, tradeoff, change))):
         raise Error('Check a rate floor or cost ceiling on one explicit session pair without other contrasts.', 'invalid')
     fields = analysis.options(unit, group_by, limit, interval_method)
+    if thread_time is not None:
+        from . import session_clocks
+        session_clocks.validate(thread_time, metric, pairs, fields, cost_ceiling)
     if type(omit_one_fit) is not bool or (omit_one_fit and (
             unit not in analysis.FIT_UNITS or any(x is not None for x in (comparisons, components, tradeoff)))):
         raise Error('Use omit_one_fit=True for one fit-level outcome or condition change.', 'invalid')
@@ -773,7 +776,8 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
             return studies.sensitivity(project, matrix_design, metric, arm, final, unit=unit, group_by=fields,
                                        limit=limit, interval_method=interval_method,
                                        secondary_metric=secondary_metric, change=change, omit_one_fit=omit_one_fit)
-        study = study_runs.read(project, metric, pairs, secondary_metric=tradeoff, components=components or ())
+        other = thread_time[0] if thread_time is not None else tradeoff
+        study = study_runs.read(project, metric, pairs, secondary_metric=other, components=components or ())
     if components:
         return analysis.breakdown(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
                                   change=change)
@@ -781,7 +785,7 @@ def uncertainty(directory, metric=None, pairs=None, *, unit, comparisons=None, g
         return analysis.tradeoff(study, fields=fields, limit=limit, interval_method=interval_method,
                                  unit=unit, margins=margins)
     return analysis.analyse(study, unit=unit, group_by=fields, limit=limit, interval_method=interval_method,
-                            change=change, rate_floor=rate_floor, cost_ceiling=cost_ceiling,
+                            change=change, rate_floor=rate_floor, cost_ceiling=cost_ceiling, thread_time=thread_time,
                             omit_one_fit=omit_one_fit)
 
 
@@ -1559,7 +1563,10 @@ def capabilities():
                        'cli': 'tu matrix', 'requires_database': True, 'executes_project_code': False,
                        'build_plan': {'cli': 'tu matrix --plan', 'argument': 'plan', 'result': 'Project.plan'}},
             'uncertainty': {'format': 'tuldok_uncertainty_v1', 'python': 'uncertainty',
-                            'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False},
+                            'cli': 'tu uncertainty', 'requires_database': True, 'executes_project_code': False,
+                            'thread_time': {'requires': ['cost_ceiling', 'session', 'explicit_pair'],
+                                            'arguments': ['metric', 'repeats'], 'group_by': ['session', 'repeat'],
+                                            'weighting': 'sum_of_case_medians'}},
             'recurring_cases': {'format': 'tuldok_recurring_cases_v1', 'python': 'recurring_cases',
                                 'cli': 'tu cases --pair-seeds', 'max_additional_metrics': 7,
                                 'requires_database': True, 'executes_project_code': False},

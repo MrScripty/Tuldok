@@ -2648,6 +2648,56 @@ The bootstrap interval is for the mean paired difference. The
 rate and cost checks describe observed work only. Check startup and time to
 the first result independently. See the [GPU measurements](../research/studies.md#what-does-the-90-threshold-mean).
 
+**Did waiting change the outcome?** Record elapsed and calling thread
+CPU durations around the same operation, in matching positive units.
+Use a case ID for each workload, one group for the timing session and
+a second group for the repeat within that session. Preserve the order
+of methods as an extra group on each observation if known. Each
+method should have the same order label for a given repeat.
+
+For six repetitions of each case and one measured session, require
+at least a 5% elapsed time saving and compare that decision with
+the CPU clock.
+
+```bash
+tu uncertainty project elapsed --unit session --pair A B \
+  --group-by session --group-by repeat --thread-time thread 6 --cost-ceiling 0.95 1
+```
+
+```python
+report = v1.uncertainty("project", "elapsed", [(control, candidate)],
+    unit="session", group_by=["session", "repeat"],
+    thread_time=("thread", 6), cost_ceiling=(0.95, 1))
+print(report["costs"]["median_met"], report["clocks"]["thread_costs"]["median_met"])
+```
+
+**This option changes the weighting to `sum_of_case_medians`.**
+Choose it in advance for a fixed workload. Within each session take
+the median across repetitions separately for each case, method and
+clock. Sum the case medians. Compare the two methods' totals on each
+clock. The primary estimate and any interval use elapsed totals, with
+one vote per session. One session gives descriptive results only.
+A repetition, a controller and the second clock add no sessions.
+Without `--thread-time` the usual nested averages still apply.
+
+Supply one explicit pair, two lower-is-better metrics with identical
+nonempty units, a declared positive `cases.count`, both group keys in
+order and the number of repeats. All four series must have identical
+case and group keys. The same cases and repeat IDs must appear in
+every session. Null, absent, duplicate or nonpositive readings and
+partial sessions fail this analysis. An unexpected number of complete
+sessions withholds both median decisions. Counts alone cannot detect
+a consistent substitution. Both metrics share the usual study limits.
+
+`clocks.disagreements` counts sessions where only one clock met the
+ceiling. `clocks.examples` ranks cases by the absolute change in the
+gap between median elapsed and median thread duration. Each side's
+`largest_gap` identifies the single repetition with the largest
+elapsed minus thread duration, including all its labels. This observed
+difference can include waits, scheduling and work elsewhere. It cannot
+identify a cause or estimate device time. The two medians can come
+from different readings. No outliers are removed.
+
 **Does the gap between models change under a shift?** Measure each
 case under both conditions. For example, give each observation a
 `domain` group value of `ordinary` or `sharp`. Keep the case ID and
