@@ -914,6 +914,27 @@ class Conditions(unittest.TestCase):
         return v1.compare_saved_seed_metrics(self.project, self.outputs, 'score', metrics,
                                              arms=['arm', 'x', 'y'], **options)
 
+    def test_selected_scores_skip_other_objects_but_check_all_rows(self):
+        from tuldok_project import result_rows
+        self.with_second_metric()
+        count = sum(row['metric'] == 'seconds' for data in self.files for row in data['values'])
+        with patch.object(result_rows, 'Value', wraps=result_rows.Value) as make:
+            result = self.paired_metrics(['seconds'])
+        self.assertEqual(make.call_count, count)
+        self.assertEqual(result['metrics'], self.paired_metrics(['seconds', 'error'])['metrics'][:1])
+
+        rows = self.files[0]['values']
+        other = next(row for row in rows if row['metric'] == 'error')
+        for change, reason in [({}, 'appears earlier'), ({'value': True}, 'finite number'),
+                               ({'group': {'move': ';'}}, 'may not contain'),
+                               ({'value': None}, 'needs a reason'), ({'metric': 'other'}, 'metric id')]:
+            with self.subTest(change=change):
+                rows.append(dict(other, **change))
+                self.save()
+                with self.assertRaisesRegex(v1.Error, reason):
+                    self.paired_metrics(['seconds'])
+                rows.pop()
+
     def change_fixture(self, direction='lower', units=None):
         doc = json.loads(self.definition.read_bytes())
         before, after = doc['metrics']

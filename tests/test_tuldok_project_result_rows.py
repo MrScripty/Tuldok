@@ -155,6 +155,26 @@ class ValuesCheck(unittest.TestCase):
         self.assertPointer(self.one(group={'horizon': 'a;b'}), '/values/0/group/horizon')
         self.assertPointer(self.one(group={'horizon': 'a=b'}), '/values/0/group/horizon')
 
+    def test_projection_checks_unselected_values_and_does_not_change_a_later_full_read(self):
+        source = result_rows.ValuesSource(values_file())
+        full, problems = result_rows.check_values(source, find)
+        self.assertEqual(problems, [])
+        for metric in ('seconds', 'rmse'):
+            selected, problems = result_rows.check_values(source, find, keep_metrics={metric})
+            self.assertEqual(problems, [])
+            self.assertEqual(selected.values, tuple(row for row in full.values if row.metric == metric))
+        self.assertEqual(result_rows.check_values(source, find), (full, []))
+
+        data = json.loads(values_file())['values']
+        data += [dict(data[0], group={'horizon': '1'}), dict(data[0], group=None),
+                 dict(data[0], reason='invalid'), dict(data[0], value=None), dict(data[0], metric=[])]
+        raw = values_file(values=data)
+        found, errors = result_rows.check_values(raw, find, path='v.json', keep_metrics={'seconds'})
+        self.assertIsNone(found)
+        self.assertEqual([p.pointer for p in errors],
+                         ['/values/5', '/values/6/group', '/values/7/reason', '/values/8/reason', '/values/9/metric'])
+        self.assertEqual(result_rows.check_values(raw, find, path='v.json'), (found, errors))
+
     def test_repeated_groups_share_only_validated_labels_within_one_file(self):
         labels = [True, 1, 1.0, -0.0, 0.0, '1', 'true', True]
         rows = [dict(case=str(i), metric='rmse', value=i, group=dict(horizon=level))

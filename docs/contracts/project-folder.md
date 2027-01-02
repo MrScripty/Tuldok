@@ -7924,6 +7924,12 @@ seeds. Each matched seed must fit within 200,000 readings and all
 results files together must fit within 64 MiB. The default and
 single-metric positional command keep their existing limits.
 
+Choose only the metrics you need for the question. The reader retains
+fewer score objects for a [partial selection](../plans/single-computer-ai-research/b104-selected-scores.md).
+It still reads and checks every row of each results file. A duplicate
+case, metric and group combination on an unselected metric also
+invalidates the comparison.
+
 Multiply evaluations by declared cases by selected metrics for a
 lower bound. Grouped outcomes can cost more. For example, Steering
 veto has 64 evaluations × 512 cases × 8 outcomes with one reading
