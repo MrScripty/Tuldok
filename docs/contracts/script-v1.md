@@ -1125,6 +1125,18 @@ report = v1.recover_project(backup, new_checkout, expect=saved_sha256)
 print(report["folder"], report["revision"], report["branch"])
 ```
 
+For an entry already in a trusted Map and a standalone Git bundle,
+use `v1.restore_study(collection, study_id, bundle, new_checkout,
+keep_branches=True, expect=bundle_sha256)`. Supply the original bundle
+file's SHA-256 as 64 lowercase hex digits. This optional argument
+verifies a private copy before Git reads it and adds `bundle_sha256`
+to the result. The Map and project checks still apply. Omitting
+`expect` preserves the existing result and avoids the temporary copy.
+Check `v1.capabilities()["restore_study"].get("optional_bundle_sha256")`
+for the keyword name. This digest covers only the standalone Git file.
+A project backup has a separate receipt digest. See the
+[branch recovery procedure](../research-projects.md#restore-the-project-behind-a-saved-study).
+
 To open just the source before a study appears in the Map, use
 `v1.recover_project(backup, new_checkout, expect=saved_sha256, source_only=True)`
 or add `--source-only` to `tu recover-project`. Detect support with
