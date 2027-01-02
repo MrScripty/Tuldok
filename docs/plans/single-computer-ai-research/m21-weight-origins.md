@@ -42,3 +42,30 @@ profile cannot establish a competitive win. Use four logical CPUs
 and 4 GiB without swap. Repeat the correctness checks with any
 pending changes to verification and the weight scanner separately
 from the measurements.
+
+## Follow-up before isolating the repeated checks
+
+The initial two series revealed a repeat slowdown above 10% on
+both passes. In both, the difference in median scan time exceeded
+28 ms. The scanner source was identical. The median initial and
+final checks were each under 1.1 ms in all repeat groups. This
+does not rule out interference, a persistent scheduling effect or
+a change in verification cost.
+
+Use the same decoder files, selection, four CPUs and loaded process.
+Measure selection and both full tree walks using the verified cache,
+with the scan omitted, to isolate the work affected by this change.
+Use blocks of 50 calls to the pair reader after an untimed warmup.
+Use two labels for each implementation and all 24 permutations of
+the four labels. Repeat with order reversed. Check every pair of
+returned origins. Estimate the extra time for two checks as twice
+the difference between implementation medians per call. Report
+elapsed and CPU milliseconds. Compare with the observed repeat
+gap, without treating the subtraction as an explanation.
+
+Repeat full warm comparisons for the same 24 orders with two labels
+per implementation in a fresh process, warming each label first.
+Clear no digests inside that series. Compare the differences between
+identical implementations as well as between implementations. Keep
+all results whatever the outcome. Retain the correctness fix even
+if more performance work is needed.
