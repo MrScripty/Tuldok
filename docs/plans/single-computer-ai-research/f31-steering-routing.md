@@ -74,3 +74,77 @@ as above. Require lower cost and at least 5% faster elapsed and thread
 time for both alternating schedules in both copies to recommend a
 fresh validation study. Report individual contrasts and retain
 misses. These starts and costs are already known.
+
+## Results on 1 January 2027
+
+[The study](../../../examples/model-families/routing/README.md)
+reports costs and times. Against near the projected elapsed overhead
+was 73.2–76.0%, 7.3–7.4% and 0.6–0.7% at one, ten and one hundred
+blocks. Against reverse it was 73.6–76.3%, 7.6% and 0.7–1.0%.
+Assignment met the replacement rule against both only at the last
+of those three horizons. See the [two clocks and cutoffs](f31-results.json).
+We did not establish a time saving against either fixed policy.
+
+[All six mixtures](f31-mixture.json) reduced cost, calls and
+reconstructed time, even after omitting each controller. The
+[direct check](f31-alternating.json) missed the advancement rule.
+In 42 of 432 timed blocks on the first copy, elapsed time exceeded
+twice the thread time. This occurred twice on the second copy.
+Counting time on the thread alone would have changed the decision.
+An investigation of intermittent delays should retain the timing
+order, controller, workload and both clocks together.
+
+### Audit and replay
+
+Tuldok 99422ccf recovered the trusted Steering demand backup in
+private PostgreSQL 16. The study branch at 3322fbb0 has 8b4bf786
+as its only parent. Both plans for demand and transfer had 26
+built entries and zero builds. Both backup copies verified 1,160
+products. The native Map showed the follow-up and its parent at
+390 and 1440 pixels, with all 48 evaluation links on the parent.
+The child has no additional training or evaluation runs.
+
+All 144 original producers were distinct across the two projects.
+A separate calculation verified the weights against the original
+digests, batch costs against individual traces, thresholds by
+integer search, all six mixtures and omissions, and the alternating
+costs and timings. The archives preserve both copies of the raw
+measurements. Rerunning a clock need not give identical times.
+
+For offline reanalysis use the retained Steering routing study.
+Set R to its folder, D to the adjacent Steering demand folder
+and PROJECT to a clean checkout of the trusted routing bundle.
+The raw JSON files and readers are also in evidence/routing in
+that checkout. Keep the four pinned exports and both frozen
+decisions in D. Use CPU PyTorch 2.14.0, Python 3.12, NumPy 2.3.5,
+SafeTensors 0.8.0 and this Tuldok checkout. Use assertions.
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PROJECT/code:$D/analysis"
+A="$PROJECT/evidence/routing"
+python "$A/routing_clock.py" "$A/study.json" "$A/replay.json"
+python "$A/mixture.py" "$A/study.json" "$A/replay.json"
+python "$A/alternate.py" --read "$A/alt-study.json" "$A/alt-replay.json"
+python -m unittest discover -s tests -p 'test_steering*.py'
+```
+
+To repeat the timing on the original Linux workstation, use a fresh
+output folder. Calibration timing includes the count and ranking,
+using the original 512 starts per panel. File and reflection checks
+run separately. All neural inputs are on the CPU.
+
+```sh
+dest=$(mktemp -d)
+for method in measure alternate; do
+  for copy in study replay; do
+    timeout 600 systemd-run --user --scope --quiet -p MemoryMax=4G \
+      -p MemorySwapMax=0 nice -n 10 taskset -c 6 \
+      python "$A/$method.py" "$D" "$copy" >"$dest/$method-$copy.json" || exit 1
+  done
+done
+python "$A/routing_clock.py" "$dest/measure-study.json" "$dest/measure-replay.json"
+python "$A/mixture.py" "$dest/measure-study.json" "$dest/measure-replay.json"
+python "$A/alternate.py" --read "$dest/alternate-study.json" "$dest/alternate-replay.json"
+```
