@@ -30,3 +30,44 @@ It cannot validate general accuracy, GPU forecasts or a wall time limit.
 Exercise incomplete records, damaged logs, resumed steps, changing
 rates, irregular logging, missing targets and stopped runs. Check the
 workspace while a run grows, including its existing in-place updates.
+
+## First results and follow-up protocol
+
+The original [protocol](https://github.com/MrScripty/Tuldok/commit/7ef6febf)
+preceded the measurements. [Reader and workspace](https://github.com/MrScripty/Tuldok/commit/2bb84908)
+used the last 24 intervals. G51 logs predate the target field. Replay
+added only the known target to scratch metadata and supplied timestamps
+through the stated step. The table gives seconds from each reading to
+the final metric. Errors are relative to the actual remaining duration.
+
+| G51 step | Actual | Recent | From first reading | Median pilot rate |
+| ---: | ---: | ---: | ---: | ---: |
+| 24 | 150.77 | 151.48 (+0.47%) | 151.48 (+0.47%) | 210.00 (+39.29%) |
+| 48 | 108.36 | 84.82 (−21.72%) | 92.73 (−14.42%) | 140.00 (+29.20%) |
+| 72 | 59.11 | 49.24 (−16.69%) | 47.34 (−19.92%) | 70.00 (+18.42%) |
+
+The first reading cleared the ten point improvement. The later slowdown
+made both live estimates optimistic. The pilot column holds the rate
+fixed at 2.917 seconds per step and uses the known remaining count.
+The original whole-job estimates in G51 have a different endpoint.
+
+| Fresh CPU step | Actual | Recent | From first reading |
+| ---: | ---: | ---: | ---: |
+| 192 | 20.79 | 16.77 (−19.35%) | 17.21 (−17.20%) |
+| 384 | 14.08 | 12.60 (−10.56%) | 12.45 (−11.60%) |
+| 576 | 6.64 | 5.58 (−16.04%) | 6.63 (−0.16%) |
+
+**Only one of three recent estimates met the 15% threshold.** A separate
+inspect client captured all three as the managed decoder trained. The
+full-history column was calculated afterwards. The fresh trainer logged
+step 768 at 26.539 seconds. Projection stopped at that step, even before
+process exit. Neither comparison identifies the cause of rate changes.
+
+### Second fit, declared before launch
+
+Expose both estimates when the windows differ. Neither provides a bound.
+Check both readings on another fresh copy of the same 768-step recipe
+and use the same thresholds, without changing the window or selecting a
+winner. Require an identical final model by tensor content, exact traces,
+both estimates captured during training and independent reconstruction
+from the step clocks. Recheck the browser when the windows diverge.
