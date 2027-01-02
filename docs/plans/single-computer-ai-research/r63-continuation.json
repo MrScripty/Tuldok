@@ -81,5 +81,23 @@
     ],
     "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818",
     "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0"
+  },
+  "private_volume": {
+    "before": {
+      "step": 600,
+      "original": 54037,
+      "appended": 8388608,
+      "copied": 8388608,
+      "error": "ENOSPC",
+      "free": 0
+    },
+    "after": {
+      "step": 600,
+      "original": 54037,
+      "appended": 8388608,
+      "copied": 54037,
+      "error": "Checkpoint size changed at step 600.",
+      "free": 8331264
+    }
   }
 }

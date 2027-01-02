@@ -882,9 +882,8 @@ if step == 2:
         self.interrupt()
         for code, overlap in ((errno.ENOSPC, False), (errno.EDQUOT, False), (errno.ENOSPC, True)):
             error = OSError(code, os.strerror(code), 'private-payload')
-            copy = (os, 'pread') if overlap else (checkpoints.shutil, 'copyfileobj')
             with mock.patch.object(checkpoints, '_can_overlap', return_value=overlap), \
-                    mock.patch.object(*copy, side_effect=error):
+                    mock.patch.object(checkpoints, '_copy_pinned', side_effect=error):
                 failed = builds.execute(self.folder, self.review(), confirm=lambda _: True)['steps'][0]
             self.assertEqual(failed['state'], 'failed')
             self.assertIn('stage the checkpoint', failed['problem'])

@@ -74,8 +74,8 @@ bounded_cpu() {
     systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
       nice -n 10 taskset -c 6,10 python "$@"
 }
-PYTHONPATH="$BEFORE" bounded_cpu "$plan/r63_growth.py" before "$DECODER" "$PLUME/saves/tuldok"
-bounded_cpu "$plan/r63_growth.py" after "$DECODER" "$PLUME/saves/tuldok"
+PYTHONPATH="$BEFORE" bounded_cpu "$plan/r63_growth.py" before --decoder "$DECODER" "$PLUME/saves/tuldok"
+bounded_cpu "$plan/r63_growth.py" after --decoder "$DECODER" "$PLUME/saves/tuldok"
 bounded_cpu "$plan/r43_decoder.py" "$DECODER" "$WORK" save
 bounded_cpu "$plan/r43_decoder.py" "$DECODER" "$WORK" restore
 cp -r "$PLUME/plume-world" "$WORK/"
@@ -99,3 +99,35 @@ Compare 4d86f8aa and f85480ee. Expect ENOSPC on the old reader. Require
 the new reader to reject a changed size, leave the payload at 54,037
 bytes, keep at least 7 MiB available and publish no receipt. Run both
 [R8](plan.md#r8-linux-verification) disk tests on a fresh private mount.
+
+### What the stopped run reported
+
+The old reader filled the volume, left 8,388,608 bytes and reported
+ENOSPC. The bounded reader left 54,037 bytes, reported the size
+change at step 600 and preserved 8,331,264 bytes of free space. No
+receipt survived. In a separate mount, both tests for genuine disk
+exhaustion passed. This distinguishes growth from an actual shortage
+in this interleaving. An undersized destination can still fill before
+the copy reaches its limit.
+
+Repeat in a private user and mount namespace with scratch outside
+the mount. A failed mount must stop the test.
+
+```sh
+(
+  set -eu
+  volume=$(mktemp -d /tmp/tuldok-pressure.XXXXXXXX)
+  trap 'rmdir "$volume"' EXIT
+  export volume plan PLUME
+  for reader in before after
+  do
+    tree=$PWD
+    if [ "$reader" = before ]; then tree=$BEFORE; fi
+    PYTHONPATH="$tree" systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
+      nice -n 10 taskset -c 6 unshare --user --map-root-user --mount --propagation private -- sh -ec '
+        mount -n -t tmpfs -o size=8m,mode=0700,nosuid,nodev tmpfs "$volume"
+        exec python "$plan/r63_growth.py" "$1" --private-plume-volume "$volume" "$PLUME/saves/tuldok"
+      ' sh "$reader"
+  done
+)
+```
