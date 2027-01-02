@@ -23,6 +23,30 @@ class RecordedLineageTests(unittest.TestCase):
                      for name, parent in inputs.items()}
             yield key, ref, '', 'abc', json.dumps(doc), edges
 
+    def test_shared_producers_are_loaded_in_batches_with_a_bound_per_root(self):
+        self.links['second'] = ('steps/second', {'candidate': 'fit'})
+        roots = [dict(run_id=k, reference=self.links[k][0], subject='', commit='abc')
+                 for k in ('eval', 'second')]
+        with patch.object(run_lineage, 'MAX_RUNS', 3):
+            sources = run_lineage.recorded_sources(self.project, roots)
+        self.assertEqual(list(sources), ['fit', 'data'])
+        self.assertEqual(self.project._execute.call_count, 2)
+        self.assertEqual(self.project._execute.call_args_list[1].args[1][0], ['data', 'fit'])
+
+    def test_refuse_different_versions_of_one_input_in_the_same_inventory(self):
+        from tuldok_project import builds
+        from tuldok_project.errors import ProjectError
+
+        self.links['second'] = ('steps/second', {'candidate': 'earlier'})
+        self.links['earlier'] = ('recipes/base', {})
+        roots = [dict(run_id=k, reference=self.links[k][0], subject='', commit='abc')
+                 for k in ('eval', 'second')]
+        products = [dict(run_id=k, reference=self.links[k][0], subject='', commit='abc')
+                    for k in ('fit', 'data', 'earlier')]
+        with patch.object(builds, '_products', return_value=products), self.assertRaisesRegex(
+                ProjectError, 'Multiple runs of recipes/base'):
+            builds._including_inputs(self.project, roots, True)
+
     def test_failed_check_never_blames_a_new_fit_or_an_unrelated_product(self):
         products = {(ref, subject): dict(run_id=run, reference=ref, subject=subject, definition=definition,
                                         inputs=inputs, current=True, commit=commit, state='succeeded', scratch=False)

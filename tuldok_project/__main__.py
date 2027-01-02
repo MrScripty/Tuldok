@@ -717,7 +717,7 @@ def _parser(only=None):
     listing_products.add_argument('--from-run', action=_OneIdentity, metavar='RUN',
                                   help='select one product by run ID, even when another run is current')
     listing_products.add_argument('--with-inputs', action='store_true',
-                                  help='with --from-run, include the original input products and their links')
+                                  help='include original inputs and links for benchmarks/NAME or --from-run RUN')
     listing_products.add_argument('--with-lineage', action='store_true',
                                   help='with --save-to, include recorded input run IDs for an offline guide')
     listing_products.add_argument('--save-to', metavar='DIRECTORY',
@@ -2352,7 +2352,10 @@ def _restore_evaluation(project, arguments):
 def _products(project, arguments):
     from . import builds
 
-    if arguments.matching or arguments.from_plan is not None:
+    if arguments.with_inputs and arguments.from_run is None:
+        rows = builds.benchmark_products(project, arguments.reference, matching=arguments.matching,
+                                         from_plan=arguments.from_plan)
+    elif arguments.matching or arguments.from_plan is not None:
         from . import replay
         result = replay.matching_evaluations(project, arguments.reference, from_plan=arguments.from_plan)
         if arguments.json:
@@ -2363,7 +2366,7 @@ def _products(project, arguments):
                       *((item['subject'], item['run_id'], item['commit'], 'current' if item['current'] else 'earlier',
                          item['directory']) for item in result['products'])])
         return 0
-    if arguments.from_run is not None:
+    elif arguments.from_run is not None:
         rows = builds.run_products(project, arguments.from_run, with_inputs=arguments.with_inputs)
     else:
         rows = builds.products(project, arguments.reference)
@@ -2374,7 +2377,7 @@ def _products(project, arguments):
         print('Nothing is built' + (f' for {arguments.reference}.' if arguments.reference else '.'))
         return 0
     _columns([('reference', 'subject', 'run', 'size', 'scratch', 'directory'),
-              *((row['reference'], row['subject'] or '-', row['run_id'], _size(row['bytes']),
+              *((row['reference'], row['subject'] or '-', row['run_id'], _size(row['bytes']) if 'bytes' in row else '—',
                  'scratch' if row['scratch'] else '-',
                  row['directory'] + ('  (adopted)' if row['adopted'] else '')) for row in rows)])
     return 0
@@ -5846,8 +5849,8 @@ def _run_store(arguments, dsn):
     if arguments.command == 'products':
         if arguments.with_lineage and arguments.save_to is None:
             raise UsageError('Use --with-lineage with --save-to DIRECTORY to preserve recorded inputs.')
-        if arguments.with_inputs and arguments.from_run is None:
-            raise UsageError('Use --with-inputs with --from-run RUN.')
+        if arguments.with_inputs and arguments.from_run is None and not arguments.reference:
+            raise UsageError('Use --with-inputs with benchmarks/NAME or --from-run RUN.')
         if arguments.from_run is not None and (arguments.reference is not None or arguments.matching
                                                or arguments.from_plan is not None):
             raise UsageError('Use --from-run without a reference, --matching or --from-plan.')

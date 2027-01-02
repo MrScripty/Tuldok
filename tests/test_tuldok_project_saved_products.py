@@ -217,6 +217,51 @@ class SaveFromProject(AdoptionCase):
         other = by_ref['benchmarks/score', 'zero']
         return target, inventory, score, fit, data, other
 
+    def test_benchmark_uses_original_producers_even_after_the_dataset_changes(self):
+        complete, _, _, _, data, _ = self.trace_export()
+        expected = v1.select_saved_products(complete, self.temporary/'subset', benchmark='score', with_inputs=True)
+        self.write_code('make_data.py', (self.code / 'make_data.py').read_text() + '# changed\n')
+        self.commit('Rebuild only the dataset.')
+        self.assertTrue(self.build('datasets/numbers')['ok'])
+        before = self.products()
+        self.assertNotIn(data['run_id'], [p['run_id'] for p in before])
+        args = ('products', self.folder, 'benchmarks/score', '--with-inputs', '--json')
+        preview = run(*args)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual([p['run_id'] for p in json.loads(preview.stdout)],
+                         [p['run_id'] for p in expected['products']])
+        target = self.temporary/'direct'
+        done = run(*args, '--save-to', target)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(saved_products.verify(target), expected)
+        self.assertEqual((target/'products.json').read_bytes(), (self.temporary/'subset/products.json').read_bytes())
+        self.assertEqual(v1.save_benchmark_products(self.folder, 'score', self.temporary/'python'), expected)
+        self.assertEqual(self.products(), before)
+        self.assertEqual(len(expected['products']), 4)
+
+    def test_matching_benchmark_uses_shared_inputs_once_and_refuses_incomplete_chains(self):
+        complete, _, _, _, data, _ = self.trace_export()
+        expected = v1.select_saved_products(complete, self.temporary/'subset', benchmark='score', with_inputs=True)
+        target = self.temporary/'panel'
+        preview = run('products', self.folder, 'benchmarks/score', '--matching', '--with-inputs')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn(data['run_id'], preview.stdout)
+        done = run('products', self.folder, 'benchmarks/score', '--matching', '--with-inputs', '--save-to', target)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(saved_products.verify(target), expected)
+        refused = self.temporary/'missing'
+        with patch('tuldok_project.run_lineage.MAX_RUNS', 2), self.assertRaisesRegex(v1.Error, 'exceeds'):
+            v1.save_benchmark_products(self.folder, 'score', refused)
+        for name in ('', 'datasets/numbers', None):
+            with self.assertRaises(v1.Error):
+                v1.save_benchmark_products(self.folder, name, refused)
+        source = self.home/self.project_id/'runs'/data['run_id']/'output'
+        source.chmod(0o700)
+        (source/'damage').touch()
+        with self.assertRaisesRegex(v1.Error, data['run_id']):
+            v1.save_benchmark_products(self.folder, 'score', refused)
+        self.assertFalse((refused/'products.json').exists())
+
     def test_save_an_earlier_score_with_its_original_fit_and_dataset(self):
         _, inventory, score, fit, data, _ = self.trace_export()
         self.write_code('make_data.py', (self.code / 'make_data.py').read_text() + '# changed\n')

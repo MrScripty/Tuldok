@@ -868,12 +868,29 @@ def verify_backup(directory, *, expect=None, checkpoints=False):
 
 def save_run_products(directory, run, destination, *, with_inputs=False, with_lineage=False, dsn=None):
     """Save a specific run and optionally its recorded input trees without changing current products."""
-    from . import builds, saved_products
+    from . import builds
     if not isinstance(run, str) or type(with_inputs) is not bool or type(with_lineage) is not bool:
         raise Error('Choose one run ID and boolean input and lineage options.', 'invalid')
     with builds.opened(directory, dsn) as project:
         selection = builds.products_for_copy(project, None, from_run=run, with_inputs=with_inputs,
                                              with_lineage=with_lineage)
+    return _save_selection(directory, destination, selection)
+
+
+def save_benchmark_products(directory, benchmark, destination, *, matching=False, from_plan=None, dsn=None):
+    """Export one benchmark with all original input products, including private files."""
+    from . import builds, documents
+    if not isinstance(benchmark, str) or type(matching) is not bool:
+        raise Error('Give one benchmark name and a boolean matching option.', 'invalid')
+    reference = 'benchmarks/' + documents.bare_name(benchmark, 'benchmarks')
+    with builds.opened(directory, dsn) as project:
+        selection = builds.products_for_copy(project, reference, matching=matching, from_plan=from_plan,
+                                             with_inputs=True)
+    return _save_selection(directory, destination, selection)
+
+
+def _save_selection(directory, destination, selection):
+    from . import saved_products
     try:
         return saved_products.save(destination, directory, *selection)
     except (OSError, ValueError, RecursionError, folder.Unsafe) as exc:
@@ -1543,6 +1560,8 @@ def capabilities():
             'weight_scan': {'exact_format': 'tuldok_weight_identity_v1',
                             'format': 'tuldok_weight_scan_v1', 'python': 'compare_weights',
                             'cli': 'tu compare-weights', 'requires_database': True, 'executes_project_code': False},
+            'benchmark_export': {'python': 'save_benchmark_products', 'cli': 'tu products benchmarks/NAME --with-inputs',
+                                 'requires_database': True, 'executes_project_code': False},
             'run_export': {'python': 'save_run_products', 'cli': 'tu products --from-run',
                            'with_inputs': True, 'with_lineage': True, 'requires_database': True,
                            'executes_project_code': False},
