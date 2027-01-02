@@ -59,3 +59,18 @@ less wall and thread time in both passes. Check sensitivity to omitting
 each controller. This is a retrospective calculation on recorded
 batches. It excludes dispatch overhead and cannot establish how
 running a mixed policy would affect timing. Do not choose a best pair.
+
+## Direct check after reconstructing the six schedules
+
+All six used less time in the reconstruction. Now time complete
+four-batch loops, allowing the policy to change depth between batches.
+Run both alternating orders (deep or short first) and assigned on
+the original validation panels in order. Retain one warmup per
+method. Time all six permutations per controller. Reverse controller
+and permutation order on the second copy. Include the choice on each
+batch, exclude calibration, and check costs and decisions against
+the original traces. Use the same caps, clocks and median aggregation
+as above. Require lower cost and at least 5% faster elapsed and thread
+time for both alternating schedules in both copies to recommend a
+fresh validation study. Report individual contrasts and retain
+misses. These starts and costs are already known.
