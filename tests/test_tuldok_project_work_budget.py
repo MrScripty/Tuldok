@@ -844,6 +844,66 @@ out.joinpath('weights.bin').write_bytes(b'M' * 1024)
         with self.assertRaisesRegex(store.ProjectError, 'thread limits'):
             service.call('training_budget', dict(runs=[pilot], actual=altered), agent('inspect'))
 
+    def test_repeated_recipes_allow_one_verified_step_setting(self):
+        self.trial('initialize')
+        (self.root / 'configured.py').write_text("""import json, pathlib, sys
+from tuldok_log import WorkMeter
+settings = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+meter = WorkMeter('configured', 'tokens')
+for _ in range(int(settings['steps'])):
+    with meter.step() as step:
+        step.compute(4)
+meter.publish()
+(pathlib.Path(sys.argv[2]) / 'weights.bin').write_bytes(b'done')
+""")
+        template = json.loads((self.folder / 'steps/initialize.json').read_text())['run']
+        names = ['first', 'second', 'third', 'long', 'rate', 'boolean', 'command', 'wrong']
+        for name in names:
+            settings = dict(steps=3 if name in names[:3] else 8, rate=1, seed=17)
+            if name == 'rate':
+                settings['rate'] = 2
+            if name == 'boolean':
+                settings['rate'] = True
+            if name == 'wrong':
+                settings['steps'] = 8.0
+            argv = ['python', 'configured.py', '{settings}', '{output}']
+            if name == 'command':
+                argv.append('--other')
+            job = dict(template, command=argv, settings=settings, sources=['configured.py'],
+                       env={'PYTHONPATH': str(REPOSITORY)})
+            doc = dict(format='tuldok_definition_v1', kind='recipe', title=name, run=job)
+            path = self.folder / 'recipes' / (name + '.json')
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(doc))
+        built = run('build', self.folder, *['recipes/' + n for n in names], '--scratch', '--yes')
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        with store.open_project(self.folder) as project:
+            ids = [builds.runs(project, 'recipes/' + n)[0]['id'] for n in names]
+        pilots, actual = ids[:3], ids[3]
+        with self.assertRaisesRegex(store.ProjectError, 'settings'):
+            v1.budget(self.folder, pilots, actual=actual, repeats=True)
+        options = dict(repeats=True, step_setting='steps')
+        forecast = v1.budget(self.folder, pilots, units=32, **options)
+        checked = v1.budget(self.folder, pilots, actual=actual, **options)
+        self.assertEqual(forecast, dict(checked, actual=None))
+        self.assertEqual(checked['repeats']['step_setting'], 'steps')
+        self.assertEqual(checked['actual']['run'], actual)
+        args = ('budget', self.folder, *pilots, '--actual', actual, '--repeats', '--step-setting', 'steps')
+        self.assertEqual(json.loads(run(*args, '--json').stdout), checked)
+        self.assertNotEqual(run(*args, '--step-setting', 'seed').returncode, 0)
+        service = Service(self.folder)
+        self.addCleanup(service.close)
+        reply = service.call('training_budget', dict(runs=pilots, actual=actual, **options), agent('inspect'))
+        self.assertEqual(reply['forecast'], forecast | {'actual': checked['actual']})
+        for bad in ids[4:]:
+            with self.subTest(run=bad), self.assertRaises(store.ProjectError):
+                v1.budget(self.folder, pilots, actual=bad, **options)
+        for name in ('seed', 'missing', '', ['steps']):
+            with self.subTest(setting=name), self.assertRaises(store.ProjectError):
+                v1.budget(self.folder, pilots, units=32, repeats=True, step_setting=name)
+        with self.assertRaises(store.ProjectError):
+            v1.budget(self.folder, pilots, units=32, step_setting='steps')
+
     def test_repeat_forecast_keeps_each_pilot_and_checks_a_separate_run(self):
         pilots = [self.trial('pilot-' + str(i)) for i in range(3)]
         first = v1.budget(self.folder, pilots, units=320, repeats=True)

@@ -513,6 +513,8 @@ window.LabTraining = (() => {
     }
     if (forecast.repeats) {
       const r = forecast.repeats;
+      if (r.step_setting) box.appendChild(h('span', 'small', 'Verified measured step setting ' + r.step_setting +
+        ' · excludes warmup'));
       box.append(h('strong', null, 'Median ' + duration(r.median_seconds) + ' · Range ' +
         duration(r.min_seconds) + ' to ' + duration(r.max_seconds)),
         h('span', null, r.within_time + ' of ' + forecast.runs.length + ' estimates within requested hours.'),
@@ -728,6 +730,8 @@ window.LabTraining = (() => {
     repeat.type = 'checkbox';
     repeat.parentNode.className = 'budget-repeat';
     repeat.parentNode.prepend(repeat);
+    const stepSetting = field('step-setting', 'Recipe setting for measured steps, excluding warmup (optional)');
+    stepSetting.placeholder = 'e.g. steps';
     const repeated = () => ['units', 'actual'].includes(mode.value) && repeat.checked;
     const chooser = field('candidate', 'Other runs with the same workload and unit', 'select');
     const manual = field('id', 'Full run ID');
@@ -761,6 +765,7 @@ window.LabTraining = (() => {
         !!run.continuation || !w.training || !w.phases?.checkpoint?.count || !w.phases.checkpoint.skip_last;
       flops.parentNode.hidden = mode.value !== 'flops';
       repeat.parentNode.hidden = !['units','actual'].includes(mode.value);
+      stepSetting.parentNode.hidden = !repeated();
       manual.parentNode.hidden = chooser.value !== 'manual';
       selected.hidden = add.hidden = checking && !repeated();
       hint.textContent = checking ? (repeated() ?
@@ -781,6 +786,7 @@ window.LabTraining = (() => {
       if (repeated()) {
         if (pilots.size < 3) throw Error('Add at least two matching pilots to the open run.');
         args.repeats = true;
+        if (stepSetting.value.trim()) args.step_setting = stepSetting.value.trim();
       }
       if (!(args.hours >= 1/3600 && args.hours <= 8760)) throw Error('Enter a duration from one second to 8760 hours.');
       if (mode.value === 'units') {

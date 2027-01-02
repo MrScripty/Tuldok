@@ -745,6 +745,22 @@ The estimate charges all three writes and counts one retained checkpoint.
 Allow extra disk for the new payload while the previous one is still
 present, earlier runs, metadata and other temporary files.
 
+If you have three independent builds of the same reference recipe,
+save the median prediction before launching the longer run. Keep all
+three pilots at 46 measured steps. For the observation change only
+`run.settings.steps` to 94, commit and build. Use the four run IDs
+in place of A, B, C and LONG.
+
+```sh
+tu budget PROJECT A B C --repeats --step-setting steps --units 24064 --json > ../prediction.json
+tu budget PROJECT A B C --repeats --step-setting steps --actual LONG
+```
+
+The count excludes two warmup updates. Keep the command, source files,
+dataset run, checkpoint policy and other settings fixed. A longer run
+also changes this trainer's learning rate schedule. Use this comparison
+for duration and storage only. Its loss curve answers a different question.
+
 To check the estimate, use the CPU environment above with a disposable
 local PostgreSQL database in `TULDOK_DATABASE_URL`, at least 6 GiB free
 and a new directory outside Git. From the repository root run
