@@ -33,3 +33,24 @@ Require at least 10% less median elapsed time than the fastest
 direct method on the complete saved task in both orders to claim
 a competitive win. Before adoption repeat the M17 precision,
 150M and billion-value checks under 128 MiB peak RSS.
+
+## Pair result and second protocol
+
+The [pair trial](m20-pair.patch) saved 5.74% and 8.65% on the
+changed decoder. It missed the adoption rule. Its complete saved
+comparison was 16.15% and 8.24% slower than the fastest direct
+reader. Keep both observations. With these 132 tensor shapes the
+trial submits 80 pieces and waits after each pair. Most of the
+work could instead proceed independently.
+
+Try a single submission for the first half of the total values,
+rounded to a piece boundary within the crossing tensor. Each thread
+opens its own streams. Preserve all file checks, merge in file order
+and keep the serial path for small scans and unavailable helpers.
+Use the original read and reduction code. Check that a single large
+tensor can still use the helper, including a split with a short tail.
+Both workers must finish before returning a result or a refusal.
+Use the same driver, environment and every original threshold against
+ce7fb01f. Run two fresh series regardless of the first result.
+This trial changes scheduling and buffering together. Attribute any
+difference to the combined change only.
