@@ -37,9 +37,9 @@ def _repositories(roots):
                 directories[:] = sorted(d for d in directories if not d.startswith('.'))
 
 
-def _tips(repository):
+def _branch_names(repository):
     """Pin local heads before reading definitions. Group aliases by object ID."""
-    tips = {snapshot.head(repository): []}
+    tips = {}
     with tempfile.TemporaryFile() as stream:
         snapshot._git(repository, 'list local experiment branches', 'for-each-ref', '--count=65',
                       '--sort=refname', '--format=%(objectname) %(refname:strip=2)', 'refs/heads/', stdout=stream)
@@ -51,6 +51,11 @@ def _tips(repository):
         if line:
             revision, name = line.split(' ', 1)
             tips.setdefault(revision, []).append(name)
+    return tips
+
+
+def _tips(repository):
+    tips = {snapshot.head(repository): [], **_branch_names(repository)}
     for revision, names in tips.items():
         yield revision, _history(repository, revision, names)
 
@@ -401,10 +406,11 @@ def _read(fd, name):
         return None
 
 
-def _observations(repository, branches, revisions):
+def _observations(repository, branches, revisions, with_branch_names):
     if revisions:
+        names = _branch_names(repository) if with_branch_names else {}
         for revision in dict.fromkeys(revisions):
-            tip = _history(repository, revision, [])
+            tip = _history(repository, revision, names.get(revision, []))
             projects = list(_projects(repository, revision))
             if not projects:
                 raise ValueError(f'No committed Tuldok recipes, steps or benchmarks found at {revision}.')
@@ -547,11 +553,13 @@ def _save(path, fd, before, data, check):
         _publish(path, fd, before, encoded)
 
 
-def refresh(destination, roots, *, check=False, branches=False, revisions=()):
+def refresh(destination, roots, *, check=False, branches=False, revisions=(), with_branch_names=False):
     """Append new snapshots and resolve inventory links against all known projects."""
     path = Path(destination)
     if path.suffix != '.json':
         raise ValueError('Choose a .json file for the research library.')
+    if with_branch_names and not revisions:
+        raise ValueError('Use --with-branch-names with --revision to select specific commits.')
     if revisions:
         roots = list(roots)
         if branches or len(roots) != 1 or not (Path(roots[0]) / '.git').exists():
@@ -570,7 +578,8 @@ def refresh(destination, roots, *, check=False, branches=False, revisions=()):
         added, repositories, projects = [], 0, 0
         for repository in _repositories(map(Path, roots)):
             repositories += 1
-            for (revision, project, models, analysis, prior), tip in _observations(repository, branches, revisions):
+            observations = _observations(repository, branches, revisions, with_branch_names)
+            for (revision, project, models, analysis, prior), tip in observations:
                 projects += 1
                 _check(models)
                 identity = _identity(project['id'], models, analysis.get('analysisDigest'))

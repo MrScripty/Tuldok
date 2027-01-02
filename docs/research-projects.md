@@ -1491,9 +1491,29 @@ committed definitions without switching branches or touching local edits.
 It includes every eligible project at those commits. Compare the recorded
 project ID to the run, especially in a repository containing multiple
 projects. One missing commit or a selection with no study definitions
-stops the update. To record current branch names, run a separate
-`--branches` scan. The historical scan records parent commits and
+stops the update. The historical scan records parent commits and
 preserves previously observed names.
+
+### Refresh one known study with its branch names
+
+After committing a study you can keep its branch names searchable
+without inspecting the definitions on unrelated branches. Use the
+full commit ID you want to add. The preview exits with 3 for pending
+changes.
+
+```sh
+tu refresh-map "$LIBRARY" "$CHECKOUT" --revision "$COMMIT" --with-branch-names --check --json
+tu refresh-map "$LIBRARY" "$CHECKOUT" --revision "$COMMIT" --with-branch-names
+```
+
+This option lists local branch tips once and records every name pointing
+to a selected commit. The checkout must have at most 64 local branches
+and 64 KiB of branch listings. A commit between tips can have no names.
+Tags and remote-tracking refs are ignored. If a branch moves during
+the scan, the study still comes from the requested commit. Previously
+recorded names remain visible. Omit `--with-branch-names` to avoid
+collecting new names. Use `--branches` separately to discover other
+studies.
 
 A newly indexed revision can resolve an analysis source previously
 known only by project. An **Inventory revision** link identifies a
