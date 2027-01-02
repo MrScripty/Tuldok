@@ -1,5 +1,5 @@
 """Append newly observed Git recipe sets to a private research library snapshot."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import fcntl
 from graphlib import TopologicalSorter
 import hashlib
@@ -19,22 +19,63 @@ def _walk_error(error):
     raise error
 
 
+def _checkouts(root):
+    """Look ahead on slow directory walks. Only the caller reads Git or edits the Map."""
+    if (root / '.git').exists():
+        yield root
+        return
+
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Full, Queue
+    from threading import Event
+
+    pending = Queue(maxsize=128)
+    stopped = Event()
+
+    def send(path):
+        while not stopped.is_set():
+            try:
+                pending.put(path, timeout=0.05)
+                return
+            except Full:
+                pass
+
+    def discover():
+        try:
+            for current, directories, files in os.walk(root, onerror=_walk_error):
+                if stopped.is_set():
+                    return
+                if '.git' in directories or '.git' in files:
+                    directories.clear()
+                    send(Path(current))
+                else:
+                    directories[:] = sorted(d for d in directories if not d.startswith('.'))
+        finally:
+            send(None)
+
+    with ThreadPoolExecutor(1, thread_name_prefix='tuldok-map') as pool:
+        walk = pool.submit(discover)
+        try:
+            yield from iter(pending.get, None)
+            walk.result()
+        finally:
+            stopped.set()
+
+
 def _repositories(roots):
     seen = set()
     for root in roots:
         if root.is_symlink() or not root.is_dir():
             raise ValueError(f'Choose a trusted directory, not a link or missing path: {root}')
-        for current, directories, files in os.walk(root.resolve(), onerror=_walk_error):
-            path = Path(current)
-            if '.git' in directories or '.git' in files:
-                directories.clear()
-                if (path / '.git').is_symlink():
+        with closing(_checkouts(root.resolve())) as paths:
+            for path in paths:
+                if (path / '.git').is_symlink() or path.resolve() != path:
                     raise ValueError(f'Cannot inspect a linked .git entry at {path}.')
+                if not (path / '.git').exists():
+                    raise ValueError(f'Checkout disappeared during discovery at {path}.')
                 if path not in seen:
                     seen.add(path)
                     yield path
-            else:
-                directories[:] = sorted(d for d in directories if not d.startswith('.'))
 
 
 def _branch_names(repository):
@@ -567,7 +608,7 @@ def refresh(destination, roots, *, check=False, branches=False, revisions=(), wi
         if (not isinstance(revisions, (list, tuple)) or len(revisions) > 64
                 or not all(isinstance(r, str) and snapshot._COMMIT.fullmatch(r) for r in revisions)):
             raise ValueError('Choose up to 64 full Git commit IDs.')
-    with _locked(path.parent) as fd:
+    with _locked(path.parent) as fd, closing(_repositories(map(Path, roots))) as checkouts:
         before = _read(fd, path.name)
         data = _load(before)
         studies = data['studies']
@@ -576,7 +617,7 @@ def refresh(destination, roots, *, check=False, branches=False, revisions=(), wi
         repaired = set()
         updated = []
         added, repositories, projects = [], 0, 0
-        for repository in _repositories(map(Path, roots)):
+        for repository in checkouts:
             repositories += 1
             observations = _observations(repository, branches, revisions, with_branch_names)
             for (revision, project, models, analysis, prior), tip in observations:
