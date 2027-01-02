@@ -30,9 +30,9 @@ import threading
 import time
 
 from .memory import MemoryMeter
-from .work import PhaseSchedule, TrainingCost, WorkMeter
+from .work import OverheadTimer, PhaseSchedule, TrainingCost, WorkMeter
 
-__all__ = ['Logger', 'autolog', 'Autolog', 'WorkMeter', 'MemoryMeter', 'TrainingCost', 'PhaseSchedule']
+__all__ = ['Logger', 'autolog', 'Autolog', 'WorkMeter', 'OverheadTimer', 'MemoryMeter', 'TrainingCost', 'PhaseSchedule']
 __version__ = '1'
 
 DIRECTORY = 'training'

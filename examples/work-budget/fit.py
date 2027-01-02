@@ -2,11 +2,13 @@
 import argparse
 from pathlib import Path
 
-import torch
-from torch import nn
-from torch.nn import functional as F
+from tuldok_log import MemoryMeter, OverheadTimer, TrainingCost, WorkMeter
 
-from tuldok_log import MemoryMeter, TrainingCost, WorkMeter
+overhead = OverheadTimer()
+with overhead.measure('imports'):
+    import torch
+    from torch import nn
+    from torch.nn import functional as F
 
 WARMUP = 5
 
@@ -79,23 +81,25 @@ def main():
     args = parser.parse_args()
     if min(args.steps, args.batch, args.context) < 1:
         parser.error('Steps, batch size and context length must be positive.')
-    torch.set_num_threads(1)
-    torch.manual_seed(1729)
-    model = Decoder()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
-    offsets = torch.arange(args.context + 1)
+    with overhead.measure('setup'):
+        torch.set_num_threads(1)
+        torch.manual_seed(1729)
+        model = Decoder()
+        optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+        offsets = torch.arange(args.context + 1)
 
     def batch():
         starts = torch.randint(0, 256, (args.batch, 1))
         return (starts + offsets) % 256
 
-    for _ in range(WARMUP - 1):
-        update(model, optimizer, batch(), args.precision)
-    if args.memory:
-        with MemoryMeter(model, optimizer) as memory:
-            update(model, optimizer, batch(), args.precision, memory)
-    else:
-        update(model, optimizer, batch(), args.precision)
+    with overhead.measure('warmup'):
+        for _ in range(WARMUP - 1):
+            update(model, optimizer, batch(), args.precision)
+        if args.memory:
+            with MemoryMeter(model, optimizer) as memory:
+                update(model, optimizer, batch(), args.precision, memory)
+        else:
+            update(model, optimizer, batch(), args.precision)
     args.output.mkdir(exist_ok=True)
     schedule = {'validation': 40, 'snapshot': 100} if args.scheduled else None
     meter = WorkMeter('toy-decoder', 'tokens', batch_size=args.batch, schedule=schedule,
@@ -116,9 +120,10 @@ def main():
                 with path.open('wb') as stream:
                     torch.save(model.state_dict(), stream)
                 phase.retain(path.stat().st_size)
-    torch.save(model.state_dict(), args.output / 'weights.pt')
+    with overhead.measure('save'):
+        torch.save(model.state_dict(), args.output / 'weights.pt')
     print('Final loss', loss)
-    print(meter.publish())
+    print(meter.publish(overhead=overhead))
 
 
 if __name__ == '__main__':

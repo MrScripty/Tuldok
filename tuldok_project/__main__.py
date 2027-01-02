@@ -2571,6 +2571,18 @@ def _show_memory(report):
         print(line)
 
 
+def _outside_time(item):
+    profile = item.get('overhead')
+    if not profile:
+        return None
+    total = item['outside_ns'] / 1e9 if 'outside_ns' in item else item['outside_seconds']
+    details = [f"{name} {ns / 1e9:.5g} s" for name, ns in sorted(profile['sections_ns'].items())]
+    details.append(f"unassigned {profile['unassigned_ns'] / 1e9:.5g} s")
+    if profile['rounding_ns']:
+        details.append(f"rounding −{profile['rounding_ns']} ns")
+    return f"{total:.5g} s · " + " · ".join(details)
+
+
 def _show_run(row, event, folder):
     import shlex
     from . import builds
@@ -2596,6 +2608,8 @@ def _show_run(row, event, folder):
                          ('input wait', f"{w['data_wait_ns'] / 1e9:.5g} s"),
                          ('compute', f"{w['compute_ns'] / 1e9:.5g} s"),
                          ('8 h estimate', _capacity(work['overnight_units'], w['unit']))])
+            if outside := _outside_time(work):
+                rows.append(('outside training', outside))
             for name, p in w.get('phases', {}).items():
                 kept = _size(p['retained_bytes']) if p['retained_bytes'] is not None else 'unknown'
                 text = (f"{p['count']} observed in {p['elapsed_ns'] / 1e9:.5g} s, retained {kept}"
@@ -4396,6 +4410,12 @@ def _budget(arguments, dsn):
                      f"{w['data_wait_ns'] / 1e9:.4g} s", f"{w['compute_ns'] / 1e9:.4g} s",
                      _capacity(item['budget_units'], unit)))
     _columns(rows)
+    observations = list(result.get('verified') or [])
+    if result.get('actual'):
+        observations.append(result['actual'])
+    for item in [*result['runs'], *observations]:
+        if outside := _outside_time(item):
+            print(item['run'][:12], 'outside training', outside)
     if compute:
         print('Time and output estimates at the common training target')
     elif target:

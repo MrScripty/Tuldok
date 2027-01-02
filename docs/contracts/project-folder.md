@@ -6019,6 +6019,54 @@ No report gives no `work_report` key. A malformed report gives status
 a forecast. Device labels reflect the GPU request. Tuldok cannot verify
 the trainer's units, placement, synchronization or time boundaries.
 
+**Time outside training.** Use `OverheadTimer` to find out which costs
+might change on the next launch. Wrap tasks that finish before the first
+step or begin after the last step and any scheduled work.
+
+```python
+from tuldok_log import OverheadTimer, WorkMeter
+
+timer = OverheadTimer()
+with timer.measure("setup"):
+    model = make_model()
+with timer.measure("warmup"):
+    warm_up(model)
+meter = WorkMeter("decoder", "tokens")
+for _ in range(steps):
+    with meter.step() as step:
+        batch = next(batches)
+        step.compute(batch.numel())
+        update(model, batch)
+with timer.measure("save"):
+    save(model)
+meter.publish(overhead=timer)
+```
+
+This CPU example counts the fetch as input wait. For asynchronous
+work pass a device
+synchronization callback to `measure(..., synchronize=...)` and to
+`WorkMeter`. The timer calls it before starting and before stopping the
+clock. Use one writer and one to eight distinct identifier names. Avoid
+nesting. Discard the timer if a task fails. Publication checks for overlap
+with the entire training window, including gaps between updates.
+
+With the timer, `publish` returns and writes a `tuldok_work_profile_v1`
+object with exactly `format`, `window` (the ordinary v1 through v5 report)
+and `sections_ns` (names to nonnegative integer nanoseconds). The 4096-byte
+limit covers the entire object. Checkpoint windows and `summary()` stay
+unchanged. Handwritten durations are trainer declarations. The launcher
+checks that the window and all sections together fit the command time
+within 0.5 ms. An overclaim beyond that allowance invalidates the report.
+
+`tu run`, the workspace and `tu budget` display the breakdown. The saved
+work report and budget rows, including observed runs, carry an optional
+`overhead` object with `sections_ns`, `unassigned_ns` and `rounding_ns`.
+Subtract the window and sections from the rounded command duration.
+A positive balance is unassigned. A negative balance is reported as a
+positive rounding magnitude. Unassigned time can include interpreter
+startup, shutdown and unmeasured work. The forecast charges the original
+outside time once regardless of how much the timer covers.
+
 **Forecast model.** A measured report contains the original `window`,
 the requested `device`, `units_per_second`, `outside_ns`, `output_bytes`
 and `overnight_units`. Rate is units divided by the entire window.

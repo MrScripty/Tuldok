@@ -118,7 +118,7 @@ const block = () => evaluate(`(() => { const t = document.querySelector('#aside 
   recipe('trainer-live', 'Stand-in trainer, slowed', 'TRL', ['--steps', String(LIVE_STEPS), '--lr', '0.05', '--seed', '2', '--sleep', String(LIVE_SLEEP)]);
   fs.writeFileSync(path.join(code, 'pilot.py'), `import json, sys, time
 from pathlib import Path
-from tuldok_log import Logger, PhaseSchedule, TrainingCost, WorkMeter
+from tuldok_log import Logger, OverheadTimer, PhaseSchedule, TrainingCost, WorkMeter
 out = Path(sys.argv[1])
 batch = int(sys.argv[2])
 steps = json.loads(Path(sys.argv[3]).read_bytes())['updates']
@@ -135,8 +135,10 @@ with Logger(out) as log:
             with meter.phase('checkpoint') as saved:
                 (out / 'latest.bin').write_bytes(b'm' * 600_000)
                 saved.retain_total(600_000)
-meter.publish(step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
-(out / 'weights.json').write_text('1')
+timer = OverheadTimer()
+with timer.measure('write-model'):
+    (out / 'weights.json').write_text('1')
+meter.publish(overhead=timer, step_output_bytes=(out / 'training/metrics.jsonl').stat().st_size)
 `);
   const pilots = [['pilot', 1, 4], ['larger', 3, 4], ['observed', 1, 10], ['repeat-a', 1, 4],
     ['repeat-b', 1, 4], ['incomplete', 1, 1]];
@@ -397,6 +399,7 @@ with open("gpu.lock", "a") as slot:
     await load(width === 390 ? 'dark' : 'light', pilot);
     await click(byKey('budget-open')); await showForecast(1);
     assert.deepEqual(await cards(), [pilot]);
+    assert.match(await evaluate("document.querySelector('.budget-card').innerText"), /Outside training .*write-model .*unassigned /);
     assert.match(await readAside(), /Requested time exceeds the pilot wall limit/);
     await choose(byKey('budget-mode'), 'flops');
     await slide(byKey('budget-flops'), String(9007199254740993n * 12n));
@@ -492,6 +495,11 @@ with open("gpu.lock", "a") as slot:
     await slide(byKey('budget-id'), observed);
     await update(1);
     assert.ok((await readAside()).includes('Observed ') && (await readAside()).includes(observed));
+    const sections = await evaluate("document.querySelector('.budget-results').innerText");
+    assert.equal((sections.match(/Outside training .*write-model .*unassigned /g) || []).length, 2);
+    await evaluate(`Array.from(document.querySelectorAll('.budget-results span'))
+      .find(e => e.textContent.startsWith('Outside training ')).scrollIntoView({block:'start'})`);
+    await shot('budget-overhead-' + width);
     assert.match(await readAside(), /Measured window .*Outside window /);
     assert.match(await readAside(), /% of observed time/);
     await fits();
