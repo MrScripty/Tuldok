@@ -32,3 +32,18 @@ one math thread, 4 GiB memory, no swap, CUDA or database. Report a
 time advantage only for a median at least 10% below every alternative
 on both passes per project. Keep negative results. A reduction in
 verified requests alone is useful when it preserves all evidence.
+
+## Steering check before intervening
+
+On the two retained Steering cohort exports, the extra case for
+contiguous versus interleaved processing was p720304-482. All 24
+pairs of values matched the raw readings for three contrasts. The
+stored actions diverge at tick six on controllers 303 and 311.
+Only the controller getting a longer forecast coasted there. Check
+whether toggling that vehicle's forecast alone exchanges the two
+trajectories, including all ten commands and the exact cost. Keep
+the model, state, other 127 vehicles, their allocations and batch
+order unchanged. Replay both assignments on both copies. Reject the
+explanation if the ordinary replay differs, any other vehicle changes
+commands, or the forced action sequence or cost differs from the other
+layout. This is an explanation for one selected case.
