@@ -7835,7 +7835,8 @@ match each start to its faster version in the same evaluation.
 ```sh
 tu compare-saved-seeds "$PROJECT" "$copy" shift --arms signal clock \
   --metrics near reverse --paired-change within-arm \
-  --case-prefix base- 2048 --paired-prefix fast- --expect-inventory "$pin"
+  --case-prefix base- 2048 --paired-prefix fast- --expect-inventory "$pin" \
+  --limit 5 --follow
 ```
 
 Each prefix must select exactly 2,048 starts in this example. Use
@@ -7845,7 +7846,19 @@ in one pass. The difference is improvement on fast starts minus
 improvement on ordinary starts. A positive difference can mean a
 smaller loss. Check both improvements before choosing a policy.
 A winner change requires strictly opposite signs for the same fit.
-Case rankings and follow-up details still refer to the first prefix.
+
+Read the two rankings separately. The first lists ordinary starts
+where the second policy did worse. The matched ranking lists starts
+where the **benefit declined** at higher speed. Negative always means
+less benefit here, even for costs. For example, a saving that falls
+from 5 to 2 is a decline of 3 even though the second policy still wins.
+
+With `--follow`, each ranking follows its own five largest losses
+from the first metric pair through all requested pairs. With `--case`
+give a first-prefix ID such as `base-720601-100` to inspect that
+start in both rankings. The matched lines give both case IDs and
+each seed's improvements at the two speeds. The [steering replay](../plans/single-computer-ai-research/b101-case-effects.md)
+shows why the distinction matters.
 
 Positive mean improvement always favors the second policy. Individual
 case differences are raw after minus before. Check the printed better

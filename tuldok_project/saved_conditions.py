@@ -520,13 +520,13 @@ def _change_direction(doc, metrics, directions):
     return 1 if directions[metrics[0]] == 'higher' else -1
 
 
-def _relative_gain(before, after, control_before, control_after, direction):
+def _relative_cases(before, after, control_before, control_after, direction):
     if before.keys() != after.keys():
         raise ValueError('A paired change needs the same cases and group labels across both metrics.')
     # Preserve small changes even when subtracting two rounded arm gaps would erase them.
     gains = {key: direction*math.fsum((after[key], -before[key], control_before[key], -control_after[key]))
              for key in before}
-    return _mean(_case_means(gains))
+    return _case_means(gains)
 
 
 def _change_pairs(arms, metrics, mode, pairs):
@@ -643,6 +643,36 @@ def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids,
     return results
 
 
+def _paired_subsets(results, changes, secondary, differences, signs, cases, subset, limit, case_ids, follow):
+    """Follow the first contrast's largest losses of benefit, independently of the original losses."""
+    positions = {case: i for i, case in enumerate(cases)} if follow or case_ids else None
+    selected = case_ids
+    for row, pair in zip(results, changes, strict=True):
+        direction = signs[pair]
+        values = [direction*_mean(seed) for seed in secondary[pair]]
+        opposite = [i for i, (a, b) in enumerate(zip(row['by_seed'], values, strict=True))
+                    if a < 0 < b or b < 0 < a]
+        gaps = differences[pair]
+        ranking, _, ranked = _regressions(cases, gaps, 'higher', limit, None)
+        if positions is not None:
+            if follow and selected is None:
+                selected = [item['case'] for item in ranking['regressions']]
+            details = _seed_case_details(positions, selected, ranked, changes[pair], secondary[pair], gaps)
+            # The two levels are improvements. Only the four-reading difference is already oriented.
+            for item in details:
+                for key in ('baseline', 'candidate'):
+                    item[key] = [direction*x for x in item[key]]
+            ranking['case_details'] = details
+        items = ranking['regressions'] + ranking.get('case_details', [])
+        if hidden := ranking['seed_disagreement']['largest_hidden_loss']:
+            items.append(hidden)
+        for item in items:
+            item['paired_case'] = subset['paired_prefix'] + item['case'][len(subset['prefix']):]
+        difference = _seed_change([_mean(seed) for seed in gaps])
+        row['paired_subset'] = dict(**_seed_change(values), opposite_indices=opposite,
+                                    difference=dict(**difference, ranking=ranking))
+
+
 def _check_seed_metric_budget(seeds, arms, cases, metrics, limit):
     # Count the full panel even when only selected cases will be displayed.
     evaluations = seeds * arms
@@ -757,12 +787,13 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
                     changes[pair].append(_case_means(controls[after], controls[before]))
                     if matched:
                         left, right = counterparts[before], counterparts[after]
-                        secondary[pair].append(direction*_mean(_case_means(right, left)))
-                        differences[pair].append(_relative_gain(left, right, controls[before], controls[after],
-                                                                direction))
+                        secondary[pair].append(_case_means(right, left))
+                        differences[pair].append(_relative_cases(left, right, controls[before], controls[after],
+                                                                 direction))
                     continue
-                changes[pair].append(_relative_gain(candidate[before], candidate[after],
-                                                    controls[before], controls[after], direction))
+                gains = _relative_cases(candidate[before], candidate[after], controls[before], controls[after],
+                                        direction)
+                changes[pair].append(_mean(gains))
                 if within:
                     for label, panel in zip(arms[1:], (controls, candidate), strict=True):
                         delta = _case_means(panel[after], panel[before])
@@ -777,12 +808,8 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         if single:
             results = _single_arm_changes(changes, signs, cases, limit, retained, baseline, case_ids, follow)
             if matched:
-                for row, pair in zip(results, pairs, strict=True):
-                    values = secondary[pair]
-                    opposite = [i for i, (a, b) in enumerate(zip(row['by_seed'], values, strict=True))
-                                if a < 0 < b or b < 0 < a]
-                    row['paired_subset'] = dict(**_seed_change(values), opposite_indices=opposite,
-                                                difference=_seed_change(differences[pair]))
+                _paired_subsets(results, changes, secondary, differences, signs, cases, subset, limit,
+                                case_ids, follow)
         else:
             results = [_paired_change(pair, changes[pair], paired_change, within.get(pair)) for pair in pairs]
         if metric_pairs is None:

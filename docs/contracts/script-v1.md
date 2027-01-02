@@ -591,6 +591,8 @@ first = report["paired_change"]
 second = first["paired_subset"]
 print(first["mean"], second["mean"], second["difference"]["mean"])
 print([report["runs"][i]["seed"] for i in second["opposite_indices"]])
+for row in second["difference"]["ranking"]["regressions"]:
+    print(row["case"], row["paired_case"], row["mean"])
 ```
 
 Only `within-arm` accepts `paired_prefix`. Both disjoint prefixes must
@@ -599,9 +601,20 @@ and group labels. Each change gains a `paired_subset` containing the
 second improvement and its `difference` from the first. Both include
 `by_seed`, `mean` and `seed`. Tuldok combines the four readings per
 group before averaging, so subtracting rounded means can differ.
-`opposite_indices` excludes ties. Levels and rankings describe the
-first selection. Matching IDs cannot establish that the inputs really
-are comparable or that the observations are independent.
+`opposite_indices` excludes ties. The original levels and ranking still
+describe the first selection. Matching IDs cannot establish that
+the inputs are comparable or the observations independent.
+
+`paired_subset.difference.ranking` ranks negative changes in benefit
+by mean over fits, most negative first. Each case includes the first
+ID in `case` and the second in `paired_case`. The same `limit` applies
+to both rankings. For `case_details`, give first-prefix `case_ids`
+or use `follow=True` to follow the first pair's displayed benefit
+declines for every pair. This selection is separate from following
+the first pair's ordinary losses. Here `baseline` and `candidate`
+are per-seed improvements at the first and second prefixes respectively.
+`by_seed` uses the four original readings per group. Use it directly
+to avoid subtracting two rounded improvements.
 
 ## Compare paired improvements
 

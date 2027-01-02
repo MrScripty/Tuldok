@@ -971,7 +971,7 @@ def _parser(only=None):
     seeds.add_argument('--case-prefix', nargs=2, metavar=('PREFIX', 'COUNT'), action='append',
                        help='calculate results for exactly COUNT case IDs starting with PREFIX')
     seeds.add_argument('--paired-prefix', metavar='PREFIX', action='append',
-                       help='match another set by case suffix with --case-prefix and --paired-change within-arm')
+                       help='rank changes in benefit by matching suffixes with --case-prefix and --paired-change within-arm')
     seeds.add_argument('--paired-change', choices=['describe', 'by-arm', 'independent-seeds', 'within-arm'], action='append',
                        help='compare improvement on --metrics BEFORE AFTER or selected pairs with matching units. '
                             'within-arm compares outcomes on one arm (--arms SETTING VALUE). '
@@ -3977,6 +3977,17 @@ def _print_paired_subset(report, paired):
     if paired['opposite_indices']:
         names = ', '.join(str(report['runs'][i]['seed']) for i in paired['opposite_indices'])
         print(f"  Winner changed on seeds {names}")
+    ranking = paired['difference']['ranking']
+    print(f"  {ranking['regressed_cases']} cases with less improvement · negative means less benefit")
+    for item in ranking['regressions']:
+        print(f"  {item['case']!r} to {item['paired_case']!r} · {item['mean']:+.6g} · "
+              f"less on {item['worse']} of {len(report['runs'])} seeds")
+    _print_seed_disagreement(report['runs'], ranking, 'higher')
+    for item in ranking.get('case_details', []):
+        print(f"  Improvement on {item['case']!r} and {item['paired_case']!r}")
+        for run, first, second, gap in zip(report['runs'], item['baseline'], item['candidate'],
+                                           item['by_seed'], strict=True):
+            print(f"    seed {run['seed']} · {first:+.6g} to {second:+.6g} · difference {gap:+.6g}")
 
 
 def _switch_scores(report):
