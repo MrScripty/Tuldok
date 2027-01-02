@@ -965,7 +965,7 @@ def _parser(only=None):
     details.add_argument('--case', dest='case_ids', action='append', metavar='ID',
                          help='show both scores and differences by seed for a case on every metric, repeat for more')
     details.add_argument('--follow', action='store_true',
-                         help='show each displayed primary regression by seed across all requested metrics')
+                         help='show primary mean losses and the largest hidden loss by seed across metrics')
     seeds.add_argument('--seed-key', help='integer recipe setting to match on')
     seeds.add_argument('--reading-limit', type=int, action='append', metavar='N',
                        help='bound selected readings with --metrics (default 200,000, up to 1,000,000 total, '
@@ -3950,6 +3950,13 @@ def _print_seed_sensitivity(runs, counts):
     print(f"  Seed median {counts['median']:+.6g} · mean after omitting two seeds ranges from {bounds[0]} to {bounds[1]}")
 
 
+def _followed_cases(ranking):
+    yield from ranking.get('case_details', [])
+    if 'hidden_case_detail' in ranking:
+        print('  Largest loss hidden by the primary mean · same case across outcomes')
+        yield ranking['hidden_case_detail']
+
+
 def _print_within_arm(report, change):
     counts = change['seed']
     print(f"{report['arms'][1]} · {change['before']} to {change['after']} · mean improvement {change['mean']:+.6g}")
@@ -3962,7 +3969,8 @@ def _print_within_arm(report, change):
     print(f"  {ranking['regressed_cases']} cases worse on average · after minus before, {change['better']} is better")
     for row in ranking['regressions']:
         print(f"  {row['case']!r} · {row['mean']:+.6g} · worse on {row['worse']} of {len(report['runs'])} seeds")
-    for case in ranking.get('case_details', []):
+    _print_seed_disagreement(report['runs'], ranking, change['better'])
+    for case in _followed_cases(ranking):
         print(f"  Case {case['case']!r} · mean difference {case['mean']:+.6g}")
         for run, a, b in zip(report['runs'], case['baseline'], case['candidate'], strict=True):
             print(f"    seed {run['seed']} · {a:.6g} to {b:.6g}")
@@ -4019,7 +4027,7 @@ def _print_seed_comparison(report):
     if matrix:
         print(f"Validation design {report['design_path']} at {report['commit']} · compute compliance unchecked")
     baseline = report['arms'][0 if matrix else 1]
-    if matrix and any(row.get('case_details') for row in report['comparisons']):
+    if matrix and any(row.get('case_details') or 'hidden_case_detail' in row for row in report['comparisons']):
         fits = report['fit_inputs']['by_evaluation']
         for run in report['runs']:
             for arm, item in run['arms'].items():
@@ -4046,7 +4054,7 @@ def _print_seed_comparison(report):
         for item in row['regressions']:
             print(f"  {item['case']!r} · {item['mean']:+.6g} · worse on {item['worse']} of {len(report['runs'])} seeds")
         prefix = '' if matrix else report['arms'][0]+'='
-        for case in row.get('case_details', []):
+        for case in _followed_cases(row):
             rank = case['regression_rank']
             position = 'no mean loss' if rank is None else f'loss rank {rank}'
             print(f"  Case {case['case']!r} · {position} · mean {case['mean']:+.6g}")
@@ -4069,7 +4077,7 @@ def _print_paired_subset(report, paired):
         print(f"  {item['case']!r} to {item['paired_case']!r} · {item['mean']:+.6g} · "
               f"less on {item['worse']} of {len(report['runs'])} seeds")
     _print_seed_disagreement(report['runs'], ranking, 'higher')
-    for item in ranking.get('case_details', []):
+    for item in _followed_cases(ranking):
         print(f"  Improvement on {item['case']!r} and {item['paired_case']!r}")
         for run, first, second, gap in zip(report['runs'], item['baseline'], item['candidate'],
                                            item['by_seed'], strict=True):

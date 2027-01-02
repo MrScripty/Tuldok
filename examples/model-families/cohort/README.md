@@ -55,6 +55,23 @@ at least one controller for 90. On start 503 in panel 720303, cost
 rose by 0.000359 for seed 301 and fell by 0.001281 for seed 314.
 The other 22 tied. The mean suggests improvement.
 
+## How two controllers cancelled each other out
+
+The largest such loss occurred on start 482 in panel 720304.
+Controller 303 had four requests for a longer forecast at tick six
+in contiguous batches and three with round robin. Controller 311
+had three and six respectively. The cutoff was four. In each layout
+the controller getting the extra forecast coasted, then braked one
+tick later. Its cost was 0.0133684. The other braked immediately
+and paid 0.0153540. Changing layouts exchanged the two trajectories.
+The remaining 22 controllers tied, giving exactly zero average change.
+
+[We replayed the decision](../../../docs/plans/single-computer-ai-research/b103-hidden-loss.md)
+with the original trained weights. Changing only this vehicle's forecast
+allocation reproduced all ten commands and the cost of the other
+layout. The 127 other vehicles retained their commands and costs.
+This isolates the cause of the cancellation for this start.
+
 ## Repeat
 
 Use two separate trusted recoveries of Steering latency at f6c1a0cb

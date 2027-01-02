@@ -773,6 +773,16 @@ class Conditions(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('2 cases worse on at least one seed', result.stdout)
         self.assertIn("Case '1' · seed 2 · +3", result.stdout)
+        follow, = self.seeds(follow=True)['comparisons']
+        self.assertEqual(follow['case_details'], [])
+        self.assertEqual(follow.pop('hidden_case_detail'),
+                         dict(case='1', regression_rank=None, mean=-2, by_seed=[3, -7],
+                              baseline=[100, 100], candidate=[103, 93]))
+        self.assertNotIn('hidden_case_detail', row)
+        named, = self.seeds(case_ids=['2'])['comparisons']
+        self.assertNotIn('hidden_case_detail', named)
+        text = run(*args, '--follow', database=False).stdout
+        self.assertIn('seed 2 · arm=x 100 · arm=y 103 · difference +3', text)
         reverse, = self.seeds(arms=['arm', 'y', 'x'])['comparisons']
         self.assertEqual(reverse['regressed_cases'], 1)
         self.assertEqual(reverse['seed_disagreement']['largest_hidden_loss'],
@@ -998,6 +1008,24 @@ class Conditions(unittest.TestCase):
         self.assertIsNone(subset['mean_gain'])
         self.assertIsNone(subset['mean_loss'])
 
+    def test_within_arm_shows_scores_for_a_hidden_loss_with_no_mean_regression(self):
+        self.one_arm()
+        for data, gap in zip(self.files, [-4, 2], strict=True):
+            for row in data['values']:
+                row['value'] = 10 + (gap if row['metric'] == 'after' and row['case'] == '2' else 0)
+        self.save()
+        report = self.single(follow=True)
+        ranking = report['paired_change']['ranking']
+        self.assertEqual(ranking['case_details'], [])
+        self.assertEqual(ranking['hidden_case_detail'], dict(case='2', mean=-1., regression_rank=None,
+                         baseline=[10, 10], candidate=[12, 6], by_seed=[2, -4]))
+        args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'after',
+                '--arms', 'arm', 'y', '--paired-change', 'within-arm', '--follow')
+        text = run(*args, database=False)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn("Case '2' · seed 2 · +2", text.stdout)
+        self.assertIn('seed 9 · 10 to 6', text.stdout)
+
     def test_one_arm_weights_cases_equally_and_follows_declines(self):
         self.one_arm('higher')
         with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
@@ -1189,6 +1217,9 @@ class Conditions(unittest.TestCase):
         self.assertEqual(case['by_seed'], [1., -1.])
         self.assertEqual(ranking['seed_disagreement']['largest_hidden_loss'],
                          dict(case='base-1', paired_case='fast-1', mean=0., by_seed=[1., -1.]))
+        followed = self.single(case_subset=selection, follow=True)['paired_change']
+        self.assertNotIn('hidden_case_detail', followed['ranking'])
+        self.assertEqual(followed['paired_subset']['difference']['ranking']['hidden_case_detail'], case)
 
     def test_paired_prefix_direction_cli_and_winner_changes(self):
         selection = self.speed_panels('higher')
@@ -1534,6 +1565,12 @@ class Conditions(unittest.TestCase):
         self.assertEqual(b['regressions'][0]['case'], '1')
         self.assertEqual(b['case_details'], [dict(case='2', baseline=[10., 10.], candidate=[8., 12.],
                                                    by_seed=[-2., 2.], mean=0., regression_rank=None)])
+        self.assertNotIn('hidden_case_detail', b)
+        swapped = self.paired_metrics(['seconds', 'error'], limit=1, follow=True)
+        first, second = [metric['comparisons'][0] for metric in swapped['metrics']]
+        self.assertEqual(first['hidden_case_detail'], b['case_details'][0])
+        self.assertEqual(second['hidden_case_detail'], a['case_details'][0])
+        self.assertEqual([r['case'] for r in second['case_details']], ['1'])
         args = ('compare-saved-seeds', self.project, self.outputs, 'score', '--metrics', 'error', 'seconds',
                 '--arms', 'arm', 'x', 'y', '--limit', '1', '--follow', '--verify-inputs')
         answer = run(*args, '--json', database=False)
