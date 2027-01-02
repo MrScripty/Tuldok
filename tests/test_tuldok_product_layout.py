@@ -178,14 +178,14 @@ class Layout(unittest.TestCase):
                 self.recovery(**{'fill_missing_files': True, **options})
             self.assertFalse(self.target.exists())
         (self.fit/'weights').unlink()
-        original = saved_products._copy_verified
+        original = saved_products._copy_verified_sources
 
         def change(*args):
             original(*args)
             with (self.peer/'products.json').open('ab') as stream:
                 stream.write(b' ')
 
-        with patch.object(saved_products, '_copy_verified', change), self.assertRaisesRegex(v1.Error, 'changed'):
+        with patch.object(saved_products, '_copy_verified_sources', change), self.assertRaisesRegex(v1.Error, 'changed'):
             self.recovery(fill_missing_files=True)
         self.assertFalse((self.target/'products.json').exists())
 

@@ -267,13 +267,17 @@ def _publish(destination, project_id, rows, protected, *, inputs=None, before_pu
     inventory, raw = _export_inventory(project_id, rows, inputs)
     protected.extend(Path(row['directory']).resolve() for row in rows)
     with _destination(destination, protected, raw) as target:
-        _copy_verified(target, rows, lambda row: (row['directory'],))
+        _copy_verified(target, rows, lambda row: row['directory'])
         if before_publish is not None:
             before_publish()
     return inventory
 
 
-def _copy_verified(target, rows, sources):
+def _copy_verified(target, rows, source):
+    _copy_verified_sources(target, rows, lambda row: (source(row),))
+
+
+def _copy_verified_sources(target, rows, sources):
     """Copy from each resolved output directory and check against the requested run."""
     # Start shared data early without changing the requested inventory order.
     ordered = sorted(rows, key=lambda r: not r['reference'].startswith('datasets/'))

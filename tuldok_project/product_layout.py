@@ -132,23 +132,28 @@ def _recover(directory, destination, recover_from, expect_inventory, *, selectio
         if run not in present and run not in available:
             raise ValueError(f'Neither transfer contains run {run}.')
 
-    def sources(row):
+    def source(row):
         run = row['run_id']
         if run not in present:
-            return (peer / run,)
+            return peer / run
         if run in available:
-            if fill_missing_files:
-                return root / run, peer / run
             # Decide only between competing copies. Keep the comparison
             # on this thread while the export workers copy other runs.
             try:
                 saved_products._verify_run(root, row, ahead=integrity.ReadAhead(()))
             except (OSError, ValueError):
-                return (peer / run,)
-        return (root / run,)
+                return peer / run
+        return root / run
+
+    def fragments(row):
+        run = row['run_id']
+        return [base / run for base, names in ((root, present), (peer, available)) if run in names]
 
     with saved_products._destination(destination, [root, peer], content) as target:
-        saved_products._copy_verified(target, rows, sources)
+        if fill_missing_files:
+            saved_products._copy_verified_sources(target, rows, fragments)
+        else:
+            saved_products._copy_verified(target, rows, source)
         for path, expected, names in ((root, raw, present), (peer, other_raw, available)):
             if (folder.read_relative(path, saved_products.MANIFEST, saved_products.LIMIT) != expected
                     or set(os.listdir(path)) != names | {saved_products.MANIFEST}):
