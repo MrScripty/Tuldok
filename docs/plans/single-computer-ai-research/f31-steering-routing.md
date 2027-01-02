@@ -45,3 +45,17 @@ Check reflections outside timing. Require identical decision evidence
 and distinct fit and evaluation IDs across copies. Do not schedule
 training or evaluations. Preserve the raw observations, project parent,
 Map links, replay instructions and refused mismatches.
+
+## Additional calculation after seeing the costs and times
+
+Short and deep span a larger cost range than the improvement from
+routing. For a simpler comparison, use deep on two of four panels
+and short on the other two. Try every pair, keeping the same panel
+choice for every controller. Count network calls and rows. Use the
+recorded costs and median times of complete batches, charge no
+calibration to either side, and give the assigned policy its original
+choice for free. Report whether all six mixtures cost less and use
+less wall and thread time in both passes. Check sensitivity to omitting
+each controller. This is a retrospective calculation on recorded
+batches. It excludes dispatch overhead and cannot establish how
+running a mixed policy would affect timing. Do not choose a best pair.
