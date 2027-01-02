@@ -388,7 +388,9 @@ or `follow=True` for the first `limit` regressions per candidate.
 Either adds `case_details` to each comparison. Each row gives the
 case, its one-based `regression_rank` across all losses (`None` if
 it did not regress), the `mean` change and three arrays in seed
-order, `baseline`, `candidate` and `by_seed`.
+order, `baseline`, `candidate` and `by_seed`. With `follow=True`, also
+look for [hidden_case_detail](#follow-individual-cases) on each
+comparison, even when its list of mean losses is empty.
 
 The `by_seed` differences follow `runs` order and subtract the
 control from each candidate. Matched readings are averaged within
@@ -538,6 +540,15 @@ candidate minus baseline over paired readings within each seed.
 Subtracting displayed means can give a different result through
 rounding. The `mean` weights seeds equally.
 
+With `follow=True`, a candidate can lose on an individual seed
+even when its mean improves or ties for that case. If this happens
+on the first metric, `hidden_case_detail` gives one extra row in
+the same format on every metric. It follows the first metric's
+`seed_disagreement["largest_hidden_loss"]` by case ID. Its rank
+on a later metric can be different. It leaves `case_details` and
+the mean-loss limit unchanged. The key is absent with named cases,
+without selection and when no primary case qualifies.
+
 ## Compare policies within the same fits
 
 When a benchmark covers one training arm and scores several policies
@@ -591,7 +602,10 @@ including when lower is better. With `case_ids` or `follow=True` the
 ranking also includes `case_details` where baseline means before and
 candidate means after. Explicit `metric_pairs` return `paired_changes`
 in request order. Follow uses the same cases from the first pair for
-every pair. See [the command example](project-folder.md#did-the-same-trained-models-do-better-under-a-different-policy).
+every pair, including the separate `hidden_case_detail` when present.
+For paired prefixes the difference ranking selects its own hidden
+case from the first pair and gives both improvements in seed order.
+See [the command example](project-folder.md#did-the-same-trained-models-do-better-under-a-different-policy).
 
 To measure how the policy effect changes under another condition,
 pair two sets of cases within each evaluation.

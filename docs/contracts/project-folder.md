@@ -7704,8 +7704,9 @@ differences](script-v1.md#recover-a-saved-matrix-comparison).
 
 Add `--case ID` for a particular validation case. Repeat it for up to
 200 distinct IDs, including cases that improved. Alternatively, add
-`--follow` to inspect each candidate's displayed regressions. A
-candidate with no losses has an empty selection. Both options show
+`--follow` to inspect each candidate's displayed regressions and the
+largest [loss hidden by averaging](#follow-a-case-across-seeds-and-metrics)
+when present. Both options show
 each seed's scores and signed difference, with evaluation and fit
 IDs for the arms in the design. A named case keeps its full rank
 even outside the displayed list.
@@ -7834,7 +7835,10 @@ tu compare-saved-seeds "$PROJECT" "$copy" span-validation nll \
 
 `--follow` takes each candidate's displayed mean losses on the first
 metric and follows those cases in order across all requested metrics.
-A candidate with no primary losses has an empty selection. To inspect
+It also shows both scores for the largest individual loss on a case
+that tied or improved on the first metric across seeds. This extra
+case stays separate from the mean ranking and follows the same ID
+across outcomes. It can appear even with zero mean losses. To inspect
 particular cases regardless of rank, replace `--follow` with one or
 more `--case ID` options (1 to 200 distinct IDs). For example, inspect
 one scene across four outcomes in the JEPA study.
@@ -8009,7 +8013,9 @@ less benefit here, even for costs. For example, a saving that falls
 from 5 to 2 is a decline of 3 even though the second policy still wins.
 
 With `--follow`, each ranking follows its own five largest losses
-from the first metric pair through all requested pairs. With `--case`
+from the first metric pair through all requested pairs. Each also
+follows its own largest loss hidden by the first pair's mean, if any.
+With `--case`
 give a first-prefix ID such as `base-720601-100` to inspect that
 start in both rankings. The matched lines give both case IDs and
 each seed's improvements at the two speeds. The [steering replay](../plans/single-computer-ai-research/b101-case-effects.md)
