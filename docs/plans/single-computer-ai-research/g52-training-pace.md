@@ -71,3 +71,51 @@ and use the same thresholds, without changing the window or selecting a
 winner. Require an identical final model by tensor content, exact traces,
 both estimates captured during training and independent reconstruction
 from the step clocks. Recheck the browser when the windows diverge.
+
+### Results from the second fit
+
+Both forecasts met the threshold at all three readings on this fit.
+The first fit still fails the original test. A researcher can use the
+difference between windows to check for shifts in rate. Agreement
+between windows gives no guarantee of future speed.
+
+| Second CPU step | Actual | Recent | From first reading |
+| ---: | ---: | ---: | ---: |
+| 192 | 19.40 | 17.89 (−7.76%) | 18.47 (−4.80%) |
+| 384 | 12.71 | 11.91 (−6.27%) | 12.85 (+1.15%) |
+| 576 | 6.37 | 6.44 (+1.09%) | 6.40 (+0.36%) |
+
+The fits used the same committed project at `5ff0f3f9`, one CPU math
+thread, CUDA hidden and 6 GiB per job. Other work ran on the host.
+The 370,176-parameter BF16 model used seed 17 and 256 tokens per
+step. Both fits produced byte-identical training traces, final weights
+and step 744 state. Their receipts identify different runs. Each
+recorded 31 saves. Time measured in compute fell from 24.822 to
+23.833 seconds while time saving changed from 1.392 to 1.388 seconds.
+Compute accounts for most of the change in logged duration from
+26.539 to 25.572 seconds. These observations cannot identify the
+underlying cause or establish GPU forecasting accuracy.
+
+## Reproduce the comparison
+
+Run `python docs/plans/single-computer-ai-research/g52_check.py`
+with assertions enabled. The [readings](g52-readings.json) contain
+the first and last metric clocks, the start of each recent window and
+the forecasts recorded at its end. The last two fits used separate
+databases. The client polled the existing `training` operation with
+inspect access every 80 ms plus request time to sample these short
+fits. The workspace keeps its ordinary refresh period.
+
+To repeat on new work, prepare the [quick decoder](../../../examples/byte-decoder/README.md)
+with `steps` set to 766 and `save_every` to 24 in the recipe before
+committing. Two warmup updates bring the target to 768. Build
+`recipes/decoder` in fresh storage. Capture `last_step`, `last_time`
+and `pace` at each quarter. Subtract each reading's `last_time` from
+that of the last step to obtain the observed remaining time.
+
+The local archive `training-pace-2027-01-01` retains both projects,
+the Git bundle, products, database dumps, observer and replay scripts.
+Both databases restored separately and returned the completed runs.
+Replaying the original logs up to each of the nine readings matched
+all captured projections. Only the historical G51 replay needed a
+target supplied in scratch metadata.
