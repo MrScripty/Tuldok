@@ -452,6 +452,98 @@ class Refresh(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['added'], [])
         self.assertEqual(self.path.read_bytes(), saved)
 
+    def test_scan_overlaps_git_without_reordering_or_missing_a_linked_worktree(self):
+        from threading import Event
+        other = self.root/'linked'
+        self.git('worktree', 'add', '-q', '--detach', str(other))
+        (other/'note').write_text('a later commit')
+        commit(other, 'new worktree revision')
+        entered, found = Event(), Event()
+        original = maps._observations
+        walk = maps.os.walk
+        seen = []
+
+        def watching(*args, **kwargs):
+            for row in walk(*args, **kwargs):
+                if Path(row[0]) == other:
+                    self.assertTrue(entered.wait(3))
+                    found.set()
+                yield row
+
+        def inspect(repo, *args):
+            seen.append(repo)
+            entered.set()
+            self.assertTrue(found.wait(3), 'the next checkout must be discoverable during the first Git read')
+            yield from original(repo, *args)
+
+        with patch.object(maps.os, 'walk', watching), patch.object(maps, '_observations', inspect):
+            report = maps.refresh(self.path, [self.root, other], branches=True)
+        self.assertEqual(seen, [self.repo, other])
+        self.assertEqual(report['repositories'], 2)
+        rows = json.loads(self.path.read_bytes())['studies']
+        self.assertEqual([r['revision'] for r in rows], [self.git('rev-parse', 'HEAD'),
+                         subprocess.check_output(['git', '-C', other, 'rev-parse', 'HEAD'], text=True).strip()])
+
+    def test_late_discovery_failure_discards_already_read_projects(self):
+        def broken(root, onerror):
+            yield str(self.repo), ['.git'], []
+            onerror(PermissionError('unreadable collection'))
+
+        self.update()
+        before = self.path.read_bytes()
+        self.git('branch', 'second-name')
+        with patch.object(maps.os, 'walk', broken), self.assertRaisesRegex(PermissionError, 'unreadable'):
+            maps.refresh(self.path, [self.root], branches=True)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_failed_git_read_stops_a_full_path_queue_and_joins_before_unlocking(self):
+        from threading import Event
+        filled, stopped = Event(), Event()
+
+        def many(root, onerror):
+            try:
+                yield str(self.repo), ['.git'], []
+                for i in range(1000):
+                    if i == 128:
+                        filled.set()
+                    yield str(self.root/str(i)), ['.git'], []
+                self.fail('continued walking after the reader stopped')
+            finally:
+                stopped.set()
+
+        def refuse(*args):
+            self.assertTrue(filled.wait(3))
+            raise ValueError('unreadable checkout')
+
+        with patch.object(maps.os, 'walk', many), patch.object(maps, '_observations', refuse):
+            with self.assertRaisesRegex(ValueError, 'unreadable checkout'):
+                self.update()
+        self.assertTrue(stopped.is_set())
+        self.assertFalse(self.path.exists())
+        self.assertEqual(self.update()['studies'], 1)
+
+    def test_recheck_queued_path_for_redirection_or_disappearance_before_git(self):
+        queued = self.root/'later'
+        queued.mkdir()
+        original = maps._observations
+
+        def iter_paths():
+            yield self.repo
+            yield queued
+
+        def move(repo, *args):
+            self.assertEqual(repo, self.repo)
+            if redirect:
+                (queued/'.git').symlink_to(repo/'.git')
+            yield from original(repo, *args)
+
+        for redirect in (False, True):
+            with self.subTest(redirect=redirect), patch.object(maps, '_checkouts', return_value=iter_paths()), \
+                    patch.object(maps, '_observations', move):
+                with self.assertRaisesRegex(ValueError, 'linked|disappeared'):
+                    self.update()
+                self.assertFalse(self.path.exists())
+
     def test_one_commit_even_when_a_branch_arrives_during_the_read(self):
         required = snapshot.ProjectDocuments.required
 
