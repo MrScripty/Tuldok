@@ -172,6 +172,46 @@ class PlumeWorld(unittest.TestCase):
                                  affected)
             self.assertFalse(model.net._forward_hooks)
 
+    def test_equal_windows_guide_only_previous_densities_and_share_prefixes(self):
+        torch = self.torch
+        self.addCleanup(torch.set_rng_state, torch.get_rng_state())
+        model = self.transport.Transport(4, False)
+        frames, actions = self.sim.simulate([33])
+        x, commands = [torch.from_numpy(a).flatten(0, 1) for a in (frames, actions)]
+        with torch.inference_mode():
+            for parameter in model.parameters():
+                parameter.zero_()
+            free = model.rollout(x[:, 0], commands)
+            _, fixed = self.diagnose.guided_routes(model, x, commands, free, windows=True)
+            for endpoint in fixed.values():
+                self.assertTrue(torch.equal(endpoint, free[:, -1]))
+            for layer in (0, 2, 4):
+                model.net[layer].weight[0, 0] = 3
+            free = model.rollout(x[:, 0], commands)
+            calls = []
+            with model.net.register_forward_hook(lambda *_: calls.append(1)):
+                teacher, result = self.diagnose.guided_routes(model, x, commands, free, windows=True)
+            self.assertEqual(len(calls), 48 + 40 + 32 + 24 + 16 + 8)
+            original, whole = self.diagnose.guided_routes(model, x, commands, free)
+            self.assertTrue(torch.equal(original, teacher))
+            for name in whole:
+                self.assertTrue(torch.equal(result[name], whole[name]))
+            windows = ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48']
+            self.assertEqual(set(result) - set(whole), set(windows))
+            self.assertTrue(torch.equal(result['1-8'], result['prefix']))
+            for k in [7, 8, 15, 16, 23, 24, 31, 32, 39, 40, 47, 48]:
+                changed = x.clone()
+                changed[:, k] += 1
+                _, other = self.diagnose.guided_routes(model, changed, commands, free, windows=True)
+                affected = [name for name in windows if not torch.equal(result[name], other[name])]
+                self.assertEqual(affected, windows[k // 8:k // 8 + 1])
+            self.assertFalse(model.net._forward_hooks)
+
+            _, summary, _ = self.diagnose.score(model, frames, actions, windows=True)
+            self.assertEqual(set(summary['routing']), {'free', *result})
+            for name in windows:
+                self.assertEqual(summary['routing'][name].shape, (1, 2))
+
     def test_guidance_report_pairs_commands_and_omits_whole_families(self):
         np = self.np
         scores = dict(from_step=6, to_step=10, seed=7, torch='test', inference='CPU FP32',
@@ -194,6 +234,23 @@ class PlumeWorld(unittest.TestCase):
             self.diagnose.routing_report([33, 50], endpoints, dict(scores, endpoint_change=0))
         with self.assertRaisesRegex(ValueError, 'distinct'):
             self.diagnose.routing_report([33, 33], endpoints, scores)
+
+        self.assertNotIn('fork_contrast', report)
+        for values in endpoints.values():
+            for start in range(1, 49, 8):
+                values[f'{start}-{start + 7}'] = values['prefix'].copy()
+        # Two family contrasts of +0.5 and -0.25. Omitting one reverses the mean.
+        endpoints[10]['9-16'] = np.array([[0.25, 1.25], [1.25, 1.75]])
+        contrast = self.diagnose.routing_report([33, 50], endpoints, scores)['fork_contrast']
+        self.assertEqual(contrast['mean'], 0.125)
+        self.assertEqual(contrast['by_command'], [0.5, -0.25])
+        self.assertEqual(contrast['by_family'], {'33': 0.5, '50': -0.25})
+        self.assertEqual(contrast['without_family'], {'33': -0.25, '50': 0.5})
+        self.assertFalse(contrast['stable'])
+        endpoints[10]['9-16'] = np.ones((2, 2))
+        contrast = self.diagnose.routing_report([33, 50], endpoints, scores)['fork_contrast']
+        self.assertTrue(contrast['stable'])
+        self.assertEqual(contrast['positive'], 2)
 
     def test_mass_budget_tracks_all_periodic_sources_in_both_rules(self):
         torch, np = self.torch, self.np

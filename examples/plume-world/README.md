@@ -431,6 +431,24 @@ routing than under full guidance. Each `without_family` recomputes
 that effect with both commands for that scene removed. Ordinary
 forecast scores and the viewer stay unchanged.
 
+### Compare equal periods of feedback
+
+Use `--feedback-windows` to include the four comparisons above and
+guide one eight-step window at a time. Each starts from the ordinary
+forecast. Once guidance stops, the model uses its own predictions
+again. Read each row as the final error at step 48, even if the
+intervention ended earlier. The first window repeats the prefix.
+
+To check whether feedback matters especially when commands diverge,
+look at `fork_contrast` in `routing.json`. Subtract the late minus
+early gap under guidance at steps 9–16 from the gap under guidance
+at steps 1–8. A positive value means the later checkpoint caught up
+more with guidance just after the fork. Check the absolute errors
+too. A narrower gap can mean the earlier model got worse. The
+`stable` flag requires both command means and every omission of one
+family to have the same strict sign. It does not test significance.
+See the [worked example](../../docs/plans/single-computer-ai-research/s10-plume-windows.md).
+
 ### Inspect the checkpoint comparison
 
 Open `comparison.html` to compare the selected restore point with the
