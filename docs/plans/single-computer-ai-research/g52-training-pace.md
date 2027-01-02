@@ -131,3 +131,32 @@ short to use for an interactive accuracy claim. The projection cleared
 at step 16 and the failed parent gave none. The workspace uses its
 millisecond and microsecond formatter for short projections so a small
 positive duration no longer rounds to zero seconds.
+
+## Full decoder continuation protocol
+
+The G52 decoder now passes an absolute target to the logger. This
+edits the trainer source, which participates in the checkpoint key.
+Test 20e99204 on CPU with one math thread, CUDA hidden, 5 GiB per
+training job and no swap. Run the [R39 stop during a save](r39-stop-during-save.md)
+at step 24. Require restoration of that step, no gap and exact agreement
+with 48 direct PyTorch updates on data, training trace, weights,
+validation and case ranking. Both resumed and uninterrupted runs must
+use the new trainer. This does not test migration of earlier states.
+
+An exploratory read of a combined G50 and G52 run showed a projection
+starting from the first child step. Check the G52 branch separately
+through the service. Poll with inspect access every 0.5 s plus request
+time. Take the first reading at or after each of steps 30, 36 and 42
+before the next boundary. Require a cancelled parent with no remaining
+time, a child whose estimates use only intervals starting at step 25,
+an absolute target of 48 and no time left on completion. Compare each
+estimate with the actual remaining time to step 48 on the child clock.
+Retain the 15% error threshold for all three readings and report misses.
+This is one interrupted run under shared CPU load.
+
+Separately repeat the eight 50,563,072-parameter CPU comparisons with
+and without activation recomputation. Require exact L4 scientific
+outputs, including the prediction traces, and matching checkpoints
+within each mode across direct and managed runs. The trainer key
+must change relative to L4 in both modes. These are correctness
+checks only.
