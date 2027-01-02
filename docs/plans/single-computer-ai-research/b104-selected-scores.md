@@ -149,3 +149,21 @@ run_comparison "$p/b104_replay.py" "$WORK/prior" "$GATE" >"$WORK/scores.jsonl"
 sed 's/len(before) == 7/len(before) == 5/' "$p/b95_replay.py" >"$WORK/pilots.py"
 run_comparison "$WORK/pilots.py" "$WORK/prior" "$B42" "$CLONES" >"$WORK/pilots.jsonl"
 ```
+
+## Independent checks
+
+All 455 tests across 16 modules passed in four isolated PostgreSQL
+databases. A separate seeded check compared 4,000 inputs with the
+original validator. There were 1,133 valid inputs and 2,867 invalid
+ones. Retaining all metrics, only seconds and only RMSE yielded
+12,000 matches including field order, normalized group text and
+error locations. Keep the failing and corrected checks in the
+local comparison-inventory-2027-01-01 archive.
+
+A local integration with [the hidden loss change](https://github.com/MrScripty/Tuldok/pull/767)
+at a389d216 passed 26 checks and reproduced all eight steering
+interventions byte for byte. The [grouped JEPA check](a79_jepa.py)
+at 5d24de06 covered both archived copies, 12 paired seeds and
+64 scenes. The earlier reader, this change and their integration
+with the hidden loss study printed identical results for pooled
+error, density, magnitude and their interaction.
