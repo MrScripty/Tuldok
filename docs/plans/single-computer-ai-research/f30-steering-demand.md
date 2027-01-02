@@ -57,3 +57,15 @@ Require both copies to agree on all decisions, traces, model tensors
 and costs with distinct run IDs. Verify saved exports against independent
 inventory digests and Tuldok's within-fit comparisons. Replan for zero
 builds. Retain the source, evidence, backup and parent links on the Map.
+
+### Frozen assignment before the outcome build
+
+Both calibration copies chose 402, 401, 409, 424, 418, 404, 405
+and 410 in that order. Seeds 410 and 419 tied at 24 changes for
+the last place. The lower seed won. All 24 fit traces and weights
+matched byte for byte between copies with distinct run IDs. The
+project revision is 8b4bf786. SHA-256 of each frozen assignment
+including its inventory identity and producers follows.
+
+* Study `4fa6e82f5c87c4fdfab5878f88472d69073340ab6aefe054dfeff86490d2ad63`
+* Replay `8c1edcf13ce945e2305dd6f44c5143ed43723d71b7d601c6fd6a8ce174a997bc`
