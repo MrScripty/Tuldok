@@ -809,6 +809,8 @@ def _parser(only=None):
     restore.add_argument('--json', action='store_true', help='print the verified original inventory')
     subset = commands.add_parser('select-products', help='copy saved runs including private files')
     for command in (restore, subset):
+        command.add_argument('--fill-missing-files', action='store_true',
+                             help='with --recover-from, keep original files and fill only absent paths from COPY')
         command.add_argument('--recover-from', action='append', metavar='COPY',
                              help='recover missing or damaged runs from another transfer (requires --expect-inventory)')
         command.add_argument('--expect-inventory', action='append', metavar='SHA256',
@@ -2421,7 +2423,8 @@ def _saved_products(arguments, selection=None):
         if arguments.command in ('restore-products', 'select-products'):
             if any(len(value or []) > 1 for value in (arguments.recover_from, arguments.expect_inventory)):
                 raise ValueError('Supply --recover-from and --expect-inventory exactly once for recovery.')
-            recovery = dict(recover_from=arguments.recover_from[0] if arguments.recover_from else None,
+            recovery = dict(fill_missing_files=arguments.fill_missing_files,
+                            recover_from=arguments.recover_from[0] if arguments.recover_from else None,
                             expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
             path = arguments.save_to
         if arguments.command == 'restore-products':
@@ -2429,7 +2432,7 @@ def _saved_products(arguments, selection=None):
             inventory = product_layout.restore(arguments.directory, path, **recovery)
         elif arguments.command == 'select-products':
             if arguments.link_runs:
-                if arguments.recover_from or arguments.expect_inventory:
+                if arguments.recover_from or arguments.expect_inventory or arguments.fill_missing_files:
                     raise ValueError('Use --link-runs on a complete export without recovery options.')
                 return _link_saved_runs(arguments)
             if arguments.benchmark and len(arguments.benchmark) != 1:

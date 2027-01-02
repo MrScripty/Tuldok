@@ -997,12 +997,12 @@ def recover_project(archive, destination, *, expect, dsn=None, source_only=False
     return recovery.recover(archive, destination, expect, dsn)
 
 
-def restore_products(directory, destination, *, recover_from=None, expect_inventory=None):
+def restore_products(directory, destination, *, recover_from=None, expect_inventory=None, fill_missing_files=False):
     """Restore a Git layout or recover a pinned saved export from two incomplete transfers."""
     from . import product_layout
     try:
         return product_layout.restore(directory, destination, recover_from=recover_from,
-                                      expect_inventory=expect_inventory)
+                                      expect_inventory=expect_inventory, fill_missing_files=fill_missing_files)
     except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot restore products: {exc}', 'invalid') from exc
 
@@ -1017,13 +1017,13 @@ def link_saved_runs(project, directory, history, destination):
 
 
 def select_saved_products(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None,
-                          recover_from=None, expect_inventory=None):
+                          recover_from=None, expect_inventory=None, fill_missing_files=False):
     """Copy and verify complete selected saved runs offline, including any private files."""
     from . import saved_products
     try:
         return saved_products.select(directory, destination, runs=runs, recipes=recipes,
                                      with_inputs=with_inputs, benchmark=benchmark, recover_from=recover_from,
-                                     expect_inventory=expect_inventory)
+                                     expect_inventory=expect_inventory, fill_missing_files=fill_missing_files)
     except (OSError, TypeError, ValueError, RecursionError, folder.Unsafe) as exc:
         raise Error(f'Cannot select saved products: {exc}', 'invalid') from exc
 
@@ -1470,7 +1470,7 @@ def capabilities():
             'followup_from_study': True,
             'select_saved_products': {'python': 'select_saved_products',
                                       'cli': 'tu select-products DIRECTORY --benchmark NAME --save-to NEW',
-                                      'recovery_arguments': ['recover_from', 'expect_inventory'],
+                                      'recovery_arguments': ['recover_from', 'expect_inventory', 'fill_missing_files'],
                                       'selectors': ['benchmark', 'recipes', 'runs'], 'with_inputs_default': False,
                                       'requires_database': False, 'executes_project_code': False,
                                       'writes_private_copy': True},
@@ -1547,7 +1547,7 @@ def capabilities():
                                             'requires_database_for_save': True, 'create_only': True}},
             'product_layout': {'python': 'save_product_layout', 'cli': 'tu verify-products --layout',
                                'restore_python': 'restore_products', 'restore_cli': 'tu restore-products',
-                               'recovery_arguments': ['recover_from', 'expect_inventory'],
+                               'recovery_arguments': ['recover_from', 'expect_inventory', 'fill_missing_files'],
                                'requires_database': False, 'executes_project_code': False},
             'sweeps': {'python': 'sweeps', 'cli': 'tu sweep', 'operation': 'sweeps',
                        'requires_database': True, 'executes_project_code': False},
