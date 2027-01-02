@@ -727,6 +727,8 @@ def _parser(only=None):
     source.add_argument('study', help='entry ID in the saved map')
     source.add_argument('bundle', help='trusted local Git bundle containing the recorded commit and its history')
     source.add_argument('destination', help='new local checkout directory')
+    source.add_argument('--expect', metavar='SHA256',
+                        help='verify a private copy against the separately saved SHA-256 of the entire Git bundle')
     source.add_argument('--keep-branches', action='store_true',
                         help='keep all local branches and tags from the trusted bundle for future backups')
     source.add_argument('--json', action='store_true', help='print the manifest path, revision and project ID')
@@ -6687,7 +6689,7 @@ def main(argv=None):
         from . import v1
         try:
             result = v1.restore_study(arguments.map, arguments.study, arguments.bundle, arguments.destination,
-                                      keep_branches=arguments.keep_branches)
+                                      keep_branches=arguments.keep_branches, expect=arguments.expect)
         except v1.Error as exc:
             print(str(exc), file=sys.stderr)
             return 1
@@ -6695,6 +6697,8 @@ def main(argv=None):
             _json(result)
         else:
             print(f"Restored source at {result['revision']}. Open {result['manifest']} in the project picker.")
+            if arguments.expect is not None:
+                print(f"Verified bundle SHA-256 {result['bundle_sha256']}.")
             if arguments.keep_branches:
                 print(f"Kept local branches and tags. Current branch is {result['branch']}.")
             print('Runs, weights, data outside Git and environment connections remain separate.')

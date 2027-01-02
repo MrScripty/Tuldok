@@ -1,4 +1,5 @@
 """An annotated bundle can contain the earlier measured recipe set as a parent."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -40,6 +41,55 @@ class Restore(unittest.TestCase):
 
     def git(self, *args, repo=None):
         return subprocess.check_output(['git', '-C', repo or self.source, *args], text=True).strip()
+
+    def test_require_the_selected_bundle_even_if_another_contains_the_same_revision(self):
+        self.git('branch', 'experiment')
+        full = self.root/'with branches.bundle'
+        self.git('bundle', 'create', full, 'HEAD', '--branches')
+        digest = hashlib.sha256(full.read_bytes()).hexdigest()
+        # A commit check alone accepts the original HEAD-only bundle.
+        restored = v1.restore_study(self.library, self.entry['id'], self.bundle, self.root/'legacy',
+                                    keep_branches=True)
+        self.assertEqual(restored['revision'], self.entry['revision'])
+        self.assertNotIn('bundle_sha256', restored)
+        self.assertEqual(self.git('branch', '--list', 'experiment', repo=self.root/'legacy'), '')
+
+        args = ['restore-study', self.library, self.entry['id'], self.bundle, self.target,
+                '--keep-branches', '--expect', digest, '--json']
+        refused = run(*args, database=False)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn('bundle SHA-256', refused.stderr)
+        self.assertFalse(self.target.exists())
+        args[3] = full
+        done = run(*args, database=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)['bundle_sha256'], digest)
+        self.assertEqual(self.git('rev-parse', 'experiment', repo=self.target), self.entry['revision'])
+
+    def test_malformed_or_wrong_bundle_pin_stops_before_git(self):
+        with patch('tuldok_project.study_sources._checkout', side_effect=AssertionError):
+            for bad in (True, 0, '', 'a'*63, 'x'*64, 'a'*64):
+                with self.subTest(bad=bad), self.assertRaisesRegex(v1.Error, 'bundle SHA-256'):
+                    v1.restore_study(self.library, self.entry['id'], self.bundle, self.target, expect=bad)
+                self.assertFalse(self.target.exists())
+        self.assertEqual(set(self.root.iterdir()), {self.library, self.bundle, self.source})
+
+    def test_pin_uses_private_bytes_even_if_original_changes_before_git(self):
+        from tuldok_project import study_sources
+        checkout = study_sources._checkout
+        digest = hashlib.sha256(self.bundle.read_bytes()).hexdigest()
+
+        def replace(root, bundle, *args, **kwargs):
+            self.bundle.write_bytes(b'replaced')
+            self.assertNotEqual(bundle, self.bundle)
+            self.assertEqual(hashlib.sha256(bundle.read_bytes()).hexdigest(), digest)
+            return checkout(root, bundle, *args, **kwargs)
+
+        with patch.object(study_sources, '_checkout', replace):
+            result = v1.restore_study(self.library, self.entry['id'], self.bundle, self.target, expect=digest)
+        self.assertEqual(result['bundle_sha256'], digest)
+        self.assertEqual(self.git('rev-parse', 'HEAD', repo=self.target), self.entry['revision'])
+        self.assertEqual(set(self.root.iterdir()), {self.library, self.bundle, self.source, self.target})
 
     def test_keep_branches_after_a_second_bundle(self):
         self.git('branch', '-M', 'measured')

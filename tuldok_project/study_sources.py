@@ -196,9 +196,20 @@ def checkout_backup(checkout, bundle, report):
     return branch, warnings
 
 
+def _copy_bundle(root, relative, target, expect):
+    """Pass only the private, verified bytes to Git, even if the source is replaced."""
+    from . import integrity, saved_products
+
+    with folder.relative_parent(root, relative) as (fd, name):
+        size = os.stat(name, dir_fd=fd, follow_symlinks=False).st_size
+        saved_products.copy_file(fd, name, target, size)
+    if integrity.file_digest(target).hex() != expect:
+        raise ValueError('The bundle SHA-256 does not match. Check the archive and its separately saved digest.')
+
+
 def recover_source(archive, destination, expect):
     """Recover only the verified Git bundle, without trusting the archived SQL."""
-    from . import integrity, project_backup, saved_products
+    from . import integrity, project_backup
 
     if not isinstance(expect, str) or not re.fullmatch('[0-9a-f]{64}', expect):
         raise ValueError('Supply the separately recorded backup SHA-256.')
@@ -216,11 +227,7 @@ def recover_source(archive, destination, expect):
         raise ValueError('Cannot verify the backup payload. Check the original archive.') from exc
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         bundle = Path(temp) / 'project.bundle'
-        with folder.relative_parent(root, 'payload/project.bundle') as (fd, name):
-            size = os.stat(name, dir_fd=fd, follow_symlinks=False).st_size
-            saved_products.copy_file(fd, name, bundle, size)
-        if integrity.file_digest(bundle).hex() != digests['project.bundle']:
-            raise ValueError('The project bundle changed during recovery.')
+        _copy_bundle(root, 'payload/project.bundle', bundle, digests['project.bundle'])
         checkout = Path(temp) / 'source'
         checkout.mkdir(mode=0o700)
         branch, warnings = checkout_backup(checkout, bundle, report)
@@ -231,16 +238,22 @@ def recover_source(archive, destination, expect):
                 manifest=str(target / report['folder'] / folder.PROJECT_FILE))
 
 
-def restore(collection, study, bundle, destination, *, keep_branches=False):
+def restore(collection, study, bundle, destination, *, keep_branches=False, expect=None):
     """Trust only explicit local files. A map never supplies a clone URL or destination."""
     if type(keep_branches) is not bool:
         raise ValueError('Choose true or false for keep_branches.')
+    if expect is not None and (not isinstance(expect, str) or not re.fullmatch('[0-9a-f]{64}', expect)):
+        raise ValueError('Supply the separately recorded bundle SHA-256 as 64 lowercase hex digits.')
     entry = _entry(collection, study)
     bundle = Path(bundle).absolute()
     if bundle.is_symlink() or not bundle.is_file():
         raise ValueError('Choose a local regular Git bundle.')
     target = _destination(destination)
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        if expect is not None:
+            verified = Path(temp)/'study.bundle'
+            _copy_bundle(bundle.parent, bundle.name, verified, expect)
+            bundle = verified
         checkout = Path(temp)/'source'
         checkout.mkdir(mode=0o700)
         manifests, branch = _checkout(checkout, bundle, entry['revision'], keep_branches=keep_branches)
@@ -249,6 +262,8 @@ def restore(collection, study, bundle, destination, *, keep_branches=False):
         target.mkdir(mode=0o700)
         checkout.replace(target)
     result = dict(study=study, project=entry['project'], revision=entry['revision'], manifest=str(target/manifest))
+    if expect is not None:
+        result['bundle_sha256'] = expect
     if keep_branches:
         result['branch'] = branch
     return result
