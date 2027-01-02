@@ -263,11 +263,16 @@ class _Metrics(_Log):
         rate = (self.times[-1] - self.times[first]) / (last - self.steps[first])
         if rate <= 0 or not math.isfinite(rate):
             return None
-        remaining = None
+        remaining = average = None
         if running and final_step is not None and last < final_step:
-            remaining = _finite(rate * (final_step - last))
+            steps_left = final_step - last
+            remaining = _finite(rate * steps_left)
+            if len(self.steps) > intervals + 1:
+                overall = (self.times[-1] - self.times[0]) / (last - self.steps[0])
+                if overall > 0:
+                    average = _finite(overall * steps_left)
         return dict(from_step=self.steps[first], intervals=intervals, seconds_per_step=rate,
-                    final_step=final_step, remaining_seconds=remaining)
+                    final_step=final_step, remaining_seconds=remaining, average_remaining_seconds=average)
 
 
 class _Histograms(_Log):

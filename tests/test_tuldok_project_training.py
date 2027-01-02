@@ -84,7 +84,8 @@ class Pace(TrainingCase):
         self.sample(120, 5)
         self.append('metrics.jsonl', b'{"step":130,')
         self.assertEqual(self.overview()['pace'], dict(from_step=100, intervals=4, seconds_per_step=.25,
-                                                       final_step=140, remaining_seconds=5))
+                                                       final_step=140, remaining_seconds=5,
+                                                       average_remaining_seconds=None))
         self.append('metrics.jsonl', b'"time":15}\n')
         self.assertEqual(self.overview()['pace']['remaining_seconds'], 5)
         for state in ('queued', 'failed', 'completed', 'cancelled'):
@@ -106,6 +107,16 @@ class Pace(TrainingCase):
                 self.assertEqual(pace['from_step'], step - 24)
                 self.assertEqual(pace['seconds_per_step'], 3 if step == 48 else 1)
                 self.assertIsNone(pace['remaining_seconds'])
+
+    def test_compare_recent_and_full_windows_on_a_resumed_fit(self):
+        self.start(final_step=160)
+        for i in range(31):
+            self.sample(100 + i, 60 + i + min(6, i) * 5)
+        pace = self.overview()['pace']
+        self.assertEqual(30, pace['remaining_seconds'])
+        self.assertEqual(60, pace['average_remaining_seconds'])
+        self.run.state = 'failed'
+        self.assertIsNone(self.overview()['pace']['average_remaining_seconds'])
 
     def test_invalid_target(self):
         for value in (True, -1, 0, 9.5, '20', 2**63):
