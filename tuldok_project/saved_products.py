@@ -479,24 +479,26 @@ def comparison_pins(first, second, *, separate):
 
 def selected_pair(left, run, right, other_run, *, pins=(None, None)):
     """Verify both selections together, even across copies of the same run."""
+    if left == right and pins[0] != pins[1]:
+        raise ValueError('The same directory needs the same inventory digest.')
+    checked = {}
+    sources = {left: pins[0], right: pins[1]}
+    inventories = {root: _inventory(root, checked=checked, expect=pin) for root, pin in sources.items()}
     if left == right:
-        if pins[0] != pins[1]:
-            raise ValueError('The same directory needs the same inventory digest.')
-        first, second = _matches(_inventory(left, expect=pins[0]), (run, other_run))
+        first, second = _matches(inventories[left], (run, other_run))
     else:
-        first, = _matches(_inventory(left, expect=pins[0]), (run,))
-        second, = _matches(_inventory(right, expect=pins[1]), (other_run,))
+        first, = _matches(inventories[left], (run,))
+        second, = _matches(inventories[right], (other_run,))
     pair = [(left, first)]
     if left != right or first['run_id'] != second['run_id']:
         pair.append((right, second))
     ahead = _read_ahead([root / row['run_id'] for root, row in pair])
     for root, row in pair:
         _verify_run(root, row, ahead=ahead)
-    # Hashing the trees may take much longer than the scan itself.
-    if pins[0] is not None:
-        _manifest_bytes(left, pins[0])
-        if left != right:
-            _manifest_bytes(right, pins[1])
+    # A writer can change attribution or membership while either tree is being hashed.
+    for root, pin in sources.items():
+        if _inventory(root, checked=checked, expect=pin) != inventories[root]:
+            raise ValueError('Saved run metadata changed during the comparison.')
     return [first, second]
 
 
