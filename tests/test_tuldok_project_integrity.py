@@ -10,6 +10,60 @@ from tuldok_project import integrity
 
 
 class LocalProducts(unittest.TestCase):
+    def test_edit_while_waiting_for_prefetch_cannot_reuse_the_first_digest(self):
+        for capacity in (0, 2):
+            cache = integrity._FileDigests()
+            self.addCleanup(cache.close)
+            with self.subTest(capacity=capacity), tempfile.TemporaryDirectory() as temp, \
+                    mock.patch.object(integrity, '_files', cache), mock.patch.object(integrity, 'RECENT', capacity), \
+                    mock.patch.object(integrity, 'PARALLEL_BYTES', 1):
+                root = Path(temp)
+                target = root / 'first'
+                target.write_bytes(b'old')
+                (root / 'second').write_bytes(b'other')
+                stamp = integrity._identity(target.stat())
+
+                def prefetch():
+                    integrity.ReadAhead([root])()
+                    self.assertEqual(cache.known(target, stamp), hashlib.sha256(b'old').digest())
+                    target.write_bytes(b'new')
+                    os.utime(target, ns=(stamp[3], stamp[3]))
+                    self.assertNotEqual(integrity._identity(target.stat()), stamp)
+
+                with self.assertRaises(OSError):
+                    integrity.tree_digest(root, ahead=prefetch)
+                self.assertEqual(integrity.file_digest(target), hashlib.sha256(b'new').digest())
+
+    def test_growing_files_stop_at_the_observed_size_even_during_capture(self):
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / 'data'
+            fstat = os.fstat
+            for capture in (None, bytearray()):
+                file.write_bytes(b'abc')
+                identity = integrity._identity(file.stat())
+                with self.subTest(capture=capture is not None), file.open('rb', buffering=0) as stream:
+                    def grow(fd):
+                        observed = fstat(fd)
+                        if observed.st_size == 3:
+                            with file.open('ab') as out:
+                                out.write(b'changed')
+                        return observed
+
+                    with mock.patch('os.fstat', grow), self.assertRaises(OSError):
+                        integrity._stream_digest(stream, identity, capture=capture, limit=100)
+                    self.assertEqual(stream.tell(), 3)
+                    if capture is not None:
+                        self.assertEqual(capture, b'abc')
+
+    def test_truncated_read_cannot_supply_a_digest_even_with_an_old_stat(self):
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / 'data'
+            file.write_bytes(b'abc')
+            before = file.stat()
+            file.write_bytes(b'a')
+            with file.open('rb') as stream, mock.patch('os.fstat', return_value=before), self.assertRaises(OSError):
+                integrity._stream_digest(stream, integrity._identity(before))
+
     def test_prefetch_limit_never_limits_verification(self):
         with tempfile.TemporaryDirectory() as temp:
             roots = [Path(temp)/name for name in ('first', 'second', 'last')]
