@@ -22,6 +22,7 @@ import struct
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import types
 import unittest
@@ -430,6 +431,55 @@ print('JAX settings', os.getenv('JAX_PLATFORMS'), os.getenv('XLA_PYTHON_CLIENT_P
         self.assertEqual(failed['state'], 'failed')
         self.assertIn('more than 0.5 seconds', failed['problem'])
         self.assertEqual(self.supervisor.requests(session['id'])[-1]['status'], 504)
+
+    def test_close_finishes_idle_record_before_cleanup(self):
+        self.check_idle_close(delay_exit=False)
+
+    def test_close_finishes_idle_record_before_delayed_exit_callback(self):
+        self.check_idle_close(delay_exit=True)
+
+    def check_idle_close(self, *, delay_exit):
+        backend = serving.BACKENDS['local']
+        stop, on_exit = backend.stop, self.supervisor._on_exit
+        paused, resume = threading.Event(), threading.Event()
+        workers = []
+
+        def hold():
+            workers.append(threading.current_thread())
+            paused.set()
+            resume.wait(10)
+
+        def finish_stop(session):
+            stop(session)
+            if not delay_exit and threading.current_thread() is not threading.main_thread():
+                hold()
+
+        def finish_exit(session, status):
+            if delay_exit and isinstance(status, int):
+                # Represent the final diagnostic available after the log pipe drains.
+                session.tail.append(b'last diagnostic')
+                hold()
+            on_exit(session, status)
+
+        with mock.patch.object(backend, 'stop', finish_stop), mock.patch.object(self.supervisor, '_on_exit', finish_exit):
+            try:
+                run = self.launch(idle_minutes=0.25 / 60)
+                session = self.supervisor._sessions[run['id']]
+                self.assertTrue(paused.wait(10))
+                self.assertTrue(session.exited.is_set())
+                self.supervisor.close()
+                path = Path(session.directory) / 'session.json'
+                record = json.loads(path.read_bytes())
+                self.assertEqual((record['state'], record['reason']), ('stopped', 'idle'))
+                if delay_exit:
+                    self.assertIn('last diagnostic', record['output_tail'])
+                path.unlink()
+            finally:
+                resume.set()
+                for thread in workers:
+                    thread.join(5)
+                    self.assertFalse(thread.is_alive())
+            self.assertFalse(path.exists(), 'Late shutdown work recreated the session record.')
 
     def test_an_idle_model_stops(self):
         session = self.launch(idle_minutes=0.5 / 60)
