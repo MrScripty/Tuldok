@@ -1,0 +1,388 @@
+{"order": "forward", "pair": 0, "reader": "current", "cache": "cleared", "ns": {"initial": [347051746, 804716722], "scan": [229062505, 305342294], "final": [795530, 796369], "total": [577038667, 1110978512]}}
+{"order": "forward", "pair": 0, "reader": "current", "cache": "repeat", "ns": {"initial": [567261, 567632], "scan": [223450522, 307737391], "final": [624691, 625119], "total": [224786355, 309070428]}}
+{"order": "forward", "pair": 0, "reader": "prior", "cache": "cleared", "ns": {"initial": [259668803, 710017807], "scan": [221733709, 261972461], "final": [635308, 636017], "total": [482147258, 972730219]}}
+{"order": "forward", "pair": 0, "reader": "prior", "cache": "repeat", "ns": {"initial": [451859, 452094], "scan": [247529968, 295545579], "final": [608695, 609046], "total": [248718940, 296732155]}}
+{"order": "forward", "pair": 1, "reader": "prior", "cache": "cleared", "ns": {"initial": [374780944, 880408812], "scan": [135870106, 192426675], "final": [461063, 461518], "total": [511205066, 1073385673]}}
+{"order": "forward", "pair": 1, "reader": "prior", "cache": "repeat", "ns": {"initial": [293310, 293504], "scan": [227480100, 291830826], "final": [658324, 659007], "total": [228522639, 292870911]}}
+{"order": "forward", "pair": 1, "reader": "current", "cache": "cleared", "ns": {"initial": [428038776, 986258040], "scan": [147969019, 209202519], "final": [415064, 415253], "total": [576542767, 1195991377]}}
+{"order": "forward", "pair": 1, "reader": "current", "cache": "repeat", "ns": {"initial": [273649, 273817], "scan": [146574588, 208813064], "final": [431843, 432193], "total": [147360567, 209597034]}}
+{"order": "forward", "pair": 2, "reader": "current", "cache": "cleared", "ns": {"initial": [396868589, 1014172097], "scan": [215883171, 278522618], "final": [605906, 606413], "total": [613473901, 1293412291]}}
+{"order": "forward", "pair": 2, "reader": "current", "cache": "repeat", "ns": {"initial": [433535, 433771], "scan": [183793509, 261994018], "final": [457066, 457205], "total": [184802024, 263000358]}}
+{"order": "forward", "pair": 2, "reader": "prior", "cache": "cleared", "ns": {"initial": [262987887, 695028776], "scan": [221997664, 272260833], "final": [639718, 640391], "total": [485725515, 968025065]}}
+{"order": "forward", "pair": 2, "reader": "prior", "cache": "repeat", "ns": {"initial": [440491, 440763], "scan": [213399876, 302131498], "final": [640692, 641066], "total": [214604307, 303332956]}}
+{"order": "forward", "pair": 3, "reader": "prior", "cache": "cleared", "ns": {"initial": [430535466, 997957709], "scan": [132995422, 189224687], "final": [387930, 388055], "total": [564010481, 1187658315]}}
+{"order": "forward", "pair": 3, "reader": "prior", "cache": "repeat", "ns": {"initial": [247152, 247259], "scan": [194413417, 266716511], "final": [567652, 568258], "total": [195306015, 267606553]}}
+{"order": "forward", "pair": 3, "reader": "current", "cache": "cleared", "ns": {"initial": [433170862, 1009786442], "scan": [187632398, 268180912], "final": [415731, 416071], "total": [621336425, 1278496479]}}
+{"order": "forward", "pair": 3, "reader": "current", "cache": "repeat", "ns": {"initial": [266625, 266820], "scan": [139553419, 196331136], "final": [418805, 419022], "total": [140314348, 197089772]}}
+{"order": "forward", "pair": 4, "reader": "current", "cache": "cleared", "ns": {"initial": [325823902, 812918528], "scan": [219602416, 293845004], "final": [561835, 562213], "total": [546113120, 1107446229]}}
+{"order": "forward", "pair": 4, "reader": "current", "cache": "repeat", "ns": {"initial": [402841, 403106], "scan": [195795880, 288021526], "final": [511341, 511815], "total": [196816652, 289040133]}}
+{"order": "forward", "pair": 4, "reader": "prior", "cache": "cleared", "ns": {"initial": [329854570, 841546152], "scan": [172042864, 237272634], "final": [676728, 677278], "total": [502682345, 1079598745]}}
+{"order": "forward", "pair": 4, "reader": "prior", "cache": "repeat", "ns": {"initial": [487623, 488181], "scan": [256619296, 310730899], "final": [676985, 677770], "total": [257927479, 312036255]}}
+{"order": "forward", "pair": 5, "reader": "prior", "cache": "cleared", "ns": {"initial": [399059561, 1035635505], "scan": [323293343, 339887715], "final": [709974, 659395], "total": [723211084, 1376324772]}}
+{"order": "forward", "pair": 5, "reader": "prior", "cache": "repeat", "ns": {"initial": [475461, 475801], "scan": [279107090, 314888094], "final": [629733, 630313], "total": [280342384, 316120519]}}
+{"order": "forward", "pair": 5, "reader": "current", "cache": "cleared", "ns": {"initial": [498885264, 1131621547], "scan": [306966395, 319660740], "final": [674490, 675013], "total": [806672699, 1452099144]}}
+{"order": "forward", "pair": 5, "reader": "current", "cache": "repeat", "ns": {"initial": [534508, 534886], "scan": [294559274, 305811984], "final": [672163, 672724], "total": [295892299, 307142010]}}
+{"order": "forward", "pair": 6, "reader": "current", "cache": "cleared", "ns": {"initial": [429299341, 1148933499], "scan": [368751369, 382622228], "final": [1020276, 1020949], "total": [799222649, 1532721894]}}
+{"order": "forward", "pair": 6, "reader": "current", "cache": "repeat", "ns": {"initial": [765249, 765809], "scan": [369922955, 402175742], "final": [1068619, 1069860], "total": [371961942, 404211366]}}
+{"order": "forward", "pair": 6, "reader": "prior", "cache": "cleared", "ns": {"initial": [633111241, 1173216566], "scan": [366736465, 408643743], "final": [653435, 654216], "total": [1000659702, 1582666174]}}
+{"order": "forward", "pair": 6, "reader": "prior", "cache": "repeat", "ns": {"initial": [507871, 508313], "scan": [365336040, 382723581], "final": [755702, 756418], "total": [366741817, 384126390]}}
+{"order": "forward", "pair": 7, "reader": "prior", "cache": "cleared", "ns": {"initial": [594423504, 1221306378], "scan": [341384673, 333587633], "final": [620339, 621061], "total": [936574415, 1555654506]}}
+{"order": "forward", "pair": 7, "reader": "prior", "cache": "repeat", "ns": {"initial": [454055, 454416], "scan": [292231499, 324536172], "final": [611233, 611660], "total": [293421129, 325722890]}}
+{"order": "forward", "pair": 7, "reader": "current", "cache": "cleared", "ns": {"initial": [528380196, 1154739320], "scan": [297183389, 297103833], "final": [636781, 637183], "total": [826336965, 1452612228]}}
+{"order": "forward", "pair": 7, "reader": "current", "cache": "repeat", "ns": {"initial": [462965, 463268], "scan": [331439586, 351292931], "final": [1058220, 1059305], "total": [333113862, 352947726]}}
+{"order": "forward", "pair": 8, "reader": "current", "cache": "cleared", "ns": {"initial": [536857205, 1113807530], "scan": [319428636, 309853274], "final": [645054, 645576], "total": [857085768, 1424455543]}}
+{"order": "forward", "pair": 8, "reader": "current", "cache": "repeat", "ns": {"initial": [467592, 467817], "scan": [369783340, 390050071], "final": [963006, 963821], "total": [371344186, 391608482]}}
+{"order": "forward", "pair": 8, "reader": "prior", "cache": "cleared", "ns": {"initial": [730245769, 1309349489], "scan": [291025361, 334869923], "final": [602454, 603054], "total": [1022119440, 1645046936]}}
+{"order": "forward", "pair": 8, "reader": "prior", "cache": "repeat", "ns": {"initial": [423298, 423636], "scan": [298601631, 306092856], "final": [613561, 608378], "total": [299750581, 307233356]}}
+{"order": "forward", "pair": 9, "reader": "prior", "cache": "cleared", "ns": {"initial": [576020076, 1174758806], "scan": [308819413, 325451563], "final": [640731, 641547], "total": [885625751, 1500991698]}}
+{"order": "forward", "pair": 9, "reader": "prior", "cache": "repeat", "ns": {"initial": [485382, 485632], "scan": [329425504, 363467734], "final": [946039, 947024], "total": [330991492, 365030281]}}
+{"order": "forward", "pair": 9, "reader": "current", "cache": "cleared", "ns": {"initial": [574489904, 1239402685], "scan": [290935589, 301777387], "final": [715954, 716962], "total": [866383327, 1542114962]}}
+{"order": "forward", "pair": 9, "reader": "current", "cache": "repeat", "ns": {"initial": [562380, 562660], "scan": [319177223, 316398612], "final": [685114, 685707], "total": [320557497, 317775794]}}
+{"order": "forward", "pair": 10, "reader": "current", "cache": "cleared", "ns": {"initial": [527088828, 1202490106], "scan": [340421036, 356478314], "final": [666734, 667694], "total": [868383578, 1559836820]}}
+{"order": "forward", "pair": 10, "reader": "current", "cache": "repeat", "ns": {"initial": [505102, 505528], "scan": [339845947, 368228793], "final": [662556, 663002], "total": [341145551, 369525667]}}
+{"order": "forward", "pair": 10, "reader": "prior", "cache": "cleared", "ns": {"initial": [543445671, 1133446710], "scan": [312011057, 357934300], "final": [594870, 595492], "total": [856193301, 1492112247]}}
+{"order": "forward", "pair": 10, "reader": "prior", "cache": "repeat", "ns": {"initial": [424409, 424702], "scan": [276691520, 332254995], "final": [945778, 946817], "total": [278184873, 333745455]}}
+{"order": "reverse", "pair": 0, "reader": "prior", "cache": "cleared", "ns": {"initial": [423926233, 1080020821], "scan": [325805931, 370846748], "final": [1061628, 1062642], "total": [750950050, 1452079460]}}
+{"order": "reverse", "pair": 0, "reader": "prior", "cache": "repeat", "ns": {"initial": [778812, 779664], "scan": [417426436, 444543248], "final": [1042039, 1042949], "total": [419452373, 446564771]}}
+{"order": "reverse", "pair": 0, "reader": "current", "cache": "cleared", "ns": {"initial": [521455908, 1167604940], "scan": [298088614, 367772374], "final": [681919, 682369], "total": [820386068, 1536213757]}}
+{"order": "reverse", "pair": 0, "reader": "current", "cache": "repeat", "ns": {"initial": [488215, 488454], "scan": [369420459, 421072913], "final": [1002536, 1003416], "total": [371048475, 422698376]}}
+{"order": "reverse", "pair": 1, "reader": "current", "cache": "cleared", "ns": {"initial": [566863650, 1226097142], "scan": [318430543, 386526799], "final": [656944, 657711], "total": [886199069, 1613505668]}}
+{"order": "reverse", "pair": 1, "reader": "current", "cache": "repeat", "ns": {"initial": [448654, 448984], "scan": [339693493, 396812777], "final": [1112561, 1113659], "total": [341417831, 398533655]}}
+{"order": "reverse", "pair": 1, "reader": "prior", "cache": "cleared", "ns": {"initial": [580688782, 1220841987], "scan": [329051203, 400722863], "final": [441273, 441636], "total": [910432535, 1622223397]}}
+{"order": "reverse", "pair": 1, "reader": "prior", "cache": "repeat", "ns": {"initial": [265178, 265430], "scan": [317901716, 378847514], "final": [692730, 693190], "total": [318947648, 379890720]}}
+{"order": "reverse", "pair": 2, "reader": "prior", "cache": "cleared", "ns": {"initial": [416924672, 1182673161], "scan": [312022902, 375193518], "final": [1038464, 1039312], "total": [730439623, 1559114682]}}
+{"order": "reverse", "pair": 2, "reader": "prior", "cache": "repeat", "ns": {"initial": [769965, 770860], "scan": [295230957, 370057356], "final": [752895, 686576], "total": [296952266, 371709281]}}
+{"order": "reverse", "pair": 2, "reader": "current", "cache": "cleared", "ns": {"initial": [425619386, 1169126182], "scan": [346183365, 382145392], "final": [950470, 951402], "total": [772919379, 1552382490]}}
+{"order": "reverse", "pair": 2, "reader": "current", "cache": "repeat", "ns": {"initial": [596187, 596791], "scan": [340522045, 367583081], "final": [676124, 676615], "total": [341948846, 369007638]}}
+{"order": "reverse", "pair": 3, "reader": "current", "cache": "cleared", "ns": {"initial": [412411503, 1084286049], "scan": [304446867, 375157253], "final": [1041741, 1042688], "total": [718057685, 1460637431]}}
+{"order": "reverse", "pair": 3, "reader": "current", "cache": "repeat", "ns": {"initial": [781325, 781878], "scan": [343347340, 373323673], "final": [763937, 764680], "total": [345085154, 375058918]}}
+{"order": "reverse", "pair": 3, "reader": "prior", "cache": "cleared", "ns": {"initial": [529872638, 1214276795], "scan": [324741832, 378116676], "final": [693887, 694403], "total": [855469166, 1593243232]}}
+{"order": "reverse", "pair": 3, "reader": "prior", "cache": "repeat", "ns": {"initial": [504877, 505226], "scan": [564341171, 411978805], "final": [13692784, 1323266], "total": [578700079, 413960607]}}
+{"order": "reverse", "pair": 4, "reader": "prior", "cache": "cleared", "ns": {"initial": [1957605850, 1823088683], "scan": [1155987100, 513413934], "final": [703390, 704038], "total": [3114570180, 2337471502]}}
+{"order": "reverse", "pair": 4, "reader": "prior", "cache": "repeat", "ns": {"initial": [475172, 475499], "scan": [1019388116, 533689863], "final": [1205587, 1207809], "total": [1021213851, 535511915]}}
+{"order": "reverse", "pair": 4, "reader": "current", "cache": "cleared", "ns": {"initial": [1842603827, 1828168294], "scan": [1078173861, 507518187], "final": [1159701, 1160907], "total": [2922207644, 2337108904]}}
+{"order": "reverse", "pair": 4, "reader": "current", "cache": "repeat", "ns": {"initial": [887013, 888352], "scan": [507002231, 505766824], "final": [956327, 957552], "total": [509061950, 507823355]}}
+{"order": "reverse", "pair": 5, "reader": "current", "cache": "cleared", "ns": {"initial": [864222060, 1393004918], "scan": [495718510, 481443418], "final": [1132373, 1133286], "total": [1361356531, 1875827571]}}
+{"order": "reverse", "pair": 5, "reader": "current", "cache": "repeat", "ns": {"initial": [858240, 859197], "scan": [610972465, 533574920], "final": [1259341, 1261047], "total": [613307548, 535906518]}}
+{"order": "reverse", "pair": 5, "reader": "prior", "cache": "cleared", "ns": {"initial": [921380960, 1347298052], "scan": [338671626, 351025707], "final": [672335, 672757], "total": [1260905895, 1699168389]}}
+{"order": "reverse", "pair": 5, "reader": "prior", "cache": "repeat", "ns": {"initial": [482498, 482865], "scan": [389701386, 391700142], "final": [741901, 742476], "total": [391064771, 393060662]}}
+{"order": "reverse", "pair": 6, "reader": "prior", "cache": "cleared", "ns": {"initial": [595756318, 1252607858], "scan": [403906577, 408809883], "final": [758371, 759079], "total": [1000634574, 1662382874]}}
+{"order": "reverse", "pair": 6, "reader": "prior", "cache": "repeat", "ns": {"initial": [553957, 554178], "scan": [418152212, 431273137], "final": [1143454, 1042269], "total": [420005890, 433020218]}}
+{"order": "reverse", "pair": 6, "reader": "current", "cache": "cleared", "ns": {"initial": [532774667, 1230890380], "scan": [418882269, 435014825], "final": [1020195, 1021291], "total": [952851763, 1667093888]}}
+{"order": "reverse", "pair": 6, "reader": "current", "cache": "repeat", "ns": {"initial": [777560, 778274], "scan": [443143922, 444944127], "final": [1164186, 1165530], "total": [445283084, 447079285]}}
+{"order": "reverse", "pair": 7, "reader": "current", "cache": "cleared", "ns": {"initial": [592556096, 1263037014], "scan": [403701497, 407238781], "final": [1138446, 1139675], "total": [997570839, 1671582416]}}
+{"order": "reverse", "pair": 7, "reader": "current", "cache": "repeat", "ns": {"initial": [856412, 857387], "scan": [454528398, 450684716], "final": [1097546, 1098287], "total": [456692714, 452845406]}}
+{"order": "reverse", "pair": 7, "reader": "prior", "cache": "cleared", "ns": {"initial": [565628860, 1250218548], "scan": [351653859, 364659449], "final": [672950, 673515], "total": [918286034, 1615837989]}}
+{"order": "reverse", "pair": 7, "reader": "prior", "cache": "repeat", "ns": {"initial": [483858, 484332], "scan": [339377995, 358316867], "final": [649220, 649533], "total": [340645466, 359582297]}}
+{"order": "reverse", "pair": 8, "reader": "prior", "cache": "cleared", "ns": {"initial": [592480214, 1205625986], "scan": [351713692, 385043585], "final": [892238, 893938], "total": [945238535, 1591708406]}}
+{"order": "reverse", "pair": 8, "reader": "prior", "cache": "repeat", "ns": {"initial": [614805, 615483], "scan": [355770717, 373054461], "final": [697575, 681555], "total": [357253896, 374518262]}}
+{"order": "reverse", "pair": 8, "reader": "current", "cache": "cleared", "ns": {"initial": [472037911, 1263605317], "scan": [406017606, 409843746], "final": [1350937, 1256654], "total": [879566333, 1674858336]}}
+{"order": "reverse", "pair": 8, "reader": "current", "cache": "repeat", "ns": {"initial": [844689, 845590], "scan": [478589156, 477832789], "final": [1124124, 1125055], "total": [480768252, 480008307]}}
+{"order": "reverse", "pair": 9, "reader": "current", "cache": "cleared", "ns": {"initial": [767772824, 1373164850], "scan": [343208332, 343069487], "final": [714623, 714973], "total": [1111974404, 1717191122]}}
+{"order": "reverse", "pair": 9, "reader": "current", "cache": "repeat", "ns": {"initial": [516883, 517203], "scan": [346029250, 346343866], "final": [704286, 704926], "total": [347385732, 347697094]}}
+{"order": "reverse", "pair": 9, "reader": "prior", "cache": "cleared", "ns": {"initial": [884218586, 1432477456], "scan": [450276655, 470903637], "final": [712968, 713773], "total": [1335421864, 1904301267]}}
+{"order": "reverse", "pair": 9, "reader": "prior", "cache": "repeat", "ns": {"initial": [498839, 499351], "scan": [360948906, 366283484], "final": [1065385, 1066431], "total": [362657457, 367988283]}}
+{"order": "reverse", "pair": 10, "reader": "prior", "cache": "cleared", "ns": {"initial": [597809242, 1257035277], "scan": [315504871, 334158574], "final": [664199, 664699], "total": [914148791, 1592023396]}}
+{"order": "reverse", "pair": 10, "reader": "prior", "cache": "repeat", "ns": {"initial": [485007, 485349], "scan": [327181168, 342739007], "final": [643389, 643944], "total": [328440505, 343995356]}}
+{"order": "reverse", "pair": 10, "reader": "current", "cache": "cleared", "ns": {"initial": [563838268, 1218062421], "scan": [381237659, 363175020], "final": [722227, 722703], "total": [945953859, 1582109693]}}
+{"order": "reverse", "pair": 10, "reader": "current", "cache": "repeat", "ns": {"initial": [512475, 512947], "scan": [419078768, 381823859], "final": [774755, 775256], "total": [420500138, 383241704]}}
+{"mode": "walk", "series": 0, "block": 0, "label": "prior1", "size": 50, "ns": {"total": [13778739, 13780724]}}
+{"mode": "walk", "series": 0, "block": 0, "label": "current1", "size": 50, "ns": {"total": [12877333, 12878447]}}
+{"mode": "walk", "series": 0, "block": 0, "label": "prior2", "size": 50, "ns": {"total": [11548364, 11549129]}}
+{"mode": "walk", "series": 0, "block": 0, "label": "current2", "size": 50, "ns": {"total": [12762530, 12763189]}}
+{"mode": "walk", "series": 0, "block": 1, "label": "prior1", "size": 50, "ns": {"total": [12262467, 12263309]}}
+{"mode": "walk", "series": 0, "block": 1, "label": "current1", "size": 50, "ns": {"total": [15163686, 15164666]}}
+{"mode": "walk", "series": 0, "block": 1, "label": "prior2", "size": 50, "ns": {"total": [13731912, 13674152]}}
+{"mode": "walk", "series": 0, "block": 1, "label": "current2", "size": 50, "ns": {"total": [13743723, 13744875]}}
+{"mode": "walk", "series": 0, "block": 2, "label": "prior1", "size": 50, "ns": {"total": [13354822, 13355445]}}
+{"mode": "walk", "series": 0, "block": 2, "label": "current1", "size": 50, "ns": {"total": [14657929, 14626293]}}
+{"mode": "walk", "series": 0, "block": 2, "label": "current2", "size": 50, "ns": {"total": [14146780, 14147669]}}
+{"mode": "walk", "series": 0, "block": 2, "label": "prior2", "size": 50, "ns": {"total": [16197598, 16198935]}}
+{"mode": "walk", "series": 0, "block": 3, "label": "prior1", "size": 50, "ns": {"total": [19673068, 19674642]}}
+{"mode": "walk", "series": 0, "block": 3, "label": "prior2", "size": 50, "ns": {"total": [19410120, 19411596]}}
+{"mode": "walk", "series": 0, "block": 3, "label": "current1", "size": 50, "ns": {"total": [20994904, 20996283]}}
+{"mode": "walk", "series": 0, "block": 3, "label": "current2", "size": 50, "ns": {"total": [20396786, 20398325]}}
+{"mode": "walk", "series": 0, "block": 4, "label": "prior1", "size": 50, "ns": {"total": [18771858, 18773349]}}
+{"mode": "walk", "series": 0, "block": 4, "label": "prior2", "size": 50, "ns": {"total": [19707799, 19708995]}}
+{"mode": "walk", "series": 0, "block": 4, "label": "current2", "size": 50, "ns": {"total": [20467874, 20469243]}}
+{"mode": "walk", "series": 0, "block": 4, "label": "current1", "size": 50, "ns": {"total": [20221670, 20223101]}}
+{"mode": "walk", "series": 0, "block": 5, "label": "prior1", "size": 50, "ns": {"total": [18956342, 18957932]}}
+{"mode": "walk", "series": 0, "block": 5, "label": "current2", "size": 50, "ns": {"total": [20521193, 20522528]}}
+{"mode": "walk", "series": 0, "block": 5, "label": "current1", "size": 50, "ns": {"total": [20306431, 20307834]}}
+{"mode": "walk", "series": 0, "block": 5, "label": "prior2", "size": 50, "ns": {"total": [75497370, 75086148]}}
+{"mode": "walk", "series": 0, "block": 6, "label": "prior1", "size": 50, "ns": {"total": [20929137, 20911118]}}
+{"mode": "walk", "series": 0, "block": 6, "label": "current2", "size": 50, "ns": {"total": [22089083, 22091430]}}
+{"mode": "walk", "series": 0, "block": 6, "label": "prior2", "size": 50, "ns": {"total": [20557158, 20497676]}}
+{"mode": "walk", "series": 0, "block": 6, "label": "current1", "size": 50, "ns": {"total": [21698553, 21665817]}}
+{"mode": "walk", "series": 0, "block": 7, "label": "current1", "size": 50, "ns": {"total": [20632272, 20633298]}}
+{"mode": "walk", "series": 0, "block": 7, "label": "prior1", "size": 50, "ns": {"total": [18872806, 18874442]}}
+{"mode": "walk", "series": 0, "block": 7, "label": "prior2", "size": 50, "ns": {"total": [18856037, 18857588]}}
+{"mode": "walk", "series": 0, "block": 7, "label": "current2", "size": 50, "ns": {"total": [20382228, 20383788]}}
+{"mode": "walk", "series": 0, "block": 8, "label": "current1", "size": 50, "ns": {"total": [20543907, 20545942]}}
+{"mode": "walk", "series": 0, "block": 8, "label": "prior1", "size": 50, "ns": {"total": [20055497, 20057133]}}
+{"mode": "walk", "series": 0, "block": 8, "label": "current2", "size": 50, "ns": {"total": [21268300, 21270193]}}
+{"mode": "walk", "series": 0, "block": 8, "label": "prior2", "size": 50, "ns": {"total": [18877445, 18879354]}}
+{"mode": "walk", "series": 0, "block": 9, "label": "current1", "size": 50, "ns": {"total": [20540189, 20542051]}}
+{"mode": "walk", "series": 0, "block": 9, "label": "prior2", "size": 50, "ns": {"total": [18764284, 18765180]}}
+{"mode": "walk", "series": 0, "block": 9, "label": "prior1", "size": 50, "ns": {"total": [17850163, 17851268]}}
+{"mode": "walk", "series": 0, "block": 9, "label": "current2", "size": 50, "ns": {"total": [19562552, 19564213]}}
+{"mode": "walk", "series": 0, "block": 10, "label": "current1", "size": 50, "ns": {"total": [19927035, 19917806]}}
+{"mode": "walk", "series": 0, "block": 10, "label": "prior2", "size": 50, "ns": {"total": [17887865, 17888860]}}
+{"mode": "walk", "series": 0, "block": 10, "label": "current2", "size": 50, "ns": {"total": [19428386, 19429616]}}
+{"mode": "walk", "series": 0, "block": 10, "label": "prior1", "size": 50, "ns": {"total": [17859536, 17860894]}}
+{"mode": "walk", "series": 0, "block": 11, "label": "current1", "size": 50, "ns": {"total": [19430607, 19431826]}}
+{"mode": "walk", "series": 0, "block": 11, "label": "current2", "size": 50, "ns": {"total": [18426532, 18427406]}}
+{"mode": "walk", "series": 0, "block": 11, "label": "prior1", "size": 50, "ns": {"total": [15275910, 15277293]}}
+{"mode": "walk", "series": 0, "block": 11, "label": "prior2", "size": 50, "ns": {"total": [14581539, 14582448]}}
+{"mode": "walk", "series": 0, "block": 12, "label": "current1", "size": 50, "ns": {"total": [15346544, 15347490]}}
+{"mode": "walk", "series": 0, "block": 12, "label": "current2", "size": 50, "ns": {"total": [15496074, 15496744]}}
+{"mode": "walk", "series": 0, "block": 12, "label": "prior2", "size": 50, "ns": {"total": [14559534, 14560461]}}
+{"mode": "walk", "series": 0, "block": 12, "label": "prior1", "size": 50, "ns": {"total": [13842366, 13843330]}}
+{"mode": "walk", "series": 0, "block": 13, "label": "prior2", "size": 50, "ns": {"total": [14321987, 14322954]}}
+{"mode": "walk", "series": 0, "block": 13, "label": "prior1", "size": 50, "ns": {"total": [14223300, 14224376]}}
+{"mode": "walk", "series": 0, "block": 13, "label": "current1", "size": 50, "ns": {"total": [15501391, 15502686]}}
+{"mode": "walk", "series": 0, "block": 13, "label": "current2", "size": 50, "ns": {"total": [15085451, 15086470]}}
+{"mode": "walk", "series": 0, "block": 14, "label": "prior2", "size": 50, "ns": {"total": [13792580, 13793509]}}
+{"mode": "walk", "series": 0, "block": 14, "label": "prior1", "size": 50, "ns": {"total": [14471966, 14473042]}}
+{"mode": "walk", "series": 0, "block": 14, "label": "current2", "size": 50, "ns": {"total": [15610819, 15611605]}}
+{"mode": "walk", "series": 0, "block": 14, "label": "current1", "size": 50, "ns": {"total": [15614267, 15615378]}}
+{"mode": "walk", "series": 0, "block": 15, "label": "prior2", "size": 50, "ns": {"total": [14237844, 14238593]}}
+{"mode": "walk", "series": 0, "block": 15, "label": "current1", "size": 50, "ns": {"total": [15606726, 15607703]}}
+{"mode": "walk", "series": 0, "block": 15, "label": "prior1", "size": 50, "ns": {"total": [14283055, 14283816]}}
+{"mode": "walk", "series": 0, "block": 15, "label": "current2", "size": 50, "ns": {"total": [15778496, 15739009]}}
+{"mode": "walk", "series": 0, "block": 16, "label": "prior2", "size": 50, "ns": {"total": [17033055, 17034376]}}
+{"mode": "walk", "series": 0, "block": 16, "label": "current1", "size": 50, "ns": {"total": [18424516, 18425792]}}
+{"mode": "walk", "series": 0, "block": 16, "label": "current2", "size": 50, "ns": {"total": [18280763, 18282242]}}
+{"mode": "walk", "series": 0, "block": 16, "label": "prior1", "size": 50, "ns": {"total": [17042950, 17043981]}}
+{"mode": "walk", "series": 0, "block": 17, "label": "prior2", "size": 50, "ns": {"total": [17038964, 17040385]}}
+{"mode": "walk", "series": 0, "block": 17, "label": "current2", "size": 50, "ns": {"total": [18639462, 18640613]}}
+{"mode": "walk", "series": 0, "block": 17, "label": "prior1", "size": 50, "ns": {"total": [17174731, 17111147]}}
+{"mode": "walk", "series": 0, "block": 17, "label": "current1", "size": 50, "ns": {"total": [18617619, 18519721]}}
+{"mode": "walk", "series": 0, "block": 18, "label": "prior2", "size": 50, "ns": {"total": [17302903, 17286451]}}
+{"mode": "walk", "series": 0, "block": 18, "label": "current2", "size": 50, "ns": {"total": [18621069, 18526163]}}
+{"mode": "walk", "series": 0, "block": 18, "label": "current1", "size": 50, "ns": {"total": [18441350, 18412344]}}
+{"mode": "walk", "series": 0, "block": 18, "label": "prior1", "size": 50, "ns": {"total": [17141893, 17102098]}}
+{"mode": "walk", "series": 0, "block": 19, "label": "current2", "size": 50, "ns": {"total": [17299843, 17301003]}}
+{"mode": "walk", "series": 0, "block": 19, "label": "prior1", "size": 50, "ns": {"total": [15620058, 15621207]}}
+{"mode": "walk", "series": 0, "block": 19, "label": "current1", "size": 50, "ns": {"total": [15819823, 15768623]}}
+{"mode": "walk", "series": 0, "block": 19, "label": "prior2", "size": 50, "ns": {"total": [13973256, 13933256]}}
+{"mode": "walk", "series": 0, "block": 20, "label": "current2", "size": 50, "ns": {"total": [15175940, 15176920]}}
+{"mode": "walk", "series": 0, "block": 20, "label": "prior1", "size": 50, "ns": {"total": [13431302, 13432062]}}
+{"mode": "walk", "series": 0, "block": 20, "label": "prior2", "size": 50, "ns": {"total": [14260559, 14261539]}}
+{"mode": "walk", "series": 0, "block": 20, "label": "current1", "size": 50, "ns": {"total": [15883781, 15830836]}}
+{"mode": "walk", "series": 0, "block": 21, "label": "current2", "size": 50, "ns": {"total": [15825894, 15826835]}}
+{"mode": "walk", "series": 0, "block": 21, "label": "current1", "size": 50, "ns": {"total": [15420912, 15366652]}}
+{"mode": "walk", "series": 0, "block": 21, "label": "prior1", "size": 50, "ns": {"total": [14037619, 14038258]}}
+{"mode": "walk", "series": 0, "block": 21, "label": "prior2", "size": 50, "ns": {"total": [14047229, 14031832]}}
+{"mode": "walk", "series": 0, "block": 22, "label": "current2", "size": 50, "ns": {"total": [14951258, 14952008]}}
+{"mode": "walk", "series": 0, "block": 22, "label": "current1", "size": 50, "ns": {"total": [14915125, 14915943]}}
+{"mode": "walk", "series": 0, "block": 22, "label": "prior2", "size": 50, "ns": {"total": [13875006, 13875819]}}
+{"mode": "walk", "series": 0, "block": 22, "label": "prior1", "size": 50, "ns": {"total": [12825139, 12825865]}}
+{"mode": "walk", "series": 0, "block": 23, "label": "current2", "size": 50, "ns": {"total": [13878570, 13869134]}}
+{"mode": "walk", "series": 0, "block": 23, "label": "prior2", "size": 50, "ns": {"total": [13023511, 13024303]}}
+{"mode": "walk", "series": 0, "block": 23, "label": "prior1", "size": 50, "ns": {"total": [12717801, 12718721]}}
+{"mode": "walk", "series": 0, "block": 23, "label": "current1", "size": 50, "ns": {"total": [13446487, 13447099]}}
+{"mode": "walk", "series": 0, "block": 24, "label": "current2", "size": 50, "ns": {"total": [13498803, 13499357]}}
+{"mode": "walk", "series": 0, "block": 24, "label": "prior2", "size": 50, "ns": {"total": [12357064, 12357791]}}
+{"mode": "walk", "series": 0, "block": 24, "label": "current1", "size": 50, "ns": {"total": [14145724, 14147218]}}
+{"mode": "walk", "series": 0, "block": 24, "label": "prior1", "size": 50, "ns": {"total": [12892094, 12892723]}}
+{"mode": "walk", "series": 1, "block": 0, "label": "current2", "size": 50, "ns": {"total": [14072165, 14073119]}}
+{"mode": "walk", "series": 1, "block": 0, "label": "prior2", "size": 50, "ns": {"total": [12859939, 12861091]}}
+{"mode": "walk", "series": 1, "block": 0, "label": "current1", "size": 50, "ns": {"total": [13898994, 13899828]}}
+{"mode": "walk", "series": 1, "block": 0, "label": "prior1", "size": 50, "ns": {"total": [13088799, 13089553]}}
+{"mode": "walk", "series": 1, "block": 1, "label": "current2", "size": 50, "ns": {"total": [13569293, 13570051]}}
+{"mode": "walk", "series": 1, "block": 1, "label": "prior2", "size": 50, "ns": {"total": [12928955, 12929883]}}
+{"mode": "walk", "series": 1, "block": 1, "label": "current1", "size": 50, "ns": {"total": [13462444, 13456437]}}
+{"mode": "walk", "series": 1, "block": 1, "label": "prior1", "size": 50, "ns": {"total": [12964401, 12965213]}}
+{"mode": "walk", "series": 1, "block": 2, "label": "current2", "size": 50, "ns": {"total": [14462445, 14463265]}}
+{"mode": "walk", "series": 1, "block": 2, "label": "prior2", "size": 50, "ns": {"total": [13100975, 13101540]}}
+{"mode": "walk", "series": 1, "block": 2, "label": "prior1", "size": 50, "ns": {"total": [13733978, 13734670]}}
+{"mode": "walk", "series": 1, "block": 2, "label": "current1", "size": 50, "ns": {"total": [14256726, 14257726]}}
+{"mode": "walk", "series": 1, "block": 3, "label": "current2", "size": 50, "ns": {"total": [14246792, 14247875]}}
+{"mode": "walk", "series": 1, "block": 3, "label": "current1", "size": 50, "ns": {"total": [13546019, 13546723]}}
+{"mode": "walk", "series": 1, "block": 3, "label": "prior2", "size": 50, "ns": {"total": [12565153, 12565910]}}
+{"mode": "walk", "series": 1, "block": 3, "label": "prior1", "size": 50, "ns": {"total": [13170315, 13171183]}}
+{"mode": "walk", "series": 1, "block": 4, "label": "current2", "size": 50, "ns": {"total": [13830428, 13831450]}}
+{"mode": "walk", "series": 1, "block": 4, "label": "current1", "size": 50, "ns": {"total": [13036929, 13037923]}}
+{"mode": "walk", "series": 1, "block": 4, "label": "prior1", "size": 50, "ns": {"total": [12470203, 12471147]}}
+{"mode": "walk", "series": 1, "block": 4, "label": "prior2", "size": 50, "ns": {"total": [13109292, 13110406]}}
+{"mode": "walk", "series": 1, "block": 5, "label": "current2", "size": 50, "ns": {"total": [14291784, 14292759]}}
+{"mode": "walk", "series": 1, "block": 5, "label": "prior1", "size": 50, "ns": {"total": [12972537, 12973146]}}
+{"mode": "walk", "series": 1, "block": 5, "label": "prior2", "size": 50, "ns": {"total": [12870720, 12871669]}}
+{"mode": "walk", "series": 1, "block": 5, "label": "current1", "size": 50, "ns": {"total": [14753134, 14754121]}}
+{"mode": "walk", "series": 1, "block": 6, "label": "current2", "size": 50, "ns": {"total": [14986936, 14987719]}}
+{"mode": "walk", "series": 1, "block": 6, "label": "prior1", "size": 50, "ns": {"total": [14255903, 14256768]}}
+{"mode": "walk", "series": 1, "block": 6, "label": "current1", "size": 50, "ns": {"total": [14052888, 14053639]}}
+{"mode": "walk", "series": 1, "block": 6, "label": "prior2", "size": 50, "ns": {"total": [12570153, 12570864]}}
+{"mode": "walk", "series": 1, "block": 7, "label": "prior2", "size": 50, "ns": {"total": [12630729, 12631504]}}
+{"mode": "walk", "series": 1, "block": 7, "label": "current2", "size": 50, "ns": {"total": [14243429, 14244528]}}
+{"mode": "walk", "series": 1, "block": 7, "label": "current1", "size": 50, "ns": {"total": [14718869, 14719727]}}
+{"mode": "walk", "series": 1, "block": 7, "label": "prior1", "size": 50, "ns": {"total": [12635310, 12635916]}}
+{"mode": "walk", "series": 1, "block": 8, "label": "prior2", "size": 50, "ns": {"total": [13110163, 13110945]}}
+{"mode": "walk", "series": 1, "block": 8, "label": "current2", "size": 50, "ns": {"total": [13870709, 13871436]}}
+{"mode": "walk", "series": 1, "block": 8, "label": "prior1", "size": 50, "ns": {"total": [12232890, 12193701]}}
+{"mode": "walk", "series": 1, "block": 8, "label": "current1", "size": 50, "ns": {"total": [13101147, 13101862]}}
+{"mode": "walk", "series": 1, "block": 9, "label": "prior2", "size": 50, "ns": {"total": [12425917, 12426482]}}
+{"mode": "walk", "series": 1, "block": 9, "label": "current1", "size": 50, "ns": {"total": [13353686, 13354365]}}
+{"mode": "walk", "series": 1, "block": 9, "label": "current2", "size": 50, "ns": {"total": [13267550, 13268426]}}
+{"mode": "walk", "series": 1, "block": 9, "label": "prior1", "size": 50, "ns": {"total": [13047362, 13048390]}}
+{"mode": "walk", "series": 1, "block": 10, "label": "prior2", "size": 50, "ns": {"total": [13032976, 13033557]}}
+{"mode": "walk", "series": 1, "block": 10, "label": "current1", "size": 50, "ns": {"total": [14469427, 14470357]}}
+{"mode": "walk", "series": 1, "block": 10, "label": "prior1", "size": 50, "ns": {"total": [14632691, 14633907]}}
+{"mode": "walk", "series": 1, "block": 10, "label": "current2", "size": 50, "ns": {"total": [15935011, 15935983]}}
+{"mode": "walk", "series": 1, "block": 11, "label": "prior2", "size": 50, "ns": {"total": [13454884, 13456021]}}
+{"mode": "walk", "series": 1, "block": 11, "label": "prior1", "size": 50, "ns": {"total": [13523070, 13523980]}}
+{"mode": "walk", "series": 1, "block": 11, "label": "current2", "size": 50, "ns": {"total": [14221238, 14222208]}}
+{"mode": "walk", "series": 1, "block": 11, "label": "current1", "size": 50, "ns": {"total": [13750330, 13751511]}}
+{"mode": "walk", "series": 1, "block": 12, "label": "prior2", "size": 50, "ns": {"total": [12896358, 12897338]}}
+{"mode": "walk", "series": 1, "block": 12, "label": "prior1", "size": 50, "ns": {"total": [12984901, 12985553]}}
+{"mode": "walk", "series": 1, "block": 12, "label": "current1", "size": 50, "ns": {"total": [15349750, 15351090]}}
+{"mode": "walk", "series": 1, "block": 12, "label": "current2", "size": 50, "ns": {"total": [16057399, 16058721]}}
+{"mode": "walk", "series": 1, "block": 13, "label": "current1", "size": 50, "ns": {"total": [15653908, 15654680]}}
+{"mode": "walk", "series": 1, "block": 13, "label": "current2", "size": 50, "ns": {"total": [14351566, 14352767]}}
+{"mode": "walk", "series": 1, "block": 13, "label": "prior2", "size": 50, "ns": {"total": [12722167, 12723000]}}
+{"mode": "walk", "series": 1, "block": 13, "label": "prior1", "size": 50, "ns": {"total": [12138184, 12139030]}}
+{"mode": "walk", "series": 1, "block": 14, "label": "current1", "size": 50, "ns": {"total": [13434484, 13435517]}}
+{"mode": "walk", "series": 1, "block": 14, "label": "current2", "size": 50, "ns": {"total": [13968357, 13945778]}}
+{"mode": "walk", "series": 1, "block": 14, "label": "prior1", "size": 50, "ns": {"total": [12164342, 12165651]}}
+{"mode": "walk", "series": 1, "block": 14, "label": "prior2", "size": 50, "ns": {"total": [12118846, 12119859]}}
+{"mode": "walk", "series": 1, "block": 15, "label": "current1", "size": 50, "ns": {"total": [14072004, 14073477]}}
+{"mode": "walk", "series": 1, "block": 15, "label": "prior2", "size": 50, "ns": {"total": [13690376, 13691284]}}
+{"mode": "walk", "series": 1, "block": 15, "label": "current2", "size": 50, "ns": {"total": [14126876, 14127797]}}
+{"mode": "walk", "series": 1, "block": 15, "label": "prior1", "size": 50, "ns": {"total": [12769518, 12770499]}}
+{"mode": "walk", "series": 1, "block": 16, "label": "current1", "size": 50, "ns": {"total": [14041437, 14042449]}}
+{"mode": "walk", "series": 1, "block": 16, "label": "prior2", "size": 50, "ns": {"total": [13026589, 13027217]}}
+{"mode": "walk", "series": 1, "block": 16, "label": "prior1", "size": 50, "ns": {"total": [12842144, 12842742]}}
+{"mode": "walk", "series": 1, "block": 16, "label": "current2", "size": 50, "ns": {"total": [14435255, 14426178]}}
+{"mode": "walk", "series": 1, "block": 17, "label": "current1", "size": 50, "ns": {"total": [14644710, 14645493]}}
+{"mode": "walk", "series": 1, "block": 17, "label": "prior1", "size": 50, "ns": {"total": [12868750, 12869617]}}
+{"mode": "walk", "series": 1, "block": 17, "label": "current2", "size": 50, "ns": {"total": [13842205, 13843056]}}
+{"mode": "walk", "series": 1, "block": 17, "label": "prior2", "size": 50, "ns": {"total": [12987422, 12988037]}}
+{"mode": "walk", "series": 1, "block": 18, "label": "current1", "size": 50, "ns": {"total": [13544836, 13546072]}}
+{"mode": "walk", "series": 1, "block": 18, "label": "prior1", "size": 50, "ns": {"total": [12125035, 12125671]}}
+{"mode": "walk", "series": 1, "block": 18, "label": "prior2", "size": 50, "ns": {"total": [12434471, 12435181]}}
+{"mode": "walk", "series": 1, "block": 18, "label": "current2", "size": 50, "ns": {"total": [13268751, 13269837]}}
+{"mode": "walk", "series": 1, "block": 19, "label": "prior1", "size": 50, "ns": {"total": [12398386, 12399309]}}
+{"mode": "walk", "series": 1, "block": 19, "label": "current2", "size": 50, "ns": {"total": [13969884, 13964885]}}
+{"mode": "walk", "series": 1, "block": 19, "label": "prior2", "size": 50, "ns": {"total": [12955500, 12956172]}}
+{"mode": "walk", "series": 1, "block": 19, "label": "current1", "size": 50, "ns": {"total": [13771808, 13772939]}}
+{"mode": "walk", "series": 1, "block": 20, "label": "prior1", "size": 50, "ns": {"total": [12846975, 12848380]}}
+{"mode": "walk", "series": 1, "block": 20, "label": "current2", "size": 50, "ns": {"total": [13515194, 13515828]}}
+{"mode": "walk", "series": 1, "block": 20, "label": "current1", "size": 50, "ns": {"total": [13204925, 13205651]}}
+{"mode": "walk", "series": 1, "block": 20, "label": "prior2", "size": 50, "ns": {"total": [12264723, 12265850]}}
+{"mode": "walk", "series": 1, "block": 21, "label": "prior1", "size": 50, "ns": {"total": [12528186, 12528677]}}
+{"mode": "walk", "series": 1, "block": 21, "label": "prior2", "size": 50, "ns": {"total": [12326625, 12327148]}}
+{"mode": "walk", "series": 1, "block": 21, "label": "current2", "size": 50, "ns": {"total": [13425762, 13426451]}}
+{"mode": "walk", "series": 1, "block": 21, "label": "current1", "size": 50, "ns": {"total": [13466770, 13467412]}}
+{"mode": "walk", "series": 1, "block": 22, "label": "prior1", "size": 50, "ns": {"total": [12739101, 12739817]}}
+{"mode": "walk", "series": 1, "block": 22, "label": "prior2", "size": 50, "ns": {"total": [13252287, 13187262]}}
+{"mode": "walk", "series": 1, "block": 22, "label": "current1", "size": 50, "ns": {"total": [15488718, 15489717]}}
+{"mode": "walk", "series": 1, "block": 22, "label": "current2", "size": 50, "ns": {"total": [15522860, 15523849]}}
+{"mode": "walk", "series": 1, "block": 23, "label": "prior1", "size": 50, "ns": {"total": [13206362, 13207288]}}
+{"mode": "walk", "series": 1, "block": 23, "label": "current1", "size": 50, "ns": {"total": [14032000, 14032654]}}
+{"mode": "walk", "series": 1, "block": 23, "label": "current2", "size": 50, "ns": {"total": [13735395, 13735953]}}
+{"mode": "walk", "series": 1, "block": 23, "label": "prior2", "size": 50, "ns": {"total": [12229456, 12230180]}}
+{"mode": "walk", "series": 1, "block": 24, "label": "prior1", "size": 50, "ns": {"total": [12142311, 12143185]}}
+{"mode": "walk", "series": 1, "block": 24, "label": "current1", "size": 50, "ns": {"total": [14256898, 14257754]}}
+{"mode": "walk", "series": 1, "block": 24, "label": "prior2", "size": 50, "ns": {"total": [13747231, 13747881]}}
+{"mode": "walk", "series": 1, "block": 24, "label": "current2", "size": 50, "ns": {"total": [14532570, 14533350]}}
+{"mode": "scan", "series": 0, "block": 0, "label": "prior1", "size": 1, "ns": {"initial": [377738, 378064], "scan": [285786996, 349729897], "final": [551313, 551663], "total": [286824059, 350764343]}}
+{"mode": "scan", "series": 0, "block": 0, "label": "current1", "size": 1, "ns": {"initial": [451099, 451350], "scan": [262402991, 333938353], "final": [535863, 536672], "total": [263497911, 335030809]}}
+{"mode": "scan", "series": 0, "block": 0, "label": "prior2", "size": 1, "ns": {"initial": [341286, 341674], "scan": [291231966, 330247759], "final": [503760, 504099], "total": [292178687, 331191888]}}
+{"mode": "scan", "series": 0, "block": 0, "label": "current2", "size": 1, "ns": {"initial": [380392, 380691], "scan": [329077283, 329423467], "final": [538751, 539168], "total": [330095025, 330439063]}}
+{"mode": "scan", "series": 0, "block": 1, "label": "prior1", "size": 1, "ns": {"initial": [336208, 336459], "scan": [304815283, 304803743], "final": [505318, 505692], "total": [305753467, 305739330]}}
+{"mode": "scan", "series": 0, "block": 1, "label": "current1", "size": 1, "ns": {"initial": [391846, 392025], "scan": [310784759, 356795403], "final": [602865, 603429], "total": [311883536, 357891474]}}
+{"mode": "scan", "series": 0, "block": 1, "label": "prior2", "size": 1, "ns": {"initial": [383604, 383961], "scan": [283818297, 362890610], "final": [507684, 508014], "total": [284819920, 363889417]}}
+{"mode": "scan", "series": 0, "block": 1, "label": "current2", "size": 1, "ns": {"initial": [384172, 384380], "scan": [278588619, 329735167], "final": [581765, 582316], "total": [279656090, 330800111]}}
+{"mode": "scan", "series": 0, "block": 2, "label": "prior1", "size": 1, "ns": {"initial": [368132, 368538], "scan": [303128359, 357738042], "final": [452360, 452726], "total": [304052486, 358659961]}}
+{"mode": "scan", "series": 0, "block": 2, "label": "current1", "size": 1, "ns": {"initial": [335484, 335618], "scan": [324305514, 354136743], "final": [495941, 496566], "total": [325224842, 355053894]}}
+{"mode": "scan", "series": 0, "block": 2, "label": "current2", "size": 1, "ns": {"initial": [347469, 347643], "scan": [300909354, 371834351], "final": [483719, 484130], "total": [301831768, 372754103]}}
+{"mode": "scan", "series": 0, "block": 2, "label": "prior2", "size": 1, "ns": {"initial": [299107, 299254], "scan": [286436084, 353036705], "final": [436750, 436927], "total": [287255796, 353854373]}}
+{"mode": "scan", "series": 0, "block": 3, "label": "prior1", "size": 1, "ns": {"initial": [294796, 294876], "scan": [306210916, 342645781], "final": [547860, 548194], "total": [307139548, 343571724]}}
+{"mode": "scan", "series": 0, "block": 3, "label": "prior2", "size": 1, "ns": {"initial": [371016, 371299], "scan": [318799799, 374326832], "final": [481014, 481342], "total": [319757100, 375281834]}}
+{"mode": "scan", "series": 0, "block": 3, "label": "current1", "size": 1, "ns": {"initial": [380351, 380570], "scan": [291669650, 362036574], "final": [462239, 462598], "total": [292610793, 362975340]}}
+{"mode": "scan", "series": 0, "block": 3, "label": "current2", "size": 1, "ns": {"initial": [335238, 335520], "scan": [305560210, 369098146], "final": [496894, 497366], "total": [306480285, 370015884]}}
+{"mode": "scan", "series": 0, "block": 4, "label": "prior1", "size": 1, "ns": {"initial": [315740, 315940], "scan": [301873538, 375410297], "final": [482562, 482860], "total": [302763258, 376297075]}}
+{"mode": "scan", "series": 0, "block": 4, "label": "prior2", "size": 1, "ns": {"initial": [308679, 308836], "scan": [317537948, 383927188], "final": [435132, 435730], "total": [318370096, 384756701]}}
+{"mode": "scan", "series": 0, "block": 4, "label": "current2", "size": 1, "ns": {"initial": [334518, 334703], "scan": [294958726, 356055987], "final": [476182, 476461], "total": [295857191, 356952780]}}
+{"mode": "scan", "series": 0, "block": 4, "label": "current1", "size": 1, "ns": {"initial": [345468, 345642], "scan": [298872768, 365187960], "final": [544573, 544857], "total": [299852883, 366165449]}}
+{"mode": "scan", "series": 0, "block": 5, "label": "prior1", "size": 1, "ns": {"initial": [363241, 363351], "scan": [307822996, 374788091], "final": [422567, 422910], "total": [308707923, 375670670]}}
+{"mode": "scan", "series": 0, "block": 5, "label": "current2", "size": 1, "ns": {"initial": [334683, 334900], "scan": [292789122, 361849821], "final": [465907, 466461], "total": [293679246, 362737988]}}
+{"mode": "scan", "series": 0, "block": 5, "label": "current1", "size": 1, "ns": {"initial": [317056, 317178], "scan": [298998803, 371045767], "final": [487025, 487504], "total": [299890148, 371934735]}}
+{"mode": "scan", "series": 0, "block": 5, "label": "prior2", "size": 1, "ns": {"initial": [311039, 311146], "scan": [307243830, 374162867], "final": [416582, 416929], "total": [308059801, 374976747]}}
+{"mode": "scan", "series": 0, "block": 6, "label": "prior1", "size": 1, "ns": {"initial": [288695, 288906], "scan": [293495670, 364615907], "final": [418562, 418892], "total": [294289183, 365406412]}}
+{"mode": "scan", "series": 0, "block": 6, "label": "current2", "size": 1, "ns": {"initial": [318493, 318644], "scan": [290340617, 360935281], "final": [495582, 495860], "total": [291240112, 361832256]}}
+{"mode": "scan", "series": 0, "block": 6, "label": "prior2", "size": 1, "ns": {"initial": [312227, 312431], "scan": [320076235, 386273880], "final": [463649, 463888], "total": [320942411, 387137709]}}
+{"mode": "scan", "series": 0, "block": 6, "label": "current1", "size": 1, "ns": {"initial": [356253, 356530], "scan": [293725737, 364477009], "final": [483416, 483785], "total": [294658957, 365407918]}}
+{"mode": "scan", "series": 0, "block": 7, "label": "current1", "size": 1, "ns": {"initial": [339344, 339591], "scan": [305912300, 374162154], "final": [521153, 521454], "total": [306865199, 375112391]}}
+{"mode": "scan", "series": 0, "block": 7, "label": "prior1", "size": 1, "ns": {"initial": [335765, 335916], "scan": [308108063, 384727619], "final": [571171, 571759], "total": [309114287, 385731095]}}
+{"mode": "scan", "series": 0, "block": 7, "label": "prior2", "size": 1, "ns": {"initial": [394326, 394624], "scan": [319816088, 347181118], "final": [517159, 517759], "total": [320836084, 348198671]}}
+{"mode": "scan", "series": 0, "block": 7, "label": "current2", "size": 1, "ns": {"initial": [414051, 414387], "scan": [313963263, 381633477], "final": [505821, 506240], "total": [314989653, 382657111]}}
+{"mode": "scan", "series": 0, "block": 8, "label": "current1", "size": 1, "ns": {"initial": [346363, 346652], "scan": [305849258, 376654112], "final": [476283, 476520], "total": [306768194, 377570515]}}
+{"mode": "scan", "series": 0, "block": 8, "label": "prior1", "size": 1, "ns": {"initial": [311134, 311302], "scan": [317014610, 385381319], "final": [439736, 439942], "total": [317859882, 386223766]}}
+{"mode": "scan", "series": 0, "block": 8, "label": "current2", "size": 1, "ns": {"initial": [333210, 333299], "scan": [309214050, 380821786], "final": [500478, 500807], "total": [310136898, 381742515]}}
+{"mode": "scan", "series": 0, "block": 8, "label": "prior2", "size": 1, "ns": {"initial": [330118, 330296], "scan": [324665239, 380040417], "final": [485456, 485731], "total": [325574240, 380946877]}}
+{"mode": "scan", "series": 0, "block": 9, "label": "current1", "size": 1, "ns": {"initial": [390962, 391247], "scan": [351012199, 416741081], "final": [473887, 474249], "total": [351977418, 417703628]}}
+{"mode": "scan", "series": 0, "block": 9, "label": "prior2", "size": 1, "ns": {"initial": [299441, 299605], "scan": [306375501, 379137754], "final": [445013, 445370], "total": [307206852, 379966427]}}
+{"mode": "scan", "series": 0, "block": 9, "label": "prior1", "size": 1, "ns": {"initial": [297395, 297557], "scan": [307572418, 379799165], "final": [456193, 456761], "total": [308411527, 380635716]}}
+{"mode": "scan", "series": 0, "block": 9, "label": "current2", "size": 1, "ns": {"initial": [354178, 354655], "scan": [313815483, 388207247], "final": [473833, 474271], "total": [314740887, 389130021]}}
+{"mode": "scan", "series": 0, "block": 10, "label": "current1", "size": 1, "ns": {"initial": [335370, 335586], "scan": [307204495, 379613935], "final": [496097, 496399], "total": [308127918, 380534964]}}
+{"mode": "scan", "series": 0, "block": 10, "label": "prior2", "size": 1, "ns": {"initial": [321258, 321429], "scan": [309871068, 384217614], "final": [458558, 459005], "total": [310741078, 385085224]}}
+{"mode": "scan", "series": 0, "block": 10, "label": "current2", "size": 1, "ns": {"initial": [367854, 367976], "scan": [319281424, 394782197], "final": [467828, 468406], "total": [320212000, 395710358]}}
+{"mode": "scan", "series": 0, "block": 10, "label": "prior1", "size": 1, "ns": {"initial": [302752, 302909], "scan": [304542074, 376542343], "final": [447307, 447559], "total": [305380339, 377378188]}}
+{"mode": "scan", "series": 0, "block": 11, "label": "current1", "size": 1, "ns": {"initial": [342898, 343193], "scan": [307065598, 380181513], "final": [498595, 498999], "total": [308009137, 381122556]}}
+{"mode": "scan", "series": 0, "block": 11, "label": "current2", "size": 1, "ns": {"initial": [366745, 366917], "scan": [314153128, 386752315], "final": [522845, 523141], "total": [315144592, 387740720]}}
+{"mode": "scan", "series": 0, "block": 11, "label": "prior1", "size": 1, "ns": {"initial": [336593, 336885], "scan": [316278280, 383404532], "final": [458783, 459051], "total": [317169723, 384293177]}}
+{"mode": "scan", "series": 0, "block": 11, "label": "prior2", "size": 1, "ns": {"initial": [318968, 319155], "scan": [303455770, 373622040], "final": [440139, 440591], "total": [304303671, 374467509]}}
+{"mode": "scan", "series": 0, "block": 12, "label": "current1", "size": 1, "ns": {"initial": [340448, 340617], "scan": [314205931, 375763238], "final": [571954, 572104], "total": [315210061, 376764413]}}
+{"mode": "scan", "series": 0, "block": 12, "label": "current2", "size": 1, "ns": {"initial": [392383, 392564], "scan": [313721815, 387594504], "final": [484510, 484859], "total": [314708206, 388578176]}}
+{"mode": "scan", "series": 0, "block": 12, "label": "prior2", "size": 1, "ns": {"initial": [310644, 310855], "scan": [346394354, 419250873], "final": [469234, 469432], "total": [347262708, 420116757]}}
+{"mode": "scan", "series": 0, "block": 12, "label": "prior1", "size": 1, "ns": {"initial": [323484, 323577], "scan": [305335765, 377118887], "final": [440811, 441201], "total": [306189584, 377970266]}}
+{"mode": "scan", "series": 0, "block": 13, "label": "prior2", "size": 1, "ns": {"initial": [305467, 305585], "scan": [312437910, 386208913], "final": [477531, 477836], "total": [313306749, 387075213]}}
+{"mode": "scan", "series": 0, "block": 13, "label": "prior1", "size": 1, "ns": {"initial": [325086, 325297], "scan": [315242624, 390066962], "final": [497098, 497325], "total": [316159273, 390981282]}}
+{"mode": "scan", "series": 0, "block": 13, "label": "current1", "size": 1, "ns": {"initial": [386850, 387009], "scan": [315447075, 390417779], "final": [531309, 531626], "total": [316475796, 391443722]}}
+{"mode": "scan", "series": 0, "block": 13, "label": "current2", "size": 1, "ns": {"initial": [347183, 347377], "scan": [314005179, 387387538], "final": [506611, 506860], "total": [314954794, 388334592]}}
+{"mode": "scan", "series": 0, "block": 14, "label": "prior2", "size": 1, "ns": {"initial": [321711, 321961], "scan": [293732732, 361810092], "final": [444035, 444400], "total": [294589043, 362663926]}}
+{"mode": "scan", "series": 0, "block": 14, "label": "prior1", "size": 1, "ns": {"initial": [314611, 314864], "scan": [295590132, 370158282], "final": [436246, 436605], "total": [296428247, 370994148]}}
+{"mode": "scan", "series": 0, "block": 14, "label": "current2", "size": 1, "ns": {"initial": [327888, 328020], "scan": [305765946, 367421508], "final": [514716, 515095], "total": [306706597, 368359386]}}
+{"mode": "scan", "series": 0, "block": 14, "label": "current1", "size": 1, "ns": {"initial": [368406, 368615], "scan": [289115114, 353058685], "final": [447427, 447743], "total": [290029000, 353970192]}}
+{"mode": "scan", "series": 0, "block": 15, "label": "prior2", "size": 1, "ns": {"initial": [286374, 286527], "scan": [298883247, 361083242], "final": [452414, 453097], "total": [299709863, 361907128]}}
+{"mode": "scan", "series": 0, "block": 15, "label": "current1", "size": 1, "ns": {"initial": [347307, 347666], "scan": [320876666, 383915175], "final": [495881, 496243], "total": [321813146, 384849038]}}
+{"mode": "scan", "series": 0, "block": 15, "label": "prior1", "size": 1, "ns": {"initial": [326712, 326912], "scan": [298699268, 370150152], "final": [424546, 424808], "total": [299543087, 370991283]}}
+{"mode": "scan", "series": 0, "block": 15, "label": "current2", "size": 1, "ns": {"initial": [321884, 322044], "scan": [289382241, 358600787], "final": [457842, 458281], "total": [290247895, 359464166]}}
+{"mode": "scan", "series": 0, "block": 16, "label": "prior2", "size": 1, "ns": {"initial": [297310, 297500], "scan": [293582951, 363059251], "final": [433794, 434128], "total": [294400807, 363874919]}}
+{"mode": "scan", "series": 0, "block": 16, "label": "current1", "size": 1, "ns": {"initial": [331641, 331811], "scan": [312855538, 369289994], "final": [497579, 498002], "total": [313776857, 370208727]}}
+{"mode": "scan", "series": 0, "block": 16, "label": "current2", "size": 1, "ns": {"initial": [348029, 348235], "scan": [278152922, 349085920], "final": [571041, 571493], "total": [279168863, 350099372]}}
+{"mode": "scan", "series": 0, "block": 16, "label": "prior1", "size": 1, "ns": {"initial": [351482, 351807], "scan": [318434707, 370303862], "final": [474436, 474760], "total": [319362746, 371229279]}}
+{"mode": "scan", "series": 0, "block": 17, "label": "prior2", "size": 1, "ns": {"initial": [337727, 337871], "scan": [305534110, 370281482], "final": [425080, 425301], "total": [306391604, 371136928]}}
+{"mode": "scan", "series": 0, "block": 17, "label": "current2", "size": 1, "ns": {"initial": [320452, 320629], "scan": [298700814, 363472972], "final": [459885, 460144], "total": [299569287, 364339195]}}
+{"mode": "scan", "series": 0, "block": 17, "label": "prior1", "size": 1, "ns": {"initial": [296627, 296733], "scan": [356279704, 426032094], "final": [672430, 669974], "total": [357341957, 427088037]}}
+{"mode": "scan", "series": 0, "block": 17, "label": "current1", "size": 1, "ns": {"initial": [558292, 558697], "scan": [365432997, 416308981], "final": [632523, 633139], "total": [366765539, 417638493]}}
+{"mode": "scan", "series": 0, "block": 18, "label": "prior2", "size": 1, "ns": {"initial": [415072, 415441], "scan": [455120521, 528964624], "final": [1248961, 1250804], "total": [456918076, 530758357]}}
+{"mode": "scan", "series": 0, "block": 18, "label": "current2", "size": 1, "ns": {"initial": [1095400, 1106777], "scan": [426610425, 480065673], "final": [572898, 573172], "total": [428638062, 482068988]}}
+{"mode": "scan", "series": 0, "block": 18, "label": "current1", "size": 1, "ns": {"initial": [399625, 399917], "scan": [318599552, 362150850], "final": [657421, 657931], "total": [319765213, 363313722]}}
+{"mode": "scan", "series": 0, "block": 18, "label": "prior1", "size": 1, "ns": {"initial": [422895, 423221], "scan": [560929815, 561495236], "final": [1195683, 1196923], "total": [562680480, 563241936]}}
+{"mode": "scan", "series": 0, "block": 19, "label": "current2", "size": 1, "ns": {"initial": [1045959, 1046925], "scan": [456141155, 512314610], "final": [621875, 622482], "total": [458154903, 514305702]}}
+{"mode": "scan", "series": 0, "block": 19, "label": "prior1", "size": 1, "ns": {"initial": [404393, 404701], "scan": [293476135, 371887329], "final": [608807, 609252], "total": [294602429, 373010874]}}
+{"mode": "scan", "series": 0, "block": 19, "label": "current1", "size": 1, "ns": {"initial": [470252, 470630], "scan": [407650295, 476687751], "final": [1018017, 1019699], "total": [409270686, 478305045]}}
+{"mode": "scan", "series": 0, "block": 19, "label": "prior2", "size": 1, "ns": {"initial": [767998, 768829], "scan": [608394048, 628400110], "final": [607795, 608222], "total": [609963440, 629966195]}}
+{"mode": "scan", "series": 0, "block": 20, "label": "current2", "size": 1, "ns": {"initial": [471427, 471600], "scan": [333904124, 412057175], "final": [525982, 526412], "total": [335027837, 413178129]}}
+{"mode": "scan", "series": 0, "block": 20, "label": "prior1", "size": 1, "ns": {"initial": [335007, 335061], "scan": [476435521, 523864645], "final": [692707, 693122], "total": [477569580, 524995766]}}
+{"mode": "scan", "series": 0, "block": 20, "label": "prior2", "size": 1, "ns": {"initial": [587328, 587527], "scan": [576078642, 613751796], "final": [672224, 672687], "total": [577475769, 615146301]}}
+{"mode": "scan", "series": 0, "block": 20, "label": "current1", "size": 1, "ns": {"initial": [625838, 626357], "scan": [410252052, 497024566], "final": [701744, 702796], "total": [411726893, 498496624]}}
+{"mode": "scan", "series": 0, "block": 21, "label": "current2", "size": 1, "ns": {"initial": [510917, 511658], "scan": [384530898, 383437553], "final": [586449, 586708], "total": [385755209, 384659445]}}
+{"mode": "scan", "series": 0, "block": 21, "label": "current1", "size": 1, "ns": {"initial": [402501, 402803], "scan": [415154170, 463688220], "final": [651627, 652049], "total": [416319531, 464850701]}}
+{"mode": "scan", "series": 0, "block": 21, "label": "prior1", "size": 1, "ns": {"initial": [423686, 423945], "scan": [487290150, 541219930], "final": [590047, 590599], "total": [488424851, 542351921]}}
+{"mode": "scan", "series": 0, "block": 21, "label": "prior2", "size": 1, "ns": {"initial": [407115, 407478], "scan": [308016557, 381030436], "final": [594626, 595042], "total": [309134049, 382145408]}}
+{"mode": "scan", "series": 0, "block": 22, "label": "current2", "size": 1, "ns": {"initial": [442363, 442744], "scan": [331733417, 401657408], "final": [783118, 784112], "total": [333080116, 403001078]}}
+{"mode": "scan", "series": 0, "block": 22, "label": "current1", "size": 1, "ns": {"initial": [543030, 543551], "scan": [500527427, 555759609], "final": [699949, 700655], "total": [501912383, 557141339]}}
+{"mode": "scan", "series": 0, "block": 22, "label": "prior2", "size": 1, "ns": {"initial": [488893, 489275], "scan": [487386396, 506793595], "final": [639153, 639955], "total": [488647442, 508051661]}}
+{"mode": "scan", "series": 0, "block": 22, "label": "prior1", "size": 1, "ns": {"initial": [451718, 452190], "scan": [346913373, 400866584], "final": [485029, 485425], "total": [347971434, 401921811]}}
+{"mode": "scan", "series": 0, "block": 23, "label": "current2", "size": 1, "ns": {"initial": [357415, 357602], "scan": [330943861, 389449306], "final": [570801, 571158], "total": [331969361, 390472424]}}
+{"mode": "scan", "series": 0, "block": 23, "label": "prior2", "size": 1, "ns": {"initial": [412272, 412503], "scan": [461744098, 525128381], "final": [929492, 930392], "total": [463205267, 526586584]}}
+{"mode": "scan", "series": 0, "block": 23, "label": "prior1", "size": 1, "ns": {"initial": [672723, 673532], "scan": [309925519, 363431712], "final": [398696, 398931], "total": [311181233, 364685410]}}
+{"mode": "scan", "series": 0, "block": 23, "label": "current1", "size": 1, "ns": {"initial": [293693, 293889], "scan": [286390929, 352626138], "final": [547652, 548021], "total": [287315486, 353548027]}}
+{"mode": "scan", "series": 0, "block": 24, "label": "current2", "size": 1, "ns": {"initial": [394317, 394537], "scan": [436605354, 470995077], "final": [704848, 705351], "total": [437817330, 472204421]}}
+{"mode": "scan", "series": 0, "block": 24, "label": "prior2", "size": 1, "ns": {"initial": [477938, 478175], "scan": [387667510, 441438395], "final": [411923, 412406], "total": [388680998, 442449913]}}
+{"mode": "scan", "series": 0, "block": 24, "label": "current1", "size": 1, "ns": {"initial": [344657, 344846], "scan": [283930088, 347973267], "final": [454869, 455223], "total": [284814807, 348855502]}}
+{"mode": "scan", "series": 0, "block": 24, "label": "prior1", "size": 1, "ns": {"initial": [293107, 293278], "scan": [284787286, 347263481], "final": [503310, 503820], "total": [285669045, 348142697]}}
