@@ -56,3 +56,15 @@ separately and include their overlap with caller reductions. Count jobs
 and the maximum simultaneous reduction calls. Time spent inside a call
 can include scheduling and interpreter waits. These intervals cannot
 identify a hardware bottleneck or replace uninstrumented timings.
+
+### Second profile rule
+
+During the first profile the shared host had high CPU contention.
+The median time spent in reads with three helpers was 1,090 ms
+elapsed and 269 ms on the caller's CPU. A read interval includes
+descheduling. Keep those observations. Attempt one further profile
+if the 10-second CPU pressure average falls to 10% or below within
+90 seconds, recording admission samples and end pressure. Keep all
+results regardless of later pressure. This cannot change the adoption
+decision. It tests whether the measured distribution persists in a
+second interval.
