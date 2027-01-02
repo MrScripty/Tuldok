@@ -23,3 +23,68 @@ Use CPU PyTorch, hidden CUDA, one math thread, a 4 GiB scope without
 swap and verified private sources. Check the checkpoint, restart and
 decoder regression suites. These are safety and continuation checks.
 Measure no competitive timing advantage here.
+
+## Results with the bounded reads at f85480ee
+
+Both versions rejected growth. Only the new one limited the failed
+copy to the approved size. These [observations](r63-continuation.json)
+come from appending 8 MiB to each disposable source immediately
+after the successful source digest. Neither copy had a receipt.
+
+| CPU checkpoint | Recorded bytes | Copied before | Copied after |
+| --- | ---: | ---: | ---: |
+| Decoder step 24 | 606,915,037 | 615,303,645 | 606,915,037 |
+| Plume step 600 | 54,037 | 8,442,645 | 54,037 |
+
+The same problem affected hashing. With an eight-byte state and a
+six-byte append, restore, publication and destination readback each
+consumed 14 bytes at 4d86f8aa and eight after the change. The new
+reader stops at the checked length, fails on premature EOF and
+preserves the independent stamp and digest checks. Serial copying
+now uses the same bounded positional reads as parallel copying.
+The measurements establish a per-pass byte bound. They exclude the
+trainer's own I/O, elapsed time waiting for storage and disk space
+used by another writer.
+
+[Decoder continuation](r43_decoder.py) published 25 and 26 from
+the trusted B48 step 24. After verifying both saves, restoring 26
+produced step 27 with loss 3.1215322017669678. All three updates
+matched the recorded loss, gradient, learning rate and offsets.
+[Plume recovery](b68_trials.py) rejected the corrupted step 602,
+explicitly selected step 600 and reproduced every remaining update
+through 1200 and the final state. Neither procedure loads damaged
+state or changes a retained study.
+
+## Repeat
+
+Use the B48 starts directory as DECODER and the original B68
+archive as PLUME after verifying both checksum lists. Use a new
+private WORK directory, Python 3.12.3 with the B68 CPU packages
+and an isolated PostgreSQL 16 database for project tests. Keep
+scratch space outside the study archives. Use a separate checkout
+of 4d86f8aa for BEFORE. From the new checkout run
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 HF_HUB_OFFLINE=1
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+plan=docs/plans/single-computer-ai-research
+export PYTHONPATH="$PWD:$PWD/tests:$PWD/$plan"
+export TMPDIR="$WORK"
+bounded_cpu() {
+    systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
+      nice -n 10 taskset -c 6,10 python "$@"
+}
+PYTHONPATH="$BEFORE" bounded_cpu "$plan/r63_growth.py" before "$DECODER" "$PLUME/saves/tuldok"
+bounded_cpu "$plan/r63_growth.py" after "$DECODER" "$PLUME/saves/tuldok"
+bounded_cpu "$plan/r43_decoder.py" "$DECODER" "$WORK" save
+bounded_cpu "$plan/r43_decoder.py" "$DECODER" "$WORK" restore
+cp -r "$PLUME/plume-world" "$WORK/"
+mkdir "$WORK/plume"
+bounded_cpu -c '
+from pathlib import Path
+import sys, b68_trials as b
+work, saved = map(Path, sys.argv[1:])
+root = work / "plume-world"
+print(b.trial(root, saved, work / "plume", b.check(root), "tuldok", 1))
+' "$WORK" "$PLUME/saves"
+```
