@@ -177,3 +177,85 @@ All 93 tests in the second group passed. The private archive
 test logs, both fault trials and replay outputs. The next recovery
 comparison still needs an end-to-end timing advantage over the
 fastest applicable control for the decoder and plume.
+
+## Recovery with the merged training clocks
+
+Merging 987eddb7 changed the training helpers used by the decoder.
+The [combined sources](r63-joint-sources.json) differ from G50–G52
+in `checkpoints.py` and from R63 in `__init__.py` and `work.py`. Keep
+the original measurements for each revision.
+
+All [eight CPU runs](r63-joint-decoder.json) matched both previous
+records for each engine and mode, including checkpoint digests,
+update and validation traces, rankings and weights. Peak trainer RSS
+was 1,227,700 KiB. Six runs reported host pressure. Use these results
+for correctness only. Repeat the commands above, adding
+`test_tuldok_project_work_budget` and `test_tuldok_research_benchmark`.
+The combined run passed 309 tests plus the two disk tests on their
+own volume. The decoder and research benchmark modules passed all
+48 tests separately. The source inventory test passed again with
+site packages disabled.
+
+A [fresh stop and recovery](r63-joint-stop.json) also exercised
+the combined code. The request arrived during the step 24 write.
+The file grew from 580,992 to 181,331,392 bytes across the request
+and finished at 606,915,037 bytes. The trainer stopped at 24 and
+the continuation began at 25 with no gap. Its combined trace,
+weights, dataset and 32 validation observations matched a separate
+uninterrupted PyTorch run through update 48.
+
+We restored a trusted backup into an empty database and a new
+product home. Both copies verified the same stopped checkpoint
+and planned zero builds. The four run records include the stopped
+attempt. All three current products and their lineage exported
+byte for byte identically. Export without a reference to include
+all current products here. Selecting validation alone with
+`--with-lineage` includes the recorded input links but only copies
+the selected output.
+
+To repeat, start with the CPU environment above and two new local
+database URLs in ORIGINAL and RESTORED. Use trusted local backups
+only. The restore executes SQL. Keep WORK outside any checkout and
+use a different working directory for each repeat. A stop that
+misses the write fails this check.
+
+```sh
+set -e
+export TULDOK_DATABASE_URL="$ORIGINAL"
+unset TULDOK_PROJECT_HOME TULDOK_SETTINGS
+bounded_cpu "$plan/r39_replay.py" "$WORK/stop"
+check_copy() {
+    project=$1
+    dest=$2
+    bounded_cpu -m tuldok_project plan "$project" benchmarks/validation --json > "$dest-plan.json"
+    bounded_cpu -m tuldok_project products "$project" --with-lineage --save-to "$dest" --json > "$dest-list.json"
+    bounded_cpu -m tuldok_project verify-products "$dest" --json > "$dest-check.json"
+    bounded_cpu - "$WORK/stop/review.json" "$dest-plan.json" "$dest-check.json" <<'PY'
+import json, os, sys
+from pathlib import Path
+from tuldok_log import checkpoints
+review, plan, products = [json.loads(Path(f).read_bytes()) for f in sys.argv[1:]]
+selection = review['continuation']
+run = selection['run']
+root = Path(os.environ['TULDOK_PROJECT_HOME']) / review['project'] / 'runs' / run
+report = checkpoints.verify_recent(root / 'output', run)
+saved, = report['checkpoints']
+assert saved['status'] == 'verified' and saved['identity'] == selection['identity']
+assert saved['step'] == selection['step'] == 24
+assert plan['counts'] == {'build': 0, 'set-up': 0, 'blocked': 0, 'ready': 1, 'built': 3}
+assert len(products['products']) == len(products['inputs']) == 3
+PY
+}
+
+run="$WORK/stop/tuldok"
+export TULDOK_PROJECT_HOME="$run/products" TULDOK_SETTINGS="$run/settings.local"
+check_copy "$run/project" "$WORK/before"
+bounded_cpu -m tuldok_project backup-project "$run/project" "$WORK/backup" --json > "$WORK/backup.json"
+pin=$(python -c 'import json,sys; print(json.load(sys.stdin)["sha256"])' < "$WORK/backup.json")
+export TULDOK_DATABASE_URL="$RESTORED" TULDOK_PROJECT_HOME="$WORK/new-home"
+export TULDOK_SETTINGS="$WORK/new-settings.json"
+bounded_cpu -m tuldok_project recover-project "$WORK/backup" "$WORK/restore" --expect "$pin" --json
+check_copy "$WORK/restore/project" "$WORK/after"
+cmp "$WORK/before-check.json" "$WORK/after-check.json"
+diff -qr "$WORK/before" "$WORK/after"
+```

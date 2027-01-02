@@ -1,0 +1,99 @@
+{
+  "study": "byte-decoder",
+  "revision": "4b892657a6b14569d1a1b898bf4016c6c3591b4f",
+  "times": {
+    "observed": 24,
+    "saved": 24,
+    "bytes_before": 580992,
+    "bytes_after": 181331392,
+    "checkpoint_bytes": 606915037,
+    "request_to_exit": 2.8585350629873574,
+    "launch_to_first_trace": 13.069765391992405,
+    "rows_when_observed": 1
+  },
+  "effective": {
+    "attempts": [
+      {
+        "run": "de1941bd4e614070bd401cbb6dc7cd1e",
+        "seconds": 66.831,
+        "steps": 22,
+        "warmup_steps": 2
+      },
+      {
+        "run": "e3269462d6c5413d9f4d81f1b6aba18e",
+        "seconds": 80.314,
+        "steps": 24,
+        "warmup_steps": 0,
+        "restored_step": 24,
+        "checkpoint": "b009c68d38ab1bba7a1e25fba77c2ce50b7c14070d2b33217fa394b6163705e5",
+        "logged_step_gap": 0
+      }
+    ],
+    "attempt_seconds": 147.14499999999998,
+    "logged_step_gap": 0,
+    "training": {
+      "convention": "dense-decoder-v1",
+      "variant": "full",
+      "flops_per_step": "80733536256",
+      "warmup_steps": 2,
+      "total_flops": "3875209740288"
+    },
+    "steps": 46,
+    "units": 11776
+  },
+  "parameters": 50563072,
+  "validation": {
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "direct": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "5e95af15fa1bdf4b55b9141aeb9c47159b00c5c9fcd0f23f35e2ee89f2bf5bcf"
+  },
+  "recovery": {
+    "backup": {
+      "format": "tuldok_project_backup_v1",
+      "project": "b5cb04006a024ff88950e371fd9d179a",
+      "folder": "project",
+      "revision": "4b892657a6b14569d1a1b898bf4016c6c3591b4f",
+      "branch": "master",
+      "runs": 4,
+      "products": 3,
+      "checkpoints": 1,
+      "warnings": [],
+      "payload_sha256": "64aafbbef39acce47db4969e1302d5893863dc6dce80c7503ae59fc65d8b7bf2",
+      "sha256": "fcbf3b91cffcfad8ee92fcfbbdd9d82d024458adafb8d6018f7dbb422dd0e50d"
+    },
+    "counts": {
+      "build": 0,
+      "set-up": 0,
+      "blocked": 0,
+      "ready": 1,
+      "built": 3
+    },
+    "checkpoint": {
+      "format": "tuldok_checkpoint_check_v1",
+      "run": "de1941bd4e614070bd401cbb6dc7cd1e",
+      "status": "verified",
+      "count": 1,
+      "omitted": 0,
+      "unpublished_writes": 0,
+      "byte_limit": 8589934592,
+      "checkpoints": [
+        {
+          "step": 24,
+          "status": "verified",
+          "identity": "b009c68d38ab1bba7a1e25fba77c2ce50b7c14070d2b33217fa394b6163705e5",
+          "bytes": 606915037
+        }
+      ]
+    },
+    "products_sha256": "6cfc866ad9dc28999220cd74789f6cc17f3eb11d18e8f7fbce0afeb166ce4737"
+  }
+}

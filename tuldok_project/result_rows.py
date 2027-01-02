@@ -153,12 +153,14 @@ class ValuesSource:
         return documents.decode(self.raw)
 
 
-def check_values(text, find_benchmark, *, path=''):
+def check_values(text, find_benchmark, *, path='', keep_metrics=None):
     """Check a values file; return (ValuesFile or None, [Problem]).
 
     text is bytes, str or a captured ValuesSource. find_benchmark(name) returns that
     benchmark's decoded definition, or None when the project has none. Every
     problem is an error; the ValuesFile is returned only when there is none.
+    A read-only comparison may keep just the rows for its selected metrics.
+    Imports and summaries must use the default to retain the complete file.
     """
     problems = []
 
@@ -205,17 +207,23 @@ def check_values(text, find_benchmark, *, path=''):
     elif 'values' in document and not rows:
         add('/values', 'The values list is empty; a values file holds at least one value.')
     values, seen, groups = [], set(), {}
+    row_errors = []
     for index, row in enumerate(rows or []):
-        found, found_problems = _check_value(row, index, metrics, group_by, benchmark is not None, groups)
-        for pointer, message in found_problems:
-            add(pointer, message)
+        found = _check_value(row, metrics, group_by, benchmark is not None, groups, row_errors)
+        if row_errors:
+            for *parts, message in row_errors:
+                add(documents.pointer('values', index, *parts), message)
+            row_errors.clear()
         if found is None:
             continue
-        key = (found.case, found.metric, found.group)
+        case, metric, group, value, reason, labels = found
+        key = (case, metric, group)
         if key in seen:
             add(documents.pointer('values', index), 'This (case, metric, group) appears earlier in the file.')
         seen.add(key)
-        values.append(found)
+        # An unselected outcome can still invalidate the whole file.
+        if keep_metrics is None or metric in keep_metrics:
+            values.append(Value(case, metric, group, value, reason, labels))
     if problems:
         return None, problems
     return ValuesFile(benchmark_name, subject, commit, produced, tuple(values), producer), problems
@@ -226,46 +234,39 @@ def group_key(pairs):
     return ';'.join(f'{key}={text}' for key, text in pairs)
 
 
-def _check_value(row, index, metrics, group_by, known, groups):
-    """Check one entry of values[]; return (Value or None, [(pointer, message)])."""
-    problems = []
-    here = ('values', index)
-
-    def add(*parts_and_message):
-        *parts, message = parts_and_message
-        problems.append((documents.pointer(*here, *parts), message))
-
+def _check_value(row, metrics, group_by, known, groups, problems):
+    """Return fields of a valid row. Record relative error paths for the caller."""
     if not isinstance(row, dict):
-        add('Each value must be an object.')
-        return None, problems
+        problems.append(('Each value must be an object.',))
+        return None
     if not row.keys() <= _VALUE_FIELDS:
         for key in sorted(row.keys() - _VALUE_FIELDS):
-            add(key, f'The field {key!r} is not part of a value; remove it.')
+            problems.append((key, f'The field {key!r} is not part of a value; remove it.'))
     case = row.get('case')
     if not (isinstance(case, str) and 1 <= len(case) <= 200):
-        add('case', 'The case must be a string of 1 to 200 characters.')
+        problems.append(('case', 'The case must be a string of 1 to 200 characters.'))
     metric = row.get('metric')
     if not isinstance(metric, str) or (known and metric not in metrics):
-        add('metric', f'The metric {metric!r} is not a metric id of the benchmark.')
+        problems.append(('metric', f'The metric {metric!r} is not a metric id of the benchmark.'))
     value = None
     if 'value' not in row:
-        add("The field 'value' is required: a number, or null with a reason.")
+        problems.append(("The field 'value' is required: a number, or null with a reason.",))
     elif row['value'] is not None:
         value = _number(row['value'])
         if value is None:
-            add('value', 'The value must be a finite number, or null.')
+            problems.append(('value', 'The value must be a finite number, or null.'))
     reason = row.get('reason')
     if 'value' in row and row['value'] is None:
         if not (isinstance(reason, str) and 1 <= len(reason) <= 400):
-            add('reason', 'A null value needs a reason of 1 to 400 characters.')
+            problems.append(('reason', 'A null value needs a reason of 1 to 400 characters.'))
     elif 'reason' in row:
-        add('reason', 'A reason is allowed only when the value is null.')
-    group = row.get('group', {})
-    if not isinstance(group, dict):
-        add('group', 'The group must be an object.')
-        return None, problems
+        problems.append(('reason', 'A reason is allowed only when the value is null.'))
+    group = row.get('group')
+    if 'group' in row and not isinstance(group, dict):
+        problems.append(('group', 'The group must be an object.'))
+        return None
     if not group:
-        return (None if problems else Value(case, metric, '', value, reason)), problems
+        return None if problems else (case, metric, '', value, reason, ())
     # Cache only valid groups within this file. Key by the stored text,
     # since True, 1 and 1.0 compare equal in Python.
     if len(group) == 1:
@@ -277,20 +278,20 @@ def _check_value(row, index, metrics, group_by, known, groups):
     if entry is None:
         for key, text in labels:
             if known and key not in group_by:
-                add('group', key, f"The group key {key!r} is not in the benchmark's summary.group_by.")
+                problems.append(('group', key, f"The group key {key!r} is not in the benchmark's summary.group_by."))
             if text is None:
-                add('group', key, 'A group value must be a string, a number or a boolean.')
+                problems.append(('group', key, 'A group value must be a string, a number or a boolean.'))
             elif ';' in text or '=' in text or '\r' in text or '\n' in text:
-                add('group', key, 'A group value may not contain ";", "=" or a line break.')
+                problems.append(('group', key, 'A group value may not contain ";", "=" or a line break.'))
         if problems:
-            return None, problems
+            return None
         entry = group_key(labels), labels
         if len(groups) < _GROUP_REUSE_LIMIT:
             groups[labels] = entry
     elif problems:
-        return None, problems
+        return None
     key, labels = entry
-    return Value(case, metric, key, value, reason, labels), problems
+    return case, metric, key, value, reason, labels
 
 
 # ------------------------------------------------------------ summaries (3)

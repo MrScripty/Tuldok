@@ -1,10 +1,46 @@
 """Opt-in diagnostics inside trusted PyTorch scripts. Return plain numbers, never live tensors."""
 from contextlib import contextmanager, ExitStack
 import math
+import threading
+import time
 
 VALUES = 4_194_304
 KEYS = 4096
 SELECTIONS = 16
+
+
+def _scheduler_sample():
+    try:
+        with open('/proc/thread-self/schedstat', 'rb') as source:
+            runtime, waiting, slices = map(int, source.read(128).split())
+    except (OSError, ValueError):
+        return None
+    if runtime <= 0 or waiting < 0 or slices < 0:
+        return None
+    return runtime, waiting, slices
+
+
+@contextmanager
+def host_timing():
+    """Measure elapsed, calling-thread CPU and recorded runnable wait in seconds.
+
+    Use one synchronous region on the same thread. Pass the resulting
+    scalars to Logger.log after the block. No device synchronization.
+    """
+    reading = {}
+    owner = threading.get_native_id()
+    before = _scheduler_sample()
+    start = time.perf_counter_ns()
+    cpu = time.thread_time_ns()
+    yield reading
+    if threading.get_native_id() != owner:
+        raise ValueError("Start and finish host timing on the same thread.")
+    reading['host_thread_s'] = (time.thread_time_ns() - cpu) / 1e9
+    reading['host_elapsed_s'] = (time.perf_counter_ns() - start) / 1e9
+    after = _scheduler_sample()
+    reading['host_runnable_s'] = None
+    if before and after and all(a >= b for a, b in zip(after, before)):
+        reading['host_runnable_s'] = (after[1] - before[1]) / 1e9
 
 
 def _values(tensor, limit=VALUES):

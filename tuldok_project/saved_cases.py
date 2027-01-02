@@ -71,7 +71,7 @@ def checked_benchmark(original, reference, rows):
     return doc, paths[0], hashlib.sha256(original).hexdigest()
 
 
-def _read(root, item, name, benchmark, path, remaining):
+def _read(root, item, name, benchmark, path, remaining, metrics):
     try:
         captured = integrity.verified_files(root / item['run_id'], item['content_sha256'], [path],
                                             limit=remaining)
@@ -80,7 +80,8 @@ def _read(root, item, name, benchmark, path, remaining):
     source = result_rows.ValuesSource(bytes(captured[path]))
     if source.document.get('subject') != item['subject']:
         raise ValueError(f"Expected results for {item['subject']} in {item['run_id']}.")
-    values, errors = result_rows.check_values(source, lambda key: benchmark if key == name else None)
+    values, errors = result_rows.check_values(source, lambda key: benchmark if key == name else None,
+                                              keep_metrics=frozenset(metrics))
     if errors:
         raise ValueError(f"{item['subject']} {errors[0].pointer}: {errors[0].message}")
     if values.commit and values.commit != item['commit']:
@@ -91,11 +92,10 @@ def _read(root, item, name, benchmark, path, remaining):
 
 
 def measurements(root, item, name, benchmark, path, metrics, *, remaining=result_rows.VALUES_LIMIT):
-    values, size = _read(root, item, name, benchmark, path, remaining)
+    values, size = _read(root, item, name, benchmark, path, remaining, metrics)
     selected = {key: [] for key in metrics}
     for row in values:
-        if row.metric in selected:
-            selected[row.metric].append(row)
+        selected[row.metric].append(row)
     for metric, rows in selected.items():
         if not rows:
             raise ValueError(f'No {metric} measurements for {item["subject"]}.')
@@ -285,13 +285,12 @@ def compare(project, root, benchmark, subject, baseline, metric, limit, *, also=
     declared = doc.get('cases', {}).get('count')
 
     def scores(item):
-        values, _ = _read(root, item, name, doc, path, result_rows.VALUES_LIMIT)
+        values, _ = _read(root, item, name, doc, path, result_rows.VALUES_LIMIT, metrics)
         if average:
             return _means(values, metrics, average, declared)
         groups = {m: {} for m in metrics}
         for row in values:
-            if row.metric in groups:
-                groups[row.metric][row.case, row.group] = row.value, row.reason
+            groups[row.metric][row.case, row.group] = row.value, row.reason
         for key, group in groups.items():
             if not group:
                 raise ValueError(f"No {key} measurements for {item['subject']}.")

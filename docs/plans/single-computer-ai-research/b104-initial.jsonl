@@ -1,0 +1,32 @@
+{"task": "comparison", "reverse": false, "pair": 0, "candidate": false, "wall": 2285479509, "cpu": 2156713645}
+{"task": "comparison", "reverse": false, "pair": 0, "candidate": true, "wall": 1664614986, "cpu": 1628482104}
+{"task": "comparison", "reverse": false, "pair": 1, "candidate": true, "wall": 1686124462, "cpu": 1670584922}
+{"task": "comparison", "reverse": false, "pair": 1, "candidate": false, "wall": 2524582939, "cpu": 2444709991}
+{"task": "comparison", "reverse": false, "pair": 2, "candidate": false, "wall": 2663095005, "cpu": 2475665694}
+{"task": "comparison", "reverse": false, "pair": 2, "candidate": true, "wall": 3275751517, "cpu": 2541055204}
+{"task": "comparison", "reverse": false, "pair": 3, "candidate": true, "wall": 2829743934, "cpu": 2547548816}
+{"task": "comparison", "reverse": false, "pair": 3, "candidate": false, "wall": 2052664911, "cpu": 2034943569}
+{"task": "comparison", "reverse": false, "pair": 4, "candidate": false, "wall": 2089059548, "cpu": 2057123961}
+{"task": "comparison", "reverse": false, "pair": 4, "candidate": true, "wall": 1695979778, "cpu": 1665157007}
+{"task": "comparison", "reverse": false, "pair": 5, "candidate": true, "wall": 2841817052, "cpu": 2599617491}
+{"task": "comparison", "reverse": false, "pair": 5, "candidate": false, "wall": 2818785301, "cpu": 2659273994}
+{"task": "comparison", "reverse": false, "pair": 6, "candidate": false, "wall": 2786442343, "cpu": 2562717035}
+{"task": "comparison", "reverse": false, "pair": 6, "candidate": true, "wall": 2187298868, "cpu": 2027537392}
+{"answer": "57a3f409b82aac28bc0b0920f51816cf454d245449d8ce63331f2c34b0247169"}
+{"task": "comparison", "reverse": true, "pair": 0, "candidate": true, "wall": 3141156978, "cpu": 1896582969}
+{"task": "comparison", "reverse": true, "pair": 0, "candidate": false, "wall": 3855378761, "cpu": 3143854295}
+{"task": "comparison", "reverse": true, "pair": 1, "candidate": false, "wall": 2390452068, "cpu": 2348213395}
+{"task": "comparison", "reverse": true, "pair": 1, "candidate": true, "wall": 1630165645, "cpu": 1610044365}
+{"task": "comparison", "reverse": true, "pair": 2, "candidate": true, "wall": 1654232689, "cpu": 1639625677}
+{"task": "comparison", "reverse": true, "pair": 2, "candidate": false, "wall": 2369482028, "cpu": 2294971290}
+{"task": "comparison", "reverse": true, "pair": 3, "candidate": false, "wall": 2289843089, "cpu": 2257707480}
+{"task": "comparison", "reverse": true, "pair": 3, "candidate": true, "wall": 2147193211, "cpu": 1970841969}
+{"task": "comparison", "reverse": true, "pair": 4, "candidate": true, "wall": 2054608149, "cpu": 1933051851}
+{"task": "comparison", "reverse": true, "pair": 4, "candidate": false, "wall": 6388848093, "cpu": 3286712954}
+{"task": "comparison", "reverse": true, "pair": 5, "candidate": false, "wall": 7467882552, "cpu": 3963057999}
+{"task": "comparison", "reverse": true, "pair": 5, "candidate": true, "wall": 3452998213, "cpu": 2078679673}
+{"task": "comparison", "reverse": true, "pair": 6, "candidate": true, "wall": 3200482337, "cpu": 2461488067}
+{"task": "comparison", "reverse": true, "pair": 6, "candidate": false, "wall": 4893623673, "cpu": 2484976015}
+{"answer": "57a3f409b82aac28bc0b0920f51816cf454d245449d8ce63331f2c34b0247169"}
+{"selection": "all", "peak": 10112333, "count": 18432}
+{"selection": "two", "peak": 8156621, "count": 4096}
