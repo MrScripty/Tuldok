@@ -610,22 +610,59 @@ class OfflineCopy(unittest.TestCase):
         with patch.object(inside_weights, 'scan_weights', rewrite), self.assertRaisesRegex(v1.Error, 'digest'):
             v1.compare_saved_weights(*args, expect_inventory=pin)
 
+    def during_weight_check(self, change, *, after=4):
+        # Two selected trees before and after the scan. Let each real check finish.
+        verify = saved_products._verify_run
+        checked = 0
+
+        def run(*args, **kwargs):
+            nonlocal checked
+            verify(*args, **kwargs)
+            checked += 1
+            if checked == after:
+                change()
+
+        return patch.object(saved_products, '_verify_run', run)
+
     def test_inventory_changed_during_last_weight_verification(self):
         args = self.models()
-        manifest = self.target/'products.json'
-        pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
-        verify = saved_products._verify_run
-        checked = []
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
 
-        def rewrite(*a, **kw):
-            verify(*a, **kw)
-            checked.append(a[1]['run_id'])
-            if len(checked) == 4:
-                with manifest.open('ab') as handle:
-                    handle.write(b' ')
+        def rewrite():
+            with self.manifest.open('ab') as handle:
+                handle.write(b' ')
 
-        with patch.object(saved_products, '_verify_run', rewrite), self.assertRaisesRegex(v1.Error, 'digest'):
+        with self.during_weight_check(rewrite), self.assertRaisesRegex(v1.Error, 'digest'):
             v1.compare_saved_weights(*args, expect_inventory=pin)
+
+    def test_weight_origins_are_current_after_both_tree_checks(self):
+        args = self.models()
+        original = self.manifest.read_bytes()
+        changed = json.loads(original)
+        changed['project_id'] = 'a' * 32
+        for after in (2, 4):
+            self.manifest.write_bytes(original)
+            with self.subTest(after=after), self.during_weight_check(
+                    lambda: self.manifest.write_text(json.dumps(changed)), after=after):
+                with self.assertRaisesRegex(v1.Error, 'metadata changed'):
+                    v1.compare_saved_weights(*args, engine='exact')
+
+    def test_pinned_weight_pair_rechecks_membership_of_both_exports(self):
+        args = self.models(separate=True)
+        other = self.target.with_name('baseline')
+        left, right = [hashlib.sha256((root/'products.json').read_bytes()).hexdigest()
+                       for root in (self.target, other)]
+        options = dict(other_directory=other, expect_inventory=left, expect_other_inventory=right)
+        for root in (self.target, other):
+            unexpected = root / 'unexpected'
+            with self.subTest(root=root), self.during_weight_check(unexpected.mkdir):
+                try:
+                    with self.assertRaisesRegex(v1.Error, 'directories do not match'):
+                        v1.compare_saved_weights(*args, **options)
+                finally:
+                    if unexpected.is_dir():
+                        unexpected.rmdir()
+        self.assertIn('saved_products', v1.compare_saved_weights(*args, **options))
 
     def test_pinned_weights_refuse_changed_attribution_before_any_run_access(self):
         args = self.models(separate=True)

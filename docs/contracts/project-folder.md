@@ -8680,7 +8680,10 @@ Neither the original profile nor a training runtime is needed.
 
 Keep trusted copies free of other writers. Tuldok checks each inventory
 and its directory membership, then verifies the complete selected output
-trees before and after the scan. A damaged checkpoint in a selected
+trees before and after the scan. After each verification pass it
+checks the inventories and directory membership again, including
+when you supplied no inventory digests. If either changes during
+verification, retry from stable copies. A damaged checkpoint in a selected
 tree blocks the scan even when you choose just one layer. Missing or
 ambiguous selections and failed verification exit 1. Use `verify-products`
 to check the contents of every run. The inventory supplies the expected
