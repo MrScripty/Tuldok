@@ -132,8 +132,8 @@ def compare(project, root, design, *, benchmark, limit, expect_inventory, case_i
     for arm, values in gaps.items():
         losses, _, ranked = seeds._regressions(cases, values, report['better'], limit, None)
         if retained is not None:
-            selected = [row['case'] for row in losses['regressions']] if follow else case_ids
-            losses['case_details'] = seeds._seed_case_details(positions, selected, ranked, retained[arms[0]],
-                                                             retained[arm], values)
+            selected = seeds._case_selection(losses, case_ids)
+            losses.update(seeds._seed_case_details(positions, selected, ranked, retained[arms[0]],
+                                                   retained[arm], values))
         report['comparisons'].append(dict(candidate=arm, **seeds._summary(values), **losses))
     return report

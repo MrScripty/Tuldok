@@ -706,6 +706,27 @@ class Managed(BuildCase):
             with self.subTest(flag=flag), self.assertRaises(v1.Error):
                 read(*args, case_ids=['validation-0'], follow=flag)
 
+    def test_matrix_follows_a_hidden_loss_without_any_mean_losses(self):
+        self.write_code('score.py', SCORE.replace(" + i)", " + i - (8 if p['seed'] == 5 and p['width'] == 3 else 0))"))
+        self.commit('The wide model improves on average and loses on seed 2.')
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        report = v1.compare_saved_matrix(self.folder, output, 'study.json', follow=True)
+        row, = report['comparisons']
+        self.assertEqual(row['case_details'], [])
+        self.assertEqual(row['hidden_case_detail'], dict(case='validation-0', regression_rank=None,
+                         baseline=[4., 10.], candidate=[6., 7.], by_seed=[2., -3.], mean=-.5))
+        text = run('compare-saved-seeds', self.folder, output, '--matrix', 'study.json', '--follow', database=False)
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('seed 5 · base 10 · wide 7 · difference -3', text.stdout)
+        for record in report['runs']:
+            for item in record['arms'].values():
+                key = item['run_id']
+                self.assertIn(key, text.stdout)
+                self.assertIn(report['fit_inputs']['by_evaluation'][key]['run_id'], text.stdout)
+
     def test_saved_matrix_keeps_all_candidates_and_charges_the_complete_panel(self):
         self.design['arms'].append(dict(name='thin', settings=dict(width=1, variant='thin'), flops_per_step=100))
         self.design['seeds'].reverse()

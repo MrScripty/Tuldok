@@ -481,18 +481,30 @@ def check_case_selection(case_ids, follow):
         raise ValueError('Choose 1 to 200 distinct case IDs.')
 
 
-def _seed_case_details(positions, selected, losses, base, candidate, gaps):
+def _case_selection(ranking, case_ids):
+    if case_ids is not None:
+        return case_ids, None
+    hidden = ranking['seed_disagreement']['largest_hidden_loss']
+    return [row['case'] for row in ranking['regressions']], hidden['case'] if hidden else None
+
+
+def _seed_case_details(positions, selection, losses, base, candidate, gaps):
+    selected, hidden = selection
     ranks = {item['case']: rank for rank, item in enumerate(losses, 1)}
-    rows = []
-    for case in selected:
+
+    def detail(case):
         if case not in positions:
             raise ValueError(f'No reading for case {case!r} in this benchmark.')
         index = positions[case]
         changes = [seed[index] for seed in gaps]
-        rows.append(dict(case=case, regression_rank=ranks.get(case), mean=_mean(changes),
-                         baseline=[seed[index] for seed in base],
-                         candidate=[seed[index] for seed in candidate], by_seed=changes))
-    return rows
+        return dict(case=case, regression_rank=ranks.get(case), mean=_mean(changes),
+                    baseline=[seed[index] for seed in base],
+                    candidate=[seed[index] for seed in candidate], by_seed=changes)
+
+    result = dict(case_details=[detail(case) for case in selected])
+    if hidden is not None:
+        result['hidden_case_detail'] = detail(hidden)
+    return result
 
 
 def compare_seeds(project, root, benchmark, metric, *, arms, seed_key, limit, arm_type='string',
@@ -623,20 +635,20 @@ def _case_counts(gaps, sign, means):
                 mean_gain=magnitude(sign, 'improved'), mean_loss=magnitude(-sign, 'worsened'))
 
 
-def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids, follow):
+def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids):
     """Rank raw after-minus-before gaps. Orient the fit means so positive always means improvement."""
     positions = {case: i for i, case in enumerate(cases)} if retained is not None else None
-    selected = case_ids
+    selected = None
     results = []
     for (before, after), gaps in changes.items():
         sign = signs[before, after]
         better = 'higher' if sign == 1 else 'lower'
         ranking, _, ranked = _regressions(cases, gaps, better, limit, None)
         if retained is not None:
-            if follow and selected is None:
-                selected = [row['case'] for row in ranking['regressions']]
-            ranking['case_details'] = _seed_case_details(positions, selected, ranked,
-                                                         retained[before][label], retained[after][label], gaps)
+            if selected is None:
+                selected = _case_selection(ranking, case_ids)
+            ranking.update(_seed_case_details(positions, selected, ranked,
+                                              retained[before][label], retained[after][label], gaps))
         means = [sign*_mean(row) for row in gaps]
         results.append(dict(before=before, after=after, positive_means='improvement', better=better,
                             ranking=ranking, case_counts=_case_counts(gaps, sign, means), **_seed_change(means)))
@@ -646,7 +658,7 @@ def _single_arm_changes(changes, signs, cases, limit, retained, label, case_ids,
 def _paired_subsets(results, changes, secondary, differences, signs, cases, subset, limit, case_ids, follow):
     """Follow the first contrast's largest losses of benefit, independently of the original losses."""
     positions = {case: i for i, case in enumerate(cases)} if follow or case_ids else None
-    selected = case_ids
+    selected = None
     for row, pair in zip(results, changes, strict=True):
         direction = signs[pair]
         values = [direction*_mean(seed) for seed in secondary[pair]]
@@ -654,16 +666,19 @@ def _paired_subsets(results, changes, secondary, differences, signs, cases, subs
                     if a < 0 < b or b < 0 < a]
         gaps = differences[pair]
         ranking, _, ranked = _regressions(cases, gaps, 'higher', limit, None)
+        items = list(ranking['regressions'])
         if positions is not None:
-            if follow and selected is None:
-                selected = [item['case'] for item in ranking['regressions']]
-            details = _seed_case_details(positions, selected, ranked, changes[pair], secondary[pair], gaps)
+            if selected is None:
+                selected = _case_selection(ranking, case_ids)
+            ranking.update(_seed_case_details(positions, selected, ranked, changes[pair], secondary[pair], gaps))
+            details = list(ranking['case_details'])
+            if 'hidden_case_detail' in ranking:
+                details.append(ranking['hidden_case_detail'])
             # The two levels are improvements. Only the four-reading difference is already oriented.
             for item in details:
                 for key in ('baseline', 'candidate'):
                     item[key] = [direction*x for x in item[key]]
-            ranking['case_details'] = details
-        items = ranking['regressions'] + ranking.get('case_details', [])
+            items.extend(details)
         if hidden := ranking['seed_disagreement']['largest_hidden_loss']:
             items.append(hidden)
         for item in items:
@@ -806,7 +821,7 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
         context['cases'] = len(cases)
     if pairs:
         if single:
-            results = _single_arm_changes(changes, signs, cases, limit, retained, baseline, case_ids, follow)
+            results = _single_arm_changes(changes, signs, cases, limit, retained, baseline, case_ids)
             if matched:
                 _paired_subsets(results, changes, secondary, differences, signs, cases, subset, limit,
                                 case_ids, follow)
@@ -828,9 +843,9 @@ def compare_seed_metrics(project, root, benchmark, metrics, *, arms, seed_key, l
             losses, sets, ranked = _regressions(cases, matrix, better, limit, primary.get(label))
             if retained is not None:
                 if label not in primary:
-                    selected[label] = [item['case'] for item in losses['regressions']] if follow else case_ids
-                losses['case_details'] = _seed_case_details(positions, selected[label], ranked,
-                                                           retained[key][baseline], retained[key][label], matrix)
+                    selected[label] = _case_selection(losses, case_ids)
+                losses.update(_seed_case_details(positions, selected[label], ranked,
+                                                 retained[key][baseline], retained[key][label], matrix))
             primary.setdefault(label, sets)
             comparisons.append(dict(candidate=label, **_summary(matrix), **losses))
         reports.append(dict(metric=key, better=better, readings_per_run=readings[key],
