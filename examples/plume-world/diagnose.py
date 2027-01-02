@@ -93,13 +93,14 @@ def restore(output, item, key, width):
 
 
 @torch.inference_mode()
-def score(model, frames, actions, *, feedback=False):
+def score(model, frames, actions, *, feedback=False, windows=False):
+    feedback = feedback or windows
     x = torch.from_numpy(frames).flatten(0, 1)
     commands = torch.from_numpy(actions).flatten(0, 1)
     shape = frames[:, :, 1:].shape
     free = model.rollout(x[:, 0], commands)
     if feedback:
-        teacher, endpoints = guided_routes(model, x, commands, free)
+        teacher, endpoints = guided_routes(model, x, commands, free, windows=windows)
     else:
         teacher = torch.stack([model(x[:, k], a) for k, a in enumerate(commands.unbind(1))], 1)
     rollout = free.numpy().reshape(shape)
@@ -122,6 +123,23 @@ def score(model, frames, actions, *, feedback=False):
     return scores, summary, np.concatenate([frames[:, :, :1], rollout], axis=2)
 
 
+def fork_contrast(ids, gaps):
+    """How much more does guidance narrow the checkpoint gap just after the fork?"""
+    before, after = f'1-{FORK}', f'{FORK + 1}-{2 * FORK}'
+    difference = gaps[before] - gaps[after]
+    require(difference.shape == (len(ids), 2) and np.isfinite(difference).all(),
+            'Expected finite paired errors for both commands.')
+    commands = difference.mean(axis=0)
+    families = difference.mean(axis=1)
+    omitted = [float(np.delete(families, k).mean()) for k in range(len(ids))]
+    checks = [*commands, *omitted]
+    return dict(before=before, after=after, mean=float(families.mean()), by_command=commands.tolist(),
+                by_family=dict(zip(map(str, ids), families.tolist(), strict=True)),
+                without_family=dict(zip(map(str, ids), omitted, strict=True)),
+                positive=int((families > 0).sum()), negative=int((families < 0).sum()),
+                tied=int((families == 0).sum()), stable=bool(min(checks) > 0 or max(checks) < 0))
+
+
 def routing_report(ids, endpoints, scores):
     """Pair checkpoints within each command, then give families equal weight."""
     require(len(ids) >= 2 and len(set(ids)) == len(ids), 'Expected distinct validation families.')
@@ -138,17 +156,21 @@ def routing_report(ids, endpoints, scores):
                     for step, policies in endpoints.items()}
         families[str(scene)] = dict(endpoint=readings, feedback_effect=float(effects[k]),
                                     without_family=float(np.delete(effects, k).mean()))
-    return dict(scope='Validation only. Guided routing uses the previous true density. Lower error is better.',
-                data_run=scores['data_run'], data_digest=scores['data_digest'], seed=scores['seed'],
-                torch=scores['torch'], inference=scores['inference'], fork_after=FORK,
-                commands=['continue', 'turn'], families=families, mean_endpoint=averages,
-                checkpoints=[{k: row[k] for k in ('step', 'run', 'commit', 'checkpoint')}
-                             for row in scores['checkpoints'] if row['step'] in (first, last)],
-                late_minus_early=means, feedback_effect=float(effects.mean()),
-                interaction=means['full'] - means['prefix'] - means['suffix'] + means['free'])
+    report = dict(scope='Validation only. Guided routing uses the previous true density. Lower error is better.',
+                  data_run=scores['data_run'], data_digest=scores['data_digest'], seed=scores['seed'],
+                  torch=scores['torch'], inference=scores['inference'], fork_after=FORK,
+                  commands=['continue', 'turn'], families=families, mean_endpoint=averages,
+                  checkpoints=[{k: row[k] for k in ('step', 'run', 'commit', 'checkpoint')}
+                               for row in scores['checkpoints'] if row['step'] in (first, last)],
+                  late_minus_early=means, feedback_effect=float(effects.mean()),
+                  interaction=means['full'] - means['prefix'] - means['suffix'] + means['free'])
+    if f'1-{FORK}' in gaps:
+        report['fork_contrast'] = fork_contrast(ids, gaps)
+    return report
 
 
-def diagnose(root, run, destination, *, mass_budget=False, error_budget=False, feedback=False):
+def diagnose(root, run, destination, *, mass_budget=False, error_budget=False, feedback=False, windows=False):
+    feedback = feedback or windows
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     cfg, dataset, parent, child = sources(root, run)
@@ -167,7 +189,8 @@ def diagnose(root, run, destination, *, mass_budget=False, error_budget=False, f
     for row, item, output in history:
         model = restore(output, item, key, cfg['width'])
         selected = item.step in (baseline, history[-1][1].step)
-        scores, summary, fields = score(model, frames, actions, feedback=feedback and selected)
+        scores, summary, fields = score(model, frames, actions, feedback=feedback and selected,
+                                         windows=windows and selected)
         if feedback and selected:
             endpoints[item.step] = summary.pop('routing')
         cases = {str(i): {key: float(v[k]) for key, v in scores.items()} for k, i in enumerate(ids)}
@@ -213,12 +236,14 @@ if __name__ == '__main__':
     parser.add_argument('--mass-budget', action='store_true', help='trace source contributions on CPU')
     parser.add_argument('--error-budget', action='store_true', help='explain final error by forecast step on CPU')
     parser.add_argument('--feedback', action='store_true', help='test routing with previous validation densities')
+    parser.add_argument('--feedback-windows', action='store_true',
+                        help='include --feedback and test six equal eight-step guidance windows')
     args = parser.parse_args()
     result = diagnose(args.root, args.run, args.destination, mass_budget=args.mass_budget,
-                      error_budget=args.error_budget, feedback=args.feedback)
+                      error_budget=args.error_budget, feedback=args.feedback, windows=args.feedback_windows)
     print(f"Validation endpoint error changed by {100 * result['endpoint_change']:+.2f} percentage points "
           f"across {len(result['change_by_scene'])} families.")
-    if args.feedback:
+    if args.feedback or args.feedback_windows:
         routing = result['routing']
         print('Validation endpoint error with routing guided by previous true densities. Lower is better.')
         print('Guidance           Early      Late    Late minus early')
@@ -226,3 +251,15 @@ if __name__ == '__main__':
             early, late = [routing['mean_endpoint'][result[key]][name] for key in ('from_step', 'to_step')]
             print(f'{name:<14} {early:9.3%} {late:9.3%} {100 * gap:+10.3f} points')
         print(f"Prefix ends at step {FORK}. See routing.json for each command and family.")
+        if args.feedback_windows:
+            contrast = routing['fork_contrast']
+            print(f"Checkpoint gap with guidance at steps {contrast['before']} minus "
+                  f"the gap with guidance at steps {contrast['after']}: {100 * contrast['mean']:+.3f} points.")
+            for command, value in zip(routing['commands'], contrast['by_command'], strict=True):
+                print(f"{command.capitalize()} {100 * value:+.3f} points")
+            omissions = contrast['without_family'].values()
+            print(f"Families positive {contrast['positive']}, negative {contrast['negative']}, "
+                  f"tied {contrast['tied']}. Omitting one family gives "
+                  f"{100 * min(omissions):+.3f} to {100 * max(omissions):+.3f} points.")
+            print('The direction holds across commands and family omissions.' if contrast['stable']
+                  else 'The direction does not hold across commands and family omissions.')

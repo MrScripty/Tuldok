@@ -20,7 +20,7 @@ def _move(field, weights, scatter, *, transpose=False):
 
 
 @torch.inference_mode()
-def guided_routes(model, truth, commands, free):
+def guided_routes(model, truth, commands, free, *, windows=False):
     """Reuse the teacher's routing weights but transport each rollout's own density."""
     require(truth.ndim == 4 and truth.shape[1] == STEPS + 1 and truth[:, 1:].shape == free.shape
             and commands.shape == free.shape + (2,), 'Expected a complete forecast and commands.')
@@ -28,6 +28,10 @@ def guided_routes(model, truth, commands, free):
     full = truth[:, 0]
     suffix = free[:, FORK - 1]
     forced, captured = [], []
+    releases = {}
+    window = suffix
+    if windows:
+        require(STEPS % FORK == 0, 'Expected whole fork-length windows.')
     with model.net.register_forward_hook(lambda net, inputs, logits: captured.append(logits)):
         for k, action in enumerate(commands.unbind(1)):
             forced.append(model(truth[:, k], action))
@@ -37,10 +41,22 @@ def guided_routes(model, truth, commands, free):
                 prefix = full
             if k >= FORK:
                 suffix = _move(suffix, weights, model.scatter)
+            if windows and k >= FORK:
+                window = _move(window, weights, model.scatter)
+                if (k + 1) % FORK == 0:
+                    releases[k + 1] = window
+                    # The next intervention starts from the unmodified forecast.
+                    window = free[:, k]
     # Resume ordinary feedback at the fork from the guided prefix.
     for action in commands[:, FORK:].unbind(1):
         prefix = model(prefix, action)
     endpoints = dict(prefix=prefix, suffix=suffix, full=full)
+    if windows:
+        endpoints[f'1-{FORK}'] = prefix
+        for stop, field in releases.items():
+            for action in commands[:, stop:].unbind(1):
+                field = model(field, action)
+            endpoints[f'{stop - FORK + 1}-{stop}'] = field
     require(all(torch.isfinite(t).all() for t in endpoints.values()), 'Nonfinite guided endpoint.')
     return torch.stack(forced, dim=1), endpoints
 

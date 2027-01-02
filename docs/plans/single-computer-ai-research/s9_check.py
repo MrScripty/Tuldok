@@ -1,4 +1,4 @@
-"""Replay four density guidance policies separately using explicit periodic indices."""
+"""Replay density guidance policies separately using explicit periodic indices."""
 import argparse
 import json
 from pathlib import Path
@@ -19,8 +19,10 @@ def endpoint(network, frames, actions, policy):
     y, x = np.divmod(np.arange(576), 24)
     left, right = [24*y + (x + delta) % 24 for delta in (-1, 1)]
     above, below = [24*((y + delta) % 24) + x for delta in (-1, 1)]
+    limits = dict(prefix=(1, 8), suffix=(9, 48), full=(1, 48), free=(0, 0))
+    start, end = limits[policy] if policy in limits else map(int, policy.split('-'))
     for k in range(48):
-        guided = policy == 'full' or policy == ('prefix' if k < 8 else 'suffix')
+        guided = start <= k + 1 <= end
         density = truth[:, k] if guided else field
         u, v = (3 * commands[:, k, :, axis] for axis in range(2))
         context = np.stack([density, u, v, u[:, left], u[:, right], v[:, above], v[:, below]], axis=-1)
@@ -32,6 +34,23 @@ def endpoint(network, frames, actions, policy):
     target = truth[:, -1].astype(np.float64)
     error = np.linalg.norm(field - target, axis=1) / np.linalg.norm(target, axis=1)
     return error.reshape(-1, 2)
+
+
+def check_windows(ids, gaps, report):
+    recorded = report['fork_contrast']
+    assert (recorded['before'], recorded['after']) == ('1-8', '9-16')
+    np.testing.assert_array_equal(gaps[1], gaps[4])
+    contrast = (gaps[0] - gaps[5]) - (gaps[0] - gaps[4])
+    means = contrast.mean(axis=1)
+    commands = contrast.mean(axis=0)
+    others = [contrast[ids != i].mean() for i in ids]
+    expected = [means.mean(), *commands, *means, *others]
+    actual = [recorded['mean'], *recorded['by_command'],
+              *(recorded[key][str(i)] for key in ('by_family', 'without_family') for i in ids)]
+    np.testing.assert_allclose(expected, actual, rtol=0, atol=1e-12, equal_nan=False)
+    assert [recorded[k] for k in ('positive', 'negative', 'tied')] == [
+        sum(means > 0), sum(means < 0), sum(means == 0)]
+    assert recorded['stable'] == all(v * means.mean() > 0 for v in [*commands, *others])
 
 
 def check(root, report):
@@ -49,6 +68,9 @@ def check(root, report):
     families = report['families']
     assert len(ids) == len(families) == 12 and set(map(str, ids)) == set(families)
     policies = ['free', 'prefix', 'suffix', 'full']
+    if 'fork_contrast' in report:
+        policies.extend(['1-8', '9-16', '17-24', '25-32', '33-40', '41-48'])
+    assert set(policies) == set(report['late_minus_early'])
     results, errors = [], []
     for row, item, output in diagnose.trajectory(parent, child):
         if item.step not in (2500, 3500):
@@ -67,7 +89,9 @@ def check(root, report):
     gaps = results[1] - results[0]
     expected = [report['late_minus_early'][p] for p in policies]
     np.testing.assert_allclose(gaps.mean((1, 2)), expected, atol=1e-12, rtol=0)
-    free, prefix, suffix, full = gaps.mean((1, 2))
+    if 'fork_contrast' in report:
+        check_windows(ids, gaps, report)
+    free, prefix, suffix, full = gaps[:4].mean((1, 2))
     assert abs(report['interaction'] - (full - suffix - prefix + free)) < 1e-12
     effects = (gaps[0] - gaps[3]).mean(1)
     assert abs(report['feedback_effect'] - effects.mean()) < 1e-12
@@ -90,8 +114,14 @@ def check(root, report):
 
 
 if __name__ == '__main__':
+    if not __debug__:
+        raise SystemExit('Run with assertions enabled.')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('routing', type=Path)
+    parser.add_argument('--windows', action='store_true', help='require all six equal windows')
     args = parser.parse_args()
-    check(args.root, json.loads(args.routing.read_text()))
+    report = json.loads(args.routing.read_text())
+    if args.windows and 'fork_contrast' not in report:
+        parser.error('Choose the routing report from --feedback-windows.')
+    check(args.root, report)
