@@ -554,31 +554,66 @@ def _parallel_pieces(compared):
         return False
 
 
+def _halves(work):
+    """Split one full scan on an existing piece boundary, including a single large tensor."""
+    remaining = sum(t.header.count for t, _, _ in work) // 2
+    for i, (tensor, match, ranges) in enumerate(work):
+        count = tensor.header.count
+        if remaining >= count:
+            remaining -= count
+            continue
+        cut = (remaining + _PIECE // 2) // _PIECE * _PIECE
+        if cut == 0:
+            return work[:i], work[i:]
+        if cut >= count:
+            return work[:i+1], work[i+1:]
+        return (work[:i] + [(tensor, match, [[0, cut]])],
+                [(tensor, match, [[cut, count]])] + work[i+1:])
+    return work, []
+
+
 def _compare_tensors(compared, path, other_path, inputs, cap, np):
-    if np is not None and _parallel_pieces(compared):
+    work = [(t, m, _ranges(t.header.count, cap)) for t, m in compared]
+    args = path, other_path, inputs, np
+    if np is not None and cap is None and _parallel_pieces(compared):
         from concurrent.futures import ThreadPoolExecutor
+        before, after = _halves(work)
         with ThreadPoolExecutor(1, thread_name_prefix='tuldok-weights') as pool:
-            return _measure_tensors(compared, path, other_path, inputs, cap, np, pool)
-    return _measure_tensors(compared, path, other_path, inputs, cap, np, None)
-
-
-def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
+            try:
+                pending = pool.submit(_measure_tensors, before, *args, worker=True)
+            except RuntimeError:
+                totals = _measure_tensors(work, *args)
+            else:
+                tail = _measure_tensors(after, *args)
+                totals = pending.result()
+                if len(before) + len(after) > len(work):
+                    # Only the crossing tensor can have two partial sums.
+                    totals[-1].merge(tail.pop(0))
+                totals.extend(tail)
+    else:
+        totals = _measure_tensors(work, *args)
     rows, everything = [], _Sums()
-    pending = None
-    if pool is not None:
-        helper = _NumpyPieces(np, _PIECE)
+    for (tensor, _, ranges), sums in zip(work, totals, strict=True):
+        row = {'array': tensor.name, **sums.result()}
+        if sums.parameters < tensor.header.count:
+            row.update(ranges=ranges, full_parameters=tensor.header.count)
+        rows.append(row)
+        everything.merge(sums)
+    return rows, everything.result()
+
+
+def _measure_tensors(work, path, other_path, inputs, np, *, worker=False):
+    totals = []
     if np is not None:
-        largest = max((t.header.count for t, _ in compared), default=0)
+        largest = max((t.header.count for t, _, _ in work), default=0)
         pieces = _NumpyPieces(np, min(_PIECE, largest))
-    for tensor, match in compared:
+    for tensor, match, ranges in work:
         logical = tensor.header.fortran != match.header.fortran
         sums = _Sums()
-        count = tensor.header.count
         with (inputs.stream(tensor.place) if inputs else nullcontext()) as a, (
                 inputs.stream(match.place) if inputs else nullcontext()) as b:
             read_here = _reader(tensor, f'{path} {tensor.name}', logical, a, np)
             read_there = _reader(match, f'{other_path} {match.name}', logical, b, np)
-            ranges = _ranges(count, cap)
             for begin, end in ranges:
                 for first in range(begin, end, _PIECE):
                     taken = min(_PIECE, end - first)
@@ -587,28 +622,12 @@ def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
                         sums.add(left, right)
                         continue
                     args = left, right, tensor.header.descr, match.header.descr, taken
-                    # Only the caller touches the file handles. Hand off the first
-                    # of two full pieces and merge in the original reduction order.
-                    if pool is not None and pending is None and end - first >= 2 * _PIECE:
-                        try:
-                            pending = pool.submit(helper.partial, *args)
-                            continue
-                        except RuntimeError:
-                            pool = None  # No worker available. Finish synchronously.
-                    if pending is None:
-                        pieces.add(sums, *args)
+                    if worker:
+                        sums.merge(pieces.partial(*args))
                     else:
-                        second = _Sums()
-                        pieces.add(second, *args)
-                        sums.merge(pending.result())
-                        pending = None
-                        sums.merge(second)
-        row = {'array': tensor.name, **sums.result()}
-        if sums.parameters < count:
-            row.update(ranges=ranges, full_parameters=count)
-        rows.append(row)
-        everything.merge(sums)
-    return rows, everything.result()
+                        pieces.add(sums, *args)
+        totals.append(sums)
+    return totals
 
 
 # ------------------------------------------------------------------ tiles

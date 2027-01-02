@@ -630,9 +630,68 @@ class ParallelScan(ReaderCase):
         self.assertEqual(report, expected)
         self.assertEqual(report['total']['nonfinite'], 2)
         self.assertEqual(report['total']['parameters'], 17)
-        self.assertEqual(len(threads), 3)
+        self.assertEqual(len(threads), 5)  # Seven values then two across the split.
         self.assertEqual(len(set(threads)), 1)
         self.assertNotIn(main, threads)
+
+    def test_one_submission_splits_a_large_tensor_with_a_tail(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+        values = list(range(21))
+        for name in ('a', 'b'):
+            self.write(name+'.safetensors', safetensors([('x', 'F32', [21], packed('F32', values))]))
+            values[9:12] = [-5, -6, -7]
+        expected = self.scan()
+        submit = ThreadPoolExecutor.submit
+        submitted = []
+        caller = threading.get_ident()
+        readers = {}
+        add = inside_weights._NumpyPieces.add
+
+        def count(pool, *args, **kwargs):
+            submitted.append(pool)
+            return submit(pool, *args, **kwargs)
+
+        def trace(worker, sums, left, *args):
+            readers.setdefault(threading.get_ident(), []).extend(struct.iter_unpack('<f', left))
+            return add(worker, sums, left, *args)
+
+        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True), \
+                mock.patch.object(ThreadPoolExecutor, 'submit', count), \
+                mock.patch.object(inside_weights._NumpyPieces, 'add', trace):
+            self.assertEqual(self.scan(), expected)
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(readers.pop(caller), [(i,) for i in range(10, 21)])
+        self.assertEqual(list(readers.values()), [[(i,) for i in range(10)]])
+
+    def test_short_read_in_either_half_refuses_the_comparison(self):
+        import threading
+        caller = threading.get_ident()
+        read = inside_weights._reader
+        for fail_caller in (True, False):
+            def checked(tensor, label, logical, stream, np):
+                if (threading.get_ident() == caller) == fail_caller:
+                    stream = mock.Mock(wraps=stream)
+                    stream.read.return_value = b''
+                return read(tensor, label, logical, stream, np)
+
+            with self.subTest(caller=fail_caller), mock.patch.object(inside_weights, '_reader', checked), \
+                    mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
+                self.refused('unsupported', self.scan)
+
+    def test_all_split_boundaries_agree_with_serial_scan(self):
+        for sizes in [(4, 4), (5, 5), (2, 9, 3), (1, 8, 2), (5, 1, 6), (9,), (13, 1), (1, 13)]:
+            for side, dtype in [('a', 'F32'), ('b', 'F16')]:
+                rows = []
+                for index, n in enumerate(sizes):
+                    values = [(-1)**i * (index + i + (side == 'b')) for i in range(n)]
+                    rows.append((str(index), dtype, [n], packed(dtype, values)))
+                self.write(side+'.safetensors', safetensors(rows))
+            for piece in (1, 2, 3, 4):
+                with self.subTest(sizes=sizes, piece=piece), mock.patch.object(inside_weights, '_PIECE', piece):
+                    expected = self.scan()
+                    with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
+                        self.assertEqual(self.scan(), expected)
 
     def test_worker_unavailable_and_worker_failure(self):
         expected = self.scan()
