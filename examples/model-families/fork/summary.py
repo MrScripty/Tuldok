@@ -28,10 +28,11 @@ def contrast(base, complete, changed):
                 passes=bool(min(fits) >= 0 and min(panels) > 0 and fits.sum() > max(fits)))
 
 
-def read(folder, mode, pin):
+def read(folder, mode, pin, *, batched):
     scores = folder/'scores'
     info = v1.verify_saved_benchmark_inputs(scores, 'fork', expect=pin)
-    timing = json.loads((folder/f'{mode}.json').read_bytes())
+    filename = ('batched-' if batched else '')+mode+'.json'
+    timing = json.loads((folder/filename).read_bytes())
     checked = json.loads((folder/'check.json').read_bytes())
     assert timing['inventory'] == checked['inventory'] == pin and timing['mode'] == mode
     direction = 1 if mode == 'forward' else -1
@@ -60,7 +61,10 @@ def read(folder, mode, pin):
     def arrange(values):
         return np.array(values).transpose(1, 0, 2).reshape(3, 24, 4, 512)
 
-    return checked, arrange(costs), arrange(skips), np.sum(work, axis=0), durations.sum(axis=0)/1e6
+    totals = np.sum(work, axis=0)
+    if batched:
+        totals[:2, 0] -= 30*len(work)  # checked per batch in batching.py
+    return checked, arrange(costs), arrange(skips), totals, durations.sum(axis=0)/1e6
 
 
 def summarize(first, second):
@@ -81,6 +85,8 @@ def summarize(first, second):
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('Enable assertions.')
-    directory, first, second = sys.argv[1:]
-    print(json.dumps(summarize(read(Path(directory)/'study', 'forward', first),
-                               read(Path(directory)/'replay', 'reverse', second)), indent=2, allow_nan=False))
+    directory, first, second, strategy = sys.argv[1:]
+    assert strategy in ('original', 'batched')
+    batched = strategy == 'batched'
+    print(json.dumps(summarize(read(Path(directory)/'study', 'forward', first, batched=batched),
+                               read(Path(directory)/'replay', 'reverse', second, batched=batched)), indent=2, allow_nan=False))

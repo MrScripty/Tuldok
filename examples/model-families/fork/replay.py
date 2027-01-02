@@ -55,23 +55,23 @@ def compare(net, states, saved, number, values):
             assert values.pop((prefix+str(i), method)) == cost
 
 
-def clock(net, states, number, stride):
+def clock(net, states, number, stride, run):
     orders = list(permutations(METHODS))[::stride]
     for method in orders[0]:
-        simulate(net, states, method, number)
+        run(net, states, method, number)
     times = []
     for order in orders:
         row = {}
         for method in order:
             wall, cpu = perf_counter_ns(), thread_time_ns()
-            simulate(net, states, method, number)
+            run(net, states, method, number)
             row[method] = [perf_counter_ns()-wall, thread_time_ns()-cpu]
         times.append(row)
     return times
 
 
 @torch.inference_mode()
-def replay(scores, pin, frozen, mode):
+def replay(scores, pin, frozen, mode, *, validate=compare, run_method=simulate):
     assert sha256(frozen).hexdigest() == '4fa6e82f5c87c4fdfab5878f88472d69073340ab6aefe054dfeff86490d2ad63'
     producers = json.loads(frozen)['producers']
     def verified():
@@ -100,9 +100,9 @@ def replay(scores, pin, frozen, mode):
             for n in PANELS[::stride]:
                 states, _ = starts(n)
                 if mode == 'check':
-                    compare(net, states, saved, n, remaining)
+                    validate(net, states, saved, n, remaining)
                 else:
-                    panels[n] = clock(net, states, n, stride)
+                    panels[n] = clock(net, states, n, stride, run_method)
         assert mode != 'check' or not remaining
         records[k] = dict(run=run, fit=fit, panels=panels)
     assert verified() == info
