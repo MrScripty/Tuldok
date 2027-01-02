@@ -102,3 +102,31 @@ Chromium with GPU disabled displayed the pilot and observed sections
 and unassigned time at 390 and 1440 pixels. Both widths passed the
 overflow checks. The training browser suite also verified checkpoint
 restoration and requested stop and continuation without a logged gap.
+
+## Reference decoder qualification
+
+The bundled logger and work meter changed relative to L4. Both
+checkpoint digests stayed identical to L4. The earlier G50 tree at
+d9581304 also passed eight comparisons with the prior evaluator.
+The linked evidence uses 01782d44, which includes L4's per-case
+prediction traces.
+
+[Eight CPU runs](g50-decoder.json) on the [generated sources](g50-sources.json)
+used 50,563,072 parameters, 48 updates and a save at step 24.
+Both standard training and activation recomputation preserved
+the data, update trace, final weights, 32 validation observations,
+case order, prediction trace and saved activation storage relative
+to L4. Peak trainer RSS reached 1,233,396 KiB. Host pressure flags
+appeared in 7 of eight runs. These timings do not measure
+competitive throughput or GPU performance.
+
+Use the B1 CPU package versions, a fresh disposable database and a
+new destination outside Git. From the repository root run
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 \
+  nice -n 10 taskset -c 10 python scripts/benchmark_decoder_recompute.py "$DEST" --core 10 --verify-only
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest test_tuldok_decoder_benchmark
+```

@@ -17,6 +17,7 @@ REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
 SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93b'
 # af1d57b5 adds an opt-in GPU stage wrapper. CPU prepare still uses the original markers.
 DECODER_GPU_RUNNER = '7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217'
+VALIDATION_TRACE_RECORDS = ('l4-decoder.json', 'g50-decoder.json')
 REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json': DECODER_GPU_RUNNER,
                      'b36-decoder.json': DECODER_GPU_RUNNER, 'r21-decoder.json': DECODER_GPU_RUNNER,
                      'r23-decoder.json': DECODER_GPU_RUNNER, 'b39-decoder.json': DECODER_GPU_RUNNER,
@@ -24,7 +25,8 @@ REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json':
                      'b48-decoder.json': DECODER_GPU_RUNNER, 'b48-joint-decoder.json': DECODER_GPU_RUNNER,
                      'g39-decoder.json': DECODER_GPU_RUNNER, 'r39-decoder.json': DECODER_GPU_RUNNER,
                      'r43-decoder.json': DECODER_GPU_RUNNER, 'r58-decoder.json': DECODER_GPU_RUNNER,
-                     'g44-decoder.json': DECODER_GPU_RUNNER, 'l4-decoder.json': DECODER_GPU_RUNNER,
+                     'g44-decoder.json': DECODER_GPU_RUNNER,
+                     **dict.fromkeys(VALIDATION_TRACE_RECORDS, DECODER_GPU_RUNNER),
                      'g23a-decoder.json': SHARED_RUNNER}
 RECOMPUTATION_RECORDS = (*REFERENCE_RUNNERS, 'l3-decoder.json', 'g18-decoder.json', 'l2-decoder.json')
 
@@ -117,7 +119,7 @@ def recomputation_reference(sources, original, recompute):
                and report['settings'] == original['settings']
                and 'summary' in report and len(report['trials']) == 8,
                'Unknown decoder source or inconsistent reference evidence.')
-    if name == 'l4-decoder.json':
+    if name in VALIDATION_TRACE_RECORDS:
         expected = '6833b98358a804e713ec8733e46f380932480ada0dae8402e95fbb758c49810c'
         b1.require(all(r.get('validation_trace') == expected for r in report['trials']),
                    'Missing or changed validation trace.')
