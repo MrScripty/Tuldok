@@ -55,3 +55,17 @@ thread time. Require at least 10% less time than both baselines on both
 clocks in both orders to recommend the implementation for this simulator.
 Report network work separately. A speed change cannot by itself establish
 which operation caused it or how this behaves on a GPU or a physical device.
+
+## Follow-up after observing the timing result
+
+Complete forecasts met both original criteria. They made 960 calls and
+processed 2,949,120 rows. The shorter policies made over four times
+as many calls while processing fewer rows. Test how much the comparison
+changes when the two shorter policies also batch their ordinary proposal
+and late veto queries, including both reflections. Keep the original
+conditional lookahead code and its network shapes. Require identical
+actions, offers and costs and exactly 30 fewer calls per batch at the
+same row count for each shorter policy. Repeat the same three-way timing
+protocol and threshold. Keep the first result regardless of this outcome.
+Any residual difference includes both conditional scheduling and the
+different amount of forecasting. Do not attribute it all to call count.
