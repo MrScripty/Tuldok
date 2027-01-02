@@ -51,3 +51,20 @@ swap, five minutes per job, no CUDA and 10 GiB free. Verify all
 producer links, trajectories and scores independently. Require
 distinct evaluation IDs, retained fits and zero planned rebuilds.
 Save both exports, backup and native Map ancestry.
+
+## Follow-up after the sign reversal
+
+The complete forecast won cleanly but lost with feedback on every
+panel. On these same starts check whether keeping the late veto
+explains the reversal. Hold both clean choices and the two pushes
+fixed. For the branch that declined the extra coast, replay the
+planned prefix through the offer. From the next tick onward use
+ordinary observations and the same policy without its late veto.
+All other actions remain subject to the original feedback rule.
+Require equality before the decision and on starts without an
+offer. Validate the ordinary replay against all recorded costs.
+Group by which forecast took the offer and compare mean gains
+and sign-specific worst cases. Restoring a positive mean would
+support the veto as a sufficient explanation for the sign here.
+A negative mean leaves a loss even without that mechanism.
+This is exploratory. It cannot change the original decision.
