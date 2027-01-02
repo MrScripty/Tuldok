@@ -160,3 +160,39 @@ outputs, including the prediction traces, and matching checkpoints
 within each mode across direct and managed runs. The trainer key
 must change relative to L4 in both modes. These are correctness
 checks only.
+
+### Full decoder result
+
+**The last forecast missed the 15% target.** The service read 23
+intervals from the resumed attempt by the end. It used the absolute
+step target and cleared the remaining time on both terminal attempts.
+The projected time at step 42 was short by 3.645 seconds.
+
+| Child step | Measured to step 48, s | Estimated, s | Relative error |
+| ---: | ---: | ---: | ---: |
+| 30 | 44.379 | 42.827 | −3.50% |
+| 36 | 31.104 | 27.460 | −11.71% |
+| 42 | 17.375 | 13.730 | −20.98% |
+
+At step 42 the average interval since step 25 was 2.288 s. The final
+six averaged 2.896 s. All 23 intervals fit inside the recent window,
+so the longer average would supply no new information. The earlier
+exploratory run erred in the opposite direction. A single observed
+rate is a poor basis for a hard deadline when the rate changes. The
+readings cannot establish the cause of either change.
+
+[The saved continuation](g52-continuation.json) records a request
+during the 606,915,037-byte step 24 write. The process exited 2.396 s
+after the request. From launching the approved continuation to observing
+the first new trace line took 8.779 s. The child started at step 25.
+The concatenated traces, data, final weights, validation and case
+ordering matched uninterrupted direct PyTorch. No logged step was lost.
+
+The follow-up [protocol](https://github.com/MrScripty/Tuldok/commit/cbe4242e)
+preceded the separate run. Use the R39 command with core 12 for this
+check. Read the child's logged times at the stated boundaries with the
+training operation. Run the existing G52 check above to recalculate
+the table from the saved readings. Local evidence in
+`paired-clocks-2027-01-01/stoppace` includes the project, checkpoint,
+uninterrupted control and backup. The sibling files `observepace.py`
+and `observedpace.jsonl` contain the client and its readings.
