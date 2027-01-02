@@ -146,5 +146,7 @@ def create(directory):
         with pending.open('x', encoding='utf-8') as out:
             os.fchmod(out.fileno(), 0o600)
             _write(out, root.name, inventory, files, count)
+        if saved_products._inventory(root) != inventory:
+            raise ValueError('Saved run metadata changed while writing the index.')
         os.link(pending, page)
     return inventory, page

@@ -148,6 +148,53 @@ class Index(unittest.TestCase):
         self.assertEqual(walk.call_count, len(self.rows))
         self.assertEqual(list(self.parent.iterdir()), [self.root])
 
+    def test_verify_refuses_changes_during_the_last_output_walk(self):
+        manifest = self.root / 'products.json'
+        unexpected = self.root / 'unexpected'
+
+        def replace():
+            manifest.write_text(json.dumps(dict(self.inventory, project_id='b'*32)))
+
+        for edit in (replace, unexpected.mkdir):
+            def record(run, path, size):
+                if run == self.rows[-1]['run_id']:
+                    edit()
+
+            with self.subTest(edit=edit):
+                try:
+                    with self.assertRaisesRegex(ValueError, 'inventory|metadata'):
+                        saved_products.verify(self.root, record=record)
+                finally:
+                    manifest.write_text(json.dumps(self.inventory))
+                    if unexpected.exists():
+                        unexpected.rmdir()
+                self.assertEqual(saved_products.verify(self.root), self.inventory)
+
+    def test_no_index_when_inventory_changes_during_rendering(self):
+        write = product_index._write
+        manifest = self.root / 'products.json'
+
+        def rewrite(*args):
+            write(*args)
+            manifest.write_text(json.dumps(dict(self.inventory, project_id='b'*32)))
+
+        with patch.object(product_index, '_write', rewrite), self.assertRaisesRegex(ValueError, 'metadata'):
+            product_index.create(self.root)
+        self.assertEqual(list(self.parent.iterdir()), [self.root])
+        self.assertEqual(saved_products.verify(self.root)['project_id'], 'b'*32)
+
+    def test_index_keeps_a_concurrent_publication(self):
+        link = os.link
+
+        def publish(source, destination):
+            self.page.write_text('first writer')
+            link(source, destination)
+
+        with patch.object(os, 'link', publish), self.assertRaises(FileExistsError):
+            product_index.create(self.root)
+        self.assertEqual(self.page.read_text(), 'first writer')
+        self.assertCountEqual(self.parent.iterdir(), [self.root, self.page])
+
     def test_page_bounds_leave_normal_verification_available(self):
         for key in ['MAX_FILES', 'MAX_PATH_BYTES']:
             with self.subTest(key=key), patch.object(product_index, key, 1):

@@ -5272,8 +5272,12 @@ path bytes. Omit `--index` to verify larger copies. The option preserves
 the inventory and the output of `--json`.
 
 `tu verify-products DIRECTORY` checks the inventory, directory membership
-and every run's content after relocation. Protect the inventory separately
-if you need to detect changes to both it and the files. Both commands
+and every run's content after relocation. It checks inventory records
+and top-level membership again after the output walks. With `--index`
+it repeats that check after writing the temporary page and before
+publishing it. Keep the copy stable until the command returns. Protect
+the inventory separately if you need to detect changes to both it and
+the files. Both commands
 return the inventory with `--json` on success (exit 0). Empty selections,
 missing digests, damaged files and copy failures exit 1. No files are
 published. Git history, the database, earlier runs, runtime environments

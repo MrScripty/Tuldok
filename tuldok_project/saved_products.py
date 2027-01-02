@@ -676,10 +676,13 @@ def verify_files(directory, files):
 def verify(directory, *, record=None, on_entry=None):
     """Check a relocated copy offline. Discard any recorded file metadata on failure."""
     root = Path(directory)
-    inventory = _inventory(root)
+    checked = {}
+    inventory = _inventory(root, checked=checked)
     for item in inventory['products']:
         observe = partial(on_entry, inventory['project_id'], item) if on_entry is not None else None
         _verify_run(root, item, record=record, on_entry=observe)
+    if _inventory(root, checked=checked) != inventory:
+        raise ValueError('Saved run metadata changed during verification.')
     return inventory
 
 
