@@ -50,6 +50,23 @@ def _library_snapshot(path):
         return b'', 0  # An unavailable library must not block opening the live project.
 
 
+class _Library:
+    """Only the local picker can replace a snapshot. HTTP reads never access the file."""
+
+    def __init__(self, path):
+        self.path = Path(path).absolute()
+        self.data, self.count = _library_snapshot(self.path)
+
+    def reload(self):
+        data, count = _library_snapshot(self.path)
+        if not count:
+            raise ValueError('Cannot read this library. Check the selected JSON file. The open Map is unchanged.')
+        self.data, self.count = data, count
+
+    def read(self):
+        return self.data
+
+
 class Workspace:
     """A private loopback server with the same access, project worker and handlers as app.py."""
     def __init__(self, directory, *, research_library=None):
@@ -65,7 +82,8 @@ class Workspace:
         identity = hashlib.sha256(os.fsencode(self.directory)).hexdigest()
         catalog = home / 'desktop' / identity
         catalog.mkdir(parents=True, exist_ok=True, mode=0o700)
-        library, self.library_count = (None, 0) if research_library is None else _library_snapshot(research_library)
+        self.library = _Library(research_library) if research_library is not None else None
+        library = self.library.read if self.library else None
         self.host = ProjectHost(catalog, self.directory)
         try:
             self.server = ThreadingHTTPServer(('127.0.0.1', 0),
@@ -79,6 +97,10 @@ class Workspace:
                 self.server.server_close()
             self.host.close()
             raise
+
+    @property
+    def library_count(self):
+        return self.library.count if self.library else 0
 
     def login_code(self):
         # Only the local desktop button requests a single-use code. It never travels in a URL.
@@ -109,6 +131,8 @@ class Picker:
         self.title = StringVar(value='Research projects')
         self.location = StringVar(value='Create a Git project in an empty folder or open the folder containing tuldok.json.')
         self.library = StringVar()
+        self.discovery = StringVar()
+        self.discovering = False
         self.code = StringVar()
         self.status = StringVar(value='Start the local database before opening a project.')
         ttk.Label(panel, textvariable=self.title, font=('TkDefaultFont', 18, 'bold'), wraplength=530).pack(anchor='w')
@@ -126,8 +150,10 @@ class Picker:
         actions(('new', 'New project…', self.new), ('open', 'Open project…', self.open),
                 ('close', 'Close project', self.close))
         actions(('library', 'Choose research library…', self.choose_library),
-                ('detach', 'Clear selection', self.clear_library))
+                ('detach', 'Clear selection', self.clear_library),
+                ('reload', 'Reload library', self.reload_library))
         ttk.Label(panel, textvariable=self.library, wraplength=530).pack(anchor='w')
+        ttk.Label(panel, textvariable=self.discovery, wraplength=530).pack(anchor='w')
         if self.research_map is not None:
             actions(('map', 'Open research map', self.open_map))
             ttk.Label(panel, text=f'Saved HTML · {self.research_map}', wraplength=530).pack(anchor='w')
@@ -155,11 +181,58 @@ class Picker:
             hint = 'Opens in Map with your next project.' if selected else 'Optional · Browse other studies in Map.'
         self.library.set(f'{hint}\n{self.research_library}' if selected else hint)
         for name, button in self.buttons.items():
-            if name in ('new', 'open', 'library', 'detach'):
-                enabled = self.workspace is None and (name != 'detach' or selected)
+            if name == 'reload':
+                enabled = self.workspace is not None and selected and not self.discovering
+            elif name in ('library', 'detach'):
+                enabled = self.workspace is None and not self.discovering and (name != 'detach' or selected)
+            elif name in ('new', 'open'):
+                enabled = self.workspace is None
             else:
                 enabled = name == 'map' or self.workspace is not None
             button.configure(state='normal' if enabled else 'disabled')
+
+    def discover(self, scan):
+        """Run one launcher-supplied refresh, keeping Tk and the workspace on the main thread."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        if self.discovering or self.research_library is None:
+            raise ValueError('Select one research library and wait for any previous scan to finish.')
+        executor = ThreadPoolExecutor(max_workers=1)
+        try:
+            future = executor.submit(scan)
+        finally:
+            executor.shutdown(wait=False)
+        self.discovering = True
+        self.discovery.set('Looking for studies… You can work with the saved Map now.')
+        self.refresh()
+
+        def poll():
+            if not future.done():
+                self.window.after(150, poll)
+                return
+            self.discovering = False
+            try:
+                result = future.result()
+                count = result['studies']
+                changed = any(result.get(key) for key in ('added', 'updated', 'linked'))
+            except Exception as error:
+                self.discovery.set(f'Library scan failed. {str(error)[:180] or type(error).__name__}')
+            else:
+                label = '1 study' if count == 1 else f'{count} studies'
+                if not changed and (not self.workspace or self.workspace.library_count == count):
+                    action = 'No changes found.'
+                elif self.workspace:
+                    action = 'Choose Reload library to use this copy.'
+                else:
+                    action = 'The next project will use this copy.'
+                self.discovery.set(f'Scan complete · {label}. {action}')
+            self.refresh()
+
+        self.window.after(150, poll)
+
+    def reload_library(self):
+        self.workspace.library.reload()
+        self.discovery.set('Library loaded. Save browser edits, then refresh the browser to see the updated Map.')
 
     def choose_library(self):
         path = self.files.askopenfilename(parent=self.window, title='Choose a research library',
@@ -170,9 +243,11 @@ class Picker:
             if not count:
                 raise ValueError('Choose a regular Tuldok research map JSON file up to 8 MiB with at least one study.')
             self.research_library = candidate
+            self.discovery.set('')
 
     def clear_library(self):
         self.research_library = None
+        self.discovery.set('')
 
     def perform(self, action):
         try:
@@ -293,6 +368,8 @@ class Picker:
             self.title.set('Research projects')
             self.location.set('Create a project or open an existing tuldok.json.')
             self.status.set('Project closed.')
+            if not self.discovering:
+                self.discovery.set('')
             self.refresh()
         return True
 
@@ -301,10 +378,13 @@ class Picker:
             self.window.destroy()
 
 
-def main(*, research_map=None, research_library=None):
+def main(*, research_map=None, research_library=None, refresh_from=None):
     import tkinter
     window = tkinter.Tk()
-    Picker(window, research_map=research_map, research_library=research_library)
+    picker = Picker(window, research_map=research_map, research_library=research_library)
+    if refresh_from is not None:
+        from . import research_collection
+        picker.discover(lambda: research_collection.refresh(research_library, [refresh_from], branches=True))
     window.mainloop()
 
 
