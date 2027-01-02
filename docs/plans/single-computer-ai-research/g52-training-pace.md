@@ -119,3 +119,15 @@ Both databases restored separately and returned the completed runs.
 Replaying the original logs up to each of the nine readings matched
 all captured projections. Only the historical G51 replay needed a
 target supplied in scratch metadata.
+
+## Restart check on the image generator
+
+The CPU character-flow recovery exercise produced a failed run with
+metrics through step 10, a checkpoint at 8 and a child with metrics
+9 through 16. Replay of that child's first five lines used only steps
+9–13 to project the final three steps. It gave 10.423 ms remaining.
+This is a check of the clock and the absolute target. The run was too
+short to use for an interactive accuracy claim. The projection cleared
+at step 16 and the failed parent gave none. The workspace uses its
+millisecond and microsecond formatter for short projections so a small
+positive duration no longer rounds to zero seconds.
