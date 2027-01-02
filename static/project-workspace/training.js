@@ -95,9 +95,9 @@ window.LabTraining = (() => {
 
   // ---- The block -------------------------------------------------------------------------------------------------
   /** The block for what read() gave, built off the page; act: the tab's actions (keepUI); labelOf(run id) names a run. */
-  function block(value, act, labelOf, runs) {
+  function block(value, act, labelOf, runs, forecast) {
     const el = h('div', 'trn'); el.dataset.run = value.id;
-    view = { el, id: value.id, settings: value.settings, act, labelOf, runs: runs || [], charts: new Map(), kind: (view && view.id === value.id && view.kind) || 'weights', all: view && view.id === value.id ? view.all : false };
+    view = { el, forecast, id: value.id, settings: value.settings, act, labelOf, runs: runs || [], charts: new Map(), kind: (view && view.id === value.id && view.kind) || 'weights', all: view && view.id === value.id ? view.all : false };
     fill(view);
     return el;
   }
@@ -164,7 +164,24 @@ window.LabTraining = (() => {
   function setAt(v) {
     const o = runOf(v.id).over; if (!v.at || !o) return;
     const text = (o.last_step == null ? 'No metrics yet' : 'Step ' + o.last_step.toLocaleString('en-GB') + ' · ' + seconds(o.last_time)) + ' · ' + o.lines.toLocaleString('en-GB') + ' lines' + (o.started_at ? ' · started ' + P.day(o.started_at) : '') + (o.run.active ? ' · read live' : '');
-    setText(v.at, text);
+    const pace = o.pace;
+    if (!pace) {
+      if (v.forecast && !v.forecast.hidden) v.forecast.hidden = true;
+      setText(v.at, text);
+      return;
+    }
+    const rate = pace.seconds_per_step.toLocaleString('en-GB', { maximumSignificantDigits: 3 });
+    const recent = ' · ' + rate + ' s/step since step ' + pace.from_step.toLocaleString('en-GB');
+    const projected = s => s < 1 ? duration(s) : seconds(s);
+    const forecast = pace.remaining_seconds == null ? '' : 'From step ' + o.last_step.toLocaleString('en-GB') + ' to step ' +
+      pace.final_step.toLocaleString('en-GB') + ' ≈ ' + projected(pace.remaining_seconds) + ' at recent pace';
+    const average = pace.average_remaining_seconds == null ? '' : ' or ' +
+      projected(pace.average_remaining_seconds) + ' at average pace';
+    if (v.forecast) {
+      setText(v.forecast, forecast + average);
+      if (v.forecast.hidden !== !forecast) v.forecast.hidden = !forecast;
+    }
+    setText(v.at, text + recent);
   }
   function controls(v) {
     const row = h('div', 'trn-controls');
@@ -474,7 +491,7 @@ window.LabTraining = (() => {
   /** Whether a run in the block on screen is read live (app.js keeps reading every two seconds while one is). */
   const live = () => !!(view && view.el.isConnected && [view.id].concat(view.settings.with).some(id => { const o = runOf(id).over; return o && o.run.active; }));
 
-  // A forecast always comes from the saved work windows. No chart samples enter the calculation.
+  // Budget comparisons use saved work windows. Live projections stay separate.
   const shape = w => 'Batch ' + (w.batch_size ?? '?') + ' · Context ' + (w.context_length ?? '?') +
     ' · ' + (w.precision || 'precision unknown');
   function duration(n) {

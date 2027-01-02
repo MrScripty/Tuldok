@@ -3975,7 +3975,7 @@
       function showProgress(p) {
         const {event, activity} = S.parts.progressReading(p);
         if (event) prog.replaceChildren(hairOf(event), h('span', 'small', eventText(event)));
-        else prog.replaceChildren(h('p', 'note', activity + '. Completion estimate unavailable.'));
+        else prog.replaceChildren(h('p', 'note', activity + '. Completion estimate unavailable for the whole process.'));
       }
       showProgress(pr);
       const progBlock = block('Latest progress', prog); if (!pr.event && !active) progBlock.hidden = true;
@@ -3984,8 +3984,11 @@
       // When there is only process output, surface the logs before training details.
       const showLogsFirst = active && !pr.event;
       // What its training script logged, drawn live while it runs (training.js, spec-t1.md section 6).
+      const forecast = h('p', 'small trn-forecast');
+      forecast.hidden = true;
+      if (active) progBlock.appendChild(forecast);
       const training = tr?.error ? block('Training', h('p', 'note', 'Its training could not be read: ' + tr.error.message))
-        : tr && T.block(tr, act, runLabel(runs, data), runs);
+        : tr && T.block(tr, act, runLabel(runs, data), runs, active ? forecast : null);
       if (training && !showLogsFirst) ins.appendChild(training);
       if (!active) ins.appendChild(su.dl);
       const logs = {};

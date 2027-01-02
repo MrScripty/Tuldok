@@ -207,15 +207,18 @@ class _Metrics(_Log):
         self.stats = {}        # name -> [min, max, last] of its finite values
         self.other_keys = []
         self.dropped = set()
+        self.increasing = True
 
     def take(self, value, number, start, length):
         step, time = _step(value.get('step')), _finite(value.get('time'))
-        if step is None:
-            return 'It has no step (an integer of 0 or more).'
+        if step is None or step >= 2**63:
+            return 'It has no step (a nonnegative signed 64-bit integer).'
         if time is None or time < 0:
             return 'It has no time (seconds since the run started, 0 or more).'
         epoch = _finite(value.get('epoch'))
         at = len(self.steps)
+        if at and (step <= self.steps[-1] or time <= self.times[-1]):
+            self.increasing = False
         self.steps.append(step)
         self.times.append(time)
         self.epochs.append(math.nan if epoch is None else epoch)
@@ -249,6 +252,27 @@ class _Metrics(_Log):
             held[0].append(at)
             held[1].append(number)
         return None
+
+    def pace(self, final_step, running):
+        """Use actual step deltas so sparse logging and a resumed first step work alike."""
+        if self.bad or self.truncated or not self.increasing or len(self.steps) < 5:
+            return None
+        intervals = min(24, len(self.steps) - 1)
+        first = -1 - intervals
+        last = self.steps[-1]
+        rate = (self.times[-1] - self.times[first]) / (last - self.steps[first])
+        if rate <= 0 or not math.isfinite(rate):
+            return None
+        remaining = average = None
+        if running and final_step is not None and last < final_step:
+            steps_left = final_step - last
+            remaining = _finite(rate * steps_left)
+            if len(self.steps) > intervals + 1:
+                overall = (self.times[-1] - self.times[0]) / (last - self.steps[0])
+                if overall > 0:
+                    average = _finite(overall * steps_left)
+        return dict(from_step=self.steps[first], intervals=intervals, seconds_per_step=rate,
+                    final_step=final_step, remaining_seconds=remaining, average_remaining_seconds=average)
 
 
 class _Histograms(_Log):
@@ -402,18 +426,19 @@ class _Read:
         return False
 
 
-def _started(run):
+def _metadata(run):
     path = _path(run, STARTED)
     if path is None:
-        return None
+        return None, None
     try:
         with open(path, 'rb') as handle:
             value = json.loads(handle.read(STARTED_BYTES).decode('utf-8'))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
-        return None
+        return None, None
     if isinstance(value, dict) and value.get('format') == STARTED_FORMAT and isinstance(value.get('started_at'), str):
-        return value['started_at'][:64]
-    return None
+        target = _step(value.get('final_step'))
+        return value['started_at'][:64], target if target and target < 2**63 else None
+    return None, None
 
 
 # ----------------------------------------------------------------------------- operations
@@ -448,8 +473,9 @@ def recovery(run):
 def overview(run):
     """The operation training: what the run logged, by series, tensor, sample name and checkpoint."""
     present = run.root is not None and os.path.isdir(os.path.join(run.root, DIRECTORY))
+    started, final_step = _metadata(run) if present else (None, None)
     result = {'run': {'id': run.run_id, 'state': run.state, 'active': run.active}, 'present': present,
-              'started_at': _started(run) if present else None, 'series': [], 'lines': 0, 'last_step': None,
+              'started_at': started, 'pace': None, 'series': [], 'lines': 0, 'last_step': None,
               'last_time': None, 'other_keys': [], 'histograms': [], 'histogram_lines': 0, 'samples': [],
               'sample_lines': 0, 'checkpoints': [], 'recovery': recovery(run), 'problems': [],
               'bad_lines': 0, 'truncated': False}
@@ -467,6 +493,7 @@ def overview(run):
             result['lines'] = len(log.steps)
             if log.steps:
                 result['last_step'], result['last_time'] = log.steps[-1], log.times[-1]
+            result['pace'] = log.pace(final_step, run.state == 'running')
             result['other_keys'] = list(log.other_keys)
             _gather(result, problems, log)
     with _Read(run, HISTOGRAMS) as log:

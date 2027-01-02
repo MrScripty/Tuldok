@@ -136,7 +136,7 @@ def train(data, cfg, out, *, bare=False, resume=None):
         first = max(fit.step, WARMUP)
         save = PhaseSchedule(cfg['save_every'], offset=first % cfg['save_every'], skip_last=True, keep_last=2)
         writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=parent, keep_last=save.keep_last)
-        logger = Logger(out)
+        logger = Logger(out, final_step=fit.total)
         estimate = TrainingCost('plume-dense-v1', 'scatter' if cfg['scatter'] else 'gather', cost(cfg), 0 if resume else WARMUP)
         meter = WorkMeter('plume-world', 'windows', batch_size=cfg['batch'], precision=cfg['precision'],
                           measured_steps=fit.total - first, schedule={'checkpoint': save},

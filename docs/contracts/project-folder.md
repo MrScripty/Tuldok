@@ -9787,7 +9787,26 @@ read as non-finite.
   `path` relative to the output directory; the other numeric keys are the
   checkpoint's figures. Listed and marked on the curves, not opened. A run's
   final weights are still its declared outputs (see [A model's weights](#a-models-weights)).
-- **`training/training.json`**: `{"format": "tuldok_training_v1", "started_at": "<ISO 8601>"}`, shown.
+- **`training/training.json`**: `{"format": "tuldok_training_v1", "started_at": "<ISO 8601>"}`.
+  An optional `final_step` gives the absolute last step the trainer
+  expects to log. Use `Logger(output, final_step=1200)` when creating
+  a fresh run, even when continuing from step 900 to 1200. The target
+  must be a positive signed 64-bit integer. Existing metadata is retained.
+
+The `training` operation returns `pace` once it has at least five
+complete metric lines. Both step and elapsed time must increase strictly
+across the log. Damaged or truncated metrics suppress the estimate.
+`seconds_per_step` divides elapsed time from `from_step` to `last_step`
+by the change in step number. The window covers the latest `intervals`
+logged gaps, up to 24. Sparse logs can cover many more steps.
+
+For a running job below its declared `final_step`, `remaining_seconds`
+projects the recent rate from the last reading to that step.
+`average_remaining_seconds` uses the first to last reading once there
+are more than 24 intervals. Unavailable values are null. Both assume
+the corresponding pace continues, including any pauses between readings.
+They exclude work after the final step. They do not count down between
+readings or predict future stalls, checkpoint schedules or exit time.
 
 A line that is not as above is counted (`bad_lines`) and reported with its
 file and number (the first 20, `problems`); the rest are read. Bounds: 64 KiB
@@ -9797,7 +9816,7 @@ pairs, 100,000 samples, 10,000 checkpoints.
 
 | Operation | Arguments | Result |
 | --- | --- | --- |
-| `training` | `run` | `run` (`id`, `state`, `active`), `present`, `started_at`, `series` (`name`, `points`, `nonfinite`, `first_step`, `last_step`, `last`, `min`, `max`), `lines`, `last_step`, `last_time`, `other_keys`, `histograms` (`name`, `kind`, `rows`, `first_step`, `last_step`), `histogram_lines`, `samples` (`name`, `count`, `last_step`), `sample_lines`, `checkpoints` (the last 200), `recovery`, `problems`, `bad_lines`, `truncated` |
+| `training` | `run` | `run` (`id`, `state`, `active`), `present`, `started_at`, `series` (`name`, `points`, `nonfinite`, `first_step`, `last_step`, `last`, `min`, `max`), `lines`, `last_step`, `last_time`, `pace`, `other_keys`, `histograms` (`name`, `kind`, `rows`, `first_step`, `last_step`), `histogram_lines`, `samples` (`name`, `count`, `last_step`), `sample_lines`, `checkpoints` (the last 200), `recovery`, `problems`, `bad_lines`, `truncated` |
 | `training_series` | `run`, `series` (1 to 16 of `{name, size, since}`), `most` (default 1,000, at most 4,000) | `series` (`name`, `points`, `nonfinite`, `size`, `first`, `buckets`), `lines` |
 | `training_histograms` | `run`, `name`, `kind`, `most` (rows, default 120, at most 500), `bins` (default 48, at most 128) | `name`, `kind`, `rows` (`step`, `time`), `stride`, `low`, `high`, `bins`, `counts`, `totals`, `nonfinite` |
 | `training_samples` | `run`, `name`, `offset`, `limit` (at most 200) | `samples` (`index`, `step`, `time`, `name`, `path`, `kind`, `bytes`, `problem`, and `url` for an image), `total` |
