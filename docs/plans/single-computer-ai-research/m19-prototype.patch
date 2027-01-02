@@ -1,0 +1,166 @@
+diff --git a/tests/test_tuldok_project_weights.py b/tests/test_tuldok_project_weights.py
+index eb828563..41c935da 100644
+--- a/tests/test_tuldok_project_weights.py
++++ b/tests/test_tuldok_project_weights.py
+@@ -624,7 +624,7 @@ class ParallelScan(ReaderCase):
+             return original(worker, *args)
+
+         expected = self.scan()
+-        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True), \
++        with mock.patch.object(inside_weights, '_piece_helpers', return_value=1), \
+                 mock.patch.object(inside_weights._NumpyPieces, 'partial', trace):
+             report = self.scan()
+         self.assertEqual(report, expected)
+@@ -636,7 +636,7 @@ class ParallelScan(ReaderCase):
+
+     def test_worker_unavailable_and_worker_failure(self):
+         expected = self.scan()
+-        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
++        with mock.patch.object(inside_weights, '_piece_helpers', return_value=1):
+             with mock.patch('concurrent.futures.ThreadPoolExecutor.submit', side_effect=RuntimeError) as submit:
+                 self.assertEqual(self.scan(), expected)
+                 self.assertEqual(submit.call_count, 1)
+@@ -651,19 +651,59 @@ class ParallelScan(ReaderCase):
+             self.write('replacement', self.right.read_bytes()).replace(self.right)
+             return original(worker, *args)
+
+-        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True), \
++        with mock.patch.object(inside_weights, '_piece_helpers', return_value=1), \
+                 mock.patch.object(inside_weights._NumpyPieces, 'partial', replace):
+             self.refused('stale', self.scan)
+
++    def test_three_helpers_keep_the_same_report_and_independent_scratch(self):
++        original = inside_weights._NumpyPieces.partial
++        helpers = []
++
++        def trace(worker, *args):
++            helpers.append(worker)
++            return original(worker, *args)
++
++        expected = self.scan()
++        with mock.patch.object(inside_weights, '_piece_helpers', return_value=3), \
++                mock.patch.object(inside_weights._NumpyPieces, 'partial', trace):
++            self.assertEqual(self.scan(), expected)
++        self.assertEqual(len(helpers), 5)
++        self.assertEqual(len(set(helpers)), 3)
++
++    def test_late_worker_refusal_keeps_submitted_results(self):
++        from concurrent.futures import ThreadPoolExecutor
++        submit = ThreadPoolExecutor.submit
++        calls = []
++
++        def limited(pool, *args):
++            if calls:
++                calls.append('refused')
++                raise RuntimeError('worker unavailable')
++            calls.append('submitted')
++            return submit(pool, *args)
++
++        expected = self.scan()
++        with mock.patch.object(inside_weights, '_piece_helpers', return_value=3), \
++                mock.patch.object(ThreadPoolExecutor, 'submit', limited):
++            self.assertEqual(self.scan(), expected)
++        self.assertEqual(calls, ['submitted', 'refused'])
++
++    def test_helpers_leave_one_cpu_for_the_reader_and_stop_at_three(self):
++        tensor = mock.Mock()
++        tensor.header.count = 10_000_000
++        for cores, expected in [(1, 0), (2, 1), (3, 2), (4, 3), (64, 3)]:
++            with self.subTest(cores=cores), mock.patch.object(os, 'sched_getaffinity', return_value=range(cores)):
++                self.assertEqual(inside_weights._piece_helpers([(tensor, tensor)]), expected)
++
+     def test_no_helper_for_small_or_one_cpu(self):
+         tensor = mock.Mock()
+         tensor.header.count = 10_000_000
+         with mock.patch('concurrent.futures.ThreadPoolExecutor', side_effect=AssertionError):
+             self.scan()
+         with mock.patch.object(os, 'sched_getaffinity', return_value={0}, create=True):
+-            self.assertFalse(inside_weights._parallel_pieces([(tensor, tensor)]))
++            self.assertFalse(inside_weights._piece_helpers([(tensor, tensor)]))
+         with mock.patch.object(os, 'sched_getaffinity', return_value={0, 1}, create=True):
+-            self.assertTrue(inside_weights._parallel_pieces([(tensor, tensor)]))
++            self.assertTrue(inside_weights._piece_helpers([(tensor, tensor)]))
+
+
+ class Compare(ReaderCase):
+diff --git a/tuldok_project/inside_weights.py b/tuldok_project/inside_weights.py
+index 5a3f32c7..ca6bf682 100644
+--- a/tuldok_project/inside_weights.py
++++ b/tuldok_project/inside_weights.py
+@@ -545,28 +545,28 @@ def _exact_tensors(compared, inputs):
+                       changed_tensors=sum(not row['identical'] for row in rows))
+
+
+-def _parallel_pieces(compared):
++def _piece_helpers(compared):
+     if sum(t.header.count for t, _ in compared if t.header.count >= 2 * _PIECE) < 8_000_000:
+-        return False
++        return 0
+     try:
+-        return len(os.sched_getaffinity(0)) >= 2
++        return max(0, min(3, len(os.sched_getaffinity(0)) - 1))
+     except (AttributeError, OSError):
+-        return False
++        return 0
+
+
+ def _compare_tensors(compared, path, other_path, inputs, cap, np):
+-    if np is not None and _parallel_pieces(compared):
++    workers = _piece_helpers(compared) if np is not None else 0
++    if workers:
+         from concurrent.futures import ThreadPoolExecutor
+-        with ThreadPoolExecutor(1, thread_name_prefix='tuldok-weights') as pool:
+-            return _measure_tensors(compared, path, other_path, inputs, cap, np, pool)
+-    return _measure_tensors(compared, path, other_path, inputs, cap, np, None)
++        with ThreadPoolExecutor(workers, thread_name_prefix='tuldok-weights') as pool:
++            helpers = [_NumpyPieces(np, _PIECE) for _ in range(workers)]
++            return _measure_tensors(compared, path, other_path, inputs, cap, np, pool, helpers)
++    return _measure_tensors(compared, path, other_path, inputs, cap, np, None, ())
+
+
+-def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
++def _measure_tensors(compared, path, other_path, inputs, cap, np, pool, helpers):
+     rows, everything = [], _Sums()
+-    pending = None
+-    if pool is not None:
+-        helper = _NumpyPieces(np, _PIECE)
++    pending = []
+     if np is not None:
+         largest = max((t.header.count for t, _ in compared), default=0)
+         pieces = _NumpyPieces(np, min(_PIECE, largest))
+@@ -587,22 +587,23 @@ def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
+                         sums.add(left, right)
+                         continue
+                     args = left, right, tensor.header.descr, match.header.descr, taken
+-                    # Only the caller touches the file handles. Hand off the first
+-                    # of two full pieces and merge in the original reduction order.
+-                    if pool is not None and pending is None and end - first >= 2 * _PIECE:
++                    # Keep one full piece for the caller. Each pending piece
++                    # owns its scratch until the group is merged in file order.
++                    if len(pending) < len(helpers) and end - first >= 2 * _PIECE:
+                         try:
+-                            pending = pool.submit(helper.partial, *args)
++                            pending.append(pool.submit(helpers[len(pending)].partial, *args))
+                             continue
+                         except RuntimeError:
+-                            pool = None  # No worker available. Finish synchronously.
+-                    if pending is None:
+-                        pieces.add(sums, *args)
++                            helpers = ()  # Drain submitted work and finish synchronously.
++                    if pending:
++                        last = _Sums()
++                        pieces.add(last, *args)
++                        for part in pending:
++                            sums.merge(part.result())
++                        pending.clear()
++                        sums.merge(last)
+                     else:
+-                        second = _Sums()
+-                        pieces.add(second, *args)
+-                        sums.merge(pending.result())
+-                        pending = None
+-                        sums.merge(second)
++                        pieces.add(sums, *args)
+         row = {'array': tensor.name, **sums.result()}
+         if sums.parameters < count:
+             row.update(ranges=ranges, full_parameters=count)

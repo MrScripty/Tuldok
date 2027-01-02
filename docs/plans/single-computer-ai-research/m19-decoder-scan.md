@@ -39,3 +39,20 @@ A competitive win requires the complete saved operation to beat
 the fastest direct control by 10% on both passes. If adopted, repeat
 the 20,029,440-value mixed precision checks and billion-value BF16
 scans under 128 MiB peak RSS. No training or human timing claims.
+
+## Follow-up protocol after the two timing passes
+
+The changed scan saved 2.83% in forward order and took 28.49% longer
+in reverse order. The adoption rule failed. To distinguish changes
+in reading, computation and waiting, instrument the trial on this
+same pair. Vary only the requested helper count between zero, one
+and three on the same four CPUs. Use one warmup then all six orders.
+Hold the full report fixed. Require exact agreement for every answer.
+
+Measure elapsed time and per-thread CPU nanoseconds for the caller
+during file reads, NumPy reductions, submission and waiting for results.
+Report all other caller time as a residual. Measure helper reductions
+separately and include their overlap with caller reductions. Count jobs
+and the maximum simultaneous reduction calls. Time spent inside a call
+can include scheduling and interpreter waits. These intervals cannot
+identify a hardware bottleneck or replace uninstrumented timings.
