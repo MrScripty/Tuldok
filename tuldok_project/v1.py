@@ -838,11 +838,11 @@ def review_study(collection, project, revision, *, exclude=None):
         raise Error(f'Cannot review study. {exc}', 'invalid') from exc
 
 
-def restore_study(collection, study, bundle, destination, *, keep_branches=False):
-    """Recover a mapped revision, optionally keeping the bundle's other local branches and tags."""
+def restore_study(collection, study, bundle, destination, *, keep_branches=False, expect=None):
+    """Recover a mapped revision. An optional SHA-256 pins the entire bundle, including other branches."""
     from . import snapshot, study_sources
     try:
-        return study_sources.restore(collection, study, bundle, destination, keep_branches=keep_branches)
+        return study_sources.restore(collection, study, bundle, destination, keep_branches=keep_branches, expect=expect)
     except (OSError, ValueError, RecursionError, folder.Unsafe, snapshot.SnapshotError) as exc:
         raise Error(f'Cannot restore the study. {exc}', 'invalid') from exc
 
@@ -1519,7 +1519,7 @@ def capabilities():
             'verify_backup': {'python': 'v1.verify_backup', 'cli': 'tu verify-backup', 'requires_database': False,
                               'checkpoints': True},
             'restore_study': {'python': 'v1.restore_study', 'cli': 'tu restore-study',
-                              'keep_branches': True,
+                              'keep_branches': True, 'optional_bundle_sha256': 'expect',
                               'requires_database': False, 'executes_project_code': False,
                               'requires_new_directory': True},
             'recover_project': {'python': 'v1.recover_project', 'cli': 'tu recover-project',

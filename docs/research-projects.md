@@ -1295,13 +1295,29 @@ Only run records can show what a trainer actually used. See the
 
 When several experiments share one repository, save their local
 branches and tags in a private bundle. Keep a copy of the whole map
-so links to studies outside this bundle still resolve. Choose a new
+so links to studies outside this bundle still resolve. Choose a new absolute
 bundle path outside the repository and protect it like the source.
 
 ```sh
 git -C "$REPOSITORY" bundle create "$ARCHIVE" HEAD --branches --tags
-tu restore-study studies.map.json jepa-replication "$ARCHIVE" ./recovered --keep-branches
+sha256sum "$ARCHIVE"
 ```
+
+Keep that digest separately from the archive. Two bundles can contain
+the selected revision while only one includes an unmerged experiment.
+To recover the exact bundle you reviewed, set SAVED_SHA256 to the
+original digest and use a new destination.
+
+```sh
+tu restore-study studies.map.json jepa-replication "$ARCHIVE" ./recovered \
+  --keep-branches --expect "$SAVED_SHA256"
+```
+
+The optional `--expect` checks the entire Git bundle before Git
+opens it. Allow temporary space for one additional copy. With the
+option, `--json` includes `bundle_sha256`. Without it Tuldok still
+checks the selected study. Use a trusted Map and bundle in either
+case. The digest cannot establish who made the archive.
 
 In Python, pass `keep_branches=True` to `v1.restore_study`. The result
 includes `branch`. The command keeps the bundle's local branches and
