@@ -432,7 +432,7 @@ includes the digest of the inventory used for the comparison. Passing
 The `tuldok_saved_seed_metrics_v1` report shares the ordered `runs`,
 `arms`, seed setting, benchmark and provenance of
 [the single-metric comparison](project-folder.md#compare-saved-seeds-offline).
-Each of the one to eight ordered `metrics` has its own `better`
+Each of the one to 16 ordered `metrics` has its own `better`
 direction, `readings_per_run`, arm `levels` and `comparisons`.
 Each comparison includes the single-metric fields, including
 `seed_disagreement` for losses hidden by a mean, plus
@@ -671,7 +671,7 @@ for change in report["paired_changes"]:
 ```
 
 Supply `metric_pairs` with an explicit `paired_change` mode and two
-arms. Each of the one to eight pairs must name two distinct selected
+arms. Each of the one to 16 pairs must name two distinct selected
 outcomes. Each combination is allowed once in either order. Results
 follow request order under `paired_changes`, even for one explicit
 pair. Omitting `metric_pairs` keeps the original two-outcome

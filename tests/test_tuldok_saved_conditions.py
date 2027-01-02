@@ -1308,6 +1308,41 @@ class Conditions(unittest.TestCase):
         self.save()
         return ['repeat', 'speed', 'error', 'after'], [('after', 'repeat'), ('error', 'after'), ('error', 'repeat')]
 
+    def test_complete_sixteen_metric_panel_shares_checks_and_preserves_the_family(self):
+        self.change_fixture()
+        names = ['error', 'after'] + [f'repeat_{i}' for i in range(14)]
+        pairs = [[names[0], key] for key in names[1:]] + [names[1:3]]
+        doc = json.loads(self.definition.read_bytes())
+        for name in names[2:]:
+            doc['metrics'].append(dict(doc['metrics'][0], id=name))
+            for data in self.files:
+                rows = [dict(r, metric=name) for r in data['values'] if r['metric'] == 'error']
+                data['values'].extend(rows)
+        self.definition.write_text(json.dumps(doc))
+        self.commit()
+        self.save()
+        with patch.object(integrity, 'verified_files', wraps=integrity.verified_files) as capture:
+            joint = self.paired_metrics(names, paired_change='describe', metric_pairs=pairs)
+        self.assertEqual(capture.call_count, 4)
+        self.assertEqual([item['metric'] for item in joint['metrics']], names)
+        self.assertEqual([[item['before'], item['after']] for item in joint['paired_changes']], pairs)
+        args = ['compare-saved-seeds', self.project, self.outputs, 'score', '--arms', 'arm', 'x', 'y',
+                '--metrics', *names, '--paired-change', 'describe']
+        for pair in pairs:
+            args.extend(['--pair', *pair])
+        cli = run(*args, '--json', database=False)
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), joint)
+        with self.assertRaisesRegex(v1.Error, '16 distinct metrics'):
+            self.paired_metrics(names+['overflow'])
+        with self.assertRaisesRegex(v1.Error, '16 metric pairs'):
+            self.paired_metrics(names, paired_change='describe', metric_pairs=pairs+[names[2:4]])
+        with self.assertRaises(v1.Error):
+            self.paired_metrics(names, reading_limit=319)
+        tests = [dict(p_two_sided=x) for x in [.001, .002, .004]+[None]*13]
+        saved_conditions._adjust_holm(tests)
+        self.assertEqual([row['p_holm'] for row in tests], [.016, .03, .056]+[None]*13)
+
     def test_metric_pairs_share_verification_and_preserve_standalone_results(self):
         metrics, pairs = self.metric_pair_fixture()
         options = dict(metric_pairs=pairs, paired_change='independent-seeds')
