@@ -596,6 +596,33 @@ class Managed(BuildCase):
         self.assertTrue(done['ok'], self.ran(done))
         return target
 
+    def test_saved_matrix_limits_remembered_design_paths_and_reads_evicted_designs(self):
+        from tuldok_project import saved_matrix, snapshot
+        names = [f'copy-{i}.json' for i in range(65)]
+        for name in names:
+            (self.root/name).write_bytes(self.file.read_bytes())
+        self.commit('Keep the same validation design at several paths.')
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+
+        def read(name, expected):
+            with patch.object(snapshot, '_git', wraps=snapshot._git) as git:
+                report = v1.compare_saved_matrix(self.folder, output, name)
+            self.assertEqual(git.call_count, expected)
+            self.assertEqual(report.pop('design_path'), name)
+            return report
+
+        with patch.dict(saved_matrix._paths, clear=True):
+            first = read(names[0], 7)
+            for name in names[1:]:
+                self.assertEqual(read(name, 7), first)
+            self.assertEqual(len(saved_matrix._paths), 64)
+            self.assertEqual(read(names[-1], 3), first)
+            self.assertEqual(read(names[0], 7), first)
+            self.assertEqual(read(names[0], 3), first)
+
     def test_saved_matrix_uses_historical_design_and_refuses_changed_inputs(self):
         import hashlib
         import subprocess
@@ -631,6 +658,14 @@ class Managed(BuildCase):
         self.assertTrue(any(panel in args and 'project/tuldok.json' in args
                             and 'project/recipes/fit-a.json' in args for args in listings))
         self.assertEqual(report, json.loads(done.stdout))
+        self.assertEqual(len(git.call_args_list), 7)
+        with patch.object(snapshot, '_git', wraps=snapshot._git) as repeat:
+            again = read(self.folder, output, 'study.json', expect_inventory=pin)
+        self.assertEqual(again, report)
+        self.assertEqual([c.args[2] for c in repeat.call_args_list], ['rev-parse', 'ls-tree', 'cat-file'])
+        paths = repeat.call_args_list[1].args
+        for name in ('study.json', 'code/settings/fit-a.json', panel, 'project/recipes/fit-a.json', 'project/tuldok.json'):
+            self.assertIn(name, paths)
         self.assertEqual(report['arms'], ['base', 'wide'])
         self.assertEqual(report['metric'], 'error')
         self.assertEqual(report['benchmark'], 'benchmarks/study-validation')
@@ -662,6 +697,31 @@ class Managed(BuildCase):
         (output/fit['run_id']/'weights.json').write_text('damaged')
         with self.assertRaises(v1.Error):
             read(self.folder, output, 'study.json')
+
+    def test_saved_matrix_rechecks_git_modes_and_blob_contents_after_a_success(self):
+        from tuldok_project import snapshot
+        self.build_matrix()
+        output = self.temporary/'saved'
+        exported = run('products', self.folder, '--with-lineage', '--save-to', output, '--json')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        args = self.folder, output, 'study.json'
+        report = v1.compare_saved_matrix(*args)
+        original = snapshot._git
+
+        def changed(directory, purpose, *command, **options):
+            raw = original(directory, purpose, *command, **options)
+            if command[0] == 'ls-tree' and path:
+                entry, = [line for line in raw.split(b'\0') if line.endswith(b'\t'+path)]
+                return raw.replace(entry, b'120000'+entry[6:])
+            if command[0] == 'cat-file' and not path:
+                return raw.replace(b'tuldok_matrix_v1', b'tuldok_matrix_v2')
+            return raw
+
+        for path in (b'study.json', b'code/settings/fit-a.json', b'project/recipes/fit-a.json', None):
+            with self.subTest(path=path), patch.object(snapshot, '_git', changed):
+                with self.assertRaisesRegex(v1.Error, 'regular file' if path else 'do not match'):
+                    v1.compare_saved_matrix(*args)
+            self.assertEqual(v1.compare_saved_matrix(*args), report)
 
     def test_matrix_cases_use_design_order_and_keep_verified_evaluations_and_fits(self):
         from tuldok_project import integrity

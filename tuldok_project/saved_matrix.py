@@ -1,29 +1,66 @@
 """Replay a committed validation design against a pinned, complete saved panel."""
 import hashlib
 import posixpath
+from threading import Lock
 
 from . import documents, folder, matrix_design, saved_cases, saved_conditions as seeds, saved_products, snapshot
 from . import study_limits
 
 
+# Hints only choose which paths to ask Git for together. Never cache a
+# document body, an inventory or the result of a verification.
+_paths = {}
+_paths_lock = Lock()
+
+
+def _templates(design):
+    names = [design.get('recipe'), design.get('validation')]
+    if 'final' in design:
+        names.append(design['final'])
+    if not all(documents.parse_reference(name) and name.startswith('recipes/' if i == 0 else 'benchmarks/')
+               for i, name in enumerate(names)):
+        raise ValueError('Choose recipe and benchmark templates in the committed design.')
+    return tuple(names)
+
+
 class _Historical:
     """Only regular documents at the evaluation commit can supply matrix inputs."""
 
-    def __init__(self, revision, project_id, design, reference, rows):
+    def __init__(self, revision, project_id, path, reference, rows):
         self.revision = revision
-        names = [design.get('recipe'), design.get('validation')]
-        if 'final' in design:
-            names.append(design['final'])
-        if not all(documents.parse_reference(name) and name.startswith('recipes/' if i == 0 else 'benchmarks/')
-                   for i, name in enumerate(names)):
-            raise ValueError('Choose recipe and benchmark templates in the committed design.')
+        self.path = path
+        self.key = revision.top, revision.prefix, revision.commit, path, reference
+        with _paths_lock:
+            hint = _paths.get(self.key)
+        extra = {}
+        if hint:
+            names, settings = hint
+            extra[path] = folder.DEFINITION_LIMIT
+            if settings is not None:
+                extra[settings] = folder.DEFINITION_LIMIT
+        else:
+            raw, = revision.required_regular([path], folder.DEFINITION_LIMIT)
+            self.design = documents.decode(raw)
+            names = _templates(self.design)
         refs = dict.fromkeys([reference, *names])
         limits = {folder.PROJECT_FILE: folder.PROJECT_LIMIT}
         limits.update({ref+'.json': folder.DEFINITION_LIMIT for ref in refs})
-        files = revision.required(limits, {}, following=saved_cases._recipe_hints(rows), report_missing=True)
-        self.manifest = saved_cases.checked_manifest(next(files), project_id)
+        files = revision.required(limits, extra, following=saved_cases._recipe_hints(rows), report_missing=True)
+        manifest = next(files)
+        self.manifest = saved_cases.checked_manifest(manifest, project_id)
         self.base = snapshot.committed_code_root(revision.prefix, self.manifest.get('code_root', '.'))
-        definitions = dict(zip(refs, files, strict=True))
+        definitions = {ref: next(files) for ref in refs}
+        self.extra = dict(zip(extra, files, strict=True))
+        if hint:
+            raw = self.extra.pop(path)
+            self.design = documents.decode(raw)
+            if _templates(self.design) != names:
+                raise ValueError('The matrix templates changed at the same commit.')
+        self.digest = hashlib.sha256(raw).hexdigest()
+        self.names = names
+        self.size = len(raw) + len(manifest) + sum(map(len, definitions.values()))
+        self.local_paths = {posixpath.join(revision.prefix, name) for name in limits}
+        self.settings_path = None
         self.panel = saved_cases.checked_benchmark(definitions[reference], reference, rows)
         self.definitions = {ref: raw.decode('utf-8') for ref, raw in definitions.items()}
         for ref in names:
@@ -38,8 +75,24 @@ class _Historical:
     def settings(self, path):
         if self.base is None or documents.relative_path_problem(path):
             raise ValueError('Choose a regular settings file inside the committed code root.')
-        raw, = self.revision.required_regular([posixpath.join(self.base, path)], folder.DEFINITION_LIMIT)
+        self.settings_path = posixpath.join(self.base, path)
+        raw = self.extra.get(self.settings_path)
+        if raw is None:
+            raw, = self.revision.required_regular([self.settings_path], folder.DEFINITION_LIMIT)
+        self.size += len(raw)
         return documents.decode(raw, preserve_numbers=True)
+
+    def remember_paths(self):
+        # Larger requests already need separate batches. Never merge a
+        # repository-relative path into the same key as a project file.
+        if self.size > 1 << 20:
+            return
+        if self.path == self.settings_path or not self.local_paths.isdisjoint((self.path, self.settings_path)):
+            return
+        with _paths_lock:
+            if len(_paths) >= 64 and self.key not in _paths:
+                del _paths[next(iter(_paths))]
+            _paths[self.key] = self.names, self.settings_path
 
 
 def _selection(root, benchmark, expect):
@@ -65,11 +118,9 @@ def _historical_matrix(project, design, reference, selection):
     if len(rows) > 2*study_limits.MAX_PAIRS or len({r['commit'] for r in rows}) != 1:
         raise ValueError('Choose at most 128 evaluations at one commit.')
     revision = snapshot.ProjectDocuments(project, commit=rows[0]['commit'], exact=True)
-    raw, = revision.required_regular([design], folder.DEFINITION_LIMIT)
-    spec = documents.decode(raw)
-    source = _Historical(revision, project_id, spec, reference, rows)
+    source = _Historical(revision, project_id, design, reference, rows)
     doc, path, digest = source.panel
-    matrix = matrix_design.expand(source, spec, validation_report=True, settings_reader=source.settings)
+    matrix = matrix_design.expand(source, source.design, validation_report=True, settings_reader=source.settings)
     if matrix.target() != reference:
         raise ValueError('The design does not select this validation benchmark.')
     expected = matrix.additions(saved_panel=source.definition_record(reference)['text'])
@@ -81,11 +132,12 @@ def _historical_matrix(project, design, reference, selection):
         raise ValueError('Declare a better direction for the primary matrix metric.')
     checked = seeds.checked_recipes(project, revision, source.manifest, doc, rows, trace, expected=expected)
     by_subject = {subject['name']: identity for subject, _, identity in checked}
+    source.remember_paths()
     arms = matrix.panel()
     roster = [dict(seed=seed, arms={arm: by_subject[matrix.subject(arm, seed)] for arm in arms})
               for seed in matrix.seeds]
     report = dict(format='tuldok_saved_matrix_v1', project_id=project_id, benchmark=reference,
-                  design_path=design, design_sha256=hashlib.sha256(raw).hexdigest(), matrix_id=matrix.identity,
+                  design_path=design, design_sha256=source.digest, matrix_id=matrix.identity,
                   commit=revision.commit, definition_sha256=digest, metric=metric, better=directions[0],
                   status='descriptive', arms=arms, cases=doc['cases']['count'], runs=roster,
                   fit_lineage_verified=False, verified_inputs=trace, fit_inputs=seeds._fit_summary(trace))
