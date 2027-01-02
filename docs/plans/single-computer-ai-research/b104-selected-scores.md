@@ -44,3 +44,19 @@ exact answers. Report a competitive speed win only for median wall
 time at least 10% below every alternative in both orders. Use the
 same CPU environment and limits as B103. Preserve misses and shared
 workstation effects. These are software tests on known studies.
+
+## After the first selection test
+
+The [first attempt](b104-initial.jsonl) constructed 4,096 row objects
+in place of 18,432 per evaluation. Peak Python allocations fell from
+10.11 to 8.16 MB. CPU time fell 7.15% and 19.23% in the two orders.
+The first missed the target. The driver then failed while preparing
+the grouped fixture because the real definition has no summary key.
+Create that key only in the synthetic definition. Move normalization
+of test results outside timing. Keep the initial measurements.
+
+Each row still creates a new error handler and list, even when valid.
+Try reusing the error handler for a file. Retain a single validation
+path, compare malformed inputs against the original including repeated
+invalid labels and errors on consecutive rows, then rerun the same
+decision criteria. Keep shared-host variation visible.
