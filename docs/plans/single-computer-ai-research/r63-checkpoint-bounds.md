@@ -131,3 +131,49 @@ the mount. A failed mount must stop the test.
   done
 )
 ```
+
+## Decoder qualification and regression checks
+
+The [generated inventory](r63-sources.json) differs from
+[G52](g52-sources.json) only in the checkpoint helper. In
+[eight fresh CPU runs](r63-decoder.json), both direct and managed
+training reproduced the G52 checkpoint within each mode. The
+50,563,072-parameter decoder trained for 48 updates per run with
+a save at 24. Standard training and activation recomputation
+preserved the data, update trace, final weights, validation scores,
+case order, prediction trace and saved activation storage. Peak
+trainer RSS was 1,225,472 KiB. Seven runs had host pressure flags.
+These runs verify correctness only.
+
+Use the [B1 CPU packages](b1-cpu.json), a disposable database,
+an empty destination outside Git and the CPU environment above.
+The test database user must also be explicit when mapping the
+private mount namespace to root.
+
+```sh
+systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
+  nice -n 10 taskset -c 2,4,6,10 python -m scripts.benchmark_decoder_recompute \
+  "$WORK/fits" --verify-only --core 4
+python -m unittest test_checkpoint_audit test_checkpoint_intervals \
+  test_checkpoint_review test_checkpoint_staging_benchmark test_decoder_empty_restore \
+  test_decoder_restore_overlap test_decoder_staged_recovery test_plume_restart_times \
+  test_plume_damage_times test_restart_trace test_run_publication_continuation \
+  test_tuldok_checkpoint_stop test_tuldok_checkpoint_training test_tuldok_checkpoints \
+  test_tuldok_project_continuation test_tuldok_restarts
+python -m unittest test_tuldok_decoder_benchmark test_tuldok_decoder_gpu_benchmark \
+  test_tuldok_byte_decoder test_tuldok_decoder_audit test_tuldok_decoder_pilot \
+  test_tuldok_decoder_diagnostics test_tuldok_decoder_sensitivity
+```
+
+The first group passed 201 tests with the two private-volume tests
+passing separately. An earlier run exposed a test injecting a write
+failure into the former serial copy routine. It now exercises the
+shared copy path. The helper inventory also passed with site packages
+disabled. Both retained input archives passed their source checks
+before and after the trials.
+
+All 93 tests in the second group passed. The private archive
+`checkpoint-bounds-2027-01-01` retains the full decoder report,
+test logs, both fault trials and replay outputs. The next recovery
+comparison still needs an end-to-end timing advantage over the
+fastest applicable control for the decoder and plume.

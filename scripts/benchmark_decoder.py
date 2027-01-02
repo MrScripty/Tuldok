@@ -17,7 +17,7 @@ REFERENCE = b1.ROOT / 'docs/plans/single-computer-ai-research/b1-cpu.json'
 SHARED_RUNNER = '4e30b9d78403bed84ba529480fccde0fa85edd39ffb1f905b98e6aaeb342b93b'
 # af1d57b5 adds an opt-in GPU stage wrapper. CPU prepare still uses the original markers.
 DECODER_GPU_RUNNER = '7ba945d1a2226464d4c9194ca22407061e839a0993ac7882d0361f13f255f217'
-VALIDATION_TRACE_RECORDS = ('l4-decoder.json', 'g52-decoder.json')
+VALIDATION_TRACE_RECORDS = ('l4-decoder.json', 'g52-decoder.json', 'r63-decoder.json')
 REFERENCE_RUNNERS = {'b19-decoder.json': DECODER_GPU_RUNNER, 'b16-decoder.json': DECODER_GPU_RUNNER,
                      'b36-decoder.json': DECODER_GPU_RUNNER, 'r21-decoder.json': DECODER_GPU_RUNNER,
                      'r23-decoder.json': DECODER_GPU_RUNNER, 'b39-decoder.json': DECODER_GPU_RUNNER,
