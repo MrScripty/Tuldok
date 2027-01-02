@@ -224,3 +224,22 @@ systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 \
   nice -n 10 taskset -c 4 python scripts/benchmark_decoder_recompute.py "$DEST" --core 4 --verify-only
 PYTHONPATH="$PWD:$PWD/tests" python -m unittest test_tuldok_decoder_benchmark
 ```
+
+### Combined logging checks
+
+The [combined source inventory](g50-g52-sources.json) includes the
+[overhead timer](g50-overhead-times.md) and the absolute step target.
+All [eight further CPU fits](g50-g52-decoder.json) matched both G52
+checkpoint digests in their respective modes. Repeat the command
+above with core 6 in both places. Peak trainer RSS reached 1,235,440
+KiB. All eight runs recorded host pressure.
+
+A separate stop during the step 24 write also produced the G52
+standard checkpoint and continued without a logged gap. In both
+restart studies the continued and uninterrupted predictions matched
+L4 byte for byte. Restoring each backup into a fresh database and
+product home recovered all four runs, including the cancelled parent,
+and all 19 output files with matching hashes. Neither plan scheduled
+a build. In the local Map search for **Time left after restart** and
+open **Compared studies**. The two independently generated projects
+both link to the earlier R39 experiment.

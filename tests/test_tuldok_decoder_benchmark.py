@@ -185,7 +185,10 @@ class Evidence(unittest.TestCase):
             ('r43', 'r58', ['code/tuldok_log/checkpoints.py']),
             ('r58', 'g44', ['code/tuldok_log/memory.py']),
             ('g44', 'l4', ['code/evaluate.py']),
+            ('l4', 'g50', ['code/tuldok_log/__init__.py', 'code/tuldok_log/work.py']),
             ('l4', 'g52', ['code/train.py', 'code/tuldok_log/__init__.py']),
+            ('g52', 'g50-g52', ['code/tuldok_log/__init__.py', 'code/tuldok_log/work.py']),
+            ('g50', 'g50-g52', ['code/train.py', 'code/tuldok_log/__init__.py']),
         ]
         for old, new, changed in revisions:
             with self.subTest(before=old, after=new):
@@ -203,7 +206,7 @@ class Evidence(unittest.TestCase):
                         expected = dict(expected, checkpoint=after[mode]['checkpoint'])
                     self.assertEqual(expected, after[mode])
 
-        latest, _ = evidence('g52')
+        latest, _ = evidence('g50-g52')
         bundled = {k: v for k, v in latest.items() if k.startswith('code/tuldok_log/')}
         root = study.b1.ROOT / 'tuldok_log'
         current = {f'code/tuldok_log/{p.name}': study.b1.file_digest(p)
@@ -278,9 +281,9 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('g52-sources.json')))
+            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('g50-g52-sources.json')))
             previous = study.b1.read(study.REFERENCE.with_name('l4-sources.json'))
-            for name in ['code/train.py', 'code/tuldok_log/__init__.py']:
+            for name in ['code/train.py', 'code/tuldok_log/__init__.py', 'code/tuldok_log/work.py']:
                 sources[name] = previous[name]
             self.assertEqual(sources, previous)
             previous = study.b1.read(study.REFERENCE.with_name('g44-sources.json'))
@@ -427,14 +430,14 @@ class Evidence(unittest.TestCase):
         read = study.b1.read
         original = read(study.REFERENCE)['studies']['byte-decoder']
         before = read(study.REFERENCE.with_name('g44-decoder.json'))
-        for name in ('l4-decoder.json', 'g52-decoder.json'):
+        for name in ('l4-decoder.json', 'g50-decoder.json', 'g52-decoder.json', 'g50-g52-decoder.json'):
             with self.subTest(name=name):
                 after = read(study.REFERENCE.with_name(name))
                 self.assertNotEqual(after['sources'], before['sources'])
                 for recompute, mode in [(False, 'standard'), (True, 'recompute')]:
                     result = study.verified_reference(after['sources'], original, recompute=recompute)
                     expected = before[mode]
-                    if name == 'g52-decoder.json':
+                    if name in ('g52-decoder.json', 'g50-g52-decoder.json'):
                         expected = dict(expected, checkpoint=after[mode]['checkpoint'])
                     self.assertEqual(result['fingerprint'], expected)
                 changed = copy.deepcopy(after)
@@ -447,7 +450,7 @@ class Evidence(unittest.TestCase):
         verification = ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json',
                         'r28-decoder.json', 'r28-memory-decoder.json', 'b48-decoder.json', 'b48-joint-decoder.json',
                         'g39-decoder.json', 'r39-decoder.json', 'r43-decoder.json', 'r58-decoder.json',
-                        'g44-decoder.json', 'l4-decoder.json', 'g52-decoder.json')
+                        'g44-decoder.json', 'l4-decoder.json', 'g50-decoder.json', 'g52-decoder.json', 'g50-g52-decoder.json')
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', *verification)
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):

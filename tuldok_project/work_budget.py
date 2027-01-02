@@ -121,14 +121,20 @@ def _reported_count(count):
 def capture(directory, seconds, gpu, output_size):
     """After a successful command. An unusable observation must never invalidate the product."""
     try:
-        window = _read(directory, FILENAME, LIMIT, work.validate)
-        if window is None:
+        report = _read(directory, FILENAME, LIMIT, work.validate_publication)
+        if report is None:
             return None
+        window = report.get('window', report)
         # The custodian rounds to milliseconds. Never infer negative fixed time.
         outside = round(seconds * NS) - window['elapsed_ns']
-        if outside < -500_000:
+        remaining = outside - sum(report.get('sections_ns', {}).values())
+        if remaining < -500_000:
             raise ValueError
         outside = max(0, outside)
+        extra = {}
+        if 'sections_ns' in report:
+            extra['overhead'] = dict(sections_ns=report['sections_ns'], unassigned_ns=max(0, remaining),
+                                     rounding_ns=max(0, -remaining))
         if gpu and window['timing'] != 'synchronized':
             return {'status': 'unsynchronized'}
         size = output_size()
@@ -136,7 +142,7 @@ def capture(directory, seconds, gpu, output_size):
         if phased + window.get('step_output_bytes', 0) > size:
             raise ValueError
         return dict(status='measured', window=window, device='gpu' if gpu else 'cpu',
-                    output_bytes=size, outside_ns=outside,
+                    output_bytes=size, outside_ns=outside, **extra,
                     units_per_second=window['units'] * NS / window['elapsed_ns'],
                     overnight_units=_reported_count(_capacity(window, outside, DEFAULT_HOURS)))
     except (OSError, ValueError, OverflowError, RecursionError):
@@ -283,6 +289,7 @@ def _project(row, hours, target):
     return dict(run=row['id'], reference=row['reference'], commit=row['commit'], scratch=row['scratch'],
                 device=report['device'], window=w, seconds=row['seconds'],
                 units_per_second=report['units_per_second'], outside_seconds=outside / NS,
+                **({'overhead': report['overhead']} if 'overhead' in report else {}),
                 budget_units=capacity, budget_linear_output_bytes=scaled(capacity), target_seconds=seconds,
                 target_fits=None if target is None or exact_capacity is None else target <= exact_capacity,
                 pilot_limits=pilot,
@@ -378,6 +385,8 @@ def _check_actual(source, actual, prediction):
     linear = prediction['linear_output_bytes']
     size = report['output_bytes']
     extra = {}
+    if 'overhead' in report:
+        extra.update(overhead=report['overhead'], outside_seconds=report['outside_ns'] / NS)
     if 'schedule' in prediction:
         predicted = prediction['schedule']['target_output_bytes']
         extra['scheduled_output_error_bytes'] = None if predicted is None else predicted - size

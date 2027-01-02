@@ -12,6 +12,7 @@ SCHEDULED = 'tuldok_work_v2'
 COUNTED = 'tuldok_work_v3'
 PERIODIC = 'tuldok_work_v4'
 GROWING = 'tuldok_work_v5'
+PROFILE = 'tuldok_work_profile_v1'
 STOP_WINDOW = 'tuldok_stop_window_v1'
 MAX_FLOPS = 10**40 - 1
 VARIABLE = 'TULDOK_WORK_REPORT'
@@ -236,6 +237,58 @@ class _Step:
         self.boundary = time.perf_counter_ns()
 
 
+def validate_publication(report):
+    """The optional envelope never changes the window used by checkpoints."""
+    if type(report) is not dict or report.get('format') != PROFILE:
+        return validate(report)
+    if report.keys() != {'format', 'window', 'sections_ns'}:
+        raise ValueError('Expected a window and its outside measurements.')
+    validate(report['window'])
+    sections = report['sections_ns']
+    if type(sections) is not dict or not 1 <= len(sections) <= 8:
+        raise ValueError('Supply one to eight outside measurements.')
+    for name, duration in sections.items():
+        _identifier(name, 'outside measurement')
+        _count(duration, 'outside duration', minimum=0)
+
+
+class OverheadTimer:
+    """Measure up to eight distinct tasks outside a single WorkMeter window."""
+
+    def __init__(self):
+        self._active = False
+        self._sections = {}
+
+    @contextmanager
+    def measure(self, name, *, synchronize=None):
+        """Fence asynchronous work on both sides. Discard this timer after a failed task."""
+        _identifier(name, 'outside measurement')
+        if self._active or name in self._sections or len(self._sections) >= 8:
+            raise ValueError('Use up to eight distinct, completed, non-overlapping tasks.')
+        self._active = True
+        if synchronize is not None:
+            synchronize()
+        start = time.perf_counter_ns()
+        yield
+        if synchronize is not None:
+            synchronize()
+        self._sections[name] = start, time.perf_counter_ns()
+        self._active = False
+
+    def _profile(self, window, origin):
+        if self._active:
+            raise ValueError('An outside measurement did not finish.')
+        end = origin + window['elapsed_ns']
+        sections = {}
+        for name, (a, b) in self._sections.items():
+            if b > origin and a < end:
+                raise ValueError('Outside measurements cannot overlap the training window.')
+            sections[name] = b - a
+        report = dict(format=PROFILE, window=window, sections_ns=sections)
+        validate_publication(report)
+        return report
+
+
 class WorkMeter:
     """Wrap measured batches after warmup. Pass synchronize for asynchronous devices.
 
@@ -391,8 +444,8 @@ class WorkMeter:
         validate(report)
         return report
 
-    def publish(self, *, step_output_bytes=None):
-        """Publish once. Optionally report bytes added across measured steps, excluding phase output."""
+    def publish(self, *, step_output_bytes=None, overhead=None):
+        """Publish the window once, optionally wrapped with OverheadTimer measurements."""
         report = self.summary()
         if self._published:
             raise ValueError('Already published this measurement.')
@@ -405,6 +458,10 @@ class WorkMeter:
                     phase.update(offset=0, skip_last=False, keep_last=None)
             report.update(format=GROWING, step_output_bytes=step_output_bytes)
             validate(report)
+        if overhead is not None:
+            if not isinstance(overhead, OverheadTimer):
+                raise TypeError('Pass an OverheadTimer for overhead.')
+            report = overhead._profile(report, self._origin)
         _reports.publish(VARIABLE, report)
         self._published = True
         return report
