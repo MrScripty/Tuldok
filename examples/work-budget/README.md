@@ -161,6 +161,11 @@ apply only to this workload.
 
 ## Match training compute
 
+For a short time budget, check [matched capacity](../../docs/contracts/project-folder.md#match-estimated-training-flops)
+before launching the full comparison. The [scheduled pilot exercise](../../docs/plans/single-computer-ai-research/g48-matched-flops.md)
+shows how to identify a shortfall and verify a smaller plan. The
+example below uses its original FLOP ceiling.
+
 From the Tuldok checkout with the local database profile active,
 use the Tuldok Python environment for the driver. Point `CPU` at
 the trusted CPU PyTorch interpreter. Choose a new study directory.

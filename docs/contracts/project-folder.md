@@ -6406,6 +6406,45 @@ in pilot order. Each row includes `planned_steps` and `planned_units`
 for the measured window, plus `total_steps` including warmup. Keep
 the original JSON for a prospective comparison.
 
+**Can every pilot finish that much work?** Check `matched_capacity`
+on the same response. Hours apply to each launch separately. This
+estimate includes the pilot wall cutoff, any earlier checkpoint request,
+and scheduled output including rotation when available. It assumes
+the pilot's fixed overhead, warmup and average phase costs. Check
+actual free space, temporary files, queue time and uncertainty separately.
+
+- `estimated` gives the largest common `flops` within those estimates.
+  Pilot IDs in `unchecked_disk` have no output schedule, so only time
+  and compute were checked for them. Review their storage separately.
+- `insufficient` means at least one pilot rules out even the smallest
+  common total. Compare `minimum_flops` with each pilot's
+  `minimum_steps`, `minimum_seconds` and `minimum_output_bytes` before
+  changing a limit. Unavailable estimates are null.
+- `unknown` means incomplete measurements prevent a recommendation.
+  Measure every scheduled phase and report its retained bytes.
+  Both this status and `insufficient` return null for `flops`.
+
+Each entry in `matched_capacity.runs` identifies a pilot by `run`,
+in request order. Its `max_steps` bounds timed work up to the requested
+total before matching. The `limit` is `ceiling`, `hours`, `wall`,
+`checkpoint`, `disk` or `unmeasured` (null step count). For an estimate,
+`planned_steps` and `planned_units` give the matched work after warmup.
+A common multiple can leave capacity unused on every pilot.
+
+To review a smaller estimate, select **Review smaller plan** in Train
+or repeat the same budget request using the displayed `--flops` value.
+In Python, with the original `forecast`, `pilots` and `directory`,
+
+```python
+match = forecast["matched_capacity"]
+if match["status"] == "estimated" and match["flops"] != forecast["target_flops"]:
+    smaller = v1.budget(directory, pilots, hours=forecast["hours"], flops=int(match["flops"]))
+```
+
+Save the chosen plan before launching. Only an explicit change of
+ceiling changes the total used for verification. Older saved forecasts
+can omit `matched_capacity`. See the [scheduled decoder example](../plans/single-computer-ai-research/g48-matched-flops.md).
+
 **Checking results.** Repeat the same pilot IDs and ceiling, appending
 `--verify RUN_A RUN_B` or passing `verify=[ra, rb]`. Use one distinct
 successful new run per pilot in the same order. Each needs its pilot's

@@ -3067,6 +3067,31 @@ def _show_compute_budget(result):
         rows.append((item['run'][:12], cost['variant'], cost['total_flops'], cost['flops_per_step'],
                      cost['warmup_steps'], item['planned_steps'], item['total_steps'], item['planned_units']))
     _columns(rows)
+    match = result['matched_capacity']
+    if match['status'] == 'insufficient':
+        print(f"No equal total fits the estimated limits. At least {match['minimum_flops']} FLOPs per run are needed.")
+    elif match['status'] == 'unknown':
+        print('Matched capacity unknown. Measure each scheduled phase and its retained output.')
+    else:
+        print(f"Estimated matched capacity · {match['flops']} FLOPs per run including warmup")
+        if match['flops'] != result['target_flops']:
+            print(f"To review this smaller plan, rerun with --flops {match['flops']} before training.")
+    for pilot in match['runs']:
+        line = f"{pilot['run'][:12]} · {pilot['limit']}"
+        if pilot['max_steps'] is not None:
+            line += f" · up to {pilot['max_steps']} timed steps"
+        if 'planned_steps' in pilot:
+            line += f" · matched {pilot['planned_steps']} timed steps · {pilot['planned_units']} {result['unit']}"
+        if 'minimum_steps' in pilot:
+            line += f" · smallest equal run {pilot['minimum_steps']} timed steps"
+            if pilot['minimum_seconds'] is not None:
+                line += f" · {pilot['minimum_seconds']:.6g} s"
+            if pilot['minimum_output_bytes'] is not None:
+                line += f" · {_size(pilot['minimum_output_bytes'])} including rotation"
+        if pilot['run'] in match['unchecked_disk']:
+            line += ' · disk use unmodeled'
+        print(line)
+    print('Hours apply to each launch separately. Check free space and temporary files.')
     if result['verified']:
         print('Verified declared training totals against these pilots')
         _columns([('pilot', 'observed', 'estimated FLOPs', 'elapsed (s)', 'forecast error (s)'),
