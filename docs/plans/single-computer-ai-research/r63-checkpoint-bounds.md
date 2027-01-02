@@ -88,3 +88,14 @@ root = work / "plume-world"
 print(b.trial(root, saved, work / "plume", b.check(root), "tuldok", 1))
 ' "$WORK" "$PLUME/saves"
 ```
+
+## Follow-up before the disk test
+
+Would those extra bytes obscure the reason a resume failed? Repeat
+the same plume append with the source outside a separate empty 8 MiB
+tmpfs and only the staged copy inside. Require a private namespace,
+verify the mount and capacity before writing, and destroy it on exit.
+Compare 4d86f8aa and f85480ee. Expect ENOSPC on the old reader. Require
+the new reader to reject a changed size, leave the payload at 54,037
+bytes, keep at least 7 MiB available and publish no receipt. Run both
+[R8](plan.md#r8-linux-verification) disk tests on a fresh private mount.
