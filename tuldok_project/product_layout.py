@@ -105,8 +105,8 @@ def _transfer(directory, expect=None):
     return root, raw, inventory, present
 
 
-def _recover(directory, destination, recover_from, expect_inventory, *, selection=None):
-    """Assemble whole runs under the first transfer's pinned inventory."""
+def _recover(directory, destination, recover_from, expect_inventory, *, selection=None, fill_missing_files=False):
+    """Assemble verified runs under the first transfer's pinned inventory."""
     if not saved_products._hex(expect_inventory, 64):
         raise ValueError('Supply the trusted SHA-256 of the original products.json with --expect-inventory.')
     root, raw, inventory, present = _transfer(directory, expect_inventory)
@@ -145,8 +145,15 @@ def _recover(directory, destination, recover_from, expect_inventory, *, selectio
                 return peer / run
         return root / run
 
+    def fragments(row):
+        run = row['run_id']
+        return [base / run for base, names in ((root, present), (peer, available)) if run in names]
+
     with saved_products._destination(destination, [root, peer], content) as target:
-        saved_products._copy_verified(target, rows, source)
+        if fill_missing_files:
+            saved_products._copy_verified_sources(target, rows, fragments)
+        else:
+            saved_products._copy_verified(target, rows, source)
         for path, expected, names in ((root, raw, present), (peer, other_raw, available)):
             if (folder.read_relative(path, saved_products.MANIFEST, saved_products.LIMIT) != expected
                     or set(os.listdir(path)) != names | {saved_products.MANIFEST}):
@@ -154,9 +161,10 @@ def _recover(directory, destination, recover_from, expect_inventory, *, selectio
     return output
 
 
-def restore(directory, destination, *, recover_from=None, expect_inventory=None):
+def restore(directory, destination, *, recover_from=None, expect_inventory=None, fill_missing_files=False):
+    saved_products._check_fill(fill_missing_files, recover_from)
     if recover_from is not None:
-        return _recover(directory, destination, recover_from, expect_inventory)
+        return _recover(directory, destination, recover_from, expect_inventory, fill_missing_files=fill_missing_files)
     if expect_inventory is not None:
         raise ValueError('Use --expect-inventory with --recover-from.')
     root, side = _source(directory)

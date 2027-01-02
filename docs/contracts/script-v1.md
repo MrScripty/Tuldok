@@ -805,7 +805,7 @@ inventory = v1.restore_products(
 report = v1.diagnose_saved_products("restored", expect=trusted_sha256)
 ```
 
-Find both keywords under `v1.capabilities()["product_layout"]["recovery_arguments"]`.
+Find the recovery keywords under `v1.capabilities()["product_layout"]["recovery_arguments"]`.
 Supply them together for [offline recovery](project-folder.md#recover-an-incomplete-transfer).
 The return value is the original inventory. Check `report["complete"]`
 separately for missing input history. A failed recovery raises
@@ -828,6 +828,19 @@ The digest pins the original inventory. Save the digest of the new
 links come from the original. Only the selected output trees are
 checked. Use both keywords together. See
 `v1.capabilities()["select_saved_products"]["recovery_arguments"]`.
+
+When each copy lacks a different file from the same run, both
+operations accept an optional third keyword, `fill_missing_files=True`.
+Use it only with the two recovery keywords. The first copy wins at
+duplicate paths. [File recovery](project-folder.md#recover-a-fit-when-neither-transfer-has-every-file)
+still requires an exact match to the recorded tree for every requested run.
+
+```python
+inventory = v1.restore_products(
+    "study", "assembled", recover_from="patch",
+    expect_inventory=trusted_sha256, fill_missing_files=True,
+)
+```
 
 ## Locate saved outputs in a research Map
 

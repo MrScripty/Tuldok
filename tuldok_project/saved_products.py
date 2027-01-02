@@ -124,18 +124,49 @@ def copy_file(directory, name, target, size):
             raise OSError(f'Output {name!r} grew during the copy.')
 
 
-def _copy(directory, target, transfer=None):
-    target.mkdir(mode=0o700)
+def _copy_directories(paths, target, transfer):
+    """Open one source or an ordered pair without following directory links."""
+    opened = []
+    try:
+        for parent, name in paths:
+            opened.append(os.open(name, folder.DIRECTORY_FLAGS, dir_fd=parent))
+        if len(opened) == 1:
+            _copy(opened[0], target, transfer)
+        else:
+            first, second = opened
+            _copy(first, target, transfer, peer=second)
+    finally:
+        for fd in reversed(opened):
+            os.close(fd)
+
+
+def _entries(directory, peer):
+    if peer is None:
+        for name in os.listdir(directory):
+            yield name, directory, None
+        return
+    remaining = set(os.listdir(peer))
     for name in os.listdir(directory):
-        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        shared = name in remaining
+        remaining.discard(name)
+        yield name, directory, peer if shared else None
+    for name in remaining:
+        yield name, peer, None
+
+
+def _copy(directory, target, transfer=None, *, peer=None):
+    target.mkdir(mode=0o700)
+    for name, source, other in _entries(directory, peer):
+        info = os.stat(name, dir_fd=source, follow_symlinks=False)
+        if other is not None:
+            alternate = os.stat(name, dir_fd=other, follow_symlinks=False)
+            if stat.S_IFMT(info.st_mode) != stat.S_IFMT(alternate.st_mode):
+                raise OSError(f'Conflicting file types for {name!r}.')
         if stat.S_ISDIR(info.st_mode):
-            child = os.open(name, folder.DIRECTORY_FLAGS, dir_fd=directory)
-            try:
-                _copy(child, target / name, transfer)
-            finally:
-                os.close(child)
+            paths = [(source, name)] if other is None else [(source, name), (other, name)]
+            _copy_directories(paths, target / name, transfer)
         elif stat.S_ISREG(info.st_mode):
-            (transfer or copy_file)(directory, name, target / name, info.st_size)
+            (transfer or copy_file)(source, name, target / name, info.st_size)
         else:
             raise OSError(f'Cannot save link or special file {name!r}.')
 
@@ -243,6 +274,10 @@ def _publish(destination, project_id, rows, protected, *, inputs=None, before_pu
 
 
 def _copy_verified(target, rows, source):
+    _copy_verified_sources(target, rows, lambda row: (source(row),))
+
+
+def _copy_verified_sources(target, rows, sources):
     """Copy from each resolved output directory and check against the requested run."""
     # Start shared data early without changing the requested inventory order.
     ordered = sorted(rows, key=lambda r: not r['reference'].startswith('datasets/'))
@@ -251,11 +286,8 @@ def _copy_verified(target, rows, source):
         batch = ordered[start:start+16]
         with _transfers() as transfer:
             for row in batch:
-                directory = os.open(source(row), folder.DIRECTORY_FLAGS)
-                try:
-                    _copy(directory, target / row['run_id'], transfer)
-                finally:
-                    os.close(directory)
+                paths = [(None, path) for path in sources(row)]
+                _copy_directories(paths, target / row['run_id'], transfer)
         if start + len(batch) < len(ordered):
             for row in batch:
                 _verify_run(target, row)
@@ -436,15 +468,24 @@ def _selected_rows(inventory, *, runs, recipes, with_inputs, benchmark):
     return selected_rows, inputs
 
 
+def _check_fill(fill_missing_files, recover_from):
+    if type(fill_missing_files) is not bool:
+        raise ValueError('fill_missing_files must be a boolean.')
+    if fill_missing_files and recover_from is None:
+        raise ValueError('Use --fill-missing-files only with --recover-from and --expect-inventory.')
+
+
 def select(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None,
-           recover_from=None, expect_inventory=None):
+           recover_from=None, expect_inventory=None, fill_missing_files=False):
     """Copy whole runs from a stable offline export. Only selected output trees are read."""
+    _check_fill(fill_missing_files, recover_from)
     options = dict(runs=runs, recipes=recipes, with_inputs=with_inputs, benchmark=benchmark)
     if recover_from is not None or expect_inventory is not None:
         from . import product_layout
         if recover_from is None:
             raise ValueError('Use --expect-inventory with --recover-from.')
-        return product_layout._recover(directory, destination, recover_from, expect_inventory, selection=options)
+        return product_layout._recover(directory, destination, recover_from, expect_inventory, selection=options,
+                                       fill_missing_files=fill_missing_files)
     root = Path(directory)
     inventory = _inventory(root)
     selected, inputs = _selected_rows(inventory, **options)

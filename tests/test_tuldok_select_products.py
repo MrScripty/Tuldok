@@ -292,6 +292,28 @@ class SelectProducts(unittest.TestCase):
         self.assertIn('without recovery options', result.stderr)
         self.assertFalse(self.out.exists())
 
+    def test_fill_missing_files_recovers_one_score_with_its_inputs(self):
+        data, fit, score, other = self.linked()
+        peer, clean, cli = [self.root.with_name(k) for k in ('peer', 'clean', 'cli')]
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        expected = v1.select_saved_products(self.root, clean, runs=[score], with_inputs=True)
+        v1.select_saved_products(self.root, peer, runs=[fit, other])
+        (self.root/fit/'.hidden').unlink()
+        (peer/fit/'empty').rmdir()
+        for source in (self.root, peer):
+            (source/other/'.hidden').unlink()
+            (source/other/'.hidden').symlink_to(self.manifest)
+        options = dict(runs=[score], with_inputs=True, recover_from=peer, expect_inventory=pin)
+        self.assertEqual(v1.select_saved_products(self.root, self.out, fill_missing_files=True, **options), expected)
+        args = ['select-products', self.root, '--run', score, '--with-inputs', '--save-to', cli,
+                '--recover-from', peer, '--expect-inventory', pin, '--fill-missing-files', '--json']
+        result = run(*args, database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), expected)
+        for folder in (self.out, cli):
+            self.assertEqual(set(os.listdir(folder)), {'products.json', score, fit, data})
+            self.assertEqual(v1.verify_saved_inputs(folder, score), v1.verify_saved_inputs(clean, score))
+
     def test_recover_one_chain_when_an_unrelated_run_is_missing(self):
         data, fit, score, other = self.linked()
         pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
@@ -314,7 +336,7 @@ class SelectProducts(unittest.TestCase):
         self.assertEqual(set(os.listdir(self.out)), {'products.json', score, fit, data})
         self.assertEqual((self.root/fit/'.hidden').read_bytes(), b'x')
         self.assertEqual(v1.capabilities()['select_saved_products']['recovery_arguments'],
-                         ['recover_from', 'expect_inventory'])
+                         ['recover_from', 'expect_inventory', 'fill_missing_files'])
 
     def test_recover_benchmark_without_touching_unselected_outputs(self):
         data, fit, score, other = self.linked()

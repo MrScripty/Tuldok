@@ -1,6 +1,7 @@
 """Git omits empty directories. Retain strict output verification across a fresh checkout."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -106,6 +107,88 @@ class Layout(unittest.TestCase):
         with self.assertRaises(v1.Error):
             self.recovery()
 
+    def test_fill_missing_files_recovers_complementary_trees(self):
+        shutil.copytree(self.source, self.peer)
+        (self.fit/'weights').unlink()
+        (self.fit/'a'/'empty').rmdir()
+        (self.peer/FIT/'a'/'音 1').rmdir()
+        (self.peer/FIT/'empty.dat').unlink()
+        (self.peer/EMPTY).rmdir()
+        with self.assertRaises(v1.Error):
+            self.recovery()
+        self.assertFalse((self.target/'products.json').exists())
+        self.target = self.home/'assembled'
+        self.assertEqual(self.recovery(fill_missing_files=True), self.inventory)
+        self.assertEqual((self.target/'products.json').read_bytes(), self.manifest.read_bytes())
+        self.assertEqual(saved_products.verify(self.target), self.inventory)
+        self.assertEqual((self.target/FIT/'weights').read_bytes(), b'original')
+        self.assertTrue((self.target/FIT/'a'/'音 1').is_dir())
+        self.assertTrue((self.target/FIT/'a'/'empty').is_dir())
+        self.assertFalse((self.fit/'weights').exists())
+        self.assertFalse((self.peer/FIT/'empty.dat').exists())
+
+    def test_filling_keeps_the_primary_file_and_rejects_unverified_results(self):
+        shutil.copytree(self.source, self.peer)
+        path, other = self.fit/'weights', self.peer/FIT/'weights'
+        other.write_bytes(b'bad peer')
+        self.assertEqual(self.recovery(fill_missing_files=True), self.inventory)
+        self.assertEqual((self.target/FIT/'weights').read_bytes(), b'original')
+        other.write_bytes(b'original')
+        path.write_bytes(b'bad main')
+        self.target = self.home/'damaged'
+        with self.assertRaisesRegex(v1.Error, 'differs from run'):
+            self.recovery(fill_missing_files=True)
+        self.assertFalse((self.target/'products.json').exists())
+        self.target = self.home/'ordinary'
+        self.assertEqual(self.recovery(), self.inventory)
+        path.unlink()
+        other.unlink()
+        self.target = self.home/'neither'
+        with self.assertRaisesRegex(v1.Error, 'differs from run'):
+            self.recovery(fill_missing_files=True)
+        self.assertFalse((self.target/'products.json').exists())
+
+    def test_fill_rejects_links_special_entries_and_conflicting_kinds(self):
+        shutil.copytree(self.source, self.peer)
+        leaf = self.peer/FIT/'weights'
+        leaf.unlink()
+        for kind in ('link', 'directory', 'fifo', 'absent-link'):
+            self.target = self.home/kind
+            if kind == 'directory':
+                leaf.mkdir()
+            elif kind == 'fifo':
+                os.mkfifo(leaf)
+            else:
+                if kind == 'absent-link':
+                    (self.fit/'weights').unlink()
+                leaf.symlink_to(self.manifest)
+            with self.subTest(kind=kind), self.assertRaises(v1.Error):
+                self.recovery(fill_missing_files=True)
+            self.assertFalse((self.target/'products.json').exists())
+            if kind == 'directory':
+                leaf.rmdir()
+            else:
+                leaf.unlink()
+
+    def test_fill_requires_explicit_recovery_and_rechecks_both_inventories(self):
+        shutil.copytree(self.source, self.peer)
+        for options in ({'recover_from': None}, {'expect_inventory': None}, {'expect_inventory': '0'*64},
+                        {'fill_missing_files': 1}):
+            with self.subTest(options=options), self.assertRaises(v1.Error):
+                self.recovery(**{'fill_missing_files': True, **options})
+            self.assertFalse(self.target.exists())
+        (self.fit/'weights').unlink()
+        original = saved_products._copy_verified_sources
+
+        def change(*args):
+            original(*args)
+            with (self.peer/'products.json').open('ab') as stream:
+                stream.write(b' ')
+
+        with patch.object(saved_products, '_copy_verified_sources', change), self.assertRaisesRegex(v1.Error, 'changed'):
+            self.recovery(fill_missing_files=True)
+        self.assertFalse((self.target/'products.json').exists())
+
     def test_recovery_refuses_conflicts_and_source_destinations(self):
         shutil.copytree(self.source, self.peer)
         for options in (dict(expect_inventory=None), dict(expect_inventory='0'*64),
@@ -156,7 +239,7 @@ class Layout(unittest.TestCase):
 
     def test_recovery_prefers_verified_original_and_requires_stable_membership(self):
         self.assertEqual(v1.capabilities()['product_layout']['recovery_arguments'],
-                         ['recover_from', 'expect_inventory'])
+                         ['recover_from', 'expect_inventory', 'fill_missing_files'])
         shutil.copytree(self.source, self.peer)
         (self.peer/FIT/'weights').write_bytes(b'corrupt!')
         self.assertEqual(self.recovery(), self.inventory)
