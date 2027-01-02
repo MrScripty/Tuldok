@@ -9035,6 +9035,12 @@ The context manager `open_checkpoint(output, step, identity=expected,
 compatibility=key)` checks the pinned identity, compatibility and complete
 payload digest before yielding a read-only stream. Missing, changed or
 incompatible state stops the operation. There is no automatic fallback.
+Each verification pass and private copy reads at most the state size
+in the receipt. Publication hashes at most the size observed after
+flushing the trainer's writes. If another writer appends during these
+checks, Tuldok rejects the size change. The trainer still controls how
+much it serializes and what it reads from an opened stream.
+
 Only load checkpoints from trusted sources. A digest cannot establish
 authorship.
 

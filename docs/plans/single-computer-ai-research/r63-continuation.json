@@ -1,0 +1,103 @@
+{
+  "revision": "f85480eeb85477cc78afcd0023b46ad07a29792a",
+  "growth": {
+    "before": [
+      {
+        "step": 24,
+        "original": 606915037,
+        "appended": 8388608,
+        "copied": 615303645,
+        "error": "Checkpoint size changed at step 24."
+      },
+      {
+        "step": 600,
+        "original": 54037,
+        "appended": 8388608,
+        "copied": 8442645,
+        "error": "Checkpoint size changed at step 600."
+      }
+    ],
+    "after": [
+      {
+        "step": 24,
+        "original": 606915037,
+        "appended": 8388608,
+        "copied": 606915037,
+        "error": "Checkpoint size changed at step 24."
+      },
+      {
+        "step": 600,
+        "original": 54037,
+        "appended": 8388608,
+        "copied": 54037,
+        "error": "Checkpoint size changed at step 600."
+      }
+    ]
+  },
+  "decoder": [
+    {
+      "step": 25,
+      "offsets": [
+        1240192,
+        993536
+      ],
+      "loss": 3.6886372566223145,
+      "grad": 3.798513889312744,
+      "lr": 0.00021999999999999998
+    },
+    {
+      "step": 26,
+      "offsets": [
+        746880,
+        500224
+      ],
+      "loss": 3.233804702758789,
+      "grad": 3.4565606117248535,
+      "lr": 0.00020822743673857422
+    },
+    {
+      "step": 27,
+      "offsets": [
+        253568,
+        6912
+      ],
+      "loss": 3.1215322017669678,
+      "grad": 2.3470563888549805,
+      "lr": 0.0001965052854003907
+    }
+  ],
+  "plume": {
+    "review": [
+      [
+        602,
+        "invalid",
+        null
+      ],
+      [
+        600,
+        "verified",
+        "68746ff68ac6129fcbd599fe6b74794be8573fbad8fd20d7da22ac07bfdafcb8"
+      ]
+    ],
+    "resumed": "0f48f299e3ec0dd109f486b5adcda83bebac56884b8c94012c9aa9243d820818",
+    "final": "9ed09fdf1a574a31280ecc81df66f2cfc7cf6ed317df2057b4ab0707ed0666d0"
+  },
+  "private_volume": {
+    "before": {
+      "step": 600,
+      "original": 54037,
+      "appended": 8388608,
+      "copied": 8388608,
+      "error": "ENOSPC",
+      "free": 0
+    },
+    "after": {
+      "step": 600,
+      "original": 54037,
+      "appended": 8388608,
+      "copied": 54037,
+      "error": "Checkpoint size changed at step 600.",
+      "free": 8331264
+    }
+  }
+}
