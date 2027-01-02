@@ -4935,6 +4935,14 @@ A current product is **out of date** when:
   Targeted plans and definition checks verify only their input chains, including
   benchmark recipes. Whole-project status checks all current products. Each
   check walks the relevant trees again. Hashing streams in 1 MiB chunks.
+  Tuldok can read several files in parallel. If a read fails and
+  the requested file has changed by the time verification reaches
+  it, Tuldok refuses the check before reading the new payload.
+  A temporary failure on an unchanged file can be retried. A
+  failure in another tree only matters if you request that tree.
+  If a file changed, wait for writes to finish, restore the expected
+  contents and repeat the check. Each new operation starts with
+  an empty list of failed reads.
   A process reuses a file hash only while the path, device, inode, size,
   modification time and change time match. The first 16,384 paths stay in
   memory. Additional paths use a temporary SQLite index with a 2 MiB

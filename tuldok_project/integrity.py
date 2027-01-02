@@ -159,13 +159,13 @@ atexit.register(_files.close)
 class ReadAhead:
     """Hash the files beneath these directories in parallel, once, when a walk first meets one it must read.
 
-    A hint and never a verdict: it only fills the process cache, under the
-    identity each digest was read with. What it cannot list, open or keep is
-    left for the walk that needs it, which reports the problem. roots may be
-    a generator: it is consumed only if something has to be read.
+    The walk checks the tree and retries failed reads only if the file
+    still has the same identity. A failure outside that walk is harmless.
+    roots may be a generator, consumed only if something has to be read.
     """
 
     def __init__(self, roots, *, skip=(), max_pending=None):
+        self._failed = {}
         self._max_pending = max_pending
         self._roots, self._skip = roots, skip
         self._lock = threading.Lock()
@@ -194,8 +194,14 @@ class ReadAhead:
             except RuntimeError:
                 # Worker startup failed. The walk will hash every outstanding file itself.
                 return
-            for _ in results:
-                pass
+            for failure in results:
+                if failure is not None:
+                    path, identity = failure
+                    self._failed[path] = identity
+
+    def check_retry(self, path, identity):
+        if self._failed and self._failed.get(os.fspath(path), identity) != identity:
+            raise OSError('file changed after failed read-ahead')
 
     def _unread(self, root):
         directories = [(root, '')]
@@ -220,7 +226,7 @@ class ReadAhead:
         try:
             _files.keep(path, identity, _digest(path, identity))
         except OSError:
-            pass
+            return item
 
 
 def file_digest(path, *, info=None, ahead=None):
@@ -228,7 +234,10 @@ def file_digest(path, *, info=None, ahead=None):
     info = info or os.lstat(path)
     if not stat.S_ISREG(info.st_mode):
         raise OSError('expected a regular file')
-    return _files.get(path, _identity(info), ahead)
+    identity = _identity(info)
+    if isinstance(ahead, ReadAhead):
+        ahead.check_retry(path, identity)
+    return _files.get(path, identity, ahead)
 
 
 def tree_digest(root, *, snapshot=False, ahead=None, on_file=None, expected_files=None, on_entry=None):
