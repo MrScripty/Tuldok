@@ -271,6 +271,113 @@ class SelectProducts(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.inventory))
         return [r['run_id'] for r in self.rows]
 
+    def test_recover_original_format_without_implying_lineage(self):
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        peer = self.root.with_name('patch')
+        v1.select_saved_products(self.root, peer, recipes=True)
+        fit = self.rows[0]['run_id']
+        (self.root/fit).rename(self.root.with_name('absent'))
+        options = dict(recover_from=peer, expect_inventory=pin, runs=[fit])
+        with self.assertRaisesRegex(v1.Error, 'lineage'):
+            v1.select_saved_products(self.root, self.out, with_inputs=True, **options)
+        self.assertFalse(self.out.exists())
+        result = v1.select_saved_products(self.root, self.out, **options)
+        self.assertEqual(result, dict(self.inventory, products=self.rows[:1]))
+        self.assertEqual(saved_products.verify(self.out), result)
+
+    def test_link_runs_never_ignores_recovery_arguments(self):
+        result = run('select-products', self.root, '--link-runs', 'project', 'history', '--save-to', self.out,
+                     '--recover-from', self.root, '--expect-inventory', '1'*64, database=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('without recovery options', result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_recover_one_chain_when_an_unrelated_run_is_missing(self):
+        data, fit, score, other = self.linked()
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        peer = self.root.with_name('patch')
+        original = self.root.with_name('original')
+        expected = v1.select_saved_products(self.root, original, runs=[score], with_inputs=True)
+        v1.select_saved_products(self.root, peer, runs=[fit])
+        (self.root/fit/'.hidden').write_bytes(b'x')
+        (self.root/other).rename(self.root.with_name('absent'))
+        options = dict(recover_from=peer, expect_inventory=pin)
+        with self.assertRaises(v1.Error):
+            v1.restore_products(self.root, self.out, **options)
+        with self.assertRaises(v1.Error):
+            v1.select_saved_products(self.root, self.out, runs=[score], with_inputs=True)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(v1.select_saved_products(self.root, self.out, runs=[score[:6]], with_inputs=True, **options),
+                         expected)
+        self.assertEqual((self.out/'products.json').read_bytes(), (original/'products.json').read_bytes())
+        self.assertEqual(v1.verify_saved_inputs(self.out, score), v1.verify_saved_inputs(original, score))
+        self.assertEqual(set(os.listdir(self.out)), {'products.json', score, fit, data})
+        self.assertEqual((self.root/fit/'.hidden').read_bytes(), b'x')
+        self.assertEqual(v1.capabilities()['select_saved_products']['recovery_arguments'],
+                         ['recover_from', 'expect_inventory'])
+
+    def test_recover_benchmark_without_touching_unselected_outputs(self):
+        data, fit, score, other = self.linked()
+        peer = self.root.with_name('patch')
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        v1.select_saved_products(self.root, peer, runs=[score])
+        (self.root/score).rename(self.root.with_name('absent'))
+        (self.root/fit/'.hidden').unlink()
+        (self.root/fit/'.hidden').symlink_to(self.manifest)
+        args = ['select-products', self.root, '--benchmark', 'test',
+                '--recover-from', peer, '--expect-inventory', pin]
+        for extra in (['--recover-from', peer], ['--expect-inventory', pin], ['--with-inputs']):
+            failed = run(*args, '--save-to', self.out, *extra, database=False)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse((self.out/'products.json').exists())
+        result = run(*args, '--save-to', self.root.with_name('clean'), '--json', database=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['products'], self.rows[2:])
+        self.assertEqual(set(os.listdir(self.root.with_name('clean'))), {score, other, 'products.json'})
+
+    def test_selected_recovery_refuses_missing_or_conflicting_evidence(self):
+        data, fit, score, other = self.linked()
+        peer = self.root.with_name('patch')
+        v1.select_saved_products(self.root, peer, runs=[fit])
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        options = dict(recover_from=peer, expect_inventory=pin, runs=[score], with_inputs=True)
+        for override in (dict(recover_from=None), dict(expect_inventory=None), dict(expect_inventory='a'*64),
+                         dict(recover_from=False), dict(runs=[other, other]), dict(runs=[fit, 'abcdef'])):
+            with self.subTest(override=override), self.assertRaises(v1.Error):
+                v1.select_saved_products(self.root, self.out, **(options | override))
+            self.assertFalse(self.out.exists())
+        original = (peer/'products.json').read_bytes()
+        conflict = json.loads(original)
+        conflict['inputs'][fit]['input']['output'] = 'other'
+        (peer/'products.json').write_text(json.dumps(conflict))
+        with self.assertRaisesRegex(v1.Error, 'Conflicting'):
+            v1.select_saved_products(self.root, self.out, **options)
+        (peer/'products.json').write_bytes(original)
+        (self.root/data).rename(self.root.with_name('absent'))
+        with self.assertRaisesRegex(v1.Error, 'Neither transfer'):
+            v1.select_saved_products(self.root, self.out, **options)
+        self.assertFalse(self.out.exists())
+
+    def test_recovery_checks_pin_before_decoding_and_rechecks_both_sources(self):
+        data, fit, score, other = self.linked()
+        peer = self.root.with_name('patch')
+        v1.select_saved_products(self.root, peer, runs=[fit])
+        pin = hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+        raw = self.manifest.read_bytes()
+        self.manifest.write_bytes(b'broken')
+        with self.assertRaisesRegex(v1.Error, 'SHA-256'):
+            v1.restore_products(self.root, self.out, recover_from=peer, expect_inventory=pin)
+        self.manifest.write_bytes(raw)
+        copy = saved_products._copy_verified
+
+        def change(*args):
+            copy(*args)
+            (peer/'products.json').write_bytes((peer/'products.json').read_bytes()+b' ')
+
+        with patch.object(saved_products, '_copy_verified', change), self.assertRaisesRegex(v1.Error, 'changed'):
+            v1.select_saved_products(self.root, self.out, recipes=True, recover_from=peer, expect_inventory=pin)
+        self.assertFalse((self.out/'products.json').exists())
+
     def test_repeating_trace_never_silently_skips_the_first_run(self):
         _, _, first, second = self.linked()
         (self.root/first/'.hidden').write_bytes(b'wrong')

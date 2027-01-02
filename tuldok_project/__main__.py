@@ -803,13 +803,14 @@ def _parser(only=None):
     results.add_argument('--json', action='store_true')
     restore = commands.add_parser('restore-products', help='restore a Git layout or recover from two incomplete transfers')
     restore.add_argument('directory', help='original saved directory (default uses DIRECTORY.layout.json)')
-    restore.add_argument('--recover-from', action='append', metavar='COPY',
-                         help='recover missing or damaged runs from another transfer (requires --expect-inventory)')
-    restore.add_argument('--expect-inventory', action='append', metavar='SHA256',
-                         help='trusted SHA-256 of the original products.json for --recover-from')
     restore.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     restore.add_argument('--json', action='store_true', help='print the verified original inventory')
     subset = commands.add_parser('select-products', help='copy saved runs including private files')
+    for command in (restore, subset):
+        command.add_argument('--recover-from', action='append', metavar='COPY',
+                             help='recover missing or damaged runs from another transfer (requires --expect-inventory)')
+        command.add_argument('--expect-inventory', action='append', metavar='SHA256',
+                             help='trusted SHA-256 of the original products.json for --recover-from')
     subset.add_argument('directory', help='directory made by products --save-to')
     subset.add_argument('--save-to', required=True, metavar='DIRECTORY', help='new private output directory')
     subset.add_argument('--json', action='store_true', help='print the new verified inventory')
@@ -2407,23 +2408,26 @@ def _saved_products(arguments, selection=None):
 
     index = layout = None
     try:
-        if arguments.command == 'restore-products':
-            from . import product_layout
-            path = arguments.save_to
+        if arguments.command in ('restore-products', 'select-products'):
             if any(len(value or []) > 1 for value in (arguments.recover_from, arguments.expect_inventory)):
                 raise ValueError('Supply --recover-from and --expect-inventory exactly once for recovery.')
-            inventory = product_layout.restore(arguments.directory, path,
-                                               recover_from=arguments.recover_from[0] if arguments.recover_from else None,
-                                               expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
+            recovery = dict(recover_from=arguments.recover_from[0] if arguments.recover_from else None,
+                            expect_inventory=arguments.expect_inventory[0] if arguments.expect_inventory else None)
+            path = arguments.save_to
+        if arguments.command == 'restore-products':
+            from . import product_layout
+            inventory = product_layout.restore(arguments.directory, path, **recovery)
         elif arguments.command == 'select-products':
             if arguments.link_runs:
+                if arguments.recover_from or arguments.expect_inventory:
+                    raise ValueError('Use --link-runs on a complete export without recovery options.')
                 return _link_saved_runs(arguments)
-            path = arguments.save_to
             if arguments.benchmark and len(arguments.benchmark) != 1:
                 raise ValueError('Choose one --benchmark per copy.')
             inventory = saved_products.select(arguments.directory, path, runs=arguments.run, recipes=arguments.recipes,
                                               with_inputs=arguments.with_inputs,
-                                              benchmark=arguments.benchmark[0] if arguments.benchmark else None)
+                                              benchmark=arguments.benchmark[0] if arguments.benchmark else None,
+                                              **recovery)
         elif selection is None:
             path = arguments.directory
             if arguments.expect_inventory and len(arguments.expect_inventory) != 1:

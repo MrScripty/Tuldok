@@ -5000,7 +5000,7 @@ run's build is alive; use `cancel` for that.
 | `products --from-run RUN [--with-inputs] [--save-to DIRECTORY [--with-lineage]]` | [List or save an exact run](#saving-an-earlier-run) and optionally its recorded inputs, even after replacement. |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
-| `select-products DIRECTORY (--benchmark NAME or --recipes or --run SELECTOR ...) [--with-inputs] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
+| `select-products DIRECTORY (--benchmark NAME or --recipes or --run SELECTOR ...) [--with-inputs] [--recover-from COPY --expect-inventory SHA256] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW [--json]` | Recover recorded inputs in a private copy of a complete v1 export. |
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
@@ -5253,7 +5253,7 @@ option detects those differences, and Tuldok verifies the assembled
 copy independently. No project code runs. On a local disk delta mode
 can take longer than a whole-file copy. For [plume validation](../../examples/plume-world/README.md#reuse-validation-fields-when-recovering-a-transfer)
 the recipient may also have the original reference fields in a
-different layout. See [the transfer measurements](../plans/single-computer-ai-research/b93-delta-recovery.md).
+different layout. See [the transfer measurements](../plans/single-computer-ai-research/b94-delta-recovery.md).
 
 #### Recover an incomplete transfer
 
@@ -5303,6 +5303,35 @@ Recovery preserves existing gaps in input history. It does not add
 runs absent from the pinned inventory or reconstruct directories
 omitted by Git. Use [layout restoration](#carry-saved-products-through-git)
 separately for a cloned copy. See the [Python call](script-v1.md#recover-an-incomplete-transfer).
+
+#### Recover only the evaluation you need
+
+Suppose a score survived, its model was damaged and an unrelated
+fit is missing. A second transfer has the right model. Select the
+score by its original run ID and include its recorded inputs. Keep
+this copy private. It can contain complete datasets.
+
+```sh
+tu select-products study --run "$SCORE_ID" --with-inputs \
+  --recover-from patch --expect-inventory "$SHA256" --save-to selected
+tu verify-products selected --trace "$SCORE_ID"
+sha256sum selected/products.json
+```
+
+Supply the original trusted digest. Record the new subset digest
+separately for later verification. The same options work with
+`--recipes` or `--benchmark NAME`. Selection uses the original
+inventory, including its ordering, references and input links.
+It cannot discover extra runs from the patch. Omit `--with-inputs`
+to copy just the requested runs. Recorded references to other
+runs may then point outside the copy.
+
+Both transfers still need compatible inventories and stable top-level
+membership. Conflicts in shared records stop recovery. Only selected
+trees need to be available and verified, so a successful copy tells
+you nothing about the health of omitted outputs. Use `restore-products`
+when you need the complete original inventory. Keep `--link-runs`
+separate from recovery.
 
 #### Follow inputs in a saved copy
 

@@ -220,7 +220,7 @@ def _inventory_bytes(inventory):
     return (json.dumps(inventory, indent=2) + '\n').encode()
 
 
-def _publish(destination, project_id, rows, protected, *, inputs=None, before_publish=None):
+def _export_inventory(project_id, rows, inputs):
     inventory = dict(format=FORMAT, project_id=project_id,
                      products=[product_identity(row) for row in rows])
     if inputs is not None:
@@ -229,6 +229,11 @@ def _publish(destination, project_id, rows, protected, *, inputs=None, before_pu
     raw = _inventory_bytes(inventory)
     if len(raw) > LIMIT:
         raise ValueError('Inventory exceeds 16 MiB. Select one reference at a time.')
+    return inventory, raw
+
+
+def _publish(destination, project_id, rows, protected, *, inputs=None, before_publish=None):
+    inventory, raw = _export_inventory(project_id, rows, inputs)
     protected.extend(Path(row['directory']).resolve() for row in rows)
     with _destination(destination, protected, raw) as target:
         _copy_verified(target, rows, lambda row: row['directory'])
@@ -402,8 +407,7 @@ def _matches(inventory, selectors):
         yield dict(row, project_id=inventory['project_id'])
 
 
-def select(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None):
-    """Copy whole runs from a stable offline export. Only selected output trees are read."""
+def _selected_rows(inventory, *, runs, recipes, with_inputs, benchmark):
     if type(with_inputs) is not bool:
         raise ValueError('with_inputs must be a boolean.')
     if type(recipes) is not bool or sum((recipes, runs is not None, benchmark is not None)) != 1:
@@ -412,8 +416,6 @@ def select(directory, destination, *, runs=None, recipes=False, with_inputs=Fals
         benchmark = documents.bare_name(benchmark, 'benchmarks')
         if not documents.is_name(benchmark):
             raise ValueError('Choose one benchmark name or reference.')
-    root = Path(directory)
-    inventory = _inventory(root)
     if recipes:
         selected_rows = [row for row in inventory['products'] if row['reference'].startswith('recipes/')]
     elif benchmark is not None:
@@ -428,15 +430,30 @@ def select(directory, destination, *, runs=None, recipes=False, with_inputs=Fals
         raise ValueError('No saved products selected. Check products.json.')
     if with_inputs:
         selected_rows = _input_chain(inventory, [row['run_id'] for row in selected_rows])
-    rows = [dict(row, directory=root / row['run_id']) for row in selected_rows]
+    inputs = None
+    if 'inputs' in inventory:
+        inputs = {row['run_id']: inventory['inputs'][row['run_id']] for row in selected_rows}
+    return selected_rows, inputs
+
+
+def select(directory, destination, *, runs=None, recipes=False, with_inputs=False, benchmark=None,
+           recover_from=None, expect_inventory=None):
+    """Copy whole runs from a stable offline export. Only selected output trees are read."""
+    options = dict(runs=runs, recipes=recipes, with_inputs=with_inputs, benchmark=benchmark)
+    if recover_from is not None or expect_inventory is not None:
+        from . import product_layout
+        if recover_from is None:
+            raise ValueError('Use --expect-inventory with --recover-from.')
+        return product_layout._recover(directory, destination, recover_from, expect_inventory, selection=options)
+    root = Path(directory)
+    inventory = _inventory(root)
+    selected, inputs = _selected_rows(inventory, **options)
+    rows = [dict(row, directory=root / row['run_id']) for row in selected]
 
     def recheck():
         if _inventory(root) != inventory:
             raise ValueError('Saved run metadata changed during the copy.')
 
-    inputs = None
-    if 'inputs' in inventory:
-        inputs = {row['run_id']: inventory['inputs'][row['run_id']] for row in rows}
     return _publish(destination, inventory['project_id'], rows, [root.resolve()], inputs=inputs, before_publish=recheck)
 
 
