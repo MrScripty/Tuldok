@@ -78,6 +78,12 @@ its own prediction. The later checkpoint's disadvantage fell from
 its own feedback. Taking it away **increased error at both checkpoints**.
 The result concerns twelve validation families from one trajectory.
 
+Does the timing matter? In [six equal windows](../plans/single-computer-ai-research/s10-plume-windows.md),
+guidance during steps 17–24 narrowed the gap most because it made
+the earlier model worse. Guidance during the last eight steps lowered
+both models’ errors. Comparing equal periods just before and after
+the command split gave opposite answers for Continue and Turn.
+
 ## Smaller experiments and negative findings
 
 * [Why does lowering mass increase JEPA’s lead?](jepa-empty-response.md)
