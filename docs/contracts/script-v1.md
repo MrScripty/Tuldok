@@ -383,6 +383,11 @@ by evaluation run ID in `fit_inputs.by_evaluation`. The
 `design_sha256` covers the exact design file. The `matrix_id`
 identifies the design with its expanded template inputs.
 
+For a repeated question about the same committed design, the Python
+process can remember which paths to request together from Git. Each
+call still checks the committed files and verifies the saved evidence.
+Separate CLI processes do not share these path hints.
+
 Pass `case_ids=["validation-4"]` for named cases in request order
 or `follow=True` for the first `limit` regressions per candidate.
 Either adds `case_details` to each comparison. Each row gives the
