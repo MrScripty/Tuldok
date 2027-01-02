@@ -37,3 +37,32 @@ size only with at least 10% less median first-pass wall time than
 both 1 MiB methods and at most 10% more CPU than the old method in
 each series. If both qualify prefer the lower worst wall ratio.
 These are verification costs only. Keep competitive conclusions open.
+
+## Separate the first read from the retry
+
+PR 774 already bounds each pass in its change to verify the first
+file again after prefetch. Keep that implementation. Our independent
+per-read experiment supports preserving 1 MiB chunks. Neither
+smaller size saved 10% in either series. The [local trial](#first-pass-timing)
+is separate from the change below.
+
+On a private copy of the M15 decoder pair, append 8 MiB to step
+16 of the local decoder after the first descriptor check. Verify
+the public saved comparison refuses before any numerical scan.
+The original 2e30d7d9 reader consumed 615,303,645 bytes twice.
+On a7d9df78 (PR 774) the first read stopped at 606,915,037 bytes,
+but the ordered walk then read all 615,303,645 bytes. Repair by
+removing the appended bytes and require exactly the clean report.
+
+Prevent that second read independently of the first-pass limit.
+Remember the original identity of failed parallel reads for this
+operation only. If the walk reaches the same path and its identity
+differs, refuse before reopening its payload. If the identity
+matches, allow the normal retry. A speculative failure on a path
+outside the requested tree must not invalidate the requested result.
+Cover both cache tiers, growth, equal-size changes, unchanged
+transient failures, new checks after repair and both combinations
+with PR 774. No persistent failure entries. Repeat the same
+comparison orders with the two production readers and standard
+chunk size to check for regression. Flag 10% slower first verification
+in both orders. Keep both integrity walks.
