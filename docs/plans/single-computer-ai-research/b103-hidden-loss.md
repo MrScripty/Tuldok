@@ -1,4 +1,4 @@
-# B100 · Which scores explain the loss hidden by the mean?
+# B103 · Which scores explain the loss hidden by the mean?
 
 ## Before implementation
 
