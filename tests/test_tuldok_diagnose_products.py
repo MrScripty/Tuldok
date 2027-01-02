@@ -146,6 +146,30 @@ class DiagnoseProducts(unittest.TestCase):
         self.assertEqual([data['tree'], fit['tree']], ['unreadable', 'unreadable'])
         self.assertEqual([other['blocked_by'], score['blocked_by']], [[self.data], [self.fit]])
 
+    def test_edit_at_end_of_read_ahead_blocks_the_shared_input_immediately(self):
+        self.meta['products'].reverse()
+        self.save()
+        target = self.root / self.data / 'output'
+        read = integrity.ReadAhead.__call__
+        cache = integrity._FileDigests()
+        self.addCleanup(cache.close)
+
+        def edit(ahead):
+            read(ahead)
+            self.assertIsNotNone(cache.known(target, integrity._identity(target.stat())))
+            target.write_bytes(b'x')
+            os.utime(target, ns=(1, 1))
+
+        with patch.object(integrity, '_files', cache), patch.object(integrity, 'PARALLEL_BYTES', 1), \
+                patch.object(integrity.ReadAhead, '__call__', edit):
+            report = v1.diagnose_saved_products(self.root)
+            self.assertFalse(report['complete'])
+            data, fit, score, other = report['products']
+            self.assertEqual(data['tree'], 'unreadable')
+            self.assertEqual([r['inputs'] for r in (fit, score, other)], ['incomplete']*3)
+            self.assertEqual(score['blocked_by'], [self.fit])
+        self.assertEqual(v1.diagnose_saved_products(self.root)['products'][0]['tree'], 'changed')
+
     def test_shared_input_and_propagation(self):
         (self.root/self.data/'output').unlink()
         other, score, fit, data = v1.diagnose_saved_products(self.root)['products']
