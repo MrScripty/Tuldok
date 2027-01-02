@@ -1,0 +1,162 @@
+diff --git a/tests/test_tuldok_project_weights.py b/tests/test_tuldok_project_weights.py
+index eb828563..608b539a 100644
+--- a/tests/test_tuldok_project_weights.py
++++ b/tests/test_tuldok_project_weights.py
+@@ -634,6 +634,66 @@ class ParallelScan(ReaderCase):
+         self.assertEqual(len(set(threads)), 1)
+         self.assertNotIn(main, threads)
+
++    def test_reads_overlap_with_distinct_reusable_buffers(self):
++        import threading
++        expected = self.scan()
++        meet = threading.Barrier(2, timeout=5)
++        reads = {}
++        preadv = os.preadv
++
++        def observe(fd, buffers, offset):
++            buffer, = buffers
++            reads.setdefault(threading.get_ident(), []).append(buffer)
++            meet.wait()
++            return preadv(fd, buffers, offset)
++
++        with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True), \
++                mock.patch.object(os, 'preadv', observe):
++            self.assertEqual(self.scan(), expected)
++        self.assertEqual(len(reads), 2)
++        first, second = reads.values()
++        for group in reads.values():
++            self.assertEqual([len(b) for b in group], [4, 4, 8, 8, 8, 8])
++            self.assertIs(group[2], group[4])
++            self.assertIs(group[3], group[5])
++            self.assertIsNot(group[2], group[3])
++        self.assertFalse(set(map(id, first)) & set(map(id, second)))
++
++    def test_short_read_on_either_thread_rejects_the_report(self):
++        import threading
++        caller = threading.get_ident()
++        preadv = os.preadv
++        for fail_caller in (True, False):
++            def short(fd, buffers, offset):
++                size = preadv(fd, buffers, offset)
++                return size - int((threading.get_ident() == caller) == fail_caller)
++
++            with self.subTest(caller=fail_caller), mock.patch.object(os, 'preadv', short), \
++                    mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
++                self.refused('unsupported', self.scan)
++
++    def test_caller_failure_waits_for_the_read_before_closing_either_file(self):
++        import threading
++        caller = threading.get_ident()
++        failed = threading.Event()
++        completed = []
++        preadv = os.preadv
++
++        def delay(fd, buffers, offset):
++            if threading.get_ident() == caller:
++                failed.set()
++                raise RuntimeError('caller failed')
++            self.assertTrue(failed.wait(5))
++            size = preadv(fd, buffers, offset)
++            completed.append(size)
++            return size
++
++        with mock.patch.object(os, 'preadv', delay), \
++                mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
++            with self.assertRaisesRegex(RuntimeError, 'caller failed'):
++                self.scan()
++        self.assertEqual(completed, [4, 4])
++
+     def test_worker_unavailable_and_worker_failure(self):
+         expected = self.scan()
+         with mock.patch.object(inside_weights, '_parallel_pieces', return_value=True):
+diff --git a/tuldok_project/inside_weights.py b/tuldok_project/inside_weights.py
+index 5a3f32c7..db3e5e3f 100644
+--- a/tuldok_project/inside_weights.py
++++ b/tuldok_project/inside_weights.py
+@@ -275,6 +275,23 @@ class _NumpyPieces:
+         self.block = min(size, 65536)
+         self.work = np.empty(self.block, dtype=np.float64)
+         self.buffers = np.empty((2, self.block), dtype=np.float64)
++        self.raw = [None, None]
++
++    def read(self, tensor, match, a, b, first):
++        # A worker owns both buffers. Positional reads leave the caller's
++        # buffered streams at their original offsets for the serial tail.
++        for i, (item, stream) in enumerate(((tensor, a), (match, b))):
++            header = item.header
++            length = _PIECE * header.itemsize
++            if self.raw[i] is None or len(self.raw[i]) != length:
++                self.raw[i] = bytearray(length)
++            offset = header.offset + first * header.itemsize
++            if os.preadv(stream.fileno(), [self.raw[i]], offset) != length:
++                raise ProjectError(f'{item.place.address} {item.name} is shorter than its shape says.', 'unsupported')
++        return self.raw[0], self.raw[1], tensor.header.descr, match.header.descr, _PIECE
++
++    def read_partial(self, *args):
++        return self.partial(*self.read(*args))
+
+     def _values(self, raw, descr, scratch):
+         if descr != 'BF16':
+@@ -555,7 +572,7 @@ def _parallel_pieces(compared):
+
+
+ def _compare_tensors(compared, path, other_path, inputs, cap, np):
+-    if np is not None and _parallel_pieces(compared):
++    if np is not None and hasattr(os, 'preadv') and _parallel_pieces(compared):
+         from concurrent.futures import ThreadPoolExecutor
+         with ThreadPoolExecutor(1, thread_name_prefix='tuldok-weights') as pool:
+             return _measure_tensors(compared, path, other_path, inputs, cap, np, pool)
+@@ -564,7 +581,6 @@ def _compare_tensors(compared, path, other_path, inputs, cap, np):
+
+ def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
+     rows, everything = [], _Sums()
+-    pending = None
+     if pool is not None:
+         helper = _NumpyPieces(np, _PIECE)
+     if np is not None:
+@@ -580,29 +596,28 @@ def _measure_tensors(compared, path, other_path, inputs, cap, np, pool):
+             read_there = _reader(match, f'{other_path} {match.name}', logical, b, np)
+             ranges = _ranges(count, cap)
+             for begin, end in ranges:
++                while pool is not None and end - begin >= 2 * _PIECE:
++                    try:
++                        pending = pool.submit(helper.read_partial, tensor, match, a, b, begin)
++                    except RuntimeError:
++                        pool = None  # No worker available. Finish synchronously.
++                        break
++                    try:
++                        second = _Sums()
++                        pieces.add(second, *pieces.read(tensor, match, a, b, begin + _PIECE))
++                    finally:
++                        # Join before either file can close, even if our own read failed.
++                        first_piece = pending.result()
++                    sums.merge(first_piece)
++                    sums.merge(second)
++                    begin += 2 * _PIECE
+                 for first in range(begin, end, _PIECE):
+                     taken = min(_PIECE, end - first)
+                     left, right = read_here(first, taken), read_there(first, taken)
+                     if np is None:
+                         sums.add(left, right)
+-                        continue
+-                    args = left, right, tensor.header.descr, match.header.descr, taken
+-                    # Only the caller touches the file handles. Hand off the first
+-                    # of two full pieces and merge in the original reduction order.
+-                    if pool is not None and pending is None and end - first >= 2 * _PIECE:
+-                        try:
+-                            pending = pool.submit(helper.partial, *args)
+-                            continue
+-                        except RuntimeError:
+-                            pool = None  # No worker available. Finish synchronously.
+-                    if pending is None:
+-                        pieces.add(sums, *args)
+                     else:
+-                        second = _Sums()
+-                        pieces.add(second, *args)
+-                        sums.merge(pending.result())
+-                        pending = None
+-                        sums.merge(second)
++                        pieces.add(sums, left, right, tensor.header.descr, match.header.descr, taken)
+         row = {'array': tensor.name, **sums.result()}
+         if sums.parameters < count:
+             row.update(ranges=ranges, full_parameters=count)

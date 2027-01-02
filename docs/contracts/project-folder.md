@@ -7595,10 +7595,13 @@ low-order bits. Relative change uses the baseline norm.
 For large NumPy comparisons the caller can use one helper thread.
 This requires at least two CPUs in the reported affinity mask and
 at least eight million matched values in tensors with two or more
-full pieces each. The caller reads the files and merges partial
-results in file order. At most one piece is assigned to the helper
-at a time. Small scans and systems without affinity information
-use the serial path.
+full pieces each. The helper takes the first half of the selected
+values, rounded to a piece or tensor boundary. The caller takes the
+rest. Each reads its own streams and the caller merges the partial
+sums in file order. This can divide a single large tensor between
+both threads. Small scans and systems without affinity information
+use the serial path. See the [decoder measurements](../plans/single-computer-ai-research/m20-decoder-pieces.md)
+for scan times and the cost of checking complete saved products.
 
 The NumPy scan reads the same pieces and reduces up to 65,536
 values at a time. Each worker reuses up to 1.5 MiB of scratch
