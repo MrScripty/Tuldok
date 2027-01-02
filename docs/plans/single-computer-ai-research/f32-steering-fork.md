@@ -145,3 +145,32 @@ of 3322fbb0. Commit the new benchmark and code. Plan benchmarks/fork,
 check for 24 built recipes, save and review the plan and build with
 two evaluation jobs. Export benchmarks/fork with both --with-inputs
 and --with-lineage. Use the new inventory digest and evaluation IDs.
+
+## Check the same question with Tuldok
+
+In a separate check the saved comparisons matched all 96 per-fit
+differences exactly (two contrasts, 24 fits, two copies). For
+each pin pass the corresponding scores folder and the project
+folder from the bundle. Each column of readings is a different
+forecast on the same fit. Keep the paired comparisons within that
+fit. Higher values of the reported improvement mean lower cost.
+
+```python
+from tuldok_project import v1
+
+report = v1.compare_saved_seed_metrics(
+    project, scores, "fork", ["short", "deep", "complete"],
+    arms=["signal", "clock"], paired_change="within-arm",
+    metric_pairs=[("short", "complete"), ("deep", "complete")],
+    expect_inventory=pin, reading_limit=24*2048*3,
+)
+for change in report["paired_changes"]:
+    print(change["before"], change["after"], change["by_seed"])
+```
+
+The local desktop launcher initially refused to refresh because it
+lacked reviewed entries for two earlier decoder reports. Both report
+packages passed their original manifests (304 files). Registering
+those five links and the new steering report allowed a clean refresh
+on a copy of the published library. All 364 studies and the rendered
+guide were byte-identical. The installed report registry is local.
