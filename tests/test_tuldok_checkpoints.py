@@ -114,6 +114,84 @@ class Checkpoints(unittest.TestCase):
             cp.stage_checkpoint(self.output, destination, self.previous)
         return destination / self.previous.path
 
+    def test_short_digest_reads_preserve_offset_and_refuse_truncation(self):
+        read = os.preadv
+        offsets = []
+
+        def partial(fd, buffers, offset):
+            offsets.append(offset)
+            return read(fd, [buffers[0][:3]], offset)
+
+        with patch.object(os, 'preadv', partial):
+            self.assertEqual(self.load(self.previous), b'previous')
+        self.assertEqual(offsets, [0, 3, 6])
+        with patch.object(os, 'preadv', return_value=0), self.assertRaisesRegex(cp.CheckpointError, 'Truncated'):
+            self.load(self.previous)
+
+    def test_serial_copy_does_not_follow_growth_after_verification(self):
+        source = self.output / self.previous.path
+        verify = cp._verify
+
+        def append_after_digest(stream, item, before):
+            verify(stream, item, before)
+            if not stream.writable():
+                with source.open('ab') as growing:
+                    growing.write(b'extra')
+
+        with patch.object(cp, '_can_overlap', return_value=False), patch.object(
+                cp, '_verify', append_after_digest), self.assertRaises(cp.CheckpointError):
+            self.stage()
+        copy = self.output / 'copy'
+        self.assertEqual((copy / self.previous.path).read_bytes(), b'previous')
+        self.assertFalse(list(copy.rglob('*.json')))
+        with source.open('rb') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_hashing_stops_at_the_checked_length_during_growth(self):
+        for operation in ('restore', 'publish', 'readback'):
+            with self.subTest(operation=operation):
+                source = self.output / self.previous.path
+                source.write_bytes(b'previous')
+                target = self.output / 'copy' / self.previous.path
+                count = []
+                digest = hashlib.file_digest
+
+                def grow(reader, algorithm):
+                    if operation == 'readback' and not target.stat().st_size:
+                        return digest(reader, algorithm)
+                    path = {'restore': source, 'publish': published, 'readback': target}[operation]
+                    with path.open('ab') as stream:
+                        stream.write(b'growth')
+                    result = hashlib.new(algorithm)
+                    block = bytearray(3)
+                    while size := reader.readinto(block):
+                        count.append(size)
+                        result.update(block[:size])
+                    return result
+
+                published = None
+
+                def write(stream):
+                    nonlocal published
+                    stream.write(b'previous')
+                    published = next(self.output.glob('checkpoints-v1/.writing-*/state'))
+
+                with patch.object(hashlib, 'file_digest', grow), patch.object(
+                        cp, '_can_overlap', return_value=False), self.assertRaises(cp.CheckpointError):
+                    if operation == 'restore':
+                        self.load(self.previous)
+                    elif operation == 'publish':
+                        cp.publish(self.output, 3, write, compatibility=KEY)
+                    else:
+                        self.stage()
+                self.assertEqual(sum(count), self.previous.size)
+                if operation == 'restore':
+                    with self.assertRaises(cp.CheckpointError):
+                        self.load(self.previous)
+                    source.write_bytes(b'previous')
+                self.assertFalse(list((self.output / 'copy').rglob('*.json')))
+                self.assertEqual(cp.discover(self.output), (self.previous,))
+
     @patch('os.sched_getaffinity', return_value={4, 6})
     def test_staging_overlaps_digest_and_short_reads_on_a_pinned_file(self, affinity):
         started, copying = threading.Event(), threading.Event()
@@ -207,7 +285,14 @@ class Checkpoints(unittest.TestCase):
                 cp._copy_pinned(stream.fileno(), target, self.previous)
 
     def test_staging_can_run_serially_with_limited_cpu_or_threads(self):
-        with patch.object(os, 'pread', side_effect=AssertionError('Unexpected parallel read')):
+        caller = threading.current_thread()
+        verify = cp._verify
+
+        def serial(*args):
+            self.assertIs(threading.current_thread(), caller)
+            verify(*args)
+
+        with patch.object(cp, '_verify', serial):
             with patch.object(os, 'sched_getaffinity', return_value={4}):
                 self.assertEqual(self.stage('single').read_bytes(), b'previous')
             with patch.object(os, 'sched_getaffinity', side_effect=OSError):
@@ -302,16 +387,16 @@ class Checkpoints(unittest.TestCase):
         self.assertEqual(self.load(self.previous), b'previous')
 
     def test_change_during_hashing_prevents_publication(self):
-        digest = hashlib.file_digest
+        digest = cp._state_digest
 
-        def change(stream, algorithm):
-            value = digest(stream, algorithm)
+        def change(stream, size):
+            value = digest(stream, size)
             stream.seek(0)
             stream.write(b'X')
             stream.flush()
             return value
 
-        with patch.object(hashlib, 'file_digest', change), self.assertRaises(cp.CheckpointError):
+        with patch.object(cp, '_state_digest', change), self.assertRaises(cp.CheckpointError):
             self.publish(3, b'staged')
         self.reopened()
 

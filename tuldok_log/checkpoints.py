@@ -384,8 +384,34 @@ def _pinned(output, step, identity, compatibility):
             raise CheckpointError(f'Checkpoint changed while loading step {step}.')
 
 
+class _StateReader:
+    """Give file_digest a fixed range even if another writer keeps appending."""
+
+    def __init__(self, stream, size):
+        self.fd = stream.fileno()
+        self.size = size
+        self.offset = 0
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self.size - self.offset
+        if not remaining:
+            return 0
+        count = os.preadv(self.fd, [memoryview(buffer)[:remaining]], self.offset)
+        if not count:
+            raise CheckpointError('Truncated checkpoint.')
+        self.offset += count
+        return count
+
+
+def _state_digest(stream, size):
+    return hashlib.file_digest(_StateReader(stream, size), 'sha256').hexdigest()
+
+
 def _verify(stream, item, before):
-    if hashlib.file_digest(stream, 'sha256').hexdigest() != item.sha256 or _check_size(stream, item) != before:
+    if _state_digest(stream, item.size) != item.sha256 or _check_size(stream, item) != before:
         raise CheckpointError(f'Checkpoint digest mismatch at step {item.step}.')
 
 
@@ -431,11 +457,11 @@ def _overlap(size, operation, *args):
                 # Thread creation may be unavailable under a process limit.
                 pending = None
             if pending is not None:
-                yield True
+                yield
                 pending.result()
                 return
     operation(*args)
-    yield False
+    yield
 
 
 def _copy_pinned(fd, target, item):
@@ -450,16 +476,13 @@ def _copy_pinned(fd, target, item):
 
 def _copy_verified(source, target, item, before):
     """Overlap source verification with copying and then reading back the private bytes."""
-    with _overlap(item.size, _verify, source, item, before) as parallel:
-        if parallel:
-            _copy_pinned(source.fileno(), target, item)
-        else:
-            source.seek(0)
-            shutil.copyfileobj(source, target, length=1 << 20)
+    with _overlap(item.size, _verify, source, item, before):
+        _copy_pinned(source.fileno(), target, item)
         target.flush()
-        target.seek(0)
         copied = _check_size(target, item)
         _verify(target, item, copied)
+    if _check_size(source, item) != before:
+        raise CheckpointError(f'Checkpoint changed during staging at step {item.step}.')
     if _check_size(target, item) != copied:
         raise CheckpointError(f'Checkpoint copy changed at step {item.step}.')
     return copied
@@ -491,10 +514,11 @@ def _stage(directory, step, write, key, run_id, parent, window):
         write(stream)
         stream.flush()
         stamp = _stamp(stream)
-        stream.seek(0)
         # fsync uses the same open file without moving the digest reader's offset.
         with _overlap(stamp[-1], os.fsync, stream.fileno()):
-            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            digest = _state_digest(stream, stamp[-1])
+        if _stamp(stream) != stamp:
+            raise CheckpointError('Staged checkpoint changed during publication.')
     item = Checkpoint(step, stamp[-1], digest, key, run_id, parent, _window_json=window)
     with _file(directory, item.identity + '.json', create=True) as stream:
         stream.write(item._manifest())
