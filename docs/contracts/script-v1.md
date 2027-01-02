@@ -6,6 +6,22 @@ authority rule and required result keys. Use bare names with Project.call.
 Prefer project_folder credentials when different people need distinct
 identities. Inspect the grants before using them.
 
+## Save one benchmark with its original inputs
+
+```python
+inventory = v1.save_benchmark_products(project_directory, "score", destination)
+checked = v1.verify_saved_benchmark_inputs(destination, "score")
+```
+
+`save_benchmark_products(directory, benchmark, destination, *, matching=False,
+from_plan=None, dsn=None)` selects the current evaluations by default.
+They may be partial. For a complete matching panel use `matching=True`
+or provide an exact plan ID. The [CLI selection rules](project-folder.md#save-a-benchmark-with-its-inputs)
+apply. Supply a new directory outside the checkout and product storage.
+The local database is required to save. Verification works offline.
+The export includes original input products, potentially private data.
+Discover the method through `v1.capabilities()["benchmark_export"]`.
+
 ## Save a specific run from a local project
 
 ```python

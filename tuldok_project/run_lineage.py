@@ -146,6 +146,32 @@ def failed_check(inspection, run, reference, subject):
             return identity[0], key, problem
 
 
+def recorded_sources(project, products):
+    """Resolve a union in breadth-first order with a separate history bound for each root."""
+    from .errors import ProjectError
+
+    chains = [_Chain(p['run_id'], p['reference'], p['subject'], p['commit']) for p in products]
+    records = {}
+    _walk(project, records, chains, historical=True)
+    for chain in chains:
+        if chain.state != 'complete':
+            raise ProjectError(_MESSAGES[chain.state], 'unavailable')
+    # Match the order of select-products --with-inputs even for shared parents.
+    pending = [p['run_id'] for p in products]
+    seen = set(pending)
+    sources = {}
+    while pending:
+        level, pending = pending, []
+        for key in level:
+            for edge in records[key]['inputs'].values():
+                source = edge['run_id']
+                if source not in seen:
+                    seen.add(source)
+                    pending.append(source)
+                    sources[source] = records[source]
+    return sources
+
+
 def recorded_lineage(project, row, *, checkpoints=False):
     """Follow exact run IDs even when a newer product now occupies a reference."""
     chain = _Chain(row['id'], row['reference'], row['subject'], row['commit'])

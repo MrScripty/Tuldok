@@ -1276,33 +1276,47 @@ def products(project, reference=None):
 
 def run_products(project, run, *, with_inputs=False, with_digest=False):
     """Start at a specific product, independent of which runs are current."""
-    from . import run_lineage
-
     rid = find_run(project, run)
     rows = _products(project, None, with_digest=with_digest, run_ids=[rid])
     if not rows:
         raise store.ProjectError(f'Run {rid} has no saved product. Inspect its state with tu run.', 'not-found')
-    if not with_inputs:
-        return rows
-    history = run_lineage.recorded_lineage(project, dict(rows[0], id=rid))
-    if history['state'] != 'complete':
-        raise store.ProjectError(history['description'], 'unavailable')
-    sources = history['runs'][1:]
+    return _including_inputs(project, rows, with_digest) if with_inputs else rows
+
+
+def _including_inputs(project, rows, with_digest):
+    from . import run_lineage
+
+    sources = run_lineage.recorded_sources(project, rows)
     if not sources:
         return rows
-    by_id = {p['run_id']: p for p in _products(project, None, with_digest=with_digest,
-                                               run_ids=[r['run'] for r in sources])}
-    seen = {(rows[0]['reference'], rows[0]['subject'])}
-    for source in sources:
-        item = by_id.get(source['run'])
+    by_id = {p['run_id']: p for p in _products(project, None, with_digest=with_digest, run_ids=sources)}
+    seen = {(row['reference'], row['subject']) for row in rows}
+    result = list(rows)
+    for rid, source in sources.items():
+        item = by_id.get(rid)
         if not item or any(item[k] != source[k] for k in ('reference', 'subject', 'commit')):
-            raise store.ProjectError(f"Cannot find the recorded product of {source['run']}.", 'unavailable')
+            raise store.ProjectError(f'Cannot find the recorded product of {rid}.', 'unavailable')
         key = item['reference'], item['subject']
         if key in seen:
             raise store.ProjectError(f"Multiple runs of {item['reference']} need separate exports.", 'invalid')
         seen.add(key)
-        rows.append(item)
-    return rows
+        result.append(item)
+    return result
+
+
+def benchmark_products(project, reference, *, matching=False, from_plan=None):
+    """One named benchmark with the exact recorded dependencies of every selected evaluation."""
+    parsed = documents.parse_reference(reference)
+    if not parsed or parsed[0] != 'benchmarks':
+        raise store.ProjectError('Give a benchmark reference such as benchmarks/score or use --from-run.', 'invalid')
+    if matching or from_plan is not None:
+        from . import replay
+        rows = replay.matching_evaluations(project, reference, from_plan=from_plan)['products']
+    else:
+        rows = _products(project, reference, with_digest=True)
+    if not rows:
+        raise store.ProjectError(f'No products for {reference}.', 'not-found')
+    return _including_inputs(project, rows, True)
 
 
 def products_for_copy(project, reference, *, matching=False, from_plan=None, with_lineage=False,
@@ -1310,6 +1324,8 @@ def products_for_copy(project, reference, *, matching=False, from_plan=None, wit
     """Capture the run IDs, locations and expected digests together before releasing the project."""
     if from_run is not None:
         products = run_products(project, from_run, with_inputs=with_inputs, with_digest=True)
+    elif with_inputs:
+        products = benchmark_products(project, reference, matching=matching, from_plan=from_plan)
     elif matching or from_plan is not None:
         from . import replay
         products = replay.matching_evaluations(project, reference, from_plan=from_plan)['products']

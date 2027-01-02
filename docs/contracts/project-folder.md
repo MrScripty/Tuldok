@@ -4997,6 +4997,7 @@ run's build is alive; use `cancel` for that.
 | `cancel RUN` | Asks a `queued` or `running` run to stop by creating its `cancel` file. The build running it stops it within a second or so and records it as `cancelled`; `cancel` does not wait. |
 | `stop RUN` | For a run whose build is gone: kills the processes it left and marks it `unknown`. |
 | `products [REFERENCE] [--matching] [--from-plan ID] [--save-to DIRECTORY [--with-lineage]]` | Lists current products with their reference, subject, run ID, declared size, scratch flag and directory. Optionally [find an earlier evaluation](#finding-an-earlier-evaluation) or [save a local copy](#saving-current-products). |
+| `products benchmarks/NAME --with-inputs [--matching] [--from-plan ID] [--save-to DIRECTORY]` | [List or save evaluations with their input products](#save-a-benchmark-with-its-inputs). |
 | `products --from-run RUN [--with-inputs] [--save-to DIRECTORY [--with-lineage]]` | [List or save an exact run](#saving-an-earlier-run) and optionally its recorded inputs, even after replacement. |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
@@ -5124,6 +5125,33 @@ With `--json`, the response contains the matching inventory with
 `current` set to true and a `previous` object mapping subjects to
 their prior run IDs. Subjects without a prior selection are absent
 from that object.
+
+#### Save a benchmark with its inputs
+
+Preview or save the evaluations of one named benchmark with all their
+recorded input products. This can include private datasets. Review the
+paths before copying or sharing an export.
+
+```sh
+tu products "$PROJECT" benchmarks/score --with-inputs --json
+tu products "$PROJECT" benchmarks/score --with-inputs --save-to scores
+```
+
+The default selects the currently retained evaluations of this benchmark.
+These can be incomplete or out of date. For a complete panel consistent
+with committed code and current inputs, add `--matching` or select a
+matching plan with `--from-plan ID`. With `--with-inputs` the JSON preview
+is a list of products for all three choices. Evaluation rows precede
+their dependencies. A preview does not verify the whole copy or pin a
+later call. Check the saved inventory before relying on it.
+
+Saving includes the recorded links and verifies the selected output
+trees. A shared input appears once. The history limit is 64 runs per
+evaluation including the evaluation itself. The operation refuses
+unavailable input history and two versions of the same reference and
+subject. A superseded fit or dataset must still exist under its original
+run ID. To keep only the outputs with links to inputs outside the copy,
+use `--with-lineage` instead of `--with-inputs`.
 
 #### Saving an earlier run
 
