@@ -674,6 +674,22 @@ window.LabTraining = (() => {
           ' · Measured window ' + signed(actual.window_error_seconds) + ' s · Outside window ' +
           signed(actual.outside_error_seconds) + ' s'));
       }
+      if (actual.window_breakdown) {
+        const detail = h('details');
+        detail.dataset.key = 'budget-breakdown';
+        detail.appendChild(h('summary', null, 'Where the time estimate differed'));
+        const labels = {data_wait:'Data wait', compute:'Compute', other:'Other inside window'};
+        for (const part of actual.window_breakdown) {
+          const name = part.component === 'phase' ? 'Phase ' + part.phase : labels[part.component];
+          const delta = part.error_seconds, sign = delta > 0 ? '+' : delta < 0 ? '−' : '';
+          const line = h('div', 'budget-interval');
+          line.append(h('strong', null, name + ' · ' + sign + duration(Math.abs(delta))),
+            h('div', null, 'Estimated ' + duration(part.estimated_seconds) + ' · Observed ' + duration(part.observed_seconds)));
+          detail.appendChild(line);
+        }
+        detail.appendChild(h('span', 'small', 'Positive means slower than observed. Other time falls between measured steps and phases.'));
+        box.appendChild(detail);
+      }
       const delta = n => n == null ? 'unknown' : (n > 0 ? '+' : '') + n + ' B';
       box.appendChild(h('span', 'small', 'Predicted minus observed output · Fixed ' + delta(actual.fixed_output_error_bytes) +
         ' · Linear ' + delta(actual.linear_output_error_bytes) + ('scheduled_output_error_bytes' in actual ?

@@ -313,20 +313,51 @@ def _differences(rows):
     return [label for label, read in checks if any(read(row) != read(rows[0]) for row in rows[1:])]
 
 
+def _window_parts(window, target):
+    """Project base durations by work and scheduled durations by their own occurrences."""
+    scale = Fraction(target['units'], window['units'])
+    compute, wait = window['compute_ns'], window['data_wait_ns']
+    phases = window.get('phases', {})
+    other = window['elapsed_ns'] - compute - wait - sum(p['elapsed_ns'] for p in phases.values())
+    yield wait * scale
+    yield compute * scale
+    yield other * scale
+    for name in sorted(phases):
+        phase = phases[name]
+        count = target['phases'][name]['count']
+        # A shorter observed run may have no occurrences, including on a skipped final boundary.
+        yield Fraction(phase['elapsed_ns'] * count, phase['count']) if count else Fraction(0)
+
+
+def _window_breakdown(groups, observed):
+    """Use the median total's pilot weights, never separate medians for each category."""
+    rows = []
+    labels = [dict(component=k) for k in ('data_wait', 'compute', 'other')]
+    labels.extend(dict(component='phase', phase=k) for k in sorted(observed.get('phases', {})))
+    weighted = [(tuple(_window_parts(p['window'], observed)), len(group)*len(groups))
+                for group in groups for p in group]
+    for i, (label, actual) in enumerate(zip(labels, _window_parts(observed, observed), strict=True)):
+        estimate = sum(parts[i] / divisor for parts, divisor in weighted)
+        rows.append(dict(**label, estimated_seconds=float(estimate / NS), observed_seconds=float(actual / NS),
+                         error_seconds=float((estimate - actual) / NS)))
+    return rows
+
+
 def _timing_errors(predictions, actual):
     """Split the median total using the same middle ranks for both components."""
     times = [p['target_seconds'] for p in predictions]
     middle = {median_low(times), median_high(times)}
     # Tied totals need not have identical overhead. Give each middle rank
     # equal weight, then distribute its weight across every tied pilot.
-    outside = fmean(fmean(p['outside_seconds'] for p in predictions if p['target_seconds'] == t)
-                    for t in middle)
+    groups = [[p for p in predictions if p['target_seconds'] == t] for t in middle]
+    outside = fmean(fmean(p['outside_seconds'] for p in group) for group in groups)
     observed = actual['seconds']
     window = actual['work_report']['window']['elapsed_ns'] / NS
     error = median(times) - observed
     outside_error = outside - (observed - window)
     return dict(time_error_seconds=error, time_error_fraction=error / observed if observed else None,
-                outside_error_seconds=outside_error, window_error_seconds=error - outside_error)
+                outside_error_seconds=outside_error, window_error_seconds=error - outside_error,
+                window_breakdown=_window_breakdown(groups, actual['work_report']['window']))
 
 
 def _check_actual(source, actual, prediction):
