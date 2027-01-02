@@ -9432,6 +9432,41 @@ recent saves for recovery. Verifying the history of a score does
 not check unrelated slots, confirm the score or prove the trainer
 restored its internal state correctly.
 
+### Distinguish CPU work from time waiting to run
+
+When updates slow down, time the same part of each update with the
+optional host probe. Include `tuldok_log/probes.py` in the trainer's
+declared sources. This context needs no PyTorch import. Use the
+existing logger and inspect the three series beside loss in Training.
+
+```python
+from tuldok_log.probes import host_timing
+
+with host_timing() as clocks:
+    loss = train_one_batch()
+log.log(step, loss=loss, **clocks)
+```
+
+| Scalar | Seconds measured |
+| --- | --- |
+| `host_elapsed_s` | Elapsed host time across the block |
+| `host_thread_s` | CPU time used by the calling thread, excluding other workers |
+| `host_runnable_s` | Increase in the calling thread's recorded Linux scheduler wait while ready to run |
+
+Enter and leave on the same thread. Read the dictionary after a
+successful exit. Missing, malformed or decreasing scheduler counters
+give a null wait. A zero means no recorded increase. Counter support
+and resolution vary by system. The clocks are sampled separately and
+can disagree near the boundaries, especially over short blocks. Do
+not treat their difference as a measurement of data loading or IO.
+
+Compare repeated windows at the same batch size and sequence length.
+Increasing runnable wait can help explain a slowdown without identifying
+the competing task. Thread time includes Python and native work on
+that thread. It cannot tell you why that work changed. The probe
+never synchronizes the device. On an asynchronous accelerator the
+host can finish dispatching long before the device finishes computing.
+
 ### Inspect one optimizer update
 
 The optional `tuldok_log.probes` module runs inside a trusted eager
