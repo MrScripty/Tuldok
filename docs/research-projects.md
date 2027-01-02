@@ -1437,6 +1437,16 @@ Choose **Map → Research library → Open maps** and select that file.
 Repeat after committing a branch, or run the second command in your
 launcher. Reopen the file to see changes. No build or database is needed.
 
+Keep the Map file with your research backups. Starting with an empty
+file discovers the current checkouts and selected revisions. Earlier
+branch tips, curated study links and recorded results can be missing
+from a new scan. Refreshing the existing file preserves those entries.
+
+Tuldok looks for the next checkout while reading earlier ones in order.
+A failed refresh leaves the saved file intact. Each checkout is read
+at its own observed revision. To repeat a selection exactly, use the
+[recorded commit IDs](#find-an-earlier-training-revision) for that repository.
+
 By default each checkout contributes its current Git commit. Hidden directories,
 linked directories, nested checkouts inside a repository and uncommitted
 edits are outside discovery. Extract a bundle to a checkout
