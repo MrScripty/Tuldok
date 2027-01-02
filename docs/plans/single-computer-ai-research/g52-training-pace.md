@@ -196,3 +196,31 @@ the table from the saved readings. Local evidence in
 `paired-clocks-2027-01-01/stoppace` includes the project, checkpoint,
 uninterrupted control and backup. The sibling files `observepace.py`
 and `observedpace.jsonl` contain the client and its readings.
+
+## Reference decoder qualification
+
+The trainer and bundled logger changed relative to L4. The source
+key changed both checkpoint digests as expected. Within each mode,
+both managed and both direct runs reproduced the same state. The
+standard checkpoint also matched the stop and resume control above.
+The linked evidence uses 20e99204.
+
+[Eight CPU runs](g52-decoder.json) on the [generated sources](g52-sources.json)
+used 50,563,072 parameters, 48 updates and a save at step 24.
+Both standard training and activation recomputation preserved
+the data, update trace, final weights, 32 validation observations,
+case order, prediction trace and saved activation storage relative
+to L4. Peak trainer RSS reached 1,230,388 KiB. Host pressure flags
+appeared in 7 of eight runs. These timings do not measure
+competitive throughput or GPU performance.
+
+Use the B1 CPU package versions, a fresh disposable database and a
+new destination outside Git. From the repository root run
+
+```sh
+export CUDA_VISIBLE_DEVICES='' PYTHONPATH="$PWD" PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 \
+  nice -n 10 taskset -c 4 python scripts/benchmark_decoder_recompute.py "$DEST" --core 4 --verify-only
+PYTHONPATH="$PWD:$PWD/tests" python -m unittest test_tuldok_decoder_benchmark
+```

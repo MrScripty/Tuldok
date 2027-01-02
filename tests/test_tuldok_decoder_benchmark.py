@@ -178,21 +178,32 @@ class Evidence(unittest.TestCase):
             self.assertEqual(study.b1.digest(inventory), report['sources'], name)
             return inventory, report
 
-        # The R39 trainer change has a separate continuation test below.
-        for old, new, helper in [('b48-joint', 'g39', 'memory'), ('r39', 'r43', 'checkpoints'),
-                                 ('r43', 'r58', 'checkpoints'), ('r58', 'g44', 'memory')]:
+        # R39 changed the trainer and has a separate continuation check below.
+        revisions = [
+            ('b48-joint', 'g39', ['code/tuldok_log/memory.py']),
+            ('r39', 'r43', ['code/tuldok_log/checkpoints.py']),
+            ('r43', 'r58', ['code/tuldok_log/checkpoints.py']),
+            ('r58', 'g44', ['code/tuldok_log/memory.py']),
+            ('g44', 'l4', ['code/evaluate.py']),
+            ('l4', 'g52', ['code/train.py', 'code/tuldok_log/__init__.py']),
+        ]
+        for old, new, changed in revisions:
             with self.subTest(before=old, after=new):
                 prior, before = evidence(old)
                 current, after = evidence(new)
                 self.assertEqual(prior.keys(), current.keys())
-                self.assertEqual([k for k in prior if prior[k] != current[k]], [f'code/tuldok_log/{helper}.py'])
-                for field in ('standard', 'recompute', 'settings', 'packages', 'storage', 'profile', 'runner', 'harness'):
+                self.assertCountEqual([k for k in prior if prior[k] != current[k]], changed)
+                for field in ('settings', 'packages', 'storage', 'profile', 'runner', 'harness'):
                     self.assertEqual(before[field], after[field], field)
+                for mode in ('standard', 'recompute'):
+                    expected = before[mode]
+                    if 'code/train.py' in changed:
+                        # The compatibility key includes the trainer source.
+                        self.assertNotEqual(expected['checkpoint'], after[mode]['checkpoint'])
+                        expected = dict(expected, checkpoint=after[mode]['checkpoint'])
+                    self.assertEqual(expected, after[mode])
 
-        prior, _ = evidence('g44')
-        latest, _ = evidence('l4')
-        self.assertEqual(prior.keys(), latest.keys())
-        self.assertEqual([k for k in prior if prior[k] != latest[k]], ['code/evaluate.py'])
+        latest, _ = evidence('g52')
         bundled = {k: v for k, v in latest.items() if k.startswith('code/tuldok_log/')}
         root = study.b1.ROOT / 'tuldok_log'
         current = {f'code/tuldok_log/{p.name}': study.b1.file_digest(p)
@@ -220,6 +231,38 @@ class Evidence(unittest.TestCase):
             self.assertEqual(observed.pop('cases'), reference['trials'][0]['ranking'])
             self.assertEqual(observed, reference['standard'])
 
+    def test_live_decoder_estimates_start_at_the_restored_attempt(self):
+        report = study.b1.read(study.REFERENCE.with_name('g52-continuation.json'))
+        reference = study.b1.read(study.REFERENCE.with_name('g52-decoder.json'))
+        times = report['times']
+        self.assertTrue(0 < times['bytes_before'] <= times['bytes_after'] < times['checkpoint_bytes'])
+        self.assertEqual(times['saved'], 24)
+        self.assertEqual(report['effective']['logged_step_gap'], 0)
+        parent, child = report['effective']['attempts']
+        self.assertEqual(child['restored_step'], 24)
+        observed = dict(report['direct'], **report['validation'])
+        self.assertEqual(observed.pop('cases'), reference['trials'][0]['ranking'])
+        self.assertEqual(observed, reference['standard'])
+
+        clocks = report['observation']
+        stop, finish = clocks['terminal']
+        for row, attempt, step, state in [(stop, parent, 24, 'cancelled'), (finish, child, 48, 'succeeded')]:
+            self.assertEqual(row['run']['id'], attempt['run'])
+            self.assertEqual(row['run']['state'], state)
+            self.assertEqual(row['last_step'], step)
+            self.assertIsNone(row['pace']['remaining_seconds'])
+        for start, row in zip((30, 36, 42), clocks['readings'], strict=True):
+            self.assertEqual(row['run']['id'], child['run'])
+            self.assertEqual(row['run']['state'], 'running')
+            step, pace = row['last_step'], row['pace']
+            self.assertTrue(start <= step < start + 6)
+            self.assertEqual(row['lines'], step - 24)
+            self.assertEqual((pace['from_step'], pace['final_step'], pace['intervals']), (25, 48, step - 25))
+            rate = (row['last_time'] - clocks['first_time']) / (step - 25)
+            self.assertAlmostEqual(pace['remaining_seconds'], (48 - step) * rate)
+            self.assertIsNone(pace['average_remaining_seconds'])
+            self.assertLess(row['last_time'], finish['last_time'])
+
     def test_offline_diagnostics_preserve_training_sources(self):
         try:
             if not metadata.version('torch').endswith('+cpu'):
@@ -235,7 +278,11 @@ class Evidence(unittest.TestCase):
         self.assertNotIn('code/tuldok_log/probes.py', sources)
         # Other CPython distributions can have different standard library sources.
         if sources['code/manifest.json'] == '0d5d9a0bdbe59f255ab48e25f22063e379a1ab3aa299fb3d56d121a346844a60':
-            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('l4-sources.json')))
+            self.assertEqual(sources, study.b1.read(study.REFERENCE.with_name('g52-sources.json')))
+            previous = study.b1.read(study.REFERENCE.with_name('l4-sources.json'))
+            for name in ['code/train.py', 'code/tuldok_log/__init__.py']:
+                sources[name] = previous[name]
+            self.assertEqual(sources, previous)
             previous = study.b1.read(study.REFERENCE.with_name('g44-sources.json'))
             sources['code/evaluate.py'] = previous['code/evaluate.py']
             self.assertEqual(sources, previous)
@@ -380,22 +427,27 @@ class Evidence(unittest.TestCase):
         read = study.b1.read
         original = read(study.REFERENCE)['studies']['byte-decoder']
         before = read(study.REFERENCE.with_name('g44-decoder.json'))
-        after = read(study.REFERENCE.with_name('l4-decoder.json'))
-        self.assertNotEqual(after['sources'], before['sources'])
-        for recompute, mode in [(False, 'standard'), (True, 'recompute')]:
-            result = study.verified_reference(after['sources'], original, recompute=recompute)
-            self.assertEqual(result['fingerprint'], before[mode])
-        changed = copy.deepcopy(after)
-        changed['trials'][-1]['validation_trace'] = '0' * 64
-        with patch.object(study.b1, 'read', lambda p: changed if p.name == 'l4-decoder.json' else read(p)), \
-                self.assertRaisesRegex(ValueError, 'validation trace'):
-            study.verified_reference(after['sources'], original)
+        for name in ('l4-decoder.json', 'g52-decoder.json'):
+            with self.subTest(name=name):
+                after = read(study.REFERENCE.with_name(name))
+                self.assertNotEqual(after['sources'], before['sources'])
+                for recompute, mode in [(False, 'standard'), (True, 'recompute')]:
+                    result = study.verified_reference(after['sources'], original, recompute=recompute)
+                    expected = before[mode]
+                    if name == 'g52-decoder.json':
+                        expected = dict(expected, checkpoint=after[mode]['checkpoint'])
+                    self.assertEqual(result['fingerprint'], expected)
+                changed = copy.deepcopy(after)
+                changed['trials'][-1]['validation_trace'] = '0' * 64
+                with patch.object(study.b1, 'read', lambda p: changed if p.name == name else read(p)), \
+                        self.assertRaisesRegex(ValueError, 'validation trace'):
+                    study.verified_reference(after['sources'], original)
 
     def test_recomputed_comparison_keeps_full_b1_results_in_both_engines(self):
         verification = ('b36-decoder.json', 'r21-decoder.json', 'r23-decoder.json', 'b39-decoder.json',
                         'r28-decoder.json', 'r28-memory-decoder.json', 'b48-decoder.json', 'b48-joint-decoder.json',
                         'g39-decoder.json', 'r39-decoder.json', 'r43-decoder.json', 'r58-decoder.json',
-                        'g44-decoder.json', 'l4-decoder.json')
+                        'g44-decoder.json', 'l4-decoder.json', 'g52-decoder.json')
         recent = ('g23a-decoder.json', 'b16-decoder.json', 'b19-decoder.json', *verification)
         for name in ('l2-decoder.json', 'g18-decoder.json', 'l3-decoder.json', *recent):
             with self.subTest(name=name):
