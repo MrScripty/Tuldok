@@ -934,7 +934,7 @@ RESEARCH_V2 = {
     'plan': _with_continuation('plan'),
     'request_build': _with_continuation('request_build'),
     'saved_case': _saved_case(),
-    'training': _with_results('training', 'recovery'),
+    'training': _with_results('training', 'recovery', 'pace'),
     'weights_compare': _with_results('weights_compare', 'coverage'),
     'embedding_leakage': _with_results('embedding_leakage', 'status', 'coverage', 'truncated'),
 }

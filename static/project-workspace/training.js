@@ -164,7 +164,13 @@ window.LabTraining = (() => {
   function setAt(v) {
     const o = runOf(v.id).over; if (!v.at || !o) return;
     const text = (o.last_step == null ? 'No metrics yet' : 'Step ' + o.last_step.toLocaleString('en-GB') + ' · ' + seconds(o.last_time)) + ' · ' + o.lines.toLocaleString('en-GB') + ' lines' + (o.started_at ? ' · started ' + P.day(o.started_at) : '') + (o.run.active ? ' · read live' : '');
-    setText(v.at, text);
+    const pace = o.pace;
+    if (!pace) { setText(v.at, text); return; }
+    const rate = pace.seconds_per_step.toLocaleString('en-GB', { maximumSignificantDigits: 3 });
+    const recent = ' · ' + rate + ' s/step since step ' + pace.from_step.toLocaleString('en-GB');
+    const forecast = pace.remaining_seconds == null ? '' : ' · about ' + seconds(pace.remaining_seconds) +
+      ' from the last reading to step ' + pace.final_step.toLocaleString('en-GB');
+    setText(v.at, text + recent + forecast);
   }
   function controls(v) {
     const row = h('div', 'trn-controls');
