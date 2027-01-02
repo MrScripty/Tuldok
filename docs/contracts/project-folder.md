@@ -5051,7 +5051,7 @@ run's build is alive; use `cancel` for that.
 | `products --from-run RUN [--with-inputs] [--save-to DIRECTORY [--with-lineage]]` | [List or save an exact run](#saving-an-earlier-run) and optionally its recorded inputs, even after replacement. |
 | [`compare-products BEFORE AFTER`](#compare-two-saved-builds) | Verify two exports offline and locate changed paths. |
 | [`verify-products DIRECTORY --layout` and `restore-products DIRECTORY --save-to NEW`](#carry-saved-products-through-git) | Retain empty directories across a Git transfer and verify the restored copy. |
-| `select-products DIRECTORY (--benchmark NAME or --recipes or --run SELECTOR ...) [--with-inputs] [--recover-from COPY --expect-inventory SHA256] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
+| `select-products DIRECTORY (--benchmark NAME or --recipes or --run SELECTOR ...) [--with-inputs] [--recover-from COPY --expect-inventory SHA256 [--fill-missing-files]] --save-to NEW [--json]` | Copy and verify a subset of an existing export offline. |
 | `select-products DIRECTORY --link-runs PROJECT HISTORY --save-to NEW [--json]` | Recover recorded inputs in a private copy of a complete v1 export. |
 | `verify-products DIRECTORY [--file RUN PATH ... | --index | --trace RUN ...] [--json]` | Checks a saved copy offline. Repeat --file to check only selected run trees. Pass only the directory, with no project argument. |
 | `compare-saved-cases PROJECT DIRECTORY BENCHMARK CANDIDATE BASELINE METRIC` | [Rank paired cases in saved evaluations](#compare-saved-cases-offline) with the Git checkout and no database. |
@@ -5373,7 +5373,8 @@ same project and use the same inventory version. Either can lack
 run directories. Extra undeclared entries are refused. Shared run
 IDs must agree on all metadata, including any recorded input links.
 When both have a run, the original takes priority if its tree matches.
-Recovery never splices files within a run or substitutes a namesake.
+By default recovery chooses a whole copy for each run. It never
+substitutes another run with the same name.
 
 Once all copies finish, Tuldok checks every destination tree against
 the pinned inventory, including runs checked in earlier batches.
@@ -5388,6 +5389,35 @@ Recovery preserves existing gaps in input history. It does not add
 runs absent from the pinned inventory or reconstruct directories
 omitted by Git. Use [layout restoration](#carry-saved-products-through-git)
 separately for a cloned copy. See the [Python call](script-v1.md#recover-an-incomplete-transfer).
+
+#### Recover a fit when neither transfer has every file
+
+Suppose one copy lost a model file and the other lost a checkpoint.
+Both still have their inventories. Keep the two copies private,
+separate and stationary. With a trusted digest of the original
+inventory, you can fill gaps in a fresh copy of the study or just
+recover a score and its recorded inputs.
+
+```sh
+tu restore-products study --recover-from patch --expect-inventory "$SHA256" \
+  --fill-missing-files --save-to assembled
+tu verify-products assembled --diagnose --expect-inventory "$SHA256"
+tu select-products study --run "$SCORE_ID" --with-inputs --recover-from patch \
+  --expect-inventory "$SHA256" --fill-missing-files --save-to selected
+```
+
+Tuldok uses the original file whenever both copies have the same
+path. It copies missing files and directories from the matching run
+in the second transfer. A corrupt original file will still fail the
+final tree check. If the peer has an intact run, use ordinary recovery
+instead. Links, special files and file versus directory conflicts in
+the trees being combined are refused. Neither a file nor an empty
+directory missing from both copies can be recovered this way.
+
+The same run identity, inventory and input history rules apply.
+Only a verified result receives its inventory. For a subset, retain
+the new inventory digest separately. See the
+[decoder recovery experiment](../plans/single-computer-ai-research/r66-fill-missing.md).
 
 #### Recover only the evaluation you need
 
