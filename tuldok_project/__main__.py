@@ -923,6 +923,9 @@ def _parser(only=None):
                         help='compare median rates and individual sessions with an inclusive ratio floor')
     bounds.add_argument('--cost-ceiling', nargs=2, action='append', metavar=('RATIO', 'SESSIONS'),
                         help='compare median costs and individual sessions with an inclusive ratio ceiling')
+    paired.add_argument('--thread-time', nargs=2, action='append', metavar=('METRIC', 'REPEATS'),
+                        help='with --cost-ceiling and --group-by SESSION --group-by REPEAT, compare elapsed '
+                        'and calling thread times by summing case medians in each session')
     paired.add_argument('--require-interval', action='store_true', help='exit with status 3 if no interval is available')
     paired.add_argument('--omit-one-fit', action='store_true',
                         help='show how dropping each seed pair changes the mean on the fixed panel')
@@ -3072,6 +3075,15 @@ def _show_compute_budget(result):
 
 
 def _session_bound(arguments):
+    extra = {}
+    if arguments.thread_time:
+        if len(arguments.thread_time) != 1 or not arguments.cost_ceiling:
+            raise UsageError('Use --thread-time once with --cost-ceiling.')
+        metric, repeats = arguments.thread_time[0]
+        try:
+            extra['thread_time'] = (metric, int(repeats))
+        except ValueError:
+            raise UsageError('Give a metric and repeat count, for example --thread-time cpu_ms 6.') from None
     if not (arguments.rate_floor or arguments.cost_ceiling):
         return {}
     field = 'rate_floor' if arguments.rate_floor else 'cost_ceiling'
@@ -3081,9 +3093,37 @@ def _session_bound(arguments):
         raise UsageError(f'Use {option} once with an explicit --pair.')
     ratio, sessions = values[0]
     try:
-        return {field: (float(ratio), int(sessions))}
+        return {field: (float(ratio), int(sessions)), **extra}
     except ValueError:
         raise UsageError(f'Give a ratio and a whole number of sessions, for example {option} 0.9 3.') from None
+
+
+def _show_clocks(report):
+    clocks = report['clocks']
+    metric = clocks['thread_metric']
+    wall, cpu = report['costs'], clocks['thread_costs']
+    print(f"Session totals · sum of case medians over {clocks['repeats']} repetitions per case "
+          f"· {wall['measured']} of {wall['expected']} expected sessions · ceiling {wall['ceiling']}")
+    if wall['complete']:
+        rows = [('clock', 'baseline median', 'candidate median', 'ratio', 'ceiling', 'sessions above')]
+        for label, check in [('Elapsed', wall), ('Calling thread', cpu)]:
+            rows.append((label, f"{check['baseline_median']:.6g}", f"{check['candidate_median']:.6g}",
+                         f"{check['median_ratio']:.6g}", 'met' if check['median_met'] else 'missed',
+                         str(check['above'])))
+        _columns(rows)
+    else:
+        print('Both median decisions unavailable. Check the expected session count.')
+    print(f"Sessions with different ceiling decisions · {clocks['disagreements']}")
+    print(f"Largest changes in elapsed minus thread medians ({metric['units']})")
+    repeat = report['group_by'][1]
+    rows = [('session', 'case', 'baseline gap', 'candidate gap', 'change', 'peak gap repeats (base / candidate)')]
+    for row in clocks['examples']:
+        a, b = row['baseline'], row['candidate']
+        rows.append((row['session'], row['case'], f"{a['gap']:.6g}", f"{b['gap']:.6g}", f"{row['gap_change']:+.6g}",
+                     f"{a['largest_gap']['group'][repeat]} / {b['largest_gap']['group'][repeat]}"))
+    _columns(rows)
+    if clocks['truncated']:
+        print('Increase --limit to see more cases.')
 
 
 def _show_session_ratios(rows):
@@ -3501,7 +3541,9 @@ def _uncertainty(arguments, dsn):
             _columns([('Contrast', 'Omitted seed', 'Remaining mean', 'Sign effect'),
                       *((labels.get(key, key), str(row['seed']), f"{row['remaining_mean']:+.6g}", row['effect'])
                         for key, check in checks.items() for row in check['omissions'])])
-        if 'rates' in result or 'costs' in result:
+        if 'clocks' in result:
+            _show_clocks(result)
+        elif 'rates' in result or 'costs' in result:
             _show_session_ratios(result.get('rates') or result['costs'])
         if 'components' in result:
             _contributions(result)
