@@ -169,7 +169,7 @@ def train(cfg, data, out, *, bare=False, resume=None):
 
         stopping = CheckpointStop()
 
-        log = Logger(out)
+        log = Logger(out, final_step=fit.total)
         first = max(begin, WARMUP)
         save = PhaseSchedule(cfg['save_every'], offset=first % cfg['save_every'], skip_last=True, keep_last=1)
         writer = checkpoints.CheckpointWriter(out, compatibility=fit.key, parent=fit.parent, keep_last=save.keep_last)

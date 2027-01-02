@@ -69,7 +69,10 @@ class Logger:
     given). The clock (each line's time) starts when the Logger is made.
     """
 
-    def __init__(self, directory):
+    def __init__(self, directory, *, final_step=None):
+        """Optionally declare the absolute last metric step, including after a resume."""
+        if final_step is not None and (type(final_step) is not int or not 0 < final_step < 2**63):
+            raise ValueError('final_step must be a positive signed 64-bit integer.')
         self.directory = os.path.join(os.fspath(directory), DIRECTORY)
         os.makedirs(os.path.join(self.directory, 'samples'), exist_ok=True)
         self._start = time.monotonic()
@@ -78,8 +81,10 @@ class Logger:
         started = os.path.join(self.directory, STARTED)
         if not os.path.exists(started):
             stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
-            self._replace(started, json.dumps({'format': FORMAT, 'started_at': stamp,
-                                               'helper': 'tuldok_log ' + __version__}).encode('utf-8') + b'\n')
+            metadata = {'format': FORMAT, 'started_at': stamp, 'helper': 'tuldok_log ' + __version__}
+            if final_step is not None:
+                metadata['final_step'] = final_step
+            self._replace(started, json.dumps(metadata).encode('utf-8') + b'\n')
 
     # ---------------------------------------------------------------- plumbing
 

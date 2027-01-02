@@ -67,7 +67,7 @@ def main():
     def predict(x):
         return sum(a * b for a, b in zip(x, weight)) + bias[0]
 
-    log = Logger(options.out)
+    log = Logger(options.out, final_step=options.steps)
     for step in range(1, options.steps + 1):
         rate = options.lr * 0.5 * (1 + math.cos(math.pi * (step - 1) / options.steps))
         errors = [predict(x) - y for x, y in zip(inputs, targets)]

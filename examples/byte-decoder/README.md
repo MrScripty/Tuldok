@@ -257,6 +257,14 @@ with the same model, settings, corpus and optimizer. It writes one
 ordinary torch checkpoint. Managed training uses Tuldok's verified
 writer, logging, work reports and product checks.
 
+Open a running fit in **Train** to see seconds per step and the
+projected time from the last reading to the final update. After 24
+logged intervals you can compare recent pace with the average since
+the first reading. A widening gap is a reason to check for slower
+updates or time spent saving. Allow extra time for final output and
+verification. The same [readings](../../docs/contracts/project-folder.md#what-a-training-script-logged)
+are available under `pace` in the `training` operation.
+
 ```bash
 decoder_matrix --save REVIEW_ID
 git -C "$root" add project

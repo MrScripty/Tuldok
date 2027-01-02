@@ -334,12 +334,23 @@ with open("gpu.lock", "a") as slot:
   }
   const counts4 = await evaluate('window.__trn.counts');
   assert.deepEqual([counts4.added, counts4.removed], [0, 0], 'no node of the block added or removed by the readings: ' + JSON.stringify(counts4));
-  const grownSamples = (await block()).samples;
+  const growing = await block();
+  assert.match(growing.at, /s\/step since step/);
+  const estimate = await evaluate(`(() => {
+    const line = document.querySelector('#aside .trn-forecast');
+    return line && line.getBoundingClientRect().height && line.getBoundingClientRect().bottom <= innerHeight
+      ? line.textContent : '';
+  })()`);
+  assert.match(estimate, /From step \d+ to step 50 .* at recent pace/);
+  if (seenLast.at(-1) > 25) assert.match(estimate, /at average pace/);
+  const grownSamples = growing.samples;
   await shot('light-1440-4-live');
   const ended = await until(async () => { const r = (await api('runs')).runs.find(x => x.id === liveRun); return r.state !== 'running' ? r.state : null; }, 'the live run ends', 400);
   assert.equal(ended, 'succeeded');
   const last4 = await until(async () => { const c = await chart('loss'); const b = await block(); return c && c.points === LIVE_STEPS && !/read live/.test(b.at) ? c : null; }, 'all its lines drawn once it ended', 300);
   assert.equal(last4.last, LIVE_STEPS);
+  assert.match((await block()).at, /s\/step since step 26/);
+  assert.equal(await evaluate("!!document.querySelector('#aside .trn-forecast:not([hidden])')"), false);
   assert.equal(asking.state, 'queued');
   check('4. ' + liveRun.slice(0, 8) + ' opened while running: points ' + seenPoints.join(' → ') + ', last step ' + seenLast.join(' → ') + ' across readings, the block, its chart and strips the same elements, no node added or removed outside the samples strip (samples now ' + grownSamples.join(', ') + '); ended ' + ended + ' with all ' + last4.points + ' points drawn');
 

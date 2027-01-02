@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_api  # noqa: E402
-from tuldok_log import checkpoints  # noqa: E402
+from tuldok_log import Logger, checkpoints  # noqa: E402
 from tuldok_project import builds, local, operations, store, training  # noqa: E402
 from tuldok_project.service import Service  # noqa: E402
 import test_tuldok_project_builds as builds_base  # noqa: E402
@@ -66,6 +66,91 @@ class TrainingCase(unittest.TestCase):
         with self.assertRaises(store.ProjectError) as caught:
             call(*arguments, **options)
         self.assertEqual(caught.exception.code, code, str(caught.exception))
+
+
+class Pace(TrainingCase):
+    def start(self, **options):
+        with Logger(self.root, **options):
+            pass
+
+    def sample(self, step, elapsed):
+        self.append('metrics.jsonl', line({'step': step, 'time': elapsed}))
+
+    def test_resumed_sparse_steps_and_partial_tail(self):
+        self.start(final_step=140)
+        for step in (100, 102, 105, 111):
+            self.sample(step, (step - 100) * .25)
+        self.assertIsNone(self.overview()['pace'])
+        self.sample(120, 5)
+        self.append('metrics.jsonl', b'{"step":130,')
+        self.assertEqual(self.overview()['pace'], dict(from_step=100, intervals=4, seconds_per_step=.25,
+                                                       final_step=140, remaining_seconds=5,
+                                                       average_remaining_seconds=None))
+        self.append('metrics.jsonl', b'"time":15}\n')
+        self.assertEqual(self.overview()['pace']['remaining_seconds'], 5)
+        for state in ('queued', 'failed', 'completed', 'cancelled'):
+            self.run.state = state
+            self.assertIsNone(self.overview()['pace']['remaining_seconds'])
+        self.run.state = 'running'
+        self.sample(140, 20)
+        self.assertIsNone(self.overview()['pace']['remaining_seconds'])
+        self.sample(141, 21)
+        self.assertIsNone(self.overview()['pace']['remaining_seconds'])
+
+    def test_recent_pace_reacts_to_slowdown_and_recovery_without_a_target(self):
+        elapsed = 0
+        for step in range(73):
+            elapsed += 3 if 24 < step <= 48 else 1
+            self.sample(step, elapsed)
+            if step and step % 24 == 0:
+                pace = self.overview()['pace']
+                self.assertEqual(pace['from_step'], step - 24)
+                self.assertEqual(pace['seconds_per_step'], 3 if step == 48 else 1)
+                self.assertIsNone(pace['remaining_seconds'])
+
+    def test_compare_recent_and_full_windows_on_a_resumed_fit(self):
+        self.start(final_step=160)
+        for i in range(31):
+            self.sample(100 + i, 60 + i + min(6, i) * 5)
+        pace = self.overview()['pace']
+        self.assertEqual(30, pace['remaining_seconds'])
+        self.assertEqual(60, pace['average_remaining_seconds'])
+        self.run.state = 'failed'
+        self.assertIsNone(self.overview()['pace']['average_remaining_seconds'])
+
+    def test_invalid_target(self):
+        for value in (True, -1, 0, 9.5, '20', 2**63):
+            with self.assertRaises(ValueError):
+                self.start(final_step=value)
+            self.append('training.json', line(dict(format='tuldok_training_v1', started_at='now', final_step=value)))
+            for i in range(5):
+                self.sample(i, i)
+            self.assertIsNone(self.overview()['pace']['final_step'])
+            for name in ('training.json', 'metrics.jsonl'):
+                os.remove(self.path(name))
+            training.forget()
+
+    def test_damaged_or_discontinuous_metrics_suppress_projection(self):
+        self.start(final_step=100)
+        for tail in (b'broken\n', line(dict(step=4, time=6)), line(dict(step=5, time=1)),
+                     line(dict(step=5, time=4)), line(dict(step=3, time=6))):
+            for i in range(5):
+                self.sample(i, i)
+            self.assertEqual(self.overview()['pace']['remaining_seconds'], 96)
+            self.append('metrics.jsonl', tail)
+            self.assertIsNone(self.overview()['pace'])
+            os.rename(self.path('metrics.jsonl'), self.path('previous'))
+        for i in range(6):
+            self.sample(i, i)
+        with mock.patch.object(training._Metrics, 'line_most', 5):
+            self.assertIsNone(self.overview()['pace'])
+
+    def test_overflow_does_not_break_json(self):
+        self.start(final_step=100)
+        for i in range(4):
+            self.sample(i, i)
+        self.sample(4, 1e308)
+        self.assertIsNone(self.overview()['pace']['remaining_seconds'])
 
 
 class Metrics(TrainingCase):

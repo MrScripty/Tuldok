@@ -513,7 +513,35 @@ def _fit_sensitivity(pairs, values, means):
     return dict(before=column(5), after=column(8), change=column(2))
 
 
-def _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit):
+def _timed_sessions(study, fields, limit, bound, option):
+    from . import session_clocks
+
+    session_clocks.validate(option, study.benchmark['metric']['id'], study.pairs, fields, bound)
+    if not bound.lower or not study.secondary or study.secondary.benchmark['metric']['id'] != option[0]:
+        _invalid('Choose a cost ceiling and the recorded thread time metric.')
+    elapsed, thread, clocks = session_clocks.summarize(study, fields, option[1], limit)
+    if len(elapsed) > MAX_UNITS:
+        _invalid(f'Choose at most {MAX_UNITS:,} observed sessions.')
+    costs = _session_comparison(elapsed, set(), bound, limit)
+    clocks['thread_costs'] = _session_comparison(thread, set(), bound, limit)
+
+    def met(times):
+        baseline, candidate, _ = times
+        return bound.met(candidate / baseline)
+
+    clocks['disagreements'] = sum(met(elapsed[key]) != met(thread[key]) for key in elapsed)
+    left, right = study.pairs[0]
+    count = len(left.rows)
+    report = dict(baseline=left.evidence, candidate=right.evidence, keys=count,
+                  cases=study.benchmark['cases']['count'], paired=count, missing=0,
+                  missing_examples=[], missing_truncated=False, costs=costs)
+    issues = set()
+    if not costs['complete']:
+        issues.add('The complete sessions do not match the requested panel. Check expected and partial counts.')
+    return [report], elapsed if not issues else {}, issues, clocks
+
+
+def _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit, thread_time):
     if omit_one_fit and unit not in FIT_UNITS:
         _invalid('Use omit_one_fit only with fit-level units.')
     pairs = study.pairs
@@ -521,7 +549,11 @@ def _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit):
     crossed = unit in CROSSED
     if not by_fit and len(pairs) != 1:
         _invalid('For variation across cases, sources or sessions choose exactly one fixed pair of runs.')
-    coverage, values, rows, issues = _panels(study, unit, fields, limit, bound)
+    if thread_time is not None:
+        coverage, values, issues, clocks = _timed_sessions(study, fields, limit, bound, thread_time)
+        rows = []
+    else:
+        coverage, values, rows, issues = _panels(study, unit, fields, limit, bound)
     incomplete = bool(issues)
     shared = _shared(pairs)
     warnings = []
@@ -588,6 +620,11 @@ def _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit):
                   contrast='candidate_minus_baseline', weighting='equal_at_each_level', independence='assumed',
                   pairs=coverage, shared_training_runs=shared, units=len(values), estimate=estimate, interval=interval,
                   examples=examples, truncated=len(values) > limit, issues=sorted(issues), warnings=warnings)
+    if thread_time is not None:
+        result.update(clocks=clocks, weighting='sum_of_case_medians')
+        warnings.append('Only elapsed time contributes to the estimate and any interval. '
+                        'Elapsed time minus calling thread time '
+                        'does not identify a cause or measure total CPU or GPU work.')
     if omit_one_fit:
         result['fit_sensitivity'] = None if issues else _fit_sensitivity(pairs, values, means)
     if bound:
@@ -639,7 +676,7 @@ def _condition_study(study, fields, change):
 
 
 def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap', change=None,
-            rate_floor=None, cost_ceiling=None, omit_one_fit=False):
+            rate_floor=None, cost_ceiling=None, omit_one_fit=False, thread_time=None):
     if rate_floor is not None and cost_ceiling is not None:
         _invalid('Choose either a rate floor or a cost ceiling.')
     bound = None
@@ -659,7 +696,7 @@ def analyse(study, *, unit, group_by=None, limit=20, interval_method='bootstrap'
     try:
         if change is not None:
             study = _condition_study(study, fields, change)
-        result = _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit)
+        result = _analyse(study, unit, fields, limit, interval_method, bound, omit_one_fit, thread_time)
         if change is not None:
             result.update(contrast='candidate_change_minus_baseline_change',
                           condition_change=dict(field=change[0], before=change[1], after=change[2]))

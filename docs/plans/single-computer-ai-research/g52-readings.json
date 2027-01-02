@@ -1,0 +1,18 @@
+{"pilots": [
+  {"run": "8a6ee0bbaa5a43c89ff314789929ab4a", "first": 1.95955, "last": 136.628059},
+  {"run": "5cd9dc161c4640fc8f4544cfe72bb187", "first": 11.92707, "last": 149.012151},
+  {"run": "7d8873db475b44bdabd98f700196b3e9", "first": 2.662002, "last": 142.783489}
+], "fits": [
+  {"label": "replay", "run": "256e5fe05ba24652b2d6f4a02b419101", "total": 96, "first": 2.348138, "last": 201.503332, "readings": [
+    {"step": 24, "start": 2.348138, "time": 50.737179, "recent": 151.47873704347825, "average": null},
+    {"step": 48, "start": 50.737179, "time": 93.1459, "recent": 84.817442, "average": null},
+    {"step": 72, "start": 93.1459, "time": 142.390481, "recent": 49.244581, "average": null}]},
+  {"label": "first", "run": "4e7c8cea4aeb4cc0a5e8144ac9ade40b", "total": 768, "first": 0.040817, "last": 26.538905, "readings": [
+    {"step": 192, "start": 5.050219, "time": 5.74881, "recent": 16.76618399999999, "average": null},
+    {"step": 384, "start": 11.669829, "time": 12.457034, "recent": 12.595280000000002, "average": null},
+    {"step": 576, "start": 19.200579, "time": 19.897605, "recent": 5.57620799999998, "average": null}]},
+  {"label": "second", "run": "bcd366751d124a48972bb5e3e19b541f", "total": 768, "first": 0.047633, "last": 25.572203, "readings": [
+    {"step": 192, "start": 5.426317, "time": 6.171937, "recent": 17.894879999999993, "average": 18.4691052565445},
+    {"step": 384, "start": 12.121835, "time": 12.866206, "recent": 11.909935999999988, "average": 12.852041859007834},
+    {"step": 576, "start": 18.394883, "time": 19.200047, "recent": 6.441312000000011, "average": 6.395240848695652}]}
+]}

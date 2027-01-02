@@ -1,0 +1,156 @@
+{
+  "study": "byte-decoder",
+  "revision": "99ba29ab629e60b6eaf6b2b178dc8038ac2a465e",
+  "times": {
+    "observed": 24,
+    "saved": 24,
+    "bytes_before": 52093,
+    "bytes_after": 139358400,
+    "checkpoint_bytes": 606915037,
+    "request_to_exit": 2.3957605530158617,
+    "launch_to_first_trace": 8.778918991971295,
+    "rows_when_observed": 1
+  },
+  "effective": {
+    "attempts": [
+      {
+        "run": "c46f30437b7a4e6391b999523d90aede",
+        "seconds": 77.889,
+        "steps": 22,
+        "warmup_steps": 2
+      },
+      {
+        "run": "96f2d7d4964d4786bb6f7483051b4951",
+        "seconds": 63.891,
+        "steps": 24,
+        "warmup_steps": 0,
+        "restored_step": 24,
+        "checkpoint": "25dc9e99350e33537816a0c44cbdc8fb57394c824fc242caed860f5be81bdea6",
+        "logged_step_gap": 0
+      }
+    ],
+    "attempt_seconds": 141.78,
+    "logged_step_gap": 0,
+    "training": {
+      "convention": "dense-decoder-v1",
+      "variant": "full",
+      "flops_per_step": "80733536256",
+      "warmup_steps": 2,
+      "total_flops": "3875209740288"
+    },
+    "steps": 46,
+    "units": 11776
+  },
+  "parameters": 50563072,
+  "validation": {
+    "observations": 32,
+    "scores": "f31a63c345dd56bed00379d6667a5527a7ad148362944c21b1804289f4f0d438",
+    "cases": "5e9ecf79e571c49ad40d9640d203b1fcae535c6d5ae9e0384f54c6d8eb1d1eed",
+    "artifacts": "948e673bda9d4909ce09d04527d23c8a2d4c7d4ab5594a3172cb1636836669ca"
+  },
+  "direct": {
+    "dataset": "a6ef05ea78e0d784fc89045d32b7266e0a28359abd9deda48761dfa190b05b07",
+    "weights": {
+      "model.safetensors": "2ded5282a5d95ca7e6457a50b6d3a7b1b71601c4700de911f6202be80c2b366c"
+    },
+    "trace": "761b8328565b8d87f90230803af32d9b98875d7696559bf2a1583a2642da2c0b",
+    "checkpoint": "5e95af15fa1bdf4b55b9141aeb9c47159b00c5c9fcd0f23f35e2ee89f2bf5bcf"
+  },
+  "observation": {
+    "first_time": 2.565658,
+    "readings": [
+      {
+        "run": {
+          "id": "96f2d7d4964d4786bb6f7483051b4951",
+          "state": "running",
+          "active": true
+        },
+        "last_step": 30,
+        "last_time": 14.462168,
+        "pace": {
+          "from_step": 25,
+          "intervals": 5,
+          "seconds_per_step": 2.379302,
+          "final_step": 48,
+          "remaining_seconds": 42.827436,
+          "average_remaining_seconds": null
+        },
+        "lines": 6
+      },
+      {
+        "run": {
+          "id": "96f2d7d4964d4786bb6f7483051b4951",
+          "state": "running",
+          "active": true
+        },
+        "last_step": 36,
+        "last_time": 27.737451,
+        "pace": {
+          "from_step": 25,
+          "intervals": 11,
+          "seconds_per_step": 2.2883448181818182,
+          "final_step": 48,
+          "remaining_seconds": 27.46013781818182,
+          "average_remaining_seconds": null
+        },
+        "lines": 12
+      },
+      {
+        "run": {
+          "id": "96f2d7d4964d4786bb6f7483051b4951",
+          "state": "running",
+          "active": true
+        },
+        "last_step": 42,
+        "last_time": 41.466054,
+        "pace": {
+          "from_step": 25,
+          "intervals": 17,
+          "seconds_per_step": 2.288258588235294,
+          "final_step": 48,
+          "remaining_seconds": 13.729551529411765,
+          "average_remaining_seconds": null
+        },
+        "lines": 18
+      }
+    ],
+    "terminal": [
+      {
+        "run": {
+          "id": "c46f30437b7a4e6391b999523d90aede",
+          "state": "cancelled",
+          "active": false
+        },
+        "last_step": 24,
+        "last_time": 71.986357,
+        "pace": {
+          "from_step": 1,
+          "intervals": 23,
+          "seconds_per_step": 2.982944260869565,
+          "final_step": 48,
+          "remaining_seconds": null,
+          "average_remaining_seconds": null
+        },
+        "lines": 24
+      },
+      {
+        "run": {
+          "id": "96f2d7d4964d4786bb6f7483051b4951",
+          "state": "succeeded",
+          "active": false
+        },
+        "last_step": 48,
+        "last_time": 58.841024,
+        "pace": {
+          "from_step": 25,
+          "intervals": 23,
+          "seconds_per_step": 2.446755043478261,
+          "final_step": 48,
+          "remaining_seconds": null,
+          "average_remaining_seconds": null
+        },
+        "lines": 24
+      }
+    ]
+  }
+}

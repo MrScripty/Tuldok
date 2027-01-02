@@ -2648,6 +2648,56 @@ The bootstrap interval is for the mean paired difference. The
 rate and cost checks describe observed work only. Check startup and time to
 the first result independently. See the [GPU measurements](../research/studies.md#what-does-the-90-threshold-mean).
 
+**Did waiting change the outcome?** Record elapsed and calling thread
+CPU durations around the same operation, in matching positive units.
+Use a case ID for each workload, one group for the timing session and
+a second group for the repeat within that session. Preserve the order
+of methods as an extra group on each observation if known. Each
+method should have the same order label for a given repeat.
+
+For six repetitions of each case and one measured session, require
+at least a 5% elapsed time saving and compare that decision with
+the CPU clock.
+
+```bash
+tu uncertainty project elapsed --unit session --pair A B \
+  --group-by session --group-by repeat --thread-time thread 6 --cost-ceiling 0.95 1
+```
+
+```python
+report = v1.uncertainty("project", "elapsed", [(control, candidate)],
+    unit="session", group_by=["session", "repeat"],
+    thread_time=("thread", 6), cost_ceiling=(0.95, 1))
+print(report["costs"]["median_met"], report["clocks"]["thread_costs"]["median_met"])
+```
+
+**This option changes the weighting to `sum_of_case_medians`.**
+Choose it in advance for a fixed workload. Within each session take
+the median across repetitions separately for each case, method and
+clock. Sum the case medians. Compare the two methods' totals on each
+clock. The primary estimate and any interval use elapsed totals, with
+one vote per session. One session gives descriptive results only.
+A repetition, a controller and the second clock add no sessions.
+Without `--thread-time` the usual nested averages still apply.
+
+Supply one explicit pair, two lower-is-better metrics with identical
+nonempty units, a declared positive `cases.count`, both group keys in
+order and the number of repeats. All four series must have identical
+case and group keys. The same cases and repeat IDs must appear in
+every session. Null, absent, duplicate or nonpositive readings and
+partial sessions fail this analysis. An unexpected number of complete
+sessions withholds both median decisions. Counts alone cannot detect
+a consistent substitution. Both metrics share the usual study limits.
+
+`clocks.disagreements` counts sessions where only one clock met the
+ceiling. `clocks.examples` ranks cases by the absolute change in the
+gap between median elapsed and median thread duration. Each side's
+`largest_gap` identifies the single repetition with the largest
+elapsed minus thread duration, including all its labels. This observed
+difference can include waits, scheduling and work elsewhere. It cannot
+identify a cause or estimate device time. The two medians can come
+from different readings. No outliers are removed.
+
 **Does the gap between models change under a shift?** Measure each
 case under both conditions. For example, give each observation a
 `domain` group value of `ordinary` or `sharp`. Keep the case ID and
@@ -9785,7 +9835,26 @@ read as non-finite.
   `path` relative to the output directory; the other numeric keys are the
   checkpoint's figures. Listed and marked on the curves, not opened. A run's
   final weights are still its declared outputs (see [A model's weights](#a-models-weights)).
-- **`training/training.json`**: `{"format": "tuldok_training_v1", "started_at": "<ISO 8601>"}`, shown.
+- **`training/training.json`**: `{"format": "tuldok_training_v1", "started_at": "<ISO 8601>"}`.
+  An optional `final_step` gives the absolute last step the trainer
+  expects to log. Use `Logger(output, final_step=1200)` when creating
+  a fresh run, even when continuing from step 900 to 1200. The target
+  must be a positive signed 64-bit integer. Existing metadata is retained.
+
+The `training` operation returns `pace` once it has at least five
+complete metric lines. Both step and elapsed time must increase strictly
+across the log. Damaged or truncated metrics suppress the estimate.
+`seconds_per_step` divides elapsed time from `from_step` to `last_step`
+by the change in step number. The window covers the latest `intervals`
+logged gaps, up to 24. Sparse logs can cover many more steps.
+
+For a running job below its declared `final_step`, `remaining_seconds`
+projects the recent rate from the last reading to that step.
+`average_remaining_seconds` uses the first to last reading once there
+are more than 24 intervals. Unavailable values are null. Both assume
+the corresponding pace continues, including any pauses between readings.
+They exclude work after the final step. They do not count down between
+readings or predict future stalls, checkpoint schedules or exit time.
 
 A line that is not as above is counted (`bad_lines`) and reported with its
 file and number (the first 20, `problems`); the rest are read. Bounds: 64 KiB
@@ -9795,7 +9864,7 @@ pairs, 100,000 samples, 10,000 checkpoints.
 
 | Operation | Arguments | Result |
 | --- | --- | --- |
-| `training` | `run` | `run` (`id`, `state`, `active`), `present`, `started_at`, `series` (`name`, `points`, `nonfinite`, `first_step`, `last_step`, `last`, `min`, `max`), `lines`, `last_step`, `last_time`, `other_keys`, `histograms` (`name`, `kind`, `rows`, `first_step`, `last_step`), `histogram_lines`, `samples` (`name`, `count`, `last_step`), `sample_lines`, `checkpoints` (the last 200), `recovery`, `problems`, `bad_lines`, `truncated` |
+| `training` | `run` | `run` (`id`, `state`, `active`), `present`, `started_at`, `series` (`name`, `points`, `nonfinite`, `first_step`, `last_step`, `last`, `min`, `max`), `lines`, `last_step`, `last_time`, `pace`, `other_keys`, `histograms` (`name`, `kind`, `rows`, `first_step`, `last_step`), `histogram_lines`, `samples` (`name`, `count`, `last_step`), `sample_lines`, `checkpoints` (the last 200), `recovery`, `problems`, `bad_lines`, `truncated` |
 | `training_series` | `run`, `series` (1 to 16 of `{name, size, since}`), `most` (default 1,000, at most 4,000) | `series` (`name`, `points`, `nonfinite`, `size`, `first`, `buckets`), `lines` |
 | `training_histograms` | `run`, `name`, `kind`, `most` (rows, default 120, at most 500), `bins` (default 48, at most 128) | `name`, `kind`, `rows` (`step`, `time`), `stride`, `low`, `high`, `bins`, `counts`, `totals`, `nonfinite` |
 | `training_samples` | `run`, `name`, `offset`, `limit` (at most 200) | `samples` (`index`, `step`, `time`, `name`, `path`, `kind`, `bytes`, `problem`, and `url` for an image), `total` |
