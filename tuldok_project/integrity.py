@@ -31,24 +31,27 @@ def _stream_digest(stream, identity, *, capture=None, limit=0, max_bytes=None):
     fd = stream.fileno()
     if _identity(os.fstat(fd)) != identity:
         raise OSError('file replaced during verification')
-    if capture is None and max_bytes is None:
-        # One buffer per thread: a fresh one per chunk costs more in page faults than the read.
-        buffer = getattr(_buffers, 'chunk', None)
-        if buffer is None:
-            buffer = _buffers.chunk = memoryview(bytearray(CHUNK))
-        while count := stream.readinto(buffer):
-            digest.update(buffer[:count])
-    remaining = max_bytes
-    while chunk := stream.read(CHUNK if remaining is None else min(CHUNK, remaining + 1)):
-        if remaining is not None:
-            if len(chunk) > remaining:
-                raise ValueError('File exceeds the inspection limit.')
-            remaining -= len(chunk)
+    remaining = identity[2]
+    if ((max_bytes is not None and remaining > max_bytes)
+            or (capture is not None and len(capture) + remaining > limit)):
+        raise ValueError('File exceeds the inspection limit.')
+    # A concurrent append must not extend a walk indefinitely. Reuse one
+    # buffer per thread and never ask for more than the observed file size.
+    buffer = getattr(_buffers, 'chunk', None)
+    if buffer is None:
+        buffer = _buffers.chunk = memoryview(bytearray(CHUNK))
+    while remaining:
+        count = stream.readinto(buffer[:remaining])
+        if not count:
+            raise OSError('file truncated during verification')
+        block = buffer[:count]
+        digest.update(block)
         if capture is not None:
-            if len(capture) + len(chunk) > limit:
-                raise ValueError('File exceeds the inspection limit.')
-            capture.extend(chunk)
-        digest.update(chunk)
+            capture.extend(block)
+        remaining -= count
+    # Explicit file pins also check for growth past the caller's hard cap.
+    if max_bytes is not None and identity[2] == max_bytes and stream.read(1):
+        raise ValueError('File exceeds the inspection limit.')
     if _identity(os.fstat(fd)) != identity:
         raise OSError('file changed during verification')
     return digest.digest()
@@ -57,7 +60,7 @@ def _stream_digest(stream, identity, *, capture=None, limit=0, max_bytes=None):
 def _digest(path, identity, *, capture=None, limit=0):
     # Never cache an interrupted read or a digest under another file's identity.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, 'rb') as stream:
+    with os.fdopen(fd, 'rb', buffering=0) as stream:
         return _stream_digest(stream, identity, capture=capture, limit=limit)
 
 
@@ -131,6 +134,10 @@ class _FileDigests:
             with usage.stage('files'):
                 ahead()
             digest = self.known(path, identity)
+            # This file may have finished before the other workers. A
+            # same-size edit need not change the parent directory stamp.
+            if digest is not None and _identity(os.lstat(path)) != identity:
+                raise OSError('file changed during read-ahead')
         if digest is None:
             with usage.stage('files'):
                 digest = _digest(path, identity)

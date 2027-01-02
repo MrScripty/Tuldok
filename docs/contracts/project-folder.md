@@ -5293,6 +5293,13 @@ with `--expect-inventory "$SHA256"`. A mismatch exits 1 before any
 tree is checked. A matching digest pins the inventory only. Check
 the exit status and each reported tree and input chain.
 
+A file can change while verification waits for other files to finish
+hashing. If the initiating file changes during that wait, its tree can
+appear as `unreadable` and dependent inputs as `incomplete`. Finish the
+transfer, then check the stable copy again. If the new content differs
+from the inventory, the repeat check reports `changed`. Verification
+does not lock the export against external edits.
+
 For example, a benchmark can have verified output and incomplete
 inputs. Follow **Check input runs** by exact ID until you find a
 missing, unreadable or changed tree. If an ID is outside this copy,
